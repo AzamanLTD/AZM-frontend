@@ -167,6 +167,9 @@ class BusinessSearchNotifier extends StateNotifier<BusinessSearchState> {
   final BusinessService _service;
   BusinessSearchNotifier(this._service) : super(const BusinessSearchState());
 
+  /// A separate result set and cursor using the same service as the hub.
+  BusinessSearchNotifier newSession() => BusinessSearchNotifier(_service);
+
   // REVIEW §5 — request identity: every search() bumps the generation, so
   // a LATE response for query A can never overwrite newer results for
   // query B (it is discarded, not applied). loadMore() inherits the

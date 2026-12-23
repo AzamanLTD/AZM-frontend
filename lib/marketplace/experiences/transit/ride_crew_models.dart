@@ -60,14 +60,21 @@ class CrewPassenger {
 
   factory CrewPassenger.fromJson(Map<String, dynamic> j) {
     final p = j['passenger'] as Map<String, dynamic>?;
-    final name = [p?['displayName'], p?['legalName'], p?['username']]
-        .map((v) => v?.toString().trim() ?? '')
-        .firstWhere((v) => v.isNotEmpty && v != 'null', orElse: () => '');
+    final name =
+        [
+              p?['displayName'],
+              p?['legalName'],
+              p?['username'],
+              j['name'],
+              if (p == null) j['buyerName'],
+            ]
+            .map((v) => v?.toString().trim() ?? '')
+            .firstWhere((v) => v.isNotEmpty && v != 'null', orElse: () => '');
     return CrewPassenger(
       bookingId: '${j['id'] ?? j['bookingId'] ?? ''}',
       bookingRef: '${j['bookingRef'] ?? ''}',
       status: '${j['status'] ?? 'CONFIRMED'}',
-      name: name.isEmpty ? (j['name']?.toString()) : name,
+      name: name.isEmpty ? null : name,
       azamanId: (p?['azamanId'] ?? j['azamanId'])?.toString(),
       seats: [
         for (final s in (j['seats'] as List? ?? const []))
@@ -253,6 +260,23 @@ final _rand = Random.secure();
 String newCrewEventId() {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
   return 'crew-${List.generate(19, (_) => chars[_rand.nextInt(chars.length)]).join()}';
+}
+
+/// Whether [raw] claims to be a counter ticket, readable or not.
+bool isCounterTicket(String raw) =>
+    raw.trim().toUpperCase().startsWith('AZT1.');
+
+/// The two parts of a counter ticket's QR, `AZT1.<booking ref>.<code>`, as the
+/// server reads it (services/transitCounterSaleService.js parseTicket). Null
+/// when it is anything else.
+///
+/// The code is what boards the passenger: it is held only while a scan is
+/// being checked, and is never queued, saved or logged.
+({String bookingRef, String code})? readCounterTicket(String raw) {
+  final m = RegExp(
+    r'^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$',
+  ).firstMatch(raw.trim().toUpperCase());
+  return m == null ? null : (bookingRef: m[1]!, code: m[2]!);
 }
 
 /// What a signed boarding pass says about itself, read without the signing

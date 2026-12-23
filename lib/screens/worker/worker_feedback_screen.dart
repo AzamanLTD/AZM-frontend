@@ -26,9 +26,9 @@ class WorkerFeedbackScreen extends ConsumerWidget {
         loading: () =>
             Center(child: CircularProgressIndicator(color: colors.accent)),
         error: (_, __) => Center(
-          child: Text(
-            'Unable to load feedback',
-            style: TextStyle(color: colors.textSecondary),
+          child: TextButton(
+            onPressed: () => ref.invalidate(myFeedbackProvider),
+            child: const Text('Could not load feedback. Try again'),
           ),
         ),
         data: (feedback) {

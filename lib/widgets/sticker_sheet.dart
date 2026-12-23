@@ -1,143 +1,115 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 
-class StickerSheet extends StatefulWidget {
+const personalStickers = {
+  'assets/stickers/static/wave.png': 'Hello',
+  'assets/stickers/static/laugh.png': 'Laughing',
+  'assets/stickers/static/cool.png': 'Cool',
+  'assets/stickers/static/sad.png': 'Sad',
+  'assets/stickers/static/thumbsup.png': 'Thumbs up',
+  'assets/stickers/static/fire.png': 'Fire',
+  'assets/stickers/animated/confetti.json': 'Celebrate',
+  'assets/stickers/animated/clap.json': 'Applause',
+  'assets/stickers/animated/heart.json': 'Love',
+  'assets/stickers/animated/money.json': 'Cedi coin',
+};
+
+/// Only bundled artwork can be loaded. The sender cannot choose an arbitrary
+/// file, a remote URL or the receiver's motion preference.
+class PersonalSticker extends ConsumerWidget {
+  const PersonalSticker(this.path, {super.key, this.size = 120});
+  final String? path;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asset = switch (path) {
+      'assets/stickers/wave.png' ||
+      'assets/stickers/wave.json' => 'assets/stickers/static/wave.png',
+      _ => path,
+    };
+    final name = personalStickers[asset];
+    if (asset == null || name == null) return const Text('Sticker unavailable');
+    final tier = azTierOf(context, ref);
+    final moving =
+        tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      image: true,
+      label: '$name sticker',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: size,
+        child: asset.endsWith('.json')
+            ? Lottie.asset(
+                asset,
+                animate: moving,
+                repeat: tier == AzTier.full,
+                errorBuilder: (_, __, ___) => Text(name),
+              )
+            : Image.asset(asset, errorBuilder: (_, __, ___) => Text(name)),
+      ),
+    );
+  }
+}
+
+class StickerSheet extends ConsumerWidget {
   final void Function(String assetPath, bool isAnimated) onStickerSelected;
-
   const StickerSheet({super.key, required this.onStickerSelected});
 
   @override
-  State<StickerSheet> createState() => _StickerSheetState();
-}
-
-class _StickerSheetState extends State<StickerSheet>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  static const _staticStickers = [
-    'assets/stickers/static/wave.png',
-    'assets/stickers/static/laugh.png',
-    'assets/stickers/static/cool.png',
-    'assets/stickers/static/sad.png',
-    'assets/stickers/static/thumbsup.png',
-    'assets/stickers/static/fire.png',
-  ];
-
-  static const _animatedStickers = [
-    'assets/stickers/animated/confetti.json',
-    'assets/stickers/animated/clap.json',
-    'assets/stickers/animated/heart.json',
-    'assets/stickers/animated/money.json',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ThemeProvider.getColors(AzamanTheme.light);
-
-    return Container(
-      height: 360,
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.textTertiary.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return SafeArea(
+      top: false,
+      child: DefaultTabController(
+        length: 2,
+        child: Container(
+          height: 330,
+          color: colors.surface,
+          child: Column(
+            children: [
+              TabBar(
+                labelColor: colors.textPrimary,
+                unselectedLabelColor: colors.textSecondary,
+                indicatorColor: colors.accent,
+                tabs: const [
+                  Tab(height: 52, text: 'Stickers'),
+                  Tab(height: 52, text: 'Animated'),
+                ],
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TabBar(
-            controller: _tabController,
-            labelColor: colors.textPrimary,
-            unselectedLabelColor: colors.textTertiary,
-            indicatorColor: colors.accent,
-            tabs: const [
-              Tab(text: '😊 Expressions'),
-              Tab(text: '✨ Animated'),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    for (final animated in [false, true])
+                      GridView.extent(
+                        maxCrossAxisExtent: 100,
+                        padding: const EdgeInsets.all(12),
+                        children: [
+                          for (final entry in personalStickers.entries)
+                            if (entry.key.endsWith('.json') == animated)
+                              IconButton(
+                                tooltip: 'Send ${entry.value} sticker',
+                                icon: ExcludeSemantics(
+                                  child: PersonalSticker(entry.key, size: 72),
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  onStickerSelected(entry.key, animated);
+                                },
+                              ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [_buildStaticGrid(colors), _buildAnimatedGrid(colors)],
-            ),
-          ),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget _buildStaticGrid(AzamanColors colors) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-      ),
-      itemCount: _staticStickers.length,
-      itemBuilder: (_, i) {
-        return GestureDetector(
-          onTap: () {
-            widget.onStickerSelected(_staticStickers[i], false);
-            Navigator.pop(context);
-          },
-          child: Image.asset(
-            _staticStickers[i],
-            width: 70,
-            height: 70,
-            fit: BoxFit.contain,
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildAnimatedGrid(AzamanColors colors) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-      ),
-      itemCount: _animatedStickers.length,
-      itemBuilder: (_, i) {
-        return GestureDetector(
-          onTap: () {
-            widget.onStickerSelected(_animatedStickers[i], true);
-            Navigator.pop(context);
-          },
-          child: Lottie.asset(
-            _animatedStickers[i],
-            width: 70,
-            height: 70,
-            repeat: true,
-          ),
-        );
-      },
     );
   }
 }

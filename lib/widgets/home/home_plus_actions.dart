@@ -25,11 +25,12 @@ import 'package:azaman/widgets/home/plus_action_launcher.dart';
 /// is empty and the shell hides the + button.
 List<PlusLauncherAction> buildHomePlusActions(
   BuildContext context, {
+  bool externalRecords = false,
   bool Function(LaunchFeature feature)? isWaiting,
 }) {
   final waits = isWaiting ?? (f) => launchFeatureLockedOn(context, f);
   return [
-    if (!waits(LaunchFeature.send))
+    if (externalRecords || !waits(LaunchFeature.send))
       PlusLauncherAction(
         // PASS F1 — the rounded arrow-head style from the existing
         // Hugeicons family: Send points outward (up-right, away),
@@ -44,7 +45,19 @@ List<PlusLauncherAction> buildHomePlusActions(
         // construction over the router.
         onTap: () => context.push(AzRoutes.send()),
       ),
-    if (!waits(LaunchFeature.walletTools)) ...[
+    if (externalRecords) ...[
+      PlusLauncherAction(
+        icon: HugeIconsSolid.arrowDownLeft01,
+        prominent: true,
+        label: 'Request',
+        onTap: () => context.push(AzRoutes.send(mode: 'request')),
+      ),
+      PlusLauncherAction(
+        icon: HugeIconsSolid.invoice01,
+        label: 'Records',
+        onTap: () => context.push(AzRoutes.paymentRequests),
+      ),
+    ] else if (!waits(LaunchFeature.walletTools)) ...[
       PlusLauncherAction(
         icon: HugeIconsSolid.arrowDownLeft01,
         prominent: true,

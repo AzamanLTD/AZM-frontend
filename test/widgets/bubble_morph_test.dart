@@ -73,7 +73,7 @@ GoRouter _router(List<String> visited) {
         path: '/marketplace',
         builder: (context, state) {
           visited.add('/marketplace');
-          return page(BubbleMorphTag.p2p, 'Marketplace');
+          return page('az-bubble-marketplace-test', 'Marketplace');
         },
       ),
       GoRoute(

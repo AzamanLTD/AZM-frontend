@@ -39,7 +39,6 @@ import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +83,7 @@ Future<void> _pumpDeck(
       data: const MediaQueryData(size: _surface),
       child: ProviderScope(
         overrides: [
+          homeExternalRecordsProvider.overrideWithValue(false),
           unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => AuthProvider(ref: ref)),
         ],
@@ -281,6 +281,7 @@ void main() {
     Future<void> pumpHeading(WidgetTester tester, {Key? markerKey}) async {
       final container = ProviderContainer(
         overrides: [
+          homeExternalRecordsProvider.overrideWithValue(false),
           unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => AuthProvider()),
           unreadCountProvider.overrideWith((ref) => 0),
@@ -404,6 +405,7 @@ void main() {
       await tester.binding.setSurfaceSize(size);
       final container = ProviderContainer(
         overrides: [
+          homeExternalRecordsProvider.overrideWithValue(false),
           unlockedMoneyAccess(),
           themeProvider.overrideWith((ref) => themeProviderInstance),
           authProvider.overrideWith((ref) => AuthProvider()),
@@ -441,7 +443,7 @@ void main() {
                   height: 64,
                   color: const Color(0xFF0B0B0D),
                 ),
-                body: AzamanHomePage(),
+                body: const AzamanHomePage(),
               ),
             ),
           ),
@@ -473,17 +475,11 @@ void main() {
         final fold = foldBottom(tester);
 
         // The greeting is on screen.
-        final greeting = find
-            .textContaining(RegExp('Good (morning|afternoon|evening)'))
-            .evaluate()
-            .first;
-        final greetingRect = tester.getRect(
-          find.byWidgetPredicate(
-            (w) =>
-                w is Text &&
-                w.data!.contains(RegExp('Good (morning|afternoon|evening)')),
-          ),
+        final greeting = find.textContaining(
+          RegExp('Good (morning|afternoon|evening)'),
         );
+        expect(greeting, findsOneWidget);
+        final greetingRect = tester.getRect(greeting);
         expect(greetingRect.top, greaterThan(0));
         expect(greetingRect.bottom, lessThan(fold));
 

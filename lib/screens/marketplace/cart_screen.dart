@@ -58,11 +58,16 @@ class CartScreen extends ConsumerStatefulWidget {
   })?
   secondFactorPrompt;
 
+  final bool external;
+  const CartScreen.external({super.key, this.onCheckoutComplete})
+    : external = true,
+      secondFactorPrompt = null;
+
   const CartScreen({
     super.key,
     this.onCheckoutComplete,
     this.secondFactorPrompt,
-  });
+  }) : external = false;
 
   @override
   ConsumerState<CartScreen> createState() => _CartScreenState();
@@ -181,14 +186,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     };
   }
 
+  String? _displayTotal(CartState cart) =>
+      widget.external && cart.checkoutCurrency != 'GHS'
+      ? null
+      : cart.totalLabel;
+
   Future<bool> _confirmDirectOrder(String? storeName) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Pay the store directly?'),
+        title: Text(
+          widget.external ? 'Send unpaid order?' : 'Pay the store directly?',
+        ),
         content: Text(
-          '${storeName ?? 'This store'} does not take payment in Azaman. '
-          'You can still send the order and pay them when you collect it.',
+          widget.external
+              ? 'Wait for the store to accept the order and confirm the total before paying outside Azaman. Keep your receipt.'
+              : '${storeName ?? 'This store'} does not take payment in Azaman. '
+                    'You can still send the order and pay them when you collect it.',
         ),
         actions: [
           TextButton(
@@ -209,6 +223,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Future<void> _placeOrder() async {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty || cart.businessProfileId == null) return;
+    if (widget.external && cart.checkoutCurrency != 'GHS') return;
     final colors = ref.read(themeProvider).colors;
     final choosing = _choosesFulfilment(cart.experiencePreset);
     if (choosing && _fulfilment == 'DELIVERY' && _addressId == null) {
@@ -285,19 +300,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
 
       Map<String, dynamic> result;
-      var direct = false;
-      try {
-        result = await checkout('ESCROW');
-      } catch (e) {
-        if (!_escrowNotOffered(e)) rethrow;
-        if (!mounted || !await _confirmDirectOrder(cart.businessName)) return;
-        direct = true;
-        result = await checkout('DIRECT');
+      var direct = widget.external;
+      if (widget.external) {
+        if (!await _confirmDirectOrder(cart.businessName) || !mounted) return;
+        result = await checkoutIn('DIRECT');
+      } else {
+        try {
+          result = await checkout('ESCROW');
+        } catch (e) {
+          if (!_escrowNotOffered(e)) rethrow;
+          if (!mounted || !await _confirmDirectOrder(cart.businessName)) return;
+          direct = true;
+          result = await checkout('DIRECT');
+        }
       }
 
       final itemCount = cart.items.length;
       final storeName = cart.businessName;
-      final totalLabel = cart.totalLabel;
+      final totalLabel = _displayTotal(cart);
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
       ref.read(cartProvider.notifier).clearCart();
@@ -406,7 +426,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
       _OrderOutcome.direct => (
         'Order sent',
-        '$store takes payment directly. Pay them when you collect your order.',
+        widget.external
+            ? 'Your order is unpaid. Wait for $store to confirm the total before paying outside Azaman. Keep your receipt.'
+            : '$store takes payment directly. Pay them when you collect your order.',
         HugeIconsSolid.checkmarkCircle02,
         colors.success,
       ),
@@ -718,8 +740,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           AnimatedSwitcher(
             duration: motion,
             child: Text(
-              cart.totalLabel ?? '—',
-              key: ValueKey('cart-upper-total:${cart.totalLabel}'),
+              _displayTotal(cart) ?? '—',
+              key: ValueKey('cart-upper-total:${_displayTotal(cart)}'),
               style: AzText.display.copyWith(color: ink, fontSize: 32),
             ),
           ),
@@ -822,6 +844,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         children: [
           ...cart.items.map(
             (item) => _CartTile(
+              external: widget.external,
               item: item,
               colors: colors,
               onIncrement: () {
@@ -939,7 +962,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               children: [
                 _SummaryRow(
                   label: 'Subtotal',
-                  value: cart.totalLabel ?? '—',
+                  value: _displayTotal(cart) ?? '—',
                   colors: colors,
                 ),
                 const SizedBox(height: 8),
@@ -962,14 +985,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     child: ScaleTransition(scale: animation, child: child),
                   ),
                   child: _SummaryRow(
-                    key: ValueKey(cart.totalLabel),
+                    key: ValueKey(_displayTotal(cart)),
                     label: 'Total',
-                    value: cart.totalLabel ?? '—',
+                    value: _displayTotal(cart) ?? '—',
                     colors: colors,
                     isBold: true,
                   ),
                 ),
-                if (cart.checkoutCurrency == 'USDC')
+                if (widget.external && cart.checkoutCurrency != 'GHS')
+                  const Text(
+                    'Every item needs a confirmed cedi price before you can order.',
+                  )
+                else if (cart.checkoutCurrency == 'USDC')
                   // A USDC cart: a live labelled cedi estimate gives the payer
                   // cedi context. Absent (never a guess) when the rate is not
                   // usable.
@@ -1019,7 +1046,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           height: 56,
           child: FilledButton.icon(
             key: const ValueKey('cart-checkout'),
-            onPressed: _isPlacingOrder || cart.checkoutCurrency == null
+            onPressed: _isPlacingOrder || _displayTotal(cart) == null
                 ? null
                 : _placeOrder,
             style: FilledButton.styleFrom(
@@ -1061,11 +1088,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                     )
                   : Text(
-                      cart.totalLabel == null
+                      _displayTotal(cart) == null
                           ? presentation.checkoutLabel
-                          : '${presentation.checkoutLabel} · ${cart.totalLabel}',
+                          : '${presentation.checkoutLabel} · ${_displayTotal(cart)}',
                       key: ValueKey(
-                        '${presentation.checkoutLabel}:${cart.totalLabel}',
+                        '${presentation.checkoutLabel}:${_displayTotal(cart)}',
                       ),
                       style: const TextStyle(
                         fontSize: 15.5,
@@ -1175,7 +1202,9 @@ class _CartTile extends StatelessWidget {
   final VoidCallback onDecrement;
   final VoidCallback onRemove;
 
+  final bool external;
   const _CartTile({
+    required this.external,
     required this.item,
     required this.colors,
     required this.onIncrement,
@@ -1239,7 +1268,7 @@ class _CartTile extends StatelessWidget {
                   Text(
                     item.unitPriceGhs != null
                         ? '${AzMoney.ghsExact(item.unitPriceGhs)} each'
-                        : item.unitPrice != null
+                        : !external && item.unitPrice != null
                         ? '${AzMoney.amount(item.unitPrice!)} USDC each'
                         : 'Price unavailable',
                     style: TextStyle(fontSize: 13, color: colors.textTertiary),
@@ -1341,7 +1370,7 @@ class _CartTile extends StatelessWidget {
                         key: Key('cart-line-total-${item.lineKey}'),
                         item.lineTotalGhs != null
                             ? AzMoney.ghsExact(item.lineTotalGhs)!
-                            : item.lineTotal != null
+                            : !external && item.lineTotal != null
                             ? '${AzMoney.amount(item.lineTotal!)} USDC'
                             : '—',
                         style: TextStyle(

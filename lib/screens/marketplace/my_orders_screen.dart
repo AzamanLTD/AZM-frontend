@@ -6,6 +6,7 @@
 // and date. Tapping an order with a linked ticket opens its workspace.
 // =============================================================================
 
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -319,7 +320,11 @@ class _OrderCard extends StatelessWidget {
                         color: colors.accent,
                       ),
                     ),
-                    if (needsEscrowFunding) ...[
+                    if (order.currency == 'GHS' &&
+                        order.escrowId == null &&
+                        order.status == BusinessOrderStatus.awaitingPayment)
+                      ShopReceiptButton(orderId: order.id)
+                    else if (needsEscrowFunding) ...[
                       const SizedBox(height: 4),
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -406,6 +411,7 @@ class _OrderCard extends StatelessWidget {
                             pushWithVerticalTransition(
                               context,
                               StorefrontScreen(
+                                external: true,
                                 businessProfileId: order.businessProfileId,
                                 businessName: order.title,
                               ),

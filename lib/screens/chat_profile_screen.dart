@@ -30,6 +30,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/friend_service.dart';
@@ -119,7 +120,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           ? Center(child: CircularProgressIndicator(color: colors.accent))
           : (profile == null
                 ? _ErrorRetry(
-                    error: state.error ?? 'Could not load profile.',
+                    error: chatProfileErrorMessage(state.error),
                     onRetry: () => ref
                         .read(chatProfileProvider(widget.friendshipId).notifier)
                         .primeAll(),
@@ -234,7 +235,9 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final nickname = profile.myNicknameForFriend;
     final hasNickname = nickname != null && nickname.isNotEmpty;
     final kycVerified = f.kycStatus == 'VERIFIED';
-    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final sendWaits =
+        !LaunchEdition.externalRecords &&
+        ref.watch(featureLockedProvider(LaunchFeature.send));
     return AzProfileHeader(
       seed: f.id,
       name: hasNickname ? nickname : username,
@@ -319,17 +322,22 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
     final f = profile.friend;
+    final name = f.username.isNotEmpty ? f.username : widget.fallbackUsername;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MoneyRouteGuard(
-          child: SendMoneyScreen.toFriend(
-            recipient: SendRecipient.friend(
-              username: f.username.isNotEmpty
-                  ? f.username
-                  : widget.fallbackUsername,
-              friendshipId: widget.friendshipId,
-            ),
-          ),
+          child: !LaunchEdition.externalRecords
+              ? SendMoneyScreen.toFriend(
+                  recipient: SendRecipient.friend(
+                    username: name,
+                    friendshipId: widget.friendshipId,
+                  ),
+                )
+              : ExternalPaymentsScreen(
+                  friendshipId: widget.friendshipId,
+                  friendName: name,
+                  initialKind: 'SEND',
+                ),
         ),
       ),
     );
@@ -566,12 +574,11 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       breakdown:
           f.completedTransactionsBreakdown ??
           TrustBreakdown(
-            // Defensive fallback — older BE without the breakdown field
-            // still gets a sensible split: every completed P2P trade we
-            // know of, no transfer / ticket data so they read 0.
+            // Older BE without the breakdown field: the trade count we know of,
+            // and transfers and tickets unknown ("\u2014"), never a made-up 0.
             tradesCompleted: f.tradesCompleted,
-            completedTransfers: 0,
-            closedTickets: 0,
+            completedTransfers: null,
+            closedTickets: null,
           ),
       rating: f.rating,
       positiveReviews: f.positiveReviews,
@@ -1434,6 +1441,23 @@ class _EmptyVault extends StatelessWidget {
   }
 }
 
+/// A sentence a member can act on. The raw exception text (a class name, a
+/// socket error, a status code) never reaches the screen.
+@visibleForTesting
+String chatProfileErrorMessage(String? raw) {
+  final text = (raw ?? '').toLowerCase();
+  final offline =
+      text.contains('socketexception') ||
+      text.contains('failed host lookup') ||
+      text.contains('clientexception') ||
+      text.contains('timeout') ||
+      text.contains('connection') ||
+      text.contains('network');
+  return offline
+      ? 'Check your connection and try again.'
+      : 'Something went wrong on our side. Try again in a moment.';
+}
+
 class _ErrorRetry extends StatelessWidget {
   final String error;
   final VoidCallback onRetry;
@@ -1465,10 +1489,11 @@ class _ErrorRetry extends StatelessWidget {
             Text(
               error,
               textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textTertiary, fontSize: 11),
+              style: TextStyle(color: colors.textTertiary, fontSize: 13),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
+              key: const ValueKey('chat-profile-retry'),
               onPressed: onRetry,
               style: OutlinedButton.styleFrom(
                 side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),

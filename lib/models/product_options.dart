@@ -22,7 +22,36 @@ import 'dart:convert';
 import 'package:azaman/marketplace/store_price.dart'
     show ChosenOptionPrice, cediPesewas, cediUnitPrice;
 
+class BodySizeRange {
+  final String kind;
+  final Map<String, (int, int)> mm;
+  const BodySizeRange(this.kind, this.mm);
+
+  static BodySizeRange? parse(Object? raw) {
+    if (raw is! Map || raw['mm'] is! Map) return null;
+    final points = switch (raw['kind']) {
+      'shirts' => {'chest', 'waist', 'shoulder', 'arm', 'upperArm'},
+      'trousers' => {'waist', 'hips', 'inseam', 'thigh'},
+      'dresses' => {'chest', 'waist', 'hips', 'shoulder', 'arm', 'upperArm'},
+      'shoes' => {'length', 'width'},
+      _ => null,
+    };
+    if (points == null) return null;
+    final ranges = <String, (int, int)>{};
+    for (final e in (raw['mm'] as Map).entries) {
+      if (!points.contains(e.key)) return null;
+      if (e.value case [int lo, int hi] when lo > 0 && hi >= lo && hi < 10000) {
+        ranges[e.key as String] = (lo, hi);
+      } else {
+        return null;
+      }
+    }
+    return ranges.isEmpty ? null : BodySizeRange(raw['kind'] as String, ranges);
+  }
+}
+
 class ProductOption {
+  final BodySizeRange? bodySize;
   final String name;
   final double priceDelta;
 
@@ -30,10 +59,15 @@ class ProductOption {
   /// when the business stored none.
   final int? priceDeltaGhsPesewas;
 
+  /// A malformed stored amount cannot be treated as a free choice.
+  final bool invalidCediDelta;
+
   const ProductOption({
+    this.bodySize,
     required this.name,
     this.priceDelta = 0,
     this.priceDeltaGhsPesewas,
+    this.invalidCediDelta = false,
   });
 }
 
@@ -74,15 +108,17 @@ String _optionName(Object? o) {
 List<ProductOption> _options(Object? raw) {
   if (raw is! List) return const [];
   return raw
-      .map(
-        (o) => ProductOption(
+      .map((o) {
+        final rawDelta = o is Map ? o['priceDeltaGhs'] : null;
+        final delta = cediPesewas(rawDelta);
+        return ProductOption(
           name: _optionName(o),
+          bodySize: o is Map ? BodySizeRange.parse(o['bodySize']) : null,
           priceDelta: o is Map ? _num(o['priceDelta']) : 0,
-          priceDeltaGhsPesewas: o is Map
-              ? cediPesewas(o['priceDeltaGhs'])
-              : null,
-        ),
-      )
+          priceDeltaGhsPesewas: delta,
+          invalidCediDelta: rawDelta != null && delta == null,
+        );
+      })
       .where((o) => o.name.isNotEmpty)
       .toList();
 }
@@ -196,7 +232,9 @@ String? optionSelectionProblem(
 ) {
   for (final g in groups) {
     final chosen = selection[g.name] ?? const [];
-    if (g.required && chosen.isEmpty) return 'Choose ${g.name}.';
+    if (g.required && chosen.isEmpty) {
+      return 'Choose your ${g.name.toLowerCase()}';
+    }
     if (chosen.length > (g.single ? 1 : g.maxSelection)) {
       return g.single
           ? 'Choose one ${g.name}.'
@@ -241,6 +279,7 @@ String? configuredUnitPriceGhs(
     final names = (selection[g.name] ?? const []).toSet();
     for (final o in g.options) {
       if (names.contains(o.name)) {
+        if (o.invalidCediDelta) return null;
         chosen.add((
           usdcDelta: o.priceDelta,
           ghsDeltaPesewas: o.priceDeltaGhsPesewas,

@@ -4,9 +4,8 @@
 //
 // PROPOSED, not in the backend: GET /business-os/hotel/guest-requests and the
 // take, escalate, done and decision actions (see work_stay_handlers.dart for
-// the contract). The backend has no guest request model at all. Against a real
-// server the list answers 404 and the screen says the hotel's server does not
-// do guest requests yet; nothing is invented.
+// the contract). Live guest requests already reach housekeeping as tasks.
+// This separate inbox and its approval workflow are demo-only.
 //
 // The server is the source of truth: a button shows a spinner, sends the call,
 // then reads the list again and draws what the server says.

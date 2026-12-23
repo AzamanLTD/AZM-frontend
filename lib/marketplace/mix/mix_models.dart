@@ -316,6 +316,7 @@ class MixOffer {
   /// logo is NEVER inferred and NEVER substituted with an item image or
   /// any other URL.
   final String? businessLogoUrl;
+  final Color? businessAccentColor;
 
   final String name;
   final String? description;
@@ -360,6 +361,7 @@ class MixOffer {
     required this.businessName,
     required this.businessCategory,
     this.businessLogoUrl,
+    this.businessAccentColor,
     required this.name,
     required this.price,
     this.description,
@@ -422,6 +424,12 @@ class MixOffer {
       // only a non-empty http(s) URL string is used; anything else is an
       // honest absent (null) so the tile degrades to the storefront glyph.
       businessLogoUrl: _strictLogoUrl(json['businessLogoUrl']),
+      businessAccentColor: switch (json['businessAccentColor']) {
+        String hex when RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) => Color(
+          0xff000000 | int.parse(hex.substring(1), radix: 16),
+        ),
+        _ => null,
+      },
       name: (item['name'] ?? '').toString(),
       description: item['description']?.toString(),
       imageUrls: _toStringList(item['images']),

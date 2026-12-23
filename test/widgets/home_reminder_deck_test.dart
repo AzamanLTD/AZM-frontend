@@ -105,6 +105,7 @@ Future<void> _pumpDeck(
   ResumeIntent? intent,
   MarketplaceRelevance? relevance,
   bool reduceMotion = false,
+  bool preview = false,
   double? height,
 }) async {
   await tester.binding.setSurfaceSize(_surfaceSize);
@@ -122,7 +123,9 @@ Future<void> _pumpDeck(
             size: _surfaceSize,
             disableAnimations: reduceMotion,
           ),
-          child: Scaffold(body: HomeReminderDeck(height: height)),
+          child: Scaffold(
+            body: HomeReminderDeck(height: height, previewOnTap: preview),
+          ),
         ),
       ),
     ),
@@ -153,6 +156,24 @@ Iterable<Key> _dotKeys(WidgetTester tester) => tester
     .map((c) => c.key!);
 
 void main() {
+  testWidgets(
+    'a reminder previews in place and swiping it away leaves Home visible',
+    (tester) async {
+      await _pumpDeck(
+        tester,
+        preview: true,
+        susu: [_activeSusu(DateTime(2026, 10, 12), name: 'Weekend crew')],
+      );
+      await tester.tap(find.text('Weekend crew').first);
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('reminder-preview'));
+      expect(sheet, findsOneWidget);
+      await tester.drag(sheet, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byType(HomeReminderDeck), findsOneWidget);
+    },
+  );
   testWidgets('§4 — no legitimate signal: the honest PLACEHOLDER renders '
       '(the slot is never blank; no fabricated content, no chevron, '
       'nothing draggable)', (tester) async {

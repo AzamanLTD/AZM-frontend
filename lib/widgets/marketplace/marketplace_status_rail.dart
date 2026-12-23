@@ -30,7 +30,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart'
     show CompactStoryItem, CompactStoryRail;
 import 'package:azaman/widgets/stories/story_rail_strip.dart'
-    show StoryRailMetrics;
+    show StoryRailMetrics, StoryPreviewCard;
 import 'package:azaman/theme/az_space.dart';
 
 class MarketplaceCollapsedAvatars extends ConsumerWidget {
@@ -154,8 +154,9 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: following.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(width: AzSpace.lg - 2),
+                separatorBuilder: (_, __) => const SizedBox(
+                  width: StoryRailMetrics.pitch - StoryRailMetrics.card,
+                ),
                 itemBuilder: (context, index) {
                   final biz = following[index];
                   final id = biz['id']?.toString() ?? '';
@@ -169,51 +170,21 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                   return GestureDetector(
                     onTap: () => onOpenBusiness(id),
                     child: SizedBox(
-                      width: 68,
-                      child: Column(
-                        children: [
-                          Hero(
-                                tag: 'marketplace-story-ring-$id',
-                                child: StoryRing(
-                                  avatarUrl: logoUrl,
-                                  // Count-less source (§9): the business feed
-                                  // carries only lastStoryAt/lastViewedAt — the
-                                  // dash renders, the numeric badge does NOT
-                                  // (never a manufactured count).
-                                  counts: StoryRingCounts.fromUnseenFlag(
-                                    hasUnseen,
-                                  ),
-                                  size: StoryRailMetrics.ring,
-                                ),
-                              )
-                              .animate()
-                              .scale(
-                                delay: Duration(milliseconds: index * 60),
-                                duration: 380.ms,
-                                curve: Curves.easeOutCubic,
-                                begin: Offset(0.3, 0.3),
-                                end: Offset(1, 1),
-                              )
-                              .fadeIn(
-                                delay: Duration(milliseconds: index * 60),
-                                duration: 280.ms,
-                              ),
-                          const SizedBox(height: 6),
-                          Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: colors.textSecondary,
+                      width: StoryRailMetrics.card,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: Hero(
+                          tag: 'marketplace-story-ring-$id',
+                          child: StoryPreviewCard(
+                            group: null,
+                            merchant: name,
+                            myAvatar: logoUrl,
+                            cover: biz['coverPhotoUrl']?.toString(),
+                            merchantCounts: StoryRingCounts.fromUnseenFlag(
+                              hasUnseen,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                          ).animate().fadeIn(
-                            delay: Duration(milliseconds: index * 60 + 100),
-                            duration: 280.ms,
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   );

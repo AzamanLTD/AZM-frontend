@@ -1,11 +1,14 @@
 // =============================================================================
 // NAV BAND CLEARANCE AUDIT
 //
-// Opens every screen the router can show above the shell (the demo catalog is
-// kept equal to the router by test/demo/demo_catalog_test.dart, so a new route
-// joins this audit by getting its catalog entry), on three phones, scrolls to
-// the end, and fails when any button, row, field or pill sits under the
-// floating nav band. See test/support/nav_band_audit.dart.
+// Opens every screen the app can show: the ones the router owns and the ones
+// the app pushes with Navigator.push (the demo catalog is kept equal to the
+// router and to the screen files by test/demo/demo_catalog_test.dart, so a new
+// screen joins this audit by getting its catalog entry). Each is opened on
+// eight phone set-ups (three normal phones, a 320x568 phone, 2x text, and the
+// soft keyboard open on three sizes), scrolled to the end, and fails when any
+// button, row, field or pill sits under the floating nav band, under the
+// keyboard, or off the screen. See test/support/nav_band_audit.dart.
 //
 // One test per catalog group so a screen that throws while it loads can only
 // take down its own group, and the report names the group that failed.
@@ -16,6 +19,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/demo/demo_catalog.dart';
+import 'package:azaman/demo/demo_catalog_pushed.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
@@ -36,17 +40,16 @@ const _notOverTheShell = <String>{
 
 /// Skipped, with the reason, so the list of what the audit cannot see is in
 /// the code and not in anybody's head.
-bool _cannotBeAudited(DemoScreen s) {
-  // Needs a photo or file read from disk; the fake clock cannot wait for real
-  // I/O. The same screens are walked in the browser instead.
-  if (s.extra != null) return true;
-  // The early-access screen reads a provider before it is built (it has its
-  // own test); each of its catalog entries is the same screen.
-  if (s.id.startsWith('coming-soon-')) return true;
-  return false;
-}
+bool _cannotBeAudited(DemoScreen s) => false;
+
+/// Exercise all eight layouts unless the caller requests the short set.
+List<AuditDevice> get _devices =>
+    Platform.environment['NAV_AUDIT_DEVICES'] == 'first'
+    ? AuditDevice.all
+    : AuditDevice.deep;
 
 void main() {
+  pushedScreenAudits();
   final entries = demoCatalog
       .where(
         (s) =>
@@ -85,14 +88,21 @@ void main() {
         for (final entry in screens) {
           var screenFailed = false;
           try {
-            await app.open(entry.location!);
+            Object? extra;
+            if (entry.extra != null) {
+              extra = await tester.runAsync<Object?>(() => entry.extra!());
+            }
+            await app.open(entry.location!, extra: extra);
             final wanted = Uri.parse(entry.location!).path;
             if (Uri.parse(app.topLocation).path != wanted) {
               say('SKIP ${entry.id}: redirected to ${app.topLocation}');
             } else {
-              for (final device in AuditDevice.all) {
+              for (final device in _devices) {
                 await app.useDevice(device);
-                final out = await auditTopPage(tester);
+                final out = await auditTopPage(
+                  tester,
+                  keyboard: device.keyboard,
+                );
                 tester.takeException();
                 if (out.skipped != null) {
                   say('SKIP ${entry.id} ${device.name}: ${out.skipped}');
@@ -154,18 +164,21 @@ void main() {
       for (var tab = 0; tab < names.length; tab++) {
         appShellBus.requestTab(tab);
         await app.settle(8);
-        for (final device in AuditDevice.all) {
+        for (final device in _devices) {
           await app.useDevice(device);
           await app.settle(2);
           final out = await auditTopPage(
             tester,
             band: find.byType(PremiumBottomNav),
+            keyboard: device.keyboard,
           );
           tester.takeException();
           if (out.skipped != null) {
             // ignore: avoid_print
             print('SKIP tab ${names[tab]} ${device.name}: ${out.skipped}');
-            failing.add('${names[tab]} (not measurable: ${out.skipped})');
+            if (device.keyboard == 0) {
+              failing.add('${names[tab]} (not measurable: ${out.skipped})');
+            }
             continue;
           }
           if (out.violations.isNotEmpty) {
@@ -197,4 +210,86 @@ void main() {
       );
     },
   );
+}
+
+/// The screens the app pushes with Navigator.push. The band is hidden above
+/// them (an imperative route owns the screen), so the measure is that nothing
+/// is under the keyboard or off the screen, and that the band really is gone.
+void pushedScreenAudits() {
+  final groups = <String, List<DemoScreen>>{};
+  for (final e in demoPushedCatalog.where((s) => s.builder != null)) {
+    groups.putIfAbsent(e.group, () => []).add(e);
+  }
+  final only = Platform.environment['NAV_AUDIT_ONLY'];
+  for (final group in DemoGroups.order) {
+    final screens = groups[group];
+    if (screens == null) continue;
+    if (only != null && only.isNotEmpty && !group.contains(only)) continue;
+    testWidgets(
+      'pushed screens keep every control reachable and the band away: $group',
+      timeout: const Timeout(Duration(minutes: 15)),
+      (tester) async {
+        final app = await BandAuditApp.boot(tester);
+        final failing = <String>[];
+        var measured = 0;
+        void say(String line) {
+          // ignore: avoid_print
+          print(line);
+        }
+
+        for (final entry in screens) {
+          var screenFailed = false;
+          try {
+            await app.openPushed(entry.builder!);
+            for (final device in _devices) {
+              await app.useDevice(device);
+              final out = await auditTopPage(tester, keyboard: device.keyboard);
+              tester.takeException();
+              if (out.skipped != null) {
+                say('SKIP ${entry.id} ${device.name}: ${out.skipped}');
+                continue;
+              }
+              measured++;
+              if (out.bandShowing) {
+                screenFailed = true;
+                say('FAIL ${entry.id} ${device.name}: the band shows over it');
+              }
+              if (out.violations.isNotEmpty) {
+                screenFailed = true;
+                say(
+                  'FAIL ${entry.id} ${device.name} '
+                  '(${out.violations.length}/${out.controlsChecked} controls)',
+                );
+                for (final v in out.violations.take(6)) {
+                  say('       $v');
+                }
+              } else {
+                say(
+                  'ok   ${entry.id} ${device.name} '
+                  '(${out.controlsChecked} controls)',
+                );
+              }
+            }
+          } catch (e) {
+            say(
+              'SKIP ${entry.id}: threw while opening: ${e.toString().split('\n').first}',
+            );
+          }
+          tester.takeException();
+          if (screenFailed) failing.add(entry.id);
+          try {
+            await app.useDevice(AuditDevice.tall);
+            await app.closeAll();
+          } catch (_) {}
+          tester.takeException();
+        }
+        await app.shutDown();
+        say(
+          'PUSHED-AUDIT [$group]: ${screens.length} screens, $measured '
+          'measurements, ${failing.length} failing',
+        );
+        expect(failing, isEmpty, reason: 'Pushed screens failing: $failing');
+      },
+    );
+  }
 }

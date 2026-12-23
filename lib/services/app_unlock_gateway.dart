@@ -10,6 +10,7 @@
 //   POST   /security/app-unlock/totp/verify    → { token }
 //   POST   /security/app-unlock/sms/send       → challengeId + maskedPhone
 //   POST   /security/app-unlock/sms/verify     → { challengeId, code }
+//   POST   /security/pin/set                   → { pin }  (first PIN only here)
 //
 // Available is a server fact, never a client assumption: a method is offered
 // only when the capabilities call says the account is configured for it, and
@@ -35,6 +36,7 @@ class AppUnlockCapabilities {
     required this.phoneVerified,
     required this.smsUnlockAvailable,
     this.smsUnavailableReason,
+    this.known = true,
   });
 
   /// Everything unavailable: the honest default while the call is in flight or
@@ -44,7 +46,13 @@ class AppUnlockCapabilities {
     authenticatorConfigured: false,
     phoneVerified: false,
     smsUnlockAvailable: false,
+    known: false,
   );
+
+  /// True only when the server itself answered. [none] is "we do not know":
+  /// an account with no unlock method is a server fact, never a failed call,
+  /// so the sheet offers to create a PIN only when this is true.
+  final bool known;
 
   final bool pinConfigured;
   final bool authenticatorConfigured;
@@ -107,6 +115,15 @@ class AppUnlockSmsChallenge {
   final String? expiresAt;
 }
 
+/// A gateway that can also create the account's FIRST PIN. Kept apart from
+/// [AppUnlockGateway] so a gateway that cannot (a test double, an old build)
+/// simply never offers it.
+abstract interface class PinCreationGateway {
+  /// Returns normally only when the server stored the PIN. The PIN is the
+  /// request body and nothing else: it is never logged or returned.
+  Future<void> createPin(String pin);
+}
+
 /// The gateway the app talks to. [ApiClient] is injected so tests can drive a
 /// MockClient — and so demo mode keeps working through the same seam.
 abstract class AppUnlockGateway {
@@ -125,7 +142,7 @@ abstract class AppUnlockGateway {
   });
 }
 
-class HttpAppUnlockGateway implements AppUnlockGateway {
+class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
   HttpAppUnlockGateway(this._api);
 
   final ApiClient _api;
@@ -156,6 +173,14 @@ class HttpAppUnlockGateway implements AppUnlockGateway {
   @override
   Future<void> verifyPin(String pin) async {
     await _post('$_base/pin/verify', {'pin': pin}, fallback: 'PIN_REJECTED');
+  }
+
+  @override
+  Future<void> createPin(String pin) async {
+    // No `currentPin`: this is only offered when the server has just said the
+    // account has no PIN. If one exists after all, the server refuses with
+    // PIN_CURRENT_REQUIRED and nothing is overwritten.
+    await _post('/security/pin/set', {'pin': pin}, fallback: 'PIN_SET_FAILED');
   }
 
   @override

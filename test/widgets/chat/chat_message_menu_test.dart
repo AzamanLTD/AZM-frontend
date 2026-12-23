@@ -21,8 +21,12 @@ ChatMessage _msg({
   Map<String, List<int>> reactions = const {},
   MessageKind kind = MessageKind.text,
   bool deleted = false,
+  String id = 'm1',
+  String? mediaUrl,
+  String? stickerAssetPath,
+  DateTime? expiresAt,
 }) => ChatMessage(
-  id: 'm1',
+  id: id,
   localId: 'm1',
   senderId: me ? '1' : '2',
   isMe: me,
@@ -32,11 +36,15 @@ ChatMessage _msg({
   status: MessageStatus.read,
   reactions: reactions,
   isDeleted: deleted,
+  mediaUrl: mediaUrl,
+  stickerAssetPath: stickerAssetPath,
+  expiresAt: expiresAt,
 );
 
 class _Calls {
   final reacts = <String>[];
   final replies = <String>[];
+  final forwards = <String>[];
   final edits = <String>[];
   final deletes = <String>[];
 }
@@ -60,6 +68,12 @@ Widget _host(ChatMessage m, _Calls calls, {AzTier tier = AzTier.still}) =>
         ),
       ),
     );
+
+/// The same bubble in a chat that offers forwarding.
+Widget _forwardHost(ChatMessage m, _Calls calls) => ChatForwardScope(
+  onForward: (x) => calls.forwards.add(x.id),
+  child: _host(m, calls),
+);
 
 Future<void> _longPress(WidgetTester tester) async {
   await tester.longPress(find.text('See you at six'));
@@ -96,6 +110,80 @@ void main() {
     test('a deleted message offers nothing', () {
       final a = ChatMenuActions.of(_msg(deleted: true), isMe: true);
       expect([a.reply, a.edit, a.delete], [false, false, false]);
+    });
+  });
+
+  group('chatMessageCanForward', () {
+    test('what a person wrote or attached can be forwarded', () {
+      expect(chatMessageCanForward(_msg()), isTrue);
+      expect(chatMessageCanForward(_msg(me: false)), isTrue);
+      expect(
+        chatMessageCanForward(
+          _msg(kind: MessageKind.link, text: 'https://azaman.me'),
+        ),
+        isTrue,
+      );
+      for (final kind in [
+        MessageKind.image,
+        MessageKind.video,
+        MessageKind.audio,
+        MessageKind.document,
+      ]) {
+        expect(
+          chatMessageCanForward(
+            _msg(kind: kind, text: '', mediaUrl: 'https://media.example/a'),
+          ),
+          isTrue,
+          reason: kind.name,
+        );
+      }
+      expect(
+        chatMessageCanForward(
+          _msg(
+            kind: MessageKind.sticker,
+            text: '',
+            stickerAssetPath: 'assets/stickers/wave.png',
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('money, tickets, Susu and system events never can', () {
+      const ordinary = {
+        MessageKind.text,
+        MessageKind.link,
+        MessageKind.image,
+        MessageKind.video,
+        MessageKind.audio,
+        MessageKind.document,
+        MessageKind.sticker,
+      };
+      for (final kind in MessageKind.values) {
+        if (ordinary.contains(kind)) continue;
+        expect(
+          chatMessageCanForward(
+            _msg(kind: kind, mediaUrl: 'https://media.example/a'),
+          ),
+          isFalse,
+          reason: kind.name,
+        );
+      }
+      expect(
+        chatMessageCanForward(
+          _msg(text: '{"type":"TIME_EXTENSION_REQUEST","minutes":15}'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('nothing the server would refuse: gone, unsent or empty', () {
+      expect(chatMessageCanForward(_msg(deleted: true)), isFalse);
+      expect(chatMessageCanForward(_msg(id: '')), isFalse);
+      expect(chatMessageCanForward(_msg(expiresAt: DateTime(2000))), isFalse);
+      expect(chatMessageCanForward(_msg(text: '  ')), isFalse);
+      expect(chatMessageCanForward(_msg(kind: MessageKind.image)), isFalse);
+      expect(chatMessageCanForward(_msg(kind: MessageKind.sticker)), isFalse);
     });
   });
 
@@ -211,6 +299,33 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('chat_menu_delete')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(calls.deletes, ['m1']);
+    });
+
+    testWidgets('Forward shows only where the chat offers it', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final calls = _Calls();
+      final forward = find.byKey(const ValueKey('chat_menu_forward'));
+      await tester.pumpWidget(_host(_msg(), calls));
+      await _longPress(tester);
+      expect(forward, findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_forwardHost(_msg(), calls));
+      await _longPress(tester);
+      await tester.tap(forward);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(calls.forwards, ['m1']);
+      expect(find.byKey(const ValueKey('chat_menu_actions')), findsNothing);
+    });
+
+    testWidgets('a system line has no Forward even there', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(
+        _forwardHost(_msg(kind: MessageKind.system), _Calls()),
+      );
+      await _longPress(tester);
+      expect(find.byKey(const ValueKey('chat_menu_reply')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_menu_forward')), findsNothing);
     });
 
     testWidgets('their message has no edit or delete', (tester) async {

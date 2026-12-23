@@ -3,9 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:azaman/widgets/captured_media.dart';
+import 'package:azaman/services/chat_media_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/config.dart';
@@ -15,7 +16,7 @@ import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 class ChatInterface extends ConsumerStatefulWidget {
-  final IO.Socket socket;
+  final io.Socket socket;
   final String tradeId;
   final String myRole; // 'user' (Buyer), 'vendor' (Seller), or 'admin'
   final List<Map<String, dynamic>> messages;
@@ -79,46 +80,50 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
     });
   }
 
-  // --- Upload helper: multipart POST to /api/chat/upload-media ---
-  // Uses field name 'file'; backend accepts any field name.
-  Future<String?> _uploadImage(String filePath) async {
-    try {
-      final uri = Uri.parse('${ApiClient.baseUrl}/chat/upload-media');
-      final req = http.MultipartRequest('POST', uri)
-        ..files.add(await http.MultipartFile.fromPath('file', filePath));
-
-      final response = await apiClient.multipart('/chat/upload-media', req);
-      final body = response.body;
-      debugPrint('Chat upload response (${response.statusCode}): $body');
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final RegExp re = RegExp(r'"(mediaUrl|url|path)"\s*:\s*"([^"]+)"');
-        final match = re.firstMatch(body);
-        if (match != null) return match.group(2);
-      }
-    } catch (e) {
-      debugPrint('Chat upload error: $e');
-    }
-    return null;
-  }
-
+  bool _choosingImage = false;
   Future<void> _handlePick(ImageSource source) async {
-    final XFile? image = await _picker.pickImage(
-      source: source,
-      imageQuality: 70,
-    );
-    if (image == null) return;
-    setState(() => _isUploading = true);
-    final uploadedUrl = await _uploadImage(image.path);
-    if (!mounted) return;
-    setState(() => _isUploading = false);
-
-    if (uploadedUrl != null) {
-      widget.onSendMessage("", uploadedUrl);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Upload failed. Try again.")),
+    if (_choosingImage || _isUploading) return;
+    _choosingImage = true;
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 2160,
+        imageQuality: 88,
       );
+      if (file == null || !mounted) return;
+      final type = captureType(file);
+      if (type == null ||
+          type.type != 'image' ||
+          await file.length() > 10 * 1024 * 1024) {
+        throw const FormatException();
+      }
+      if (!mounted) return;
+      final send = await confirmChatCapture(context, file, false);
+      if (!mounted || send != true) return;
+      setState(() => _isUploading = true);
+      final uploaded = await ChatMediaService.instance.uploadCapture(
+        await file.readAsBytes(),
+        name: file.name,
+        type: type,
+      );
+      if (!mounted) return;
+      if (uploaded.url.isEmpty) throw StateError('No upload confirmed');
+      widget.onSendMessage('', uploaded.url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is FormatException
+                  ? 'Choose an image up to 10 MiB.'
+                  : 'Could not attach your photo. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _choosingImage = false;
+      if (mounted && _isUploading) setState(() => _isUploading = false);
     }
   }
 
@@ -227,8 +232,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                 return _timeExtensionCard(msg, isMe, colors);
               }
 
-              if (isAdminIntervention)
+              if (isAdminIntervention) {
                 return _adminInterventionBubble(msg, colors);
+              }
               if (isSystemUrgency) return _systemUrgencyBubble(msg, colors);
               if (isOfflineVendor) return _offlineVendorBanner(msg, colors);
               if (isAdmin) return _adminBanner(msg, colors);
@@ -1276,15 +1282,6 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
                   icon: Icons.folder_outlined,
                   label: 'Document',
                   onTap: () {},
-                ),
-                LiquidDropdownItem(
-                  icon: Icons.emoji_emotions_outlined,
-                  label: 'Sticker',
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Stickers coming soon')),
-                    );
-                  },
                 ),
               ],
             ),

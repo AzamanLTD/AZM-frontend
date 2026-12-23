@@ -19,6 +19,7 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 
@@ -111,6 +112,122 @@ void main() {
       expect(paid('PENDING'), isFalse);
       expect(paid('SENT'), isFalse);
       expect(paid(null), isFalse);
+    });
+  });
+
+  group('split pictures', () {
+    const withPictures = {
+      'financeMoment': 'split',
+      'title': 'Friday dinner',
+      'amountGhs': '480.00',
+      'people': [
+        {'name': 'Bella', 'status': 'PAID', 'avatarUrl': 'art:person:woman:1'},
+        {
+          'name': 'Lamar',
+          'status': 'PENDING',
+          'profilePictureUrl': 'art:person:cap:7',
+        },
+        {'name': 'Ibrah', 'status': 'PENDING'},
+      ],
+    };
+
+    test('a picture is read from the person, under either server key', () {
+      final people = ChatFinanceData.fromMessage(
+        _finance(withPictures),
+      )!.people;
+      expect(people[0].avatarUrl, 'art:person:woman:1');
+      expect(people[1].avatarUrl, 'art:person:cap:7');
+      expect(people[2].avatarUrl, isNull);
+    });
+
+    testWidgets('each row gives its picture to the avatar, not initials only', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_bubble(_finance(withPictures))));
+      String? urlOf(String name) {
+        final row = find.byKey(ValueKey('chat-share-$name'));
+        final avatar = find.descendant(
+          of: row,
+          matching: find.byType(ChatAvatar),
+        );
+        return tester.widget<ChatAvatar>(avatar).imageUrl;
+      }
+
+      expect(urlOf('Bella'), 'art:person:woman:1');
+      expect(urlOf('Lamar'), 'art:person:cap:7');
+      // No picture sent: the calm initials tile stays.
+      expect(urlOf('Ibrah'), isNull);
+    });
+
+    testWidgets('on a 360 wide phone the viewer row keeps its name and a one '
+        'line status beside the amount and Pay', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final meta = {
+        'financeMoment': 'split',
+        'title': 'Friday dinner',
+        'amountGhs': '480.00',
+        'people': [
+          {'name': 'Bella', 'status': 'PAID', 'amountGhs': '120.00'},
+          {
+            'name': 'Pyrax',
+            'status': 'PENDING',
+            'amountGhs': '120.00',
+            'you': true,
+            'requestId': 'r-1',
+          },
+        ],
+      };
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fixedTier(AzTier.still),
+            unlockedMoneyAccess(),
+            launchEditionServerProvider.overrideWith((ref) => false),
+          ],
+          child: MaterialApp(
+            theme: ThemeProvider.getThemeData(AzamanTheme.light),
+            home: Scaffold(
+              body: Center(
+                child: ChatFinanceMomentCard(
+                  data: ChatFinanceData.fromMessage(_finance(meta))!,
+                  isMe: false,
+                  onPayShare: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final row = find.byKey(const ValueKey('chat-share-Pyrax'));
+      expect(row, findsOneWidget);
+      // "You" is shown whole, "Waiting" stays on one line, and Pay is there.
+      final you = tester.getSize(
+        find.descendant(of: row, matching: find.text('You')),
+      );
+      final waiting = tester.getSize(
+        find.descendant(of: row, matching: find.text('Waiting')),
+      );
+      expect(you.height, lessThan(24));
+      expect(
+        waiting.height,
+        lessThan(18),
+        reason: 'one line, never "Wai/ting"',
+      );
+      expect(find.byKey(const Key('chat-share-pay')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('the demo split carries a picture for every person', () {
+      final demo = DemoSeedData.friendMessages('101')['messages'] as List;
+      final split = demo.cast<Map>().firstWhere(
+        (m) => (m['metadata'] as Map?)?['financeMoment'] == 'split',
+      );
+      final people = (split['metadata'] as Map)['people'] as List;
+      for (final p in people.cast<Map>()) {
+        expect(p['avatarUrl'], isNotNull, reason: '${p['name']} needs a face');
+      }
     });
   });
 

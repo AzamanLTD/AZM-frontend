@@ -25,7 +25,7 @@ enum ShiftSwapStatus { open, claimed, approved, rejected }
 
 enum TimeOffType { sick, personal, vacation, emergency, unpaid }
 
-enum TimeOffStatus { pending, approved, rejected }
+enum TimeOffStatus { pending, approved, rejected, cancelled }
 
 enum PayrollStatus { pending, processed, failed, partial }
 
@@ -145,6 +145,8 @@ TimeOffStatus timeOffStatusFromString(String? val) {
       return TimeOffStatus.approved;
     case 'REJECTED':
       return TimeOffStatus.rejected;
+    case 'CANCELLED':
+      return TimeOffStatus.cancelled;
     default:
       return TimeOffStatus.pending;
   }
@@ -213,23 +215,25 @@ class BusinessEmployee {
     return BusinessEmployee(
       id: j['id'] ?? '',
       businessProfileId: j['businessProfileId'] ?? '',
-      userId: j['userId'] ?? '',
+      userId: j['userId']?.toString() ?? '',
       role: employeeRoleFromString(j['role']),
       status: employeeStatusFromString(j['status']),
       title: j['title'],
       department: j['department'],
       payrollType: payrollTypeFromString(j['payrollType']),
-      salaryAmount: (j['salaryAmount'] as num?)?.toDouble(),
-      hourlyRate: (j['hourlyRate'] as num?)?.toDouble(),
+      salaryAmount: double.tryParse(j['salaryAmount'].toString()),
+      hourlyRate: double.tryParse(j['hourlyRate'].toString()),
       paymentPreference: j['paymentPreference'] ?? 'AZAMAN_BALANCE',
-      accruedWages: (j['accruedWages'] as num?)?.toDouble() ?? 0,
-      withdrawnEarly: (j['withdrawnEarly'] as num?)?.toDouble() ?? 0,
+      accruedWages: double.tryParse(j['accruedWages'].toString()) ?? 0,
+      withdrawnEarly: double.tryParse(j['withdrawnEarly'].toString()) ?? 0,
       ewaEligible: j['ewaEligible'] == true,
       hireDate: j['hireDate'] != null ? DateTime.tryParse(j['hireDate']) : null,
       terminationDate: j['terminationDate'] != null
           ? DateTime.tryParse(j['terminationDate'])
           : null,
-      emergencyContact: j['emergencyContact'],
+      emergencyContact: j['emergencyContact'] is String
+          ? j['emergencyContact'] as String
+          : null,
       notes: j['notes'],
       lateCount: (j['lateCount'] as num?)?.toInt() ?? 0,
       totalShifts: (j['totalShifts'] as num?)?.toInt() ?? 0,
@@ -278,6 +282,28 @@ class Shift {
     this.clockedOutAt,
   });
 
+  /// The shift only when the server sent everything a schedule shows: whose
+  /// workplace it is, its times and a status this app knows. [Shift.fromJson]
+  /// fills gaps with defaults, which would put an invented shift on screen.
+  static Shift? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    const statuses = {
+      'SCHEDULED',
+      'CLOCKED_IN',
+      'CLOCKED_OUT',
+      'LATE',
+      'NO_SHOW',
+    };
+    if ('${raw['id'] ?? ''}'.trim().isEmpty ||
+        '${raw['businessProfileId'] ?? ''}'.trim().isEmpty ||
+        !statuses.contains(raw['status']) ||
+        DateTime.tryParse('${raw['startTime']}') == null ||
+        DateTime.tryParse('${raw['endTime']}') == null) {
+      return null;
+    }
+    return Shift.fromJson(raw.cast<String, dynamic>());
+  }
+
   factory Shift.fromJson(Map<String, dynamic> j) {
     return Shift(
       id: j['id'] ?? '',
@@ -292,8 +318,12 @@ class Shift {
       lateMinutes: (j['lateMinutes'] as num?)?.toInt(),
       isLate: j['isLate'] == true,
       notes: j['notes'],
-      clockedInAt: DateTime.tryParse('${j['clockedInAt'] ?? j['clockInTime'] ?? ''}'),
-      clockedOutAt: DateTime.tryParse('${j['clockedOutAt'] ?? j['clockOutTime'] ?? ''}'),
+      clockedInAt: DateTime.tryParse(
+        '${j['clockedInAt'] ?? j['clockInTime'] ?? ''}',
+      ),
+      clockedOutAt: DateTime.tryParse(
+        '${j['clockedOutAt'] ?? j['clockOutTime'] ?? ''}',
+      ),
     );
   }
 
@@ -312,7 +342,9 @@ class PayrollRecord {
   final DateTime? processedAt;
   final DateTime createdAt;
 
+  final bool inCedis;
   PayrollRecord({
+    this.inCedis = false,
     required this.id,
     required this.employeeId,
     required this.period,
@@ -326,18 +358,26 @@ class PayrollRecord {
   });
 
   factory PayrollRecord.fromJson(Map<String, dynamic> j) {
+    double? amount(Object? v) {
+      final n = double.tryParse(v.toString());
+      return n != null && n.isFinite ? n : null;
+    }
+
+    final gross = amount(j['grossAmount']);
+    final net = amount(j['netAmount']);
     return PayrollRecord(
+      inCedis: j['currency'] == 'GHS' && gross != null && net != null,
       id: j['id'] ?? '',
       employeeId: j['employeeId'] ?? '',
       period: j['period'] ?? '',
-      grossAmount: (j['grossAmount'] as num?)?.toDouble() ?? 0,
-      netAmount: (j['netAmount'] as num?)?.toDouble() ?? 0,
-      ewaDeducted: (j['ewaDeducted'] as num?)?.toDouble(),
-      feeDeducted: (j['feeDeducted'] as num?)?.toDouble(),
+      grossAmount: gross ?? 0,
+      netAmount: net ?? 0,
+      ewaDeducted: amount(j['ewaDeduction'] ?? j['ewaDeducted']),
+      feeDeducted: amount(j['feeDeducted']),
       status: payrollStatusFromString(j['status']),
-      processedAt: j['processedAt'] != null
-          ? DateTime.tryParse(j['processedAt'])
-          : null,
+      processedAt: DateTime.tryParse(
+        (j['paidAt'] ?? j['processedAt'] ?? '').toString(),
+      ),
       createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
     );
   }
@@ -367,12 +407,21 @@ class TimeOffRequest {
   });
 
   factory TimeOffRequest.fromJson(Map<String, dynamic> j) {
+    final start = DateTime.tryParse(j['startDate'] ?? '');
+    final end = DateTime.tryParse(j['endDate'] ?? '');
+    if (start == null ||
+        end == null ||
+        end.isBefore(start) ||
+        !TimeOffStatus.values.any((s) => s.name.toUpperCase() == j['status']) ||
+        !TimeOffType.values.any((s) => s.name.toUpperCase() == j['type'])) {
+      throw const FormatException('Invalid time off record.');
+    }
     return TimeOffRequest(
       id: j['id'] ?? '',
       employeeId: j['employeeId'] ?? '',
       type: timeOffTypeFromString(j['type']),
-      startDate: DateTime.tryParse(j['startDate'] ?? '') ?? DateTime.now(),
-      endDate: DateTime.tryParse(j['endDate'] ?? '') ?? DateTime.now(),
+      startDate: start,
+      endDate: end,
       reason: j['reason'],
       status: timeOffStatusFromString(j['status']),
       managerNote: j['managerNote'],
@@ -386,7 +435,7 @@ class EmployeeFeedback {
   final int rating;
   final List<String> tags;
   final String? comment;
-  final bool isAnonymous;
+  final bool? isAnonymous;
   final String? giverName;
   final DateTime createdAt;
 
@@ -395,7 +444,7 @@ class EmployeeFeedback {
     required this.rating,
     this.tags = const [],
     this.comment,
-    this.isAnonymous = false,
+    this.isAnonymous,
     this.giverName,
     required this.createdAt,
   });
@@ -405,13 +454,15 @@ class EmployeeFeedback {
     final giverUser = giver?['user'] as Map<String, dynamic>?;
     return EmployeeFeedback(
       id: j['id'] ?? '',
-      rating: (j['rating'] as num?)?.toInt() ?? 5,
+      rating: j['rating'] as int,
       tags: (j['tags'] as List<dynamic>?)?.cast<String>() ?? [],
       comment: j['comment'],
-      isAnonymous: j['isAnonymous'] == true,
-      giverName: j['isAnonymous'] == true
-          ? 'Anonymous'
-          : giverUser?['username'],
+      isAnonymous: j['isAnonymous'] as bool?,
+      giverName: switch (j['isAnonymous']) {
+        true => 'Anonymous',
+        false => giverUser?['username'] ?? 'Name not shown',
+        _ => 'Name not shown',
+      },
       createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
     );
   }
@@ -442,7 +493,11 @@ class SalaryInfo {
   final int daysUntilPayday;
   final DateTime? payday;
 
+  final bool inCedis;
+  final bool hasPayday;
   SalaryInfo({
+    this.inCedis = false,
+    this.hasPayday = false,
     required this.type,
     this.monthlySalary,
     this.hourlyRate,
@@ -454,11 +509,13 @@ class SalaryInfo {
 
   factory SalaryInfo.fromJson(Map<String, dynamic> j) {
     return SalaryInfo(
+      inCedis: j['currency'] == 'GHS' && j['netAccrued'] is num,
+      hasPayday: j['daysUntilPayday'] is num,
       type: payrollTypeFromString(j['type']),
-      monthlySalary: (j['monthlySalary'] as num?)?.toDouble(),
-      hourlyRate: (j['hourlyRate'] as num?)?.toDouble(),
-      expectedAccrued: (j['expectedAccrued'] as num?)?.toDouble() ?? 0,
-      netAccrued: (j['netAccrued'] as num?)?.toDouble() ?? 0,
+      monthlySalary: double.tryParse(j['monthlySalary'].toString()),
+      hourlyRate: double.tryParse(j['hourlyRate'].toString()),
+      expectedAccrued: double.tryParse(j['expectedAccrued'].toString()) ?? 0,
+      netAccrued: double.tryParse(j['netAccrued'].toString()) ?? 0,
       daysUntilPayday: (j['daysUntilPayday'] as num?)?.toInt() ?? 0,
       payday: j['payday'] != null ? DateTime.tryParse(j['payday']) : null,
     );

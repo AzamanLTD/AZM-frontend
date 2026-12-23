@@ -110,7 +110,13 @@ final azamanIdHatProvider = FutureProvider.autoDispose<AzamanIdHat>((
     final shifts = await ref.watch(myShiftsProvider.future);
     return resolveAzamanIdHat(
       staffBusinessName: staff.business.businessName,
-      clockedIn: shifts.any((s) => s.status == ShiftStatus.clockedIn),
+      // The list holds every job's shifts; only this workplace's counts. A
+      // late clock-in is still on shift.
+      clockedIn: shifts.any(
+        (s) =>
+            s.businessProfileId == staff.business.id &&
+            (s.status == ShiftStatus.clockedIn || s.status == ShiftStatus.late),
+      ),
     );
   } catch (_) {
     // A role that cannot be confirmed is not shown.

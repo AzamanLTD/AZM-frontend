@@ -35,6 +35,7 @@ class StudioSnapshot {
     required this.engineId,
     required this.bounds,
     required this.coverage,
+    this.engineEdge = const EdgeSettings(),
   });
 
   final StudioDocument doc;
@@ -46,6 +47,10 @@ class StudioSnapshot {
   /// The product's box in photo pixels, and how much of the photo it is.
   final Rect bounds;
   final double coverage;
+
+  /// The edge finish the engine suggested for [mask]. An edit whose edge still
+  /// equals it has not had its edge set by staff.
+  final EdgeSettings engineEdge;
 
   bool get keepsWholePhoto => coverage >= kStudioCoverCoverage;
   bool get isEmpty => coverage < 0.0005;
@@ -62,12 +67,16 @@ class StudioSnapshot {
     engineId: engineId ?? this.engineId,
     bounds: bounds ?? this.bounds,
     coverage: coverage ?? this.coverage,
+    engineEdge: engineEdge,
   );
 }
 
 /// Decodes [bytes] the right way up, no larger than [maxSide] on its long
 /// side.
-Future<ui.Image> decodeStudioPhoto(Uint8List bytes, {int maxSide = 2000}) async {
+Future<ui.Image> decodeStudioPhoto(
+  Uint8List bytes, {
+  int maxSide = 2000,
+}) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   final codec = await ui.instantiateImageCodecFromBuffer(buffer);
   final frame = await codec.getNextFrame();
@@ -79,7 +88,10 @@ Future<ui.Image> decodeStudioPhoto(Uint8List bytes, {int maxSide = 2000}) async 
   final w = math.max(1, (image.width * s).round());
   final h = math.max(1, (image.height * s).round());
   final recorder = ui.PictureRecorder();
-  final canvas = ui.Canvas(recorder, ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
+  final canvas = ui.Canvas(
+    recorder,
+    ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+  );
   canvas.drawImageRect(
     image,
     ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
@@ -119,15 +131,14 @@ class PhotoStudioController extends ChangeNotifier {
   final Map<String, ui.Image> _backgroundPhotos = {};
   final Set<String> _available = {};
   MaskStroke? _liveStroke;
-
-  /// The edge finish the current engine suggested (see [cutOutWith]).
-  EdgeSettings _engineEdge = const EdgeSettings();
   bool _busy = false;
   String? _busyLabel;
   String? _notice;
   String? _loadError;
   bool _disposed = false;
-  int _measureTicket = 0;
+
+  /// Work that follows a finished change: finding the product again, baking.
+  final Set<Future<void>> _following = {};
   int _backgroundSeq = 0;
 
   // ── Reading ───────────────────────────────────────────────────────────────
@@ -147,6 +158,10 @@ class PhotoStudioController extends ChangeNotifier {
   bool get canUndo => _undo.isNotEmpty && !_busy;
   bool get canRedo => _redo.isNotEmpty && !_busy;
   bool get isDirty => _undo.isNotEmpty;
+
+  /// True while the product is still being found again after a change, so
+  /// [snapshot]'s bounds and coverage may be out of date (see [settle]).
+  bool get isSettling => _following.isNotEmpty;
   bool get isBrushing => _liveStroke != null;
   Map<String, ui.Image> get backgroundPhotos => _backgroundPhotos;
 
@@ -165,7 +180,9 @@ class PhotoStudioController extends ChangeNotifier {
       photo: photo,
       mask: cur.mask,
       subjectBounds: cur.bounds,
-      doc: live == null ? cur.doc : cur.doc.copyWith(strokes: [...cur.doc.strokes, live]),
+      doc: live == null
+          ? cur.doc
+          : cur.doc.copyWith(strokes: [...cur.doc.strokes, live]),
       backgroundPhotos: _backgroundPhotos,
       cover: cur.keepsWholePhoto,
     );
@@ -224,18 +241,26 @@ class PhotoStudioController extends ChangeNotifier {
     StudioDocument doc = const StudioDocument(),
   }) async {
     _clearHistory();
-    _engineEdge = doc.edge;
     final old = _current;
     _photo?.dispose();
     _photo = image;
     _sourcePath = sourcePath;
-    final whole = await const ManualCutoutEngine().cutOut(CutoutRequest(photo: image));
+    final whole = await const ManualCutoutEngine().cutOut(
+      CutoutRequest(photo: image),
+    );
+    if (_disposed) {
+      // Closed while the photo was opening: the photo is already released.
+      whole.mask.dispose();
+      return;
+    }
     _current = StudioSnapshot(
       doc: doc,
       mask: whole.mask,
       engineId: whole.engineId,
-      bounds: Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+      bounds:
+          Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
       coverage: 1,
+      engineEdge: doc.edge,
     );
     old?.mask.dispose();
     _notice = null;
@@ -246,6 +271,7 @@ class PhotoStudioController extends ChangeNotifier {
       } catch (_) {
         // An engine that cannot even answer is not available.
       }
+      if (_disposed) return;
     }
     _busy = false;
     _busyLabel = null;
@@ -257,6 +283,7 @@ class PhotoStudioController extends ChangeNotifier {
     for (final engine in availableEngines) {
       if (engine is ManualCutoutEngine) break;
       final ok = await cutOutWith(engine, undoable: false);
+      if (_disposed) return;
       if (ok && !(_current?.isEmpty ?? true)) {
         if (_notice == null && skipped != null) {
           _notice = skipped;
@@ -280,11 +307,17 @@ class PhotoStudioController extends ChangeNotifier {
   /// corrected the old one). Returns false when the engine could not do it,
   /// in which case nothing changes and [notice] says why.
   Future<bool> cutOutWith(CutoutEngine engine, {bool undoable = true}) async {
+    if (_disposed || _busy) return false;
+    finishLive();
     final photo = _photo, cur = _current;
-    if (photo == null || cur == null || _busy) return false;
+    if (photo == null || cur == null) return false;
     _busy = true;
-    _busyLabel = engine is ManualCutoutEngine ? 'Bringing the photo back' : 'Finding the product';
+    _busyLabel = engine is ManualCutoutEngine
+        ? 'Bringing the photo back'
+        : 'Finding the product';
     _changed();
+    // Ours to release until a snapshot holds it.
+    ui.Image? unowned;
     try {
       final result = await engine.cutOut(
         CutoutRequest(
@@ -296,27 +329,27 @@ class PhotoStudioController extends ChangeNotifier {
           },
         ),
       );
-      if (_disposed) {
-        result.mask.dispose();
-        return false;
-      }
+      unowned = result.mask;
+      if (_disposed) return false;
       // A new mask starts from the edge finish its engine suggests, unless
       // staff have already set the edge themselves.
       final suggested = result.suggestedEdge ?? const EdgeSettings();
-      final untouched = cur.doc.edge == _engineEdge;
-      if (untouched) _engineEdge = suggested;
+      final untouched = cur.doc.edge == cur.engineEdge;
       final doc = cur.doc.copyWith(
         strokes: const [],
         edge: untouched ? suggested : cur.doc.edge,
       );
       final measure = await measureSubject(photo, result.mask, doc);
+      if (_disposed) return false;
       final next = StudioSnapshot(
         doc: doc,
         mask: result.mask,
         engineId: result.engineId,
         bounds: measure.bounds,
         coverage: measure.coverage,
+        engineEdge: suggested,
       );
+      unowned = null;
       if (undoable) {
         _push(next);
       } else {
@@ -333,6 +366,7 @@ class PhotoStudioController extends ChangeNotifier {
       _notice = 'The cut-out did not finish. Try again, or use the brush.';
       return false;
     } finally {
+      unowned?.dispose();
       _busy = false;
       _busyLabel = null;
       _changed();
@@ -361,7 +395,8 @@ class PhotoStudioController extends ChangeNotifier {
 
   void _releaseAll(Iterable<StudioSnapshot> snapshots) {
     // By identity: snapshots share masks, and a mask is disposed once.
-    final masks = Set<ui.Image>.identity()..addAll(snapshots.map((s) => s.mask));
+    final masks = Set<ui.Image>.identity()
+      ..addAll(snapshots.map((s) => s.mask));
     for (final mask in masks) {
       _release(mask);
     }
@@ -369,7 +404,9 @@ class PhotoStudioController extends ChangeNotifier {
 
   /// Disposes [mask] unless a snapshot still uses it.
   void _release(ui.Image mask) {
-    if (identical(_current?.mask, mask) || identical(_previewFrom?.mask, mask)) return;
+    if (identical(_current?.mask, mask) || identical(_previewFrom?.mask, mask)) {
+      return;
+    }
     for (final s in _undo) {
       if (identical(s.mask, mask)) return;
     }
@@ -389,8 +426,9 @@ class PhotoStudioController extends ChangeNotifier {
   }
 
   void undo() {
-    if (!canUndo) return;
-    commitPreview();
+    if (_busy) return;
+    finishLive();
+    if (_undo.isEmpty) return;
     final cur = _current!;
     _redo.add(cur);
     _current = _undo.removeLast();
@@ -398,28 +436,62 @@ class PhotoStudioController extends ChangeNotifier {
   }
 
   void redo() {
-    if (!canRedo) return;
-    commitPreview();
+    if (_busy) return;
+    // A change still under a finger becomes a step of its own, and a new step
+    // drops what was undone: there may be nothing left to redo.
+    finishLive();
+    if (_redo.isEmpty) return;
     final cur = _current!;
     _undo.add(cur);
     _current = _redo.removeLast();
     _changed();
   }
 
+  /// Finishes whatever is still under a finger (a brush stroke, a slider, a
+  /// product being moved) as an undo step of its own.
+  void finishLive() {
+    strokeEnd();
+    commitPreview();
+  }
+
+  /// Finishes live changes and waits until the product has been found again
+  /// after the last of them, so [snapshot] and [scene] agree with the edit.
+  Future<void> settle() async {
+    finishLive();
+    while (!_disposed && _following.isNotEmpty) {
+      await Future.wait(_following.toList());
+    }
+  }
+
+  void _follow(Future<void> work) {
+    late final Future<void> tracked;
+    tracked = work
+        .catchError((Object _) {
+          // The last measurement stands; the edit itself is not affected.
+        })
+        .whenComplete(() => _following.remove(tracked));
+    _following.add(tracked);
+  }
+
   /// One finished change, as its own undo step.
   void apply(StudioDocument Function(StudioDocument doc) change) {
+    finishLive();
     final cur = _current;
     if (cur == null) return;
-    commitPreview();
     final next = change(cur.doc);
-    if (identical(next, cur.doc)) return;
+    // Choosing what is already chosen is not a change, nor a step to undo.
+    if (next.sameAs(cur.doc)) return;
     _push(cur.copyWith(doc: next));
     _changed();
   }
 
   /// A change still in motion (a slider being dragged, a product being
-  /// moved). Call [commitPreview] when it stops.
+  /// moved). Call [commitPreview] when it stops. Ignored while the editor is
+  /// busy: a finger still down when a cut-out starts must not change the edit
+  /// that cut-out is about to replace.
   void preview(StudioDocument Function(StudioDocument doc) change) {
+    if (_busy) return;
+    strokeEnd();
     final cur = _current;
     if (cur == null) return;
     _previewFrom ??= cur;
@@ -427,8 +499,8 @@ class PhotoStudioController extends ChangeNotifier {
     _changed();
   }
 
-  /// Turns the change made by [preview] into one undo step. [remeasure] finds
-  /// the product again afterwards, for changes that move its edge.
+  /// Turns the change made by [preview] into one undo step. The product is
+  /// found again afterwards when its edge moved, or when [remeasure] asks.
   void commitPreview({bool remeasure = false}) {
     final from = _previewFrom, cur = _current;
     if (from == null || cur == null) return;
@@ -441,7 +513,7 @@ class PhotoStudioController extends ChangeNotifier {
     _current = from;
     _push(cur);
     _changed();
-    if (remeasure) unawaited(_remeasure());
+    if (remeasure || cur.doc.edge != from.doc.edge) _follow(_remeasure());
   }
 
   // ── The brush ─────────────────────────────────────────────────────────────
@@ -455,7 +527,12 @@ class PhotoStudioController extends ChangeNotifier {
   }) {
     if (_current == null || _busy) return;
     commitPreview();
-    _liveStroke = MaskStroke(mode: mode, points: [point], radius: radius, hardness: hardness);
+    _liveStroke = MaskStroke(
+      mode: mode,
+      points: [point],
+      radius: radius,
+      hardness: hardness,
+    );
     _changed();
   }
 
@@ -467,7 +544,8 @@ class PhotoStudioController extends ChangeNotifier {
     final last = live.points.last;
     final photo = _photo!;
     final short = math.min(photo.width, photo.height).toDouble();
-    final dx = (point.dx - last.dx) * photo.width, dy = (point.dy - last.dy) * photo.height;
+    final dx = (point.dx - last.dx) * photo.width,
+        dy = (point.dy - last.dy) * photo.height;
     final minStep = math.max(0.75, live.radius * short * 0.12);
     if (dx * dx + dy * dy < minStep * minStep) return;
     _liveStroke = live.withPoint(point);
@@ -479,9 +557,11 @@ class PhotoStudioController extends ChangeNotifier {
     final live = _liveStroke, cur = _current;
     if (live == null || cur == null) return;
     _liveStroke = null;
-    _push(cur.copyWith(doc: cur.doc.copyWith(strokes: [...cur.doc.strokes, live])));
+    _push(
+      cur.copyWith(doc: cur.doc.copyWith(strokes: [...cur.doc.strokes, live])),
+    );
     _changed();
-    unawaited(_afterStroke());
+    _follow(_afterStroke());
   }
 
   /// Drops the stroke under the finger (a second finger arrived: it was the
@@ -493,19 +573,43 @@ class PhotoStudioController extends ChangeNotifier {
   }
 
   Future<void> _afterStroke() async {
+    final from = _current;
     await _remeasure();
     final cur = _current;
-    if (cur != null && cur.doc.strokes.length > bakeAfterStrokes) await _bake(cur);
+    if (_disposed || from == null || cur == null) return;
+    // Only a cut-out that has just been measured is baked: baking gives it a
+    // new mask, which a measurement still on its way would not recognise. A
+    // newer stroke does its own.
+    final measured =
+        identical(cur.mask, from.mask) &&
+        identical(cur.doc.strokes, from.doc.strokes) &&
+        cur.doc.edge == from.doc.edge;
+    if (measured && cur.doc.strokes.length > bakeAfterStrokes) await _bake(cur);
   }
 
-  /// Finds the product again in the current snapshot.
+  /// Finds the product again in the current snapshot. The answer belongs to a
+  /// cut-out (a mask, its strokes and its edge), so it is given to every
+  /// snapshot of that cut-out: staff may have changed something else, or
+  /// undone, while it was being worked out.
   Future<void> _remeasure() async {
     final photo = _photo, cur = _current;
-    if (photo == null || cur == null) return;
-    final ticket = ++_measureTicket;
+    if (_disposed || photo == null || cur == null) return;
     final measure = await measureSubject(photo, cur.mask, cur.doc);
-    if (_disposed || ticket != _measureTicket || !identical(_current, cur)) return;
-    _current = cur.copyWith(bounds: measure.bounds, coverage: measure.coverage);
+    if (_disposed || !identical(_photo, photo)) return;
+    StudioSnapshot measured(StudioSnapshot s) =>
+        identical(s.mask, cur.mask) &&
+            identical(s.doc.strokes, cur.doc.strokes) &&
+            s.doc.edge == cur.doc.edge
+        ? s.copyWith(bounds: measure.bounds, coverage: measure.coverage)
+        : s;
+    _current = measured(_current!);
+    final from = _previewFrom;
+    if (from != null) _previewFrom = measured(from);
+    for (final steps in [_undo, _redo]) {
+      for (var i = 0; i < steps.length; i++) {
+        steps[i] = measured(steps[i]);
+      }
+    }
     _changed();
   }
 
@@ -517,7 +621,8 @@ class PhotoStudioController extends ChangeNotifier {
     if (photo == null) return;
     final long = math.max(photo.width, photo.height);
     final s = math.min(1.0, 1440 / long);
-    final w = math.max(1, (photo.width * s).round()), h = math.max(1, (photo.height * s).round());
+    final w = math.max(1, (photo.width * s).round()),
+        h = math.max(1, (photo.height * s).round());
     final recorder = ui.PictureRecorder();
     final rect = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
     final canvas = Canvas(recorder, rect);
@@ -527,12 +632,20 @@ class PhotoStudioController extends ChangeNotifier {
     final picture = recorder.endRecording();
     final baked = await picture.toImage(w, h);
     picture.dispose();
-    if (_disposed || !identical(_current, from)) {
+    final cur = _current;
+    if (_disposed ||
+        cur == null ||
+        _previewFrom != null ||
+        !identical(cur.doc, from.doc) ||
+        !identical(cur.mask, from.mask)) {
       baked.dispose();
       return;
     }
     // Replaces the current snapshot in place: same picture, fewer strokes.
-    _current = from.copyWith(doc: from.doc.copyWith(strokes: const []), mask: baked);
+    _current = cur.copyWith(
+      doc: from.doc.copyWith(strokes: const []),
+      mask: baked,
+    );
     _release(from.mask);
     _changed();
   }
@@ -550,11 +663,19 @@ class PhotoStudioController extends ChangeNotifier {
     return key;
   }
 
-  /// Decodes the picture at [path] and puts it behind the product.
+  /// Decodes the picture at [path] and puts it behind the product. The editor
+  /// is busy meanwhile: the picture must not be saved without the background
+  /// just chosen, nor the background arrive over a later choice.
   Future<bool> useBackgroundFile(String path, {String? id}) async {
+    final wasBusy = _busy;
     try {
       final key = id ?? path;
       if (!_backgroundPhotos.containsKey(key)) {
+        if (!wasBusy) {
+          _busy = true;
+          _busyLabel = 'Opening the background';
+          _changed();
+        }
         final bytes = await File(path).readAsBytes();
         final image = await decodeStudioPhoto(bytes, maxSide: 1600);
         if (_disposed) {
@@ -576,6 +697,12 @@ class PhotoStudioController extends ChangeNotifier {
       return true;
     } catch (_) {
       return false;
+    } finally {
+      if (!wasBusy && _busy) {
+        _busy = false;
+        _busyLabel = null;
+        _changed();
+      }
     }
   }
 

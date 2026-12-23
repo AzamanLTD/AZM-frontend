@@ -1,6 +1,7 @@
 // lib/work/shop/work_stock_tab.dart
 // =============================================================================
-// STOCK (Work mode, Shop): what is running low, and counting a product.
+// STOCK (Work mode, Shop): what is running low, counting a product, and what
+// has moved (work_stock_history.dart).
 // Approved mock: 02-shop.png, screen 3.
 //
 // Benchmarks: Lightspeed Retail (low-stock filter) and Shopify POS (the
@@ -14,23 +15,40 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 
-final lowStockProvider = FutureProvider.autoDispose<List<StockItem>>(
-  (ref) => ref.watch(tillServiceProvider).lowStock(),
-);
+final lowStockProvider = FutureProvider.autoDispose
+    .family<List<StockItem>, String?>(
+      (ref, workplaceId) =>
+          ref.watch(tillServiceProvider(workplaceId)).lowStock(),
+    );
+
+enum _StockView { low, count, history }
 
 class WorkStockTab extends ConsumerStatefulWidget {
-  const WorkStockTab({super.key, required this.tone, required this.canCount});
+  const WorkStockTab({
+    super.key,
+    required this.tone,
+    this.demo = false,
+    this.canLookup = true,
+    required this.canCount,
+    this.workplaceId,
+  });
   final WorkTone tone;
 
+  /// The store whose stock this is (BusinessProfile.id).
+  final String? workplaceId;
+
   /// retail.manage: may apply a count. Others send it to a manager.
+  final bool demo, canLookup;
   final bool canCount;
 
   @override
@@ -38,7 +56,7 @@ class WorkStockTab extends ConsumerStatefulWidget {
 }
 
 class _WorkStockTabState extends ConsumerState<WorkStockTab> {
-  bool _low = true;
+  _StockView _view = _StockView.low;
   final _code = TextEditingController();
   String? _problem;
   StockItem? _found;
@@ -59,7 +77,9 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
       _found = null;
     });
     try {
-      final item = await ref.read(tillServiceProvider).lookup(code);
+      final item = await ref
+          .read(tillServiceProvider(widget.workplaceId))
+          .lookup(code);
       if (!mounted) return;
       setState(() {
         _found = item;
@@ -75,15 +95,24 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
   }
 
   Future<void> _adjust(StockItem item) async {
+    final store = widget.workplaceId;
+    final service = ref.read(tillServiceProvider(store));
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _CountSheet(item: item, tone: widget.tone, canCount: widget.canCount),
+      builder: (_) => SingleChildScrollView(
+        child: _CountSheet(
+          item: item,
+          service: service,
+          tone: widget.tone,
+          canCount: widget.canCount,
+        ),
+      ),
     );
-    ref.invalidate(lowStockProvider);
-    if (saved != null && mounted) {
+    if (!mounted) return;
+    ref.invalidate(lowStockProvider(store));
+    if (saved != null) {
       setState(() => _found = null);
       ScaffoldMessenger.of(
         context,
@@ -94,16 +123,26 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final low = ref.watch(lowStockProvider);
+    final low = ref.watch(lowStockProvider(widget.workplaceId));
     final lowCount = low.valueOrNull?.length;
 
-    Widget seg(String label, bool isLow) {
-      final on = _low == isLow;
+    // A right taken away while a view is open falls back to the low list.
+    final canCountHere = widget.canLookup && (widget.canCount || widget.demo);
+    // The demo store keeps no history, so it offers none.
+    final canSeeHistory = !widget.demo;
+    final view = switch (_view) {
+      _StockView.count when !canCountHere => _StockView.low,
+      _StockView.history when !canSeeHistory => _StockView.low,
+      _ => _view,
+    };
+
+    Widget seg(String label, _StockView v) {
+      final on = view == v;
       return Expanded(
         child: GestureDetector(
           key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _low = isLow),
+          onTap: () => setState(() => _view = v),
           child: Container(
             height: 44,
             alignment: Alignment.center,
@@ -136,13 +175,16 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           ),
           child: Row(
             children: [
-              seg('Low ${lowCount ?? '—'}', true),
-              seg('Count', false),
+              seg('Low ${lowCount ?? '—'}', _StockView.low),
+              if (canCountHere) seg('Count', _StockView.count),
+              if (canSeeHistory) seg('History', _StockView.history),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (_low) ...[
+        if (view == _StockView.history)
+          WorkStockHistory(tone: widget.tone, workplaceId: widget.workplaceId)
+        else if (view == _StockView.low) ...[
           if (low.isLoading && !low.hasValue)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -169,7 +211,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
               _StockRow(
                 key: ValueKey('stock-row-${p.id}'),
                 item: p,
-                onTap: () => _adjust(p),
+                onTap: widget.canCount || widget.demo ? () => _adjust(p) : null,
               ),
         ] else ...[
           Row(
@@ -233,7 +275,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
 class _StockRow extends ConsumerWidget {
   const _StockRow({super.key, required this.item, required this.onTap});
   final StockItem item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -255,7 +297,7 @@ class _StockRow extends ConsumerWidget {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                Icon(HugeIconsStroke.package, color: colors.textSecondary),
+                StockPhoto(url: item.photoUrl),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -275,6 +317,13 @@ class _StockRow extends ConsumerWidget {
                             : item.threshold == null
                             ? 'Reorder level not set'
                             : 'Reorder at ${item.threshold}',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        item.reservationLabel,
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 13,
@@ -324,10 +373,14 @@ class _StockRow extends ConsumerWidget {
 class _CountSheet extends ConsumerStatefulWidget {
   const _CountSheet({
     required this.item,
+    required this.service,
     required this.tone,
     required this.canCount,
   });
   final StockItem item;
+
+  /// The store the product was read from, kept while this is open.
+  final TillService service;
   final WorkTone tone;
   final bool canCount;
 
@@ -336,19 +389,41 @@ class _CountSheet extends ConsumerStatefulWidget {
 }
 
 class _CountSheetState extends ConsumerState<_CountSheet> {
-  late int _n = widget.item.stock ?? 0;
+  late final _units = TextEditingController(
+    text: widget.item.stock?.toString() ?? '',
+  );
+  int? get _count => int.tryParse(_units.text);
+  static const _max = 1000000;
+  void _step(int change) {
+    final n = (_count ?? 0) + change;
+    if (_busy || n < 0 || n > _max) return;
+    setState(() => _units.text = n.toString());
+  }
+
+  @override
+  void dispose() {
+    _units.dispose();
+    super.dispose();
+  }
+
   bool _busy = false;
   String? _problem;
 
   Future<void> _save() async {
+    final n = _count;
+    if (_busy || n == null || n > _max || n < 0) return;
     setState(() {
       _busy = true;
       _problem = null;
     });
-    final svc = ref.read(tillServiceProvider);
+    final svc = widget.service;
     try {
       if (widget.canCount) {
-        final saved = await svc.setCount(widget.item.id, _n);
+        final saved = await svc.setCount(
+          widget.item.id,
+          n,
+          expectedStockQty: widget.item.stock,
+        );
         HapticFeedback.mediumImpact();
         if (mounted) {
           Navigator.of(
@@ -356,15 +431,27 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
           ).pop('${widget.item.name}: ${saved.stock ?? '—'} saved');
         }
       } else {
-        await svc.sendCount(widget.item.id, _n);
+        await svc.sendCount(widget.item.id, n);
         if (mounted) {
           Navigator.of(context).pop(
-            'Count of $_n sent to a manager. The stock changes when they apply it.',
+            'Count of $n sent to a manager. The stock changes when they apply it.',
           );
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _problem = tillErrorText(e));
+      if (mounted && e is ApiException && e.code == 'STOCK_COUNT_CHANGED') {
+        Navigator.of(
+          context,
+        ).pop('Stock changed. Check the item and count again.');
+        return;
+      }
+      if (mounted) {
+        setState(
+          () => _problem = e is ApiException && e.statusCode < 500
+              ? e.message
+              : 'Count unconfirmed. Check stock before trying again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -378,7 +465,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
       height: 52,
       child: OutlinedButton(
         key: ValueKey(key),
-        onPressed: f,
+        onPressed: _busy ? null : f,
         style: OutlinedButton.styleFrom(
           padding: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
@@ -411,6 +498,18 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
               fontSize: 18,
             ),
           ),
+          Text(
+            widget.item.reservationLabel,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Count only units available to sell. Leave out items set aside for orders.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
           if (widget.item.stock == null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -423,14 +522,29 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              step(HugeIconsStroke.minusSign, 'count-minus', () {
-                if (_n > 0) setState(() => _n--);
-              }),
-              SizedBox(
-                width: 90,
-                child: Text(
-                  '$_n',
+              step(HugeIconsStroke.minusSign, 'count-minus', () => _step(-1)),
+              Expanded(
+                child: TextField(
                   key: const ValueKey('count-value'),
+                  controller: _units,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    TextInputFormatter.withFunction(
+                      (old, next) =>
+                          RegExp(r'^[0-9]*$').hasMatch(next.text) ? next : old,
+                    ),
+                  ],
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Units',
+                    hintText: '\u2014',
+                    errorText:
+                        _units.text.isNotEmpty &&
+                            (_count == null || _count! > _max)
+                        ? 'Up to 1,000,000'
+                        : null,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textPrimary,
@@ -439,11 +553,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
                   ),
                 ),
               ),
-              step(
-                HugeIconsStroke.plusSign,
-                'count-plus',
-                () => setState(() => _n++),
-              ),
+              step(HugeIconsStroke.plusSign, 'count-plus', () => _step(1)),
             ],
           ),
           const SizedBox(height: 16),
@@ -455,7 +565,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
                 ? 'Save count'
                 : 'Send count to manager',
             tone: widget.tone,
-            onTap: _busy ? null : _save,
+            onTap: _busy || _count == null || _count! > _max ? null : _save,
           ),
           if (_problem != null) ...[
             const SizedBox(height: 10),

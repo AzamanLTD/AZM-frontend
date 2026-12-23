@@ -3,8 +3,14 @@
 //
 // Photo first (a full-bleed swipe gallery that the marketplace card's cover
 // flies into), then the name and the facts, the host, what the place has, the
-// rooms as large photo cards, how guests rated it, where it is, and a sticky
+// building to walk floor by floor and door by door, or each place in turn when
+// the manager published that instead (StayRoomExplorer), the
+// room types as large photo cards, how guests rated it, where it is, and a sticky
 // bar that always carries the price and the way to pick dates.
+//
+// A manager who published a storefront design gets that instead at the top
+// (StayStorefront: by floor, independent stays or a retreat); the photos and
+// the facts follow it. An absent, unknown or invalid design keeps this page.
 //
 // Everything is read from the business and the hotel inventory the store page
 // already loads. Nothing is invented: an unknown rating, host history or
@@ -23,15 +29,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_page.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StorefrontFrame, storefrontCoverHeroTag;
+    show
+        StoreIdentityPill,
+        StoreCoverClipper,
+        StorePortrait,
+        StorefrontFrame,
+        storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart'
+    show storefrontExperienceProvider;
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -87,18 +104,13 @@ List<int> stayRatingCounts(List<BusinessReview> reviews) {
 }
 
 /// "From GH₵ 350.00" for the sticky bar: the lowest confirmed cedi rate
-/// across the hotel's open rooms, else the lowest USDC rate the server holds
-/// (never converted), else null.
+/// across the hotel's open rooms, else null.
 String? stayFromPriceLabel(List<HotelRoom> rooms) {
   if (rooms.isEmpty) return null;
   final types = hotelRoomTypes(rooms);
   for (final t in types) {
     final ghs = AzMoney.ghsExact(t.fromPriceGhs);
     if (ghs != null) return ghs;
-  }
-  for (final t in types) {
-    final p = t.fromPriceUsdc;
-    if (p != null) return '${AzMoney.amount(p)} USDC';
   }
   return null;
 }
@@ -115,6 +127,9 @@ class StayHotelPage extends ConsumerStatefulWidget {
     required this.onToggleBookmark,
     required this.onBook,
     required this.onBookRoomType,
+    this.onOpenSections,
+    this.publishedDesign,
+    this.initialRoomId,
     required this.onOpenReviews,
     required this.onLaunch,
     required this.loadReviews,
@@ -133,6 +148,9 @@ class StayHotelPage extends ConsumerStatefulWidget {
 
   /// Opens the booking flow on every room.
   final VoidCallback onBook;
+  final VoidCallback? onOpenSections;
+  final StorePresentation? publishedDesign;
+  final String? initialRoomId;
 
   /// Opens the booking flow on one room type (the hotel's exact label), or
   /// on every room when the group mixes labels.
@@ -151,6 +169,17 @@ class StayHotelPage extends ConsumerStatefulWidget {
 }
 
 class _StayHotelPageState extends ConsumerState<StayHotelPage> {
+  /// Leaves the room picked in the building (or none) for the booking flow,
+  /// which opens on it with the same dates and guests.
+  void _carryRoom(String? roomId) {
+    final decision = ref.read(
+      stayDecisionProvider(widget.business.bizId).notifier,
+    );
+    decision.state = roomId == null
+        ? decision.state.copyWith(clearRoom: true)
+        : decision.state.copyWith(roomId: roomId);
+  }
+
   /// A room type opens its own page; Reserve there opens the booking flow.
   void _openRoom(HotelRoomTypeSummary type) {
     Navigator.of(context).push(
@@ -160,6 +189,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           type: type,
           onReserve: () {
             Navigator.of(context).maybePop();
+            _carryRoom(null);
             widget.onBookRoomType(type);
           },
         ),
@@ -168,19 +198,9 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
   }
 
   final _scroll = ScrollController();
-  double _offset = 0;
   late final Future<List<BusinessReview>> _reviews = widget
       .loadReviews()
       .catchError((_) => const <BusinessReview>[]);
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      final o = _scroll.offset;
-      if ((o - _offset).abs() > 2) setState(() => _offset = o);
-    });
-  }
 
   @override
   void dispose() {
@@ -188,38 +208,138 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     super.dispose();
   }
 
-  static const double _barHeight = 72;
-
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final b = widget.business;
     final rooms = ref.watch(storefrontHotelRoomsProvider(b.bizId));
+    // Nothing published, still loading or failed all keep the building.
+    final experience = ref
+        .watch(storefrontExperienceProvider(b.id))
+        .valueOrNull;
+    final layout = stayLayoutFor(experience);
+    final design =
+        widget.publishedDesign ??
+        StorePresentation.fromExperience(experience, 'HOSPITALITY');
+    final listed = rooms.valueOrNull ?? const <HotelRoom>[];
     final size = MediaQuery.sizeOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
     final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
     final clearance = StorefrontFrame.bandClearance(context);
-    final solidBar = _offset > galleryHeight - safeTop - 64;
+    final tier = azTierOf(context, ref);
+    // Where the top bar turns solid: past the photo, or, with a design, as
+    // soon as the design starts to move under the buttons.
+    final barAt = design == null ? galleryHeight : 108.0;
+    final roomTypes = _Rooms(
+      rooms: rooms,
+      colors: colors,
+      onType: _openRoom,
+      onRetry: () => ref.invalidate(storefrontHotelRoomsProvider(b.bizId)),
+    );
+    void continueWith(HotelRoom room) {
+      _carryRoom(room.id);
+      widget.onBook();
+    }
 
     return Scaffold(
       key: const Key('stay-hotel-page'),
       backgroundColor: colors.background,
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.fromLTRB(12, 8, 12, clearance - 8),
+        child: _StickyBar(
+          colors: colors,
+          price: rooms.valueOrNull == null
+              ? null
+              : stayFromPriceLabel(rooms.valueOrNull!),
+          loading: rooms.isLoading,
+          hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
+          onTap: () {
+            _carryRoom(null);
+            widget.onBook();
+          },
+        ),
+      ),
       body: Stack(
         children: [
           CustomScrollView(
             controller: _scroll,
             slivers: [
-              SliverToBoxAdapter(
-                child: _Gallery(
-                  photos: widget.photos,
-                  heroTag: storefrontCoverHeroTag(b.id),
-                  height: galleryHeight,
-                  accent: colors.accent,
+              if (design == null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(12, safeTop + 8, 12, 0),
+                    child: Stack(
+                      children: [
+                        ClipPath(
+                          clipper: const StoreCoverClipper(),
+                          child: _Gallery(
+                            photos: widget.photos,
+                            heroTag: storefrontCoverHeroTag(b.id),
+                            height: galleryHeight,
+                            accent: colors.accent,
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          bottom: 0,
+                          child: StorePortrait(business: b, colors: colors),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, safeTop + 76, 20, 14),
+                    child: _DesignHead(business: b, colors: colors),
+                  ),
                 ),
-              ),
+                SliverToBoxAdapter(
+                  // Loading, failed and empty are said by the room list.
+                  child: listed.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                          child: roomTypes,
+                        )
+                      : StayStorefront(
+                          presentation: design,
+                          business: b,
+                          rooms: listed,
+                          colors: colors,
+                          initialRoomId: widget.initialRoomId,
+                          onContinue: continueWith,
+                          onAboutType: _openRoom,
+                        ),
+                ),
+                if (widget.onOpenSections case final open?)
+                  SliverToBoxAdapter(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: open,
+                      child: const Text('Store sections'),
+                    ),
+                  ),
+                if (widget.photos.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                      child: ClipRRect(
+                        borderRadius: AzRadius.brXl,
+                        child: _Gallery(
+                          photos: widget.photos,
+                          heroTag: storefrontCoverHeroTag(b.id),
+                          height: math.min(size.width * 0.72, 420),
+                          accent: colors.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
               SliverToBoxAdapter(
                 child: Container(
-                  transform: Matrix4.translationValues(0, -28, 0),
                   decoration: BoxDecoration(
                     color: colors.background,
                     borderRadius: const BorderRadius.vertical(
@@ -232,7 +352,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
               ),
               SliverToBoxAdapter(
                 child: Transform.translate(
-                  offset: const Offset(0, -28),
+                  offset: Offset.zero,
                   child: Container(
                     color: colors.background,
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
@@ -248,14 +368,25 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           colors: colors,
                         ),
                         _Divider(colors),
-                        _Rooms(
-                          rooms: rooms,
-                          colors: colors,
-                          onType: _openRoom,
-                          onRetry: () => ref.invalidate(
-                            storefrontHotelRoomsProvider(b.bizId),
-                          ),
-                        ),
+                        // With a design, every room is already above.
+                        // Loading, failed and empty are said once, by the
+                        // room types below.
+                        if (design == null) ...[
+                          if (listed.isNotEmpty) ...[
+                            StayRoomExplorer(
+                              bizId: b.bizId,
+                              business: b,
+                              layout: layout,
+                              initialRoomId: widget.initialRoomId,
+                              rooms: listed,
+                              colors: colors,
+                              onContinue: continueWith,
+                              onAboutType: _openRoom,
+                            ),
+                            _Divider(colors),
+                          ],
+                          roomTypes,
+                        ],
                         if (widget.bills != null) ...[
                           const SizedBox(height: AzSpace.lg),
                           widget.bills!,
@@ -277,7 +408,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           colors: colors,
                           onLaunch: widget.onLaunch,
                         ),
-                        SizedBox(height: clearance + _barHeight + 24),
+                        const SizedBox(height: 24),
                       ],
                     ),
                   ),
@@ -291,66 +422,75 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
             left: 0,
             right: 0,
             top: 0,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(12, safeTop + 6, 12, 8),
-              color: solidBar ? colors.background : Colors.transparent,
-              child: Row(
-                children: [
-                  _RoundButton(
-                    key: const Key('stay-back'),
-                    icon: HugeIconsStroke.arrowLeft01,
-                    label: 'Back',
-                    onTap: widget.onBack,
-                    colors: colors,
+            child: ListenableBuilder(
+              listenable: _scroll,
+              builder: (context, child) {
+                final scroll = _scroll.hasClients ? _scroll.offset : 0.0;
+                final p = ((scroll - barAt + 96) / 40).clamp(0.0, 1.0);
+                final progress = tier == AzTier.still
+                    ? (p < .5 ? 0.0 : 1.0)
+                    : p;
+                final solidBar = progress > 0;
+                return Container(
+                  padding: EdgeInsets.fromLTRB(
+                    solidBar ? 12 : 22,
+                    safeTop + (solidBar ? 6 : 18),
+                    solidBar ? 12 : 22,
+                    8,
                   ),
-                  Expanded(
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 160),
-                      opacity: solidBar ? 1 : 0,
-                      child: Text(
-                        b.businessName,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzText.title.copyWith(color: colors.textPrimary),
+                  color: colors.background.withValues(alpha: progress),
+                  child: Row(
+                    children: [
+                      _RoundButton(
+                        key: const Key('stay-back'),
+                        icon: HugeIconsStroke.arrowLeft01,
+                        label: 'Back',
+                        onTap: widget.onBack,
+                        colors: colors,
                       ),
-                    ),
+                      Expanded(
+                        child: solidBar
+                            ? IgnorePointer(
+                                ignoring: progress < .5,
+                                child: Opacity(
+                                  opacity: progress,
+                                  child: Center(
+                                    child: StoreIdentityPill(
+                                      business: b,
+                                      colors: colors,
+                                      controller: _scroll,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      if (!solidBar) ...[
+                        _RoundButton(
+                          key: const Key('stay-share'),
+                          icon: HugeIconsStroke.share01,
+                          label: 'Share',
+                          onTap: widget.onShare,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      _RoundButton(
+                        key: const Key('stay-save'),
+                        icon: widget.isBookmarked
+                            ? HugeIconsSolid.favourite
+                            : HugeIconsStroke.favourite,
+                        label: widget.isBookmarked
+                            ? 'Remove from saved'
+                            : 'Save',
+                        onTap: widget.onToggleBookmark,
+                        colors: colors,
+                        tint: widget.isBookmarked ? colors.danger : null,
+                      ),
+                    ],
                   ),
-                  _RoundButton(
-                    key: const Key('stay-share'),
-                    icon: HugeIconsStroke.share01,
-                    label: 'Share',
-                    onTap: widget.onShare,
-                    colors: colors,
-                  ),
-                  const SizedBox(width: 8),
-                  _RoundButton(
-                    key: const Key('stay-save'),
-                    icon: widget.isBookmarked
-                        ? HugeIconsSolid.favourite
-                        : HugeIconsStroke.favourite,
-                    label: widget.isBookmarked ? 'Remove from saved' : 'Save',
-                    onTap: widget.onToggleBookmark,
-                    colors: colors,
-                    tint: widget.isBookmarked ? colors.danger : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Sticky price and CTA, above the nav band.
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: clearance - 8,
-            child: _StickyBar(
-              colors: colors,
-              price: rooms.valueOrNull == null
-                  ? null
-                  : stayFromPriceLabel(rooms.valueOrNull!),
-              loading: rooms.isLoading,
-              hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
-              onTap: widget.onBook,
+                );
+              },
             ),
           ),
         ],
@@ -586,11 +726,13 @@ class _Facts extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            Text(
-              b.reviewCount > 0
-                  ? '  ·  ${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'
-                  : '  ·  No reviews yet',
-              style: AzText.bodyL.copyWith(color: colors.textSecondary),
+            Flexible(
+              child: Text(
+                b.reviewCount > 0
+                    ? '  ·  ${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'
+                    : '  ·  No reviews yet',
+                style: AzText.bodyL.copyWith(color: colors.textSecondary),
+              ),
             ),
           ],
         ),
@@ -669,6 +811,74 @@ class _Divider extends StatelessWidget {
 
 // ── Host ───────────────────────────────────────────────────────────────────
 
+/// The property's logo, or its initial, as a squircle.
+class _HotelMark extends StatelessWidget {
+  const _HotelMark({
+    required this.business,
+    required this.colors,
+    required this.size,
+  });
+  final BusinessProfile business;
+  final AzamanColors colors;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = business;
+    return ClipPath(
+      clipper: ShapeBorderClipper(
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(size * 0.32 * 2),
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: size,
+        child: b.logoUrl == null
+            ? ColoredBox(
+                color: colors.accent,
+                child: Center(
+                  child: Text(
+                    b.businessName.isEmpty
+                        ? '—'
+                        : b.businessName.characters.first.toUpperCase(),
+                    style: AzText.titleL.copyWith(color: Colors.white),
+                  ),
+                ),
+              )
+            : AzamanNetworkImage(imageUrl: b.logoUrl, fit: BoxFit.cover),
+      ),
+    );
+  }
+}
+
+/// Whose storefront this is, above a published design.
+class _DesignHead extends StatelessWidget {
+  const _DesignHead({required this.business, required this.colors});
+  final BusinessProfile business;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    key: const Key('stay-design-head'),
+    children: [
+      ExcludeSemantics(
+        child: _HotelMark(business: business, colors: colors, size: 40),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(
+          business.businessName,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AzText.titleL.copyWith(color: colors.textPrimary),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Text('STAY', style: AzText.eyebrow.copyWith(color: colors.textSecondary)),
+    ],
+  );
+}
+
 class _HostCard extends StatelessWidget {
   const _HostCard({required this.business, required this.colors});
   final BusinessProfile business;
@@ -683,30 +893,7 @@ class _HostCard extends StatelessWidget {
     return Row(
       key: const Key('stay-host'),
       children: [
-        ClipPath(
-          clipper: ShapeBorderClipper(
-            shape: ContinuousRectangleBorder(
-              borderRadius: BorderRadius.circular(56 * 0.32 * 2),
-            ),
-          ),
-          child: SizedBox(
-            width: 56,
-            height: 56,
-            child: b.logoUrl == null
-                ? ColoredBox(
-                    color: colors.accent,
-                    child: Center(
-                      child: Text(
-                        b.businessName.isEmpty
-                            ? '—'
-                            : b.businessName.characters.first.toUpperCase(),
-                        style: AzText.titleL.copyWith(color: Colors.white),
-                      ),
-                    ),
-                  )
-                : AzamanNetworkImage(imageUrl: b.logoUrl, fit: BoxFit.cover),
-          ),
-        ),
+        _HotelMark(business: b, colors: colors, size: 56),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -1074,11 +1261,7 @@ class _RoomCard extends StatelessWidget {
               TextSpan(
                 children: [
                   TextSpan(
-                    text:
-                        ghs ??
-                        (t.fromPriceUsdc != null
-                            ? '${AzMoney.amount(t.fromPriceUsdc!)} USDC'
-                            : 'Price unavailable'),
+                    text: ghs ?? 'Price unavailable',
                     style: AzText.bodyL.copyWith(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w800,
@@ -1545,6 +1728,9 @@ class _StickyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = colors.accent.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
     return Material(
       key: const Key('stay-sticky-bar'),
       color: colors.surface,
@@ -1593,8 +1779,7 @@ class _StickyBar extends StatelessWidget {
                       ],
                     ),
             ),
-            SizedBox(
-              height: 52,
+            Flexible(
               child: FilledButton(
                 key: const Key('stay-choose-dates'),
                 onPressed: hasRooms
@@ -1605,8 +1790,12 @@ class _StickyBar extends StatelessWidget {
                     : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  foregroundColor: ink,
+                  minimumSize: const Size(48, 52),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   shape: ContinuousRectangleBorder(
                     borderRadius: BorderRadius.circular(AzRadius.xxl * 1.2),
                   ),
@@ -1614,7 +1803,7 @@ class _StickyBar extends StatelessWidget {
                 child: Text(
                   'Choose dates',
                   style: AzText.bodyL.copyWith(
-                    color: Colors.white,
+                    color: ink,
                     fontWeight: FontWeight.w800,
                   ),
                 ),

@@ -112,6 +112,33 @@ class ApiClient {
     );
   }
 
+  /// A background POST the member did not ask for: one attempt, response
+  /// ignored. Unlike [post] it never refreshes the session, never opens the
+  /// second-factor prompt, and sends nothing in demo mode or without a token.
+  ///
+  /// [stillWanted] is asked after the token is read, immediately before the
+  /// request leaves.
+  Future<void> postOnce(
+    String endpoint,
+    Map<String, dynamic> body, {
+    required bool Function() stillWanted,
+  }) async {
+    if (AppConfig.demoMode) return;
+    final token = await _storage.read(key: 'auth_token');
+    if (token == null || token.isEmpty || !stillWanted()) return;
+    await _client
+        .post(
+          Uri.parse('$baseUrl$endpoint'),
+          headers: {
+            'Content-Type': 'application/json',
+            'ngrok-skip-browser-warning': 'true',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(AppConfig.requestTimeout);
+  }
+
   /// One POST on the wire: no second-factor handling.
   Future<http.Response> _postOnce(
     String endpoint,
@@ -171,6 +198,10 @@ class ApiClient {
   Future<String> operationAccount({bool failClosed = false}) async {
     final overridden = operationAccountOverride;
     if (overridden != null) return overridden();
+    // The demo signs in without writing a stored identity, so a fail-closed
+    // read would refuse every durable order, payment and booking there. The
+    // demo has its own fixed account; nothing leaves the device.
+    if (AppConfig.demoMode) return 'demo';
     try {
       final userId = await _storage.read(key: 'user_id');
       if (userId != null && userId.trim().isNotEmpty) return userId;

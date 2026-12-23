@@ -4,6 +4,21 @@ import 'package:azaman/data/demo_seed_marketplace.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart';
 
 void main() {
+  test('both restaurant menus identify the seller behind the public link', () {
+    for (final entry in {
+      DemoMarketplaceSeed.restaurantBizId: 'restaurant-001',
+      DemoMarketplaceSeed.restaurant2BizId: 'restaurant-002',
+    }.entries) {
+      final sections =
+          DemoMarketplaceSeed.publicMenu(entry.key)['sections'] as List;
+      expect(sections, isNotEmpty);
+      for (final section in sections) {
+        for (final row in section['products'] as List) {
+          expect(row['businessProfileId'], entry.value);
+        }
+      }
+    }
+  });
   test(
     'a demo menu section without photos shows the illustration of its kind of food',
     () {

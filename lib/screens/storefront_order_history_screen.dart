@@ -7,7 +7,10 @@
 //   handed over      → Got it (pays the store) or Report a problem; with no
 //                      answer the store is paid 3 days after hand-over
 //   problem reported → held for review
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/shop/shop_order_screen.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -137,6 +140,8 @@ class StoreOrdersView extends ConsumerStatefulWidget {
 
 class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   bool _loadingMore = false;
+  bool _failed = false;
+  int _generation = 0;
   String? _nextCursor;
   List<Map<String, dynamic>> _orders = [];
   bool _loading = true;
@@ -149,8 +154,12 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   }
 
   Future<void> _loadOrders({bool reset = true}) async {
+    if (reset) _generation++;
+    final generation = _generation;
     if (reset) {
       setState(() {
+        _failed = false;
+        _loadingMore = false;
         _orders = [];
         _nextCursor = null;
         _loading = true;
@@ -164,24 +173,26 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
         limit: 20,
         cursor: _nextCursor,
       );
-      final newOrders =
-          (result['orders'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      // The hub's "Needs you" reads the first page: keep it current.
+      if (!mounted || generation != _generation) return;
+      final newOrders = (result['orders'] as List)
+          .cast<Map<String, dynamic>>()
+          .toList();
+      final next = result['nextCursor'] as String?;
       if (reset) ref.invalidate(myStoreOrdersProvider);
-      if (mounted) {
-        setState(() {
-          _orders.addAll(newOrders);
-          _nextCursor = result['nextCursor'] as String?;
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to load orders: $e')));
-      }
+      setState(() {
+        _orders.addAll(newOrders);
+        _nextCursor = next;
+        _loading = false;
+        _loadingMore = false;
+        _failed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _failed = true;
+      });
     }
   }
 
@@ -189,7 +200,6 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
     if (_loadingMore || _nextCursor == null) return;
     setState(() => _loadingMore = true);
     await _loadOrders(reset: false);
-    setState(() => _loadingMore = false);
   }
 
   @override
@@ -197,11 +207,23 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
     final tone = _toneOf(context, ref);
     return _loading
         ? ActivitySkeleton(tone: tone)
+        : _orders.isEmpty && _failed
+        ? SingleChildScrollView(
+            child: ActivityMessage(
+              scene: AzStateScene.error,
+              title: 'Could not load orders',
+              body: 'Check your connection and try again to see your orders.',
+              tone: tone,
+              actionLabel: 'Try again',
+              onAction: () => _loadOrders(),
+            ),
+          )
         : _orders.isEmpty
         ? _buildEmptyState()
         : NotificationListener<ScrollNotification>(
             onNotification: (notif) {
-              if (notif is ScrollEndNotification &&
+              if (!_failed &&
+                  notif is ScrollEndNotification &&
                   notif.metrics.pixels >= notif.metrics.maxScrollExtent - 200) {
                 _loadMore();
               }
@@ -215,6 +237,16 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
               itemCount: _orders.length + (_nextCursor != null ? 1 : 0),
               itemBuilder: (ctx, i) {
                 if (i >= _orders.length) {
+                  if (!_loadingMore) {
+                    return TextButton(
+                      onPressed: _loadMore,
+                      child: Text(
+                        _failed
+                            ? 'Retry loading more orders'
+                            : 'Load more orders',
+                      ),
+                    );
+                  }
                   return const Padding(
                     padding: EdgeInsets.all(16),
                     child: Center(child: CircularProgressIndicator()),
@@ -266,6 +298,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   }
 
   Future<void> _pay(Map<String, dynamic> order) => _run(order, () async {
+    if (kReleaseMode || ref.read(launchEditionProvider)) return;
     final payment = StoreOrderPayment.fromOrder(order);
     if (payment == null) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -276,6 +309,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
         payment,
         ask: widget.secondFactorPrompt,
       );
+      if (!mounted) return;
       if (r == StorePayResult.paid) {
         messenger.showSnackBar(
           const SnackBar(
@@ -291,7 +325,9 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
                 ? null
                 : SnackBarAction(
                     label: 'Add money',
-                    onPressed: () => context.push('/deposit'),
+                    onPressed: () {
+                      if (mounted) context.push('/deposit');
+                    },
                   ),
           ),
         );
@@ -510,6 +546,12 @@ class _OrderCard extends ConsumerWidget {
     final amountLabel = _orderAmountLabel(order);
     final orderRef = order['orderRef'] as String? ?? '';
     final createdAt = order['createdAt'] as String?;
+    final orderId = order['id']?.toString().trim() ?? '';
+    final trackable =
+        orderId.isNotEmpty &&
+        const {'PICKUP', 'DELIVERY'}.contains(order['fulfilment']) &&
+        const {'AWAITING_PAYMENT', 'PAID'}.contains(status) &&
+        order['shopStage'] != 'HANDED_OVER';
     final name = '${business?['businessName'] ?? ''}'.trim();
 
     return Padding(
@@ -624,7 +666,36 @@ class _OrderCard extends ConsumerWidget {
                   style: AzText.caption.copyWith(color: soft),
                 ),
               ],
-              if (storeOrderStage(order) != StoreOrderStage.none) ...[
+              if (trackable)
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    key: ValueKey('track-order-$orderId'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ShopOrderScreen(orderId: orderId),
+                      ),
+                    ),
+                    child: Text(
+                      order['fulfilment'] == 'DELIVERY'
+                          ? 'Track delivery'
+                          : 'Track order and view pickup code',
+                    ),
+                  ),
+                ),
+              if (order['currency'] == 'GHS' &&
+                  order['escrowId'] == null &&
+                  order['escrow'] == null &&
+                  order['id'] != null &&
+                  status == 'AWAITING_PAYMENT')
+                ShopReceiptButton(orderId: order['id'].toString())
+              else if (storeOrderStage(order) == StoreOrderStage.pay &&
+                  (kReleaseMode || ref.watch(launchEditionProvider)))
+                const Text('Contact the store about this earlier order.')
+              else if (storeOrderStage(order) != StoreOrderStage.none) ...[
                 const SizedBox(height: 12),
                 _paymentRow(context, tone),
               ],

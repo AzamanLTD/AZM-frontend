@@ -80,6 +80,72 @@ void main() {
     );
   });
 
+  test(
+    'Shop managers can fulfil orders without guest check-in rights',
+    () async {
+      final biz = await _get('/business/me?workplace=shop');
+      final rights = (biz['access'] as Map)['permissions'] as List;
+      expect(rights, contains('orders.manage'));
+      expect(rights, isNot(contains('reservations.manage')));
+    },
+  );
+
+  test(
+    'team messages stay at the chosen job and retries return one message',
+    () async {
+      const base = '/business-os/employees/team';
+      expect((await _get('$base/inbox'))['canChat'], false);
+      await _post('/business-os/employees/clock-in', {'workplace': 'shop'});
+      expect((await _get('$base/inbox'))['conversations'], isEmpty);
+      final members = (await _get('$base?workplace=shop'))['members'] as List;
+      final member = members.firstWhere((m) => m['onDuty'] == false);
+      final path = '$base/${member['id']}/messages?workplace=shop';
+      for (var i = 0; i < 2; i++) {
+        await _post(path, {'requestId': 'abc', 'text': 'Friday?'});
+      }
+      expect((await _get(path))['messages'], hasLength(1));
+      expect((await _get('$base/inbox'))['conversations'], hasLength(1));
+      await _post('/business-os/employees/shifts/ride-today/clock-in', {
+        'workplace': 'ride',
+      });
+      expect(
+        (await _get('$base/ride-0/messages?workplace=ride'))['messages'],
+        isEmpty,
+      );
+      DemoState.instance.workStaffRole = true;
+      await _post('/business-os/employees/clock-in', {'workplace': 'shop'});
+      expect((await _get(path))['messages'], isEmpty);
+    },
+  );
+
+  test('cover and claim stay pending and leave the rota alone', () async {
+    const path = '/business-os/employees';
+    final before = await _get('$path/my-shifts?workplace=shop');
+    final asked = await _post(
+      '$path/shifts/shop-s3/request-swap?workplace=shop',
+    );
+    expect(asked['swap']['status'], 'PENDING');
+    final open =
+        (await _get('$path/shifts/open?workplace=shop'))['swaps'] as List;
+    final shift = open.single['requestingShift'];
+    final reply = await _post(
+      '/business-os/shifts/swaps/cover-shop/claim?workplace=shop',
+      {
+        'expectedStartTime': shift['startTime'],
+        'expectedEndTime': shift['endTime'],
+      },
+    );
+    expect(reply['swap']['status'], 'PENDING');
+    expect(
+      (await _get('$path/my-shift-swaps?workplace=shop'))['swaps'],
+      hasLength(2),
+    );
+    expect((await _get('$path/shifts/open?workplace=shop'))['swaps'], isEmpty);
+    expect(
+      (await _get('$path/my-shifts?workplace=shop'))['shifts'],
+      before['shifts'],
+    );
+  });
   test('my shifts lists today before, during and after the clock-in', () async {
     Future<Map> today() async {
       final r =

@@ -134,21 +134,31 @@ class _LyricLineState extends State<LyricLine>
       animation: _c,
       builder: (context, _) {
         if (widget.tier == AzTier.full && _c.value < 1) {
-          return Wrap(
-            spacing: widget.style.fontSize == null
-                ? 6
-                : widget.style.fontSize! * 0.28,
-            runSpacing: 2,
-            children: [
-              for (var i = 0; i < _words.length; i++)
-                Opacity(
-                  opacity: _wordProgress(i),
-                  child: Transform.translate(
-                    offset: Offset(0, 6 * (1 - _wordProgress(i))),
-                    child: Text(_words[i], style: widget.style),
-                  ),
-                ),
-            ],
+          // Keep word spacing and line breaks identical to the final text.
+          // A dim preview gives the next words a place before the voice catches up.
+          final ink =
+              widget.style.color ??
+              DefaultTextStyle.of(context).style.color ??
+              Colors.black;
+          var index = 0;
+          return Text.rich(
+            TextSpan(
+              style: widget.style,
+              children: [
+                for (final chunk in RegExp(r'\S+|\s+').allMatches(widget.text))
+                  if (chunk[0]!.trim().isEmpty)
+                    TextSpan(text: chunk[0])
+                  else
+                    TextSpan(
+                      text: chunk[0],
+                      style: TextStyle(
+                        color: ink.withValues(
+                          alpha: ink.a * (.25 + .75 * _wordProgress(index++)),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
           );
         }
         return Opacity(
@@ -163,7 +173,9 @@ class _LyricLineState extends State<LyricLine>
       label: widget.text,
       excludeSemantics: true,
       child: AnimatedOpacity(
-        opacity: widget.dimmed ? 0.45 : 1,
+        opacity: widget.dimmed && !MediaQuery.highContrastOf(context)
+            ? 0.58
+            : 1,
         duration: dur,
         child: AnimatedScale(
           scale: widget.dimmed ? 0.96 : 1,

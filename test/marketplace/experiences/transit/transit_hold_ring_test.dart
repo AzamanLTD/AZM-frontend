@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,14 +116,17 @@ Future<void> _pumpScreen(
   final notifier = bookingNotifier ?? _ScriptedBookingNotifier();
   final container = ProviderContainer(
     overrides: [
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
+      // Exercise the full-edition wallet contract explicitly.
+      launchEditionServerProvider.overrideWith((ref) => false),
+      // These tests are about booking, holds and money: a vehicle with
+      // no body keeps them on the drawn seat plan.
       seat3dCatalogueProvider.overrideWith(
         (ref) async => Seat3dCatalogue.empty,
       ),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider('trip-1')
-          .overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider(
+        'trip-1',
+      ).overrideWith((ref) async => _availability()),
       bookingActionProvider.overrideWith((ref) => notifier),
     ],
   );

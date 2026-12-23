@@ -73,6 +73,9 @@ class HousekeepingTask {
     this.afterPhotoUrl,
     this.room,
     this.completedAt,
+    this.needsRework = false,
+    this.inspectionReason,
+    this.checklist = const [],
   });
 
   final String id;
@@ -91,6 +94,14 @@ class HousekeepingTask {
   final StaffRoom? room;
   final DateTime? completedAt;
 
+  /// Mine, and open again because it failed its inspection.
+  final bool needsRework;
+
+  /// What the inspector wrote; null when nothing was written. The server only
+  /// sends it to the person whose task it is.
+  final String? inspectionReason;
+  final List<({String task, bool? done})> checklist;
+
   String get label => housekeepingTaskLabel(taskType);
   bool get urgent => priority <= 2;
   bool get underWay => status == 'IN_PROGRESS';
@@ -107,6 +118,17 @@ class HousekeepingTask {
     afterPhotoUrl: _str(json['afterPhotoUrl']),
     room: StaffRoom.fromJson(json['room']),
     completedAt: _time(json['completedAt']),
+    needsRework: json['needsRework'] == true,
+    inspectionReason: _str(json['inspectionReason']),
+    checklist: [
+      if (json['checklistItems'] case final List items)
+        for (final item in items.whereType<Map>())
+          if (item['task'] case final String task when task.trim().isNotEmpty)
+            (
+              task: task.trim(),
+              done: item['done'] is bool ? item['done'] as bool : null,
+            ),
+    ],
   );
 }
 
@@ -129,6 +151,12 @@ class MyRooms {
   final List<HousekeepingTask> mine;
   final List<HousekeepingTask> open;
   final List<HousekeepingTask> doneToday;
+
+  /// Mine that an inspector sent back, and the rest of mine.
+  List<HousekeepingTask> get sentBack =>
+      mine.where((t) => t.needsRework).toList();
+  List<HousekeepingTask> get assigned =>
+      mine.where((t) => !t.needsRework).toList();
 
   factory MyRooms.fromJson(Map json) => MyRooms(
     mine: _tasks(json['mine']),

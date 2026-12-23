@@ -42,21 +42,26 @@ import 'package:azaman/widgets/contextual_nav_band.dart';
 
 import 'money_access_test_support.dart';
 
-/// A phone to audit on: logical size, bottom safe area and text scale.
+/// A phone to audit on: logical size, bottom safe area, text scale and the
+/// height of the soft keyboard when it is open.
 class AuditDevice {
   const AuditDevice(
     this.name,
     this.size,
     this.safeTop,
     this.safeBottom,
-    this.textScale,
-  );
+    this.textScale, {
+    this.keyboard = 0,
+  });
 
   final String name;
   final Size size;
   final double safeTop;
   final double safeBottom;
   final double textScale;
+
+  /// Soft keyboard height; 0 means closed.
+  final double keyboard;
 
   static const small = AuditDevice('360x640', Size(360, 640), 24, 0, 1.0);
   static const tall = AuditDevice('390x844', Size(390, 844), 47, 34, 1.0);
@@ -68,7 +73,52 @@ class AuditDevice {
     1.3,
   );
 
+  /// An old small phone: 320x568, no safe area.
+  static const tiny = AuditDevice('320x568', Size(320, 568), 20, 0, 1.0);
+
+  /// Large system text on a small phone.
+  static const smallHuge = AuditDevice('360x640@2.0', Size(360, 640), 24, 0, 2);
+
+  /// The soft keyboard open (a typical phone keyboard is ~40% of the height).
+  static const smallKeyboard = AuditDevice(
+    '360x640+kb',
+    Size(360, 640),
+    24,
+    0,
+    1.0,
+    keyboard: 260,
+  );
+  static const tallKeyboard = AuditDevice(
+    '390x844+kb',
+    Size(390, 844),
+    47,
+    34,
+    1.0,
+    keyboard: 336,
+  );
+  static const tinyKeyboard = AuditDevice(
+    '320x568+kb',
+    Size(320, 568),
+    20,
+    0,
+    1.0,
+    keyboard: 230,
+  );
+
+  /// The first pass: three phones, keyboard closed.
   static const all = <AuditDevice>[small, tall, tallBig];
+
+  /// Everything: small phones, huge text and the keyboard open.
+  static const deep = <AuditDevice>[
+    small,
+    tall,
+    tallBig,
+    tiny,
+    smallHuge,
+    smallKeyboard,
+    tallKeyboard,
+    tinyKeyboard,
+  ];
 }
 
 /// One control that sits under the band.
@@ -78,17 +128,24 @@ class BandViolation {
     required this.rect,
     required this.bandTop,
     required this.centreOnBand,
+    this.reason = 'the band',
   });
 
   final String label;
   final Rect rect;
+
+  /// The lowest edge a control may reach: the band's top, the keyboard's top
+  /// or the screen's bottom, whichever is highest.
   final double bandTop;
   final bool centreOnBand;
+
+  /// What the control is under: the band, the keyboard or the screen edge.
+  final String reason;
 
   @override
   String toString() =>
       '"$label" ${rect.left.round()},${rect.top.round()}-${rect.right.round()},${rect.bottom.round()}'
-      ' is ${(rect.bottom - bandTop).toStringAsFixed(1)}px under the band'
+      ' is ${(rect.bottom - bandTop).toStringAsFixed(1)}px under $reason'
       '${centreOnBand ? ' (centre hit lands on the band)' : ''}';
 }
 
@@ -98,6 +155,7 @@ class BandAuditOutcome {
     required this.violations,
     this.skipped,
     this.controlsChecked = 0,
+    this.bandShowing = false,
   });
 
   final List<BandViolation> violations;
@@ -105,6 +163,9 @@ class BandAuditOutcome {
   /// Why nothing was measured (band not showing, page threw, redirected).
   final String? skipped;
   final int controlsChecked;
+
+  /// Whether the contextual band was on screen while measuring.
+  final bool bandShowing;
 }
 
 class _InertSearchNotifier extends BusinessSearchNotifier {
@@ -164,7 +225,10 @@ class BandAuditApp {
   final GoRouter router;
 
   /// Boots the demo app (real splash waterfall) and lands on the shell.
-  static Future<BandAuditApp> boot(WidgetTester tester) async {
+  static Future<BandAuditApp> boot(
+    WidgetTester tester, {
+    List<Override> extraOverrides = const [],
+  }) async {
     resetLaunchPlayGuard();
     LaunchEdition.active = false;
     AuthGuard.isAuthenticated = false;
@@ -193,6 +257,7 @@ class BandAuditApp {
           (ref) => _AfterFrameSearchNotifier(ref),
         ),
         unlockedMoneyAccess(),
+        ...extraOverrides,
       ],
     );
     app._container = container;
@@ -222,11 +287,18 @@ class BandAuditApp {
 
   Future<void> useDevice(AuditDevice d) async {
     tester.view.physicalSize = d.size;
-    tester.view.padding = FakeViewPadding(top: d.safeTop, bottom: d.safeBottom);
+    // The engine reports `padding` as the part of the safe area the keyboard
+    // has not already covered, and `viewPadding` as the whole safe area.
+    tester.view.padding = FakeViewPadding(
+      top: d.safeTop,
+      bottom: (d.safeBottom - d.keyboard).clamp(0.0, double.infinity),
+    );
     tester.view.viewPadding = FakeViewPadding(
       top: d.safeTop,
       bottom: d.safeBottom,
     );
+    tester.view.viewInsets = FakeViewPadding(bottom: d.keyboard);
+    _keyboard = d.keyboard;
     tester.platformDispatcher.textScaleFactorTestValue = d.textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -245,12 +317,45 @@ class BandAuditApp {
 
   int framesThatThrew = 0;
 
+  /// The keyboard height of the device in use.
+  double _keyboard = 0;
+  double get keyboard => _keyboard;
+
   String get topLocation =>
       router.routerDelegate.currentConfiguration.matches.last.matchedLocation;
 
   /// Opens [location] on top of the shell, the way the app's own controls do.
   Future<void> open(String location, {Object? extra}) async {
     router.push(location, extra: extra);
+    await settle();
+  }
+
+  /// Opens a screen the app pushes with `Navigator.push` (no address), on the
+  /// app's root navigator, the way the screens that open it do.
+  Future<void> openPushed(WidgetBuilder builder) async {
+    final nav = router.routerDelegate.navigatorKey.currentState!;
+    nav.push(MaterialPageRoute<void>(builder: builder));
+    await settle();
+  }
+
+  /// Opens a bottom sheet (or any modal route) the way showModalBottomSheet
+  /// does from a page, on the root navigator.
+  Future<void> openSheet(WidgetBuilder builder) async {
+    final ctx = router.routerDelegate.navigatorKey.currentContext!;
+    // ignore: unawaited_futures
+    showModalBottomSheet<void>(
+      context: ctx,
+      isScrollControlled: true,
+      builder: builder,
+    );
+    await settle();
+  }
+
+  /// Opens a dialog on the root navigator.
+  Future<void> openDialog(WidgetBuilder builder) async {
+    final ctx = router.routerDelegate.navigatorKey.currentContext!;
+    // ignore: unawaited_futures
+    showDialog<void>(context: ctx, builder: builder);
     await settle();
   }
 
@@ -272,67 +377,103 @@ class BandAuditApp {
 
   /// Back to the resting shell.
   Future<void> closeAll() async {
+    final nav = router.routerDelegate.navigatorKey.currentState;
+    // Pushed screens, sheets and dialogs first (anything that is not a page
+    // the router owns), then the router back to Home.
+    nav?.popUntil((r) => r.settings is Page || r.isFirst);
+    await tester.pump(const Duration(milliseconds: 400));
     router.go('/home');
     await settle(3);
     tester.takeException();
   }
 }
 
-/// Audits whatever router page is on top of the shell right now.
+/// Audits whatever is on top of the shell right now.
+///
+/// A control fails when any part of it is below the lowest edge it may reach:
+/// the contextual band's top while the band is showing, the keyboard's top
+/// while the keyboard is open ([keyboard]), or the bottom of the screen. The
+/// same measurement serves screens the router owns (band showing) and screens
+/// the app pushes (band hidden: nothing may be under the keyboard or off the
+/// screen).
 ///
 /// [band] is the bar to measure against: the contextual band by default, or the
 /// shell's Home / Chat / Market pill when auditing a tab.
 Future<BandAuditOutcome> auditTopPage(
   WidgetTester tester, {
   Finder? band,
+  double keyboard = 0,
 }) async {
+  // The soft keyboard only opens where there is a text field to type in. A
+  // page with a custom keypad (amount screens) never sees it, so measuring it
+  // "with the keyboard open" would be measuring something nobody can do.
+  if (keyboard > 0 &&
+      !find
+          .byWidgetPredicate((w) => w is EditableText && !w.readOnly)
+          .evaluate()
+          .isNotEmpty) {
+    return const BandAuditOutcome(
+      violations: [],
+      skipped: 'no text field here, so the keyboard cannot open',
+    );
+  }
   final bandFinder = band ?? find.byKey(const Key('contextual-nav-bar'));
-  if (bandFinder.evaluate().isEmpty) {
-    return const BandAuditOutcome(
-      violations: [],
-      skipped: 'the band is not mounted',
-    );
-  }
   final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-  final bandRect = tester.getRect(bandFinder);
-  if (bandRect.top >= screen.height - 1) {
-    return const BandAuditOutcome(
-      violations: [],
-      skipped: 'the band is not showing on this page',
-    );
+  Rect? bandRect;
+  RenderObject? bandRender;
+  if (bandFinder.evaluate().isNotEmpty) {
+    final r = tester.getRect(bandFinder);
+    // A hidden band is slid off the bottom of the screen.
+    if (r.top < screen.height - 1) {
+      bandRect = r;
+      bandRender = tester.renderObject(bandFinder);
+    }
   }
-  final bandRender = tester.renderObject(bandFinder);
+  final bandShowing = bandRect != null;
+  final keyboardTop = screen.height - keyboard;
+  final limit = [
+    screen.height,
+    keyboardTop,
+    if (bandRect != null) bandRect.top,
+  ].reduce((a, b) => a < b ? a : b);
+  final reason = bandRect != null && bandRect.top <= keyboardTop
+      ? 'the band'
+      : (keyboard > 0 ? 'the keyboard' : 'the screen edge');
 
   await _scrollEverythingToItsEnd(tester);
 
-  final owner = bandRender.owner?.semanticsOwner;
-  final root = owner?.rootSemanticsNode;
+  final root =
+      tester.binding.renderViews.first.owner?.semanticsOwner?.rootSemanticsNode;
   if (root == null) {
-    return const BandAuditOutcome(
-      violations: [],
+    return BandAuditOutcome(
+      violations: const [],
       skipped: 'semantics are off (testWidgets turns them on by default)',
+      bandShowing: bandShowing,
     );
   }
 
   // The band's own controls are the band, not content under it.
   final bandNodeIds = <int>{};
-  void collectBand(SemanticsNode node, Matrix4 parent, bool inBand) {
-    final t = parent.clone();
-    if (node.transform != null) t.multiply(node.transform!);
-    final r = MatrixUtils.transformRect(t, node.rect);
-    final inside =
-        inBand ||
-        (!r.isEmpty &&
-            bandRect.inflate(1).contains(r.center) &&
-            r.top >= bandRect.top - 1);
-    if (inside) bandNodeIds.add(node.id);
-    node.visitChildren((c) {
-      collectBand(c, t, inside);
-      return true;
-    });
-  }
+  if (bandRect != null) {
+    final br = bandRect;
+    void collectBand(SemanticsNode node, Matrix4 parent, bool inBand) {
+      final t = parent.clone();
+      if (node.transform != null) t.multiply(node.transform!);
+      final r = MatrixUtils.transformRect(t, node.rect);
+      final inside =
+          inBand ||
+          (!r.isEmpty &&
+              br.inflate(1).contains(r.center) &&
+              r.top >= br.top - 1);
+      if (inside) bandNodeIds.add(node.id);
+      node.visitChildren((c) {
+        collectBand(c, t, inside);
+        return true;
+      });
+    }
 
-  collectBand(root, Matrix4.identity(), false);
+    collectBand(root, Matrix4.identity(), false);
+  }
 
   final violations = <BandViolation>[];
   var checked = 0;
@@ -353,13 +494,12 @@ Future<BandAuditOutcome> auditTopPage(
         !bandNodeIds.contains(node.id) &&
         // A full-page tap catcher is the page, not a control.
         rect.height < screen.height * 0.6 &&
-        rect.top < screen.height &&
         rect.bottom > 0) {
       checked++;
-      if (rect.bottom > bandRect.top + 0.5) {
+      if (rect.bottom > limit + 0.5) {
         final centre = rect.center;
         var onBand = false;
-        if (centre.dy >= 0 && centre.dy < screen.height) {
+        if (bandRender != null && centre.dy >= 0 && centre.dy < screen.height) {
           final hit = HitTestResult();
           tester.binding.hitTestInView(hit, centre, tester.view.viewId);
           for (final entry in hit.path) {
@@ -386,8 +526,11 @@ Future<BandAuditOutcome> auditTopPage(
           BandViolation(
             label: label.replaceAll('\n', ' '),
             rect: rect,
-            bandTop: bandRect.top,
+            bandTop: limit,
             centreOnBand: onBand,
+            reason: rect.top >= screen.height
+                ? 'the screen (entirely below it)'
+                : reason,
           ),
         );
       }
@@ -399,7 +542,11 @@ Future<BandAuditOutcome> auditTopPage(
   }
 
   visit(root, Matrix4.identity());
-  return BandAuditOutcome(violations: violations, controlsChecked: checked);
+  return BandAuditOutcome(
+    violations: violations,
+    controlsChecked: checked,
+    bandShowing: bandShowing,
+  );
 }
 
 /// Scrolls every on-screen vertical scrollable to its far end, a few passes so

@@ -1,3 +1,5 @@
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // RIDE: THE DEPARTURE BOARD
 //
@@ -34,6 +36,9 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'ride_presentation.dart';
+import 'ride_vehicle.dart';
 import 'package:azaman/widgets/az_crate.dart';
 
 /// The departures for a query (one day).
@@ -46,14 +51,8 @@ final rideDeparturesProvider = FutureProvider.autoDispose
 /// always starts today).
 final rideDaysProvider = FutureProvider.autoDispose
     .family<List<RideDay>, RideQuery>((ref, query) {
-      final today = DateTime.now();
-      return ref
-          .watch(rideServiceProvider)
-          .days(
-            query,
-            start: DateTime(today.year, today.month, today.day),
-            days: 14,
-          );
+      final today = rideToday(DateTime.now());
+      return ref.watch(rideServiceProvider).days(query, start: today, days: 14);
     });
 
 /// Towns for the pickers.
@@ -80,6 +79,14 @@ const _months = [
 /// "Tue 24 Dec".
 String rideDayLabel(DateTime d) =>
     '${_weekdays[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
+
+/// "Thu 24 Dec, 06:00 Ghana time". Ghana keeps UTC all year, so this reads the
+/// same on a phone set to any other time zone.
+String rideGhanaTimeText(DateTime t) {
+  final g = t.toUtc();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${rideDayLabel(g)}, ${two(g.hour)}:${two(g.minute)} Ghana time';
+}
 
 // ── THE ROUTE TICKET (upper panel) ───────────────────────────────────────────
 
@@ -298,9 +305,10 @@ class RideDateStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hc = MediaQuery.highContrastOf(context);
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
     final selKey = rideDayKey(selected);
     return SizedBox(
-      height: 84,
+      height: 84 + 64 * (scale - 1).clamp(0, double.infinity),
       child: ListView.separated(
         key: const Key('ride-date-strip'),
         scrollDirection: Axis.horizontal,
@@ -333,11 +341,14 @@ class RideDateStrip extends StatelessWidget {
                 onSelect(d.date);
               },
               child: AnimatedContainer(
+                // A font change takes effect immediately. Do not tween from
+                // the previous, narrower width while the new text is laid out.
+                key: ValueKey(scale),
                 duration: AzMotion.duration(
                   context,
                   const Duration(milliseconds: 180),
                 ),
-                width: 70,
+                width: 70 * scale.clamp(1, double.infinity),
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
                   color: on ? colors.textPrimary : colors.surface,
@@ -416,10 +427,13 @@ class RideDepartureRow extends StatelessWidget {
     final d = departure;
     final hc = MediaQuery.highContrastOf(context);
     final dim = !d.bookable;
-    final ink = dim && !hc ? colors.textTertiary : colors.textPrimary;
+    final ink = dim && !hc ? colors.textSecondary : colors.textPrimary;
     final soft = hc ? colors.textPrimary : colors.textSecondary;
     final duration = rideDurationText(d.durationMins);
     final fare = rideFareText(d.fromGhs);
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(16) * 17 >
+        MediaQuery.sizeOf(context).width - 40;
 
     final chips = <(String, Color)>[
       if (d.isBoarding) ('Boarding', colors.success),
@@ -444,7 +458,7 @@ class RideDepartureRow extends StatelessWidget {
     ];
 
     final label = [
-      'Leaves ${rideClock(d.departureAt)}',
+      'Leaves ${rideClock(d.departureAt)} Ghana time',
       if (d.arrivalAt != null) 'arrives ${rideClock(d.arrivalAt!)}',
       ?duration,
       '${d.origin} to ${d.destination}',
@@ -463,8 +477,8 @@ class RideDepartureRow extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
           side: BorderSide(
-            color: hc ? colors.textPrimary : colors.divider,
-            width: hc ? 1.2 : 0.6,
+            color: hc ? colors.textPrimary : d.operatorAccent ?? colors.divider,
+            width: hc || d.operatorAccent != null ? 1.5 : 0.6,
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -481,102 +495,150 @@ class RideDepartureRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Leaves ── duration ── arrives
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      rideClock(d.departureAt),
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: AzText.tabular,
-                      ),
+                if (stacked) ...[
+                  for (final (time, town) in [
+                    (rideClock(d.departureAt), d.origin),
+                    (
+                      d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
+                      d.destination,
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AzVehicleImage.generic(
-                                    type: d.vehicleType,
-                                    make: d.vehicleMake,
-                                    model: d.vehicleModel,
-                                    width: 56,
-                                    height: 36,
-                                    placeholderColor: soft,
+                  ])
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          time,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            fontFeatures: AzText.tabular,
+                          ),
+                        ),
+                        Text(
+                          town,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBody,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (duration != null)
+                    Text(duration, style: TextStyle(color: soft)),
+                ] else ...[
+                  // Leaves ── duration ── arrives
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        rideClock(d.departureAt),
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: AzText.tabular,
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          // Keep both lines the same length. Only scale the vehicle
+                          // and duration when the clocks leave too little room.
+                          child: LayoutBuilder(
+                            builder: (context, space) => Row(
+                              children: [
+                                Expanded(
+                                  child: Container(height: 1.2, color: soft),
+                                ),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: space.maxWidth,
                                   ),
-                                  if (duration != null)
-                                    Text(
-                                      duration,
-                                      style: TextStyle(
-                                        color: soft,
-                                        fontSize: AzText.sizeCaption,
-                                        fontWeight: FontWeight.w600,
-                                        fontFeatures: AzText.tabular,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          RideVehicle(
+                                            type: d.vehicleType,
+                                            make: d.vehicleMake,
+                                            model: d.vehicleModel,
+                                            photo: d.vehiclePhoto,
+                                            accent: d.operatorAccent,
+                                            name: d.operatorName,
+                                            shortName: d.operatorLiveryName,
+                                            ink: soft,
+                                          ),
+                                          if (duration != null)
+                                            Text(
+                                              duration,
+                                              style: TextStyle(
+                                                color: soft,
+                                                fontSize: AzText.sizeCaption,
+                                                fontWeight: FontWeight.w600,
+                                                fontFeatures: AzText.tabular,
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                ],
-                              ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Container(height: 1.2, color: soft),
+                                ),
+                              ],
                             ),
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: AzText.tabular,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        d.origin,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Text(
+                        d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
                         style: TextStyle(
-                          color: soft,
-                          fontSize: AzText.sizeBodyS,
+                          color: ink,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: AzText.tabular,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        d.destination,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          color: soft,
-                          fontSize: AzText.sizeBodyS,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          d.origin,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBodyS,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          d.destination,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBodyS,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Divider(
@@ -590,6 +652,8 @@ class RideDepartureRow extends StatelessWidget {
                   children: [
                     if (showOperator) ...[
                       _OperatorMark(
+                        logo: d.operatorLogoUrl,
+                        accent: d.operatorAccent,
                         name: d.operatorName ?? d.routeName,
                         colors: colors,
                       ),
@@ -624,31 +688,42 @@ class RideDepartureRow extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          fare == null ? 'Fare at booking' : 'from',
-                          style: TextStyle(
-                            color: soft,
-                            fontSize: AzText.sizeCaption,
-                          ),
-                        ),
-                        if (fare != null)
+                    if (!stacked) ...[
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
                           Text(
-                            fare,
+                            fare == null ? 'Fare at booking' : 'from',
                             style: TextStyle(
-                              color: ink,
-                              fontSize: AzText.sizeBodyL,
-                              fontWeight: FontWeight.w900,
-                              fontFeatures: AzText.tabular,
+                              color: soft,
+                              fontSize: AzText.sizeCaption,
                             ),
                           ),
-                      ],
-                    ),
+                          if (fare != null)
+                            Text(
+                              fare,
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: AzText.sizeBodyL,
+                                fontWeight: FontWeight.w900,
+                                fontFeatures: AzText.tabular,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
+                if (stacked)
+                  Text(
+                    fare == null ? 'Fare at booking' : 'From $fare',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: AzText.sizeBodyL,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
@@ -681,12 +756,14 @@ class RideDepartureRow extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              text,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: AzText.sizeLabel,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                text,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: AzText.sizeLabel,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
@@ -707,23 +784,24 @@ class RideDepartureRow extends StatelessWidget {
 class _OperatorMark extends StatelessWidget {
   final String name;
   final AzamanColors colors;
-  const _OperatorMark({required this.name, required this.colors});
+  final Color? accent;
+  final String? logo;
+  const _OperatorMark({
+    required this.name,
+    required this.colors,
+    this.accent,
+    this.logo,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final words = name
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty && RegExp(r'[A-Za-z0-9]').hasMatch(w[0]))
-        .toList();
-    final initials = words.isEmpty
-        ? '·'
-        : words.take(2).map((w) => w[0].toUpperCase()).join();
-    return Container(
+    final initials = merchantInitials(name);
+    final fallback = Container(
       width: 36,
       height: 36,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
-        color: colors.textPrimary,
+        color: accent ?? colors.textPrimary,
         shape: ContinuousRectangleBorder(
           borderRadius: BorderRadius.circular(22),
         ),
@@ -731,9 +809,30 @@ class _OperatorMark extends StatelessWidget {
       child: Text(
         initials,
         style: TextStyle(
-          color: colors.background,
+          color: accent == null ? colors.background : merchantInk(accent!),
           fontSize: AzText.sizeBodyS,
           fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+    final uri = Uri.tryParse(logo ?? '');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return fallback;
+    }
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox.square(
+          dimension: 36,
+          child: AzamanNetworkImage(
+            imageUrl: uri.toString(),
+            fit: BoxFit.cover,
+            placeholder: (_, __) => fallback,
+            errorWidget: (_, __, ___) => fallback,
+          ),
         ),
       ),
     );
@@ -756,6 +855,10 @@ class RideDepartureList extends ConsumerWidget {
   final DateTime? nextDayWithDepartures;
   final ValueChanged<DateTime>? onJumpToDay;
 
+  /// Arranges the loaded departures (never empty) in place of the crate.
+  /// Loading, failure and empty days stay with this list.
+  final Widget Function(List<RideDeparture> departures)? listBuilder;
+
   const RideDepartureList({
     super.key,
     required this.query,
@@ -764,6 +867,7 @@ class RideDepartureList extends ConsumerWidget {
     this.showOperator = true,
     this.nextDayWithDepartures,
     this.onJumpToDay,
+    this.listBuilder,
   });
 
   @override
@@ -845,6 +949,32 @@ class RideDepartureList extends ConsumerWidget {
                   ],
                 ],
               ),
+            );
+          }
+          if (listBuilder != null) {
+            return KeyedSubtree(
+              key: ValueKey('ride-list-${rideDayKey(query.day)}'),
+              child: listBuilder!(list),
+            );
+          }
+          // The carousel's fixed-width tickets cannot hold enlarged times.
+          // Use the same full cards so times and availability stay together.
+          if (list.length > 1 &&
+              MediaQuery.textScalerOf(context).scale(22) > 23) {
+            return Column(
+              key: ValueKey('ride-list-${rideDayKey(query.day)}'),
+              children: [
+                for (final trip in list)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: RideDepartureRow(
+                      departure: trip,
+                      colors: colors,
+                      showOperator: showOperator,
+                      onTap: () => onOpen(trip),
+                    ),
+                  ),
+              ],
             );
           }
           if (list.length == 1) {
@@ -932,7 +1062,7 @@ class _RideDepartureCrateState extends State<RideDepartureCrate> {
           clearOnSelect: false,
           isSelectable: (d) => d.bookable,
           semanticLabelOf: (d) =>
-              'Leaves ${rideClock(d.departureAt)}'
+              'Leaves ${rideClock(d.departureAt)} Ghana time'
               '${d.seats.soldOut ? ', sold out' : ''}',
           onFocusChanged: (i, _) => setState(() => _focused = i),
           onSelected: (_, d) => widget.onOpen(d),
@@ -994,6 +1124,9 @@ class _DepartureStub extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: on ? colors.textPrimary : colors.card,
+            border: d.operatorAccent == null
+                ? null
+                : Border.all(color: d.operatorAccent!, width: 1.5),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
@@ -1001,6 +1134,7 @@ class _DepartureStub extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               AzVehicleImage.generic(
+                livery: d.operatorAccent,
                 type: d.vehicleType,
                 make: d.vehicleMake,
                 model: d.vehicleModel,
@@ -1038,6 +1172,26 @@ class _DepartureStub extends StatelessWidget {
 
 // ── THE TOWN PICKER ──────────────────────────────────────────────────────────
 
+/// Recognize only a pair of advertised places. Never send the sentence to
+/// search or treat an unrecognized place as a verified destination.
+({String from, String to})? rideRouteRequest(
+  String input,
+  List<RidePlace> places,
+) {
+  final text = input.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  final match = RegExp(
+    r'^(?:(?:find (?:me )?)?(?:(?:the |a )?(?:next |nearest )?(?:bus|coach) )?from )?(.+?) to (.+?)\??$',
+  ).firstMatch(text);
+  if (match == null) return null;
+  final names = {
+    for (final p in places) p.name.trim().toLowerCase(): p.name.trim(),
+  };
+  final from = names[match[1]];
+  final to = names[match[2]];
+  if (from == null || to == null || from == to) return null;
+  return (from: from, to: to);
+}
+
 /// A sheet listing the towns with departures; typing narrows it, and any
 /// typed name can be used. Returns the town, '' for "Any town", or null
 /// when dismissed.
@@ -1045,6 +1199,8 @@ Future<String?> showRideTownPicker(
   BuildContext context, {
   required String title,
   required AzamanColors colors,
+  void Function(String, String)? onRoute,
+  void Function(String, String)? onNext,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -1053,14 +1209,28 @@ Future<String?> showRideTownPicker(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) => _TownPicker(title: title, colors: colors),
+    builder: (ctx) => _TownPicker(
+      title: title,
+      colors: colors,
+      onRoute: onRoute,
+      onNext: onNext,
+    ),
   );
 }
 
 class _TownPicker extends ConsumerStatefulWidget {
   final String title;
   final AzamanColors colors;
-  const _TownPicker({required this.title, required this.colors});
+  final void Function(String, String)? onRoute;
+
+  /// Asked for the next departure with seats on the typed route.
+  final void Function(String, String)? onNext;
+  const _TownPicker({
+    required this.title,
+    required this.colors,
+    this.onRoute,
+    this.onNext,
+  });
 
   @override
   ConsumerState<_TownPicker> createState() => _TownPickerState();
@@ -1080,6 +1250,18 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
     final colors = widget.colors;
     final places = ref.watch(ridePlacesProvider).valueOrNull ?? const [];
     final q = _text.text.trim().toLowerCase();
+    final pair = widget.onRoute == null ? null : rideRouteRequest(q, places);
+    bool looksLikeRoute(String value) =>
+        widget.onRoute != null &&
+        RegExp(r'\s+to\s+', caseSensitive: false).hasMatch(value);
+    final isRoute = looksLikeRoute(q);
+    void applyRoute({bool next = false}) {
+      final current = rideRouteRequest(_text.text, places);
+      if (current == null) return;
+      Navigator.pop(context);
+      (next ? widget.onNext : widget.onRoute)!(current.from, current.to);
+    }
+
     final shown = q.isEmpty
         ? places
         : places.where((p) => p.name.toLowerCase().contains(q)).toList();
@@ -1115,10 +1297,14 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
                 textCapitalization: TextCapitalization.words,
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (v) {
+                  if (looksLikeRoute(v)) {
+                    applyRoute();
+                    return;
+                  }
                   if (v.trim().length >= 2) Navigator.pop(context, v.trim());
                 },
                 decoration: InputDecoration(
-                  hintText: 'Town or station',
+                  hintText: 'Town or Tamale to Accra',
                   filled: true,
                   fillColor: colors.surface,
                   prefixIcon: Icon(
@@ -1137,6 +1323,28 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
+                    if (pair != null) ...[
+                      ListTile(
+                        title: Text(
+                          'Find trips from ${pair.from} to ${pair.to}',
+                        ),
+                        onTap: applyRoute,
+                      ),
+                      if (widget.onNext != null)
+                        ListTile(
+                          key: const Key('ride-next-request'),
+                          title: const Text('Next departure with seats'),
+                          subtitle: Text(
+                            '${pair.from} to ${pair.to}, across the coming days',
+                          ),
+                          onTap: () => applyRoute(next: true),
+                        ),
+                    ] else if (isRoute)
+                      const ListTile(
+                        title: Text(
+                          'Choose two different towns from the departure board.',
+                        ),
+                      ),
                     ListTile(
                       key: const Key('ride-town-any'),
                       title: Text(
@@ -1190,6 +1398,13 @@ class RideStoreBoard extends ConsumerStatefulWidget {
   /// The day the board opens on; today when null (tests pin it).
   final DateTime? initialDay;
 
+  /// The layout the operator published, or null for the standard board.
+  final StorePresentation? presentation;
+
+  /// The operator's colour for the `brand` palette; [colors]' accent when
+  /// null.
+  final Color? brand;
+
   const RideStoreBoard({
     super.key,
     required this.businessProfileId,
@@ -1197,6 +1412,8 @@ class RideStoreBoard extends ConsumerStatefulWidget {
     required this.onOpen,
     required this.onSeeAll,
     this.initialDay,
+    this.presentation,
+    this.brand,
   });
 
   @override
@@ -1206,10 +1423,16 @@ class RideStoreBoard extends ConsumerStatefulWidget {
 class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
   late RideQuery _query;
 
+  /// The route chosen in the route layout, kept while the day changes.
+  String? _route;
+
+  void _selectDay(DateTime day) =>
+      setState(() => _query = _query.copyWith(day: day));
+
   @override
   void initState() {
     super.initState();
-    final now = widget.initialDay ?? DateTime.now();
+    final now = widget.initialDay ?? rideToday(DateTime.now());
     _query = RideQuery(
       day: DateTime(now.year, now.month, now.day),
       businessProfileId: widget.businessProfileId,
@@ -1228,22 +1451,60 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
         )
         .map((d) => d.date)
         .firstOrNull;
+    final design = widget.presentation;
+    if (design != null) {
+      final look = RideLook.of(
+        context,
+        design,
+        brand: widget.brand ?? colors.accent,
+        base: colors,
+      );
+      return RidePresentationFrame(
+        key: const Key('ride-store-board'),
+        look: look,
+        dayLabel: rideDayLabel(_query.day),
+        onSeeAll: widget.onSeeAll,
+        dateStrip: days == null || days.isEmpty
+            ? null
+            : RideDateStrip(
+                days: days,
+                selected: _query.day,
+                colors: look.bandColors,
+                onSelect: _selectDay,
+              ),
+        departures: RideDepartureList(
+          query: _query,
+          colors: look.colors,
+          onOpen: widget.onOpen,
+          showOperator: false,
+          nextDayWithDepartures: next,
+          onJumpToDay: _selectDay,
+          listBuilder: (list) => RidePresentationBody(
+            look: look,
+            departures: list,
+            onOpen: widget.onOpen,
+            selectedRoute: _route,
+            onRoute: (route) => setState(() => _route = route),
+          ),
+        ),
+      );
+    }
     return Column(
       key: const Key('ride-store-board'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  'Departures',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: AzText.sizeTitleL,
-                    fontWeight: FontWeight.w900,
-                  ),
+              Text(
+                'Departures',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: AzText.sizeTitleL,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
               TextButton(
@@ -1265,7 +1526,7 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
             days: days,
             selected: _query.day,
             colors: colors,
-            onSelect: (d) => setState(() => _query = _query.copyWith(day: d)),
+            onSelect: _selectDay,
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
@@ -1275,8 +1536,7 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
             onOpen: widget.onOpen,
             showOperator: false,
             nextDayWithDepartures: next,
-            onJumpToDay: (d) =>
-                setState(() => _query = _query.copyWith(day: d)),
+            onJumpToDay: _selectDay,
           ),
         ),
       ],

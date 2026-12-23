@@ -8,8 +8,6 @@
 //      auto-rule (amount + frequency).
 // =============================================================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -131,7 +129,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
     // gates the user must walk twice. The flag makes the prompt one-shot.
     if (!_rulesPromptShown) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_rulesAccepted) _showRules(colors);
+        if (mounted && !_rulesAccepted) _showRules(colors);
       });
       _rulesPromptShown = true;
     }
@@ -154,172 +152,182 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: AbsorbPointer(
-        absorbing: !_rulesAccepted,
-        child: Opacity(
-          opacity: _rulesAccepted ? 1 : 0.4,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _label(colors, 'Vault Name'),
-                _input(colors, _name, hint: 'e.g. Lagos Trip 2026'),
-                const SizedBox(height: 14),
-                _label(colors, 'Target Amount (USDC)'),
-                _input(
-                  colors,
-                  _target,
-                  hint: '500.00',
-                  keyboard: const TextInputType.numberWithOptions(
-                    decimal: true,
+      // An unaccepted form cannot take focus behind the rules. If the
+      // customer dismisses the sheet they can reopen it without leaving.
+      body: SafeArea(
+        top: false,
+        child: !_rulesAccepted
+            ? Center(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(160, 48),
                   ),
+                  onPressed: () => _showRules(colors),
+                  child: const Text('Review vault rules'),
                 ),
-                // GHS reading of the typed target, honestly labelled; the
-                // field still submits USDC. No wheel: an authoritative GHS
-                // principal awaits the reviewed GHS-authority contract
-                // (Workstream D1: display, not authority).
-                AmountEntryEquivalent(
-                  amountUsdc: _parsedTarget,
-                  railNote: 'target denominated in USDC',
-                ),
-                const SizedBox(height: 14),
-                _label(colors, 'Maturity Date'),
-                _DatePill(
-                  date: _maturity,
-                  colors: colors,
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _maturity,
-                      firstDate: (widget.now ?? DateTime.now)().add(
-                        const Duration(days: 1),
+              )
+            : SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _label(colors, 'Vault Name'),
+                    _input(colors, _name, hint: 'e.g. Lagos Trip 2026'),
+                    const SizedBox(height: 14),
+                    _label(colors, 'Target Amount (USDC)'),
+                    _input(
+                      colors,
+                      _target,
+                      hint: '500.00',
+                      keyboard: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                      lastDate: DateTime.now().add(
-                        const Duration(days: 365 * 3),
-                      ),
-                    );
-                    if (picked != null) setState(() => _maturity = picked);
-                  },
-                ),
-                const SizedBox(height: 18),
-                _label(colors, 'Auto-Deposit Rule'),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.divider),
-                  ),
-                  // Material host for the tile's ink: the card's own
-                  // decorated Container would otherwise swallow ripples
-                  // and tile state painting (Flutter asserts on this).
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Column(
-                      children: [
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          value: _autoRule,
-                          onChanged: (v) => setState(() => _autoRule = v),
-                          title: Text(
-                            'Pull from available balance on schedule',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          subtitle: Text(
-                            _autoRule
-                                ? 'I\'ll auto-deduct on a schedule.'
-                                : 'You will deposit manually.',
-                            style: TextStyle(
-                              color: colors.textTertiary,
-                              fontSize: 11,
-                            ),
-                          ),
-                          activeColor: colors.accent,
-                        ),
-                        if (_autoRule) ...[
-                          const SizedBox(height: 6),
-                          _input(
-                            colors,
-                            _autoAmount,
-                            hint: 'Amount per deposit (USDC)',
-                            keyboard: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                          ),
-                          AmountEntryEquivalent(
-                            amountUsdc: _parsedAutoAmount,
-                            railNote: 'auto-deposit amount denominated in USDC',
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            children: ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']
-                                .map(
-                                  (f) => ChoiceChip(
-                                    selected: _autoFreq == f,
-                                    label: Text(f),
-                                    selectedColor: colors.accent.withValues(
-                                      alpha: 0.20,
-                                    ),
-                                    onSelected: (_) =>
-                                        setState(() => _autoFreq = f),
-                                    labelStyle: TextStyle(
-                                      color: _autoFreq == f
-                                          ? colors.accent
-                                          : colors.textSecondary,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                        ],
-                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _submitting ? null : _submit,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colors.accent,
-                          foregroundColor: colors.isDark
-                              ? Colors.black
-                              : Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                    // GHS reading of the typed target, honestly labelled; the
+                    // field still submits USDC. No wheel: an authoritative GHS
+                    // principal awaits the reviewed GHS-authority contract
+                    // (Workstream D1: display, not authority).
+                    AmountEntryEquivalent(
+                      amountUsdc: _parsedTarget,
+                      railNote: 'target denominated in USDC',
+                    ),
+                    const SizedBox(height: 14),
+                    _label(colors, 'Maturity Date'),
+                    _DatePill(
+                      date: _maturity,
+                      colors: colors,
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _maturity,
+                          firstDate: (widget.now ?? DateTime.now)().add(
+                            const Duration(days: 1),
                           ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          _submitting ? 'Creating…' : 'Create Vault',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.4,
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365 * 3),
                           ),
+                        );
+                        if (picked != null) setState(() => _maturity = picked);
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    _label(colors, 'Auto-Deposit Rule'),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.card,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.divider),
+                      ),
+                      // Material host for the tile's ink: the card's own
+                      // decorated Container would otherwise swallow ripples
+                      // and tile state painting (Flutter asserts on this).
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Column(
+                          children: [
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              value: _autoRule,
+                              onChanged: (v) => setState(() => _autoRule = v),
+                              title: Text(
+                                'Pull from available balance on schedule',
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _autoRule
+                                    ? 'I\'ll auto-deduct on a schedule.'
+                                    : 'You will deposit manually.',
+                                style: TextStyle(
+                                  color: colors.textTertiary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              activeThumbColor: colors.accent,
+                            ),
+                            if (_autoRule) ...[
+                              const SizedBox(height: 6),
+                              _input(
+                                colors,
+                                _autoAmount,
+                                hint: 'Amount per deposit (USDC)',
+                                keyboard: const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                              ),
+                              AmountEntryEquivalent(
+                                amountUsdc: _parsedAutoAmount,
+                                railNote:
+                                    'auto-deposit amount denominated in USDC',
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                children:
+                                    ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']
+                                        .map(
+                                          (f) => ChoiceChip(
+                                            selected: _autoFreq == f,
+                                            label: Text(f),
+                                            selectedColor: colors.accent
+                                                .withValues(alpha: 0.20),
+                                            onSelected: (_) =>
+                                                setState(() => _autoFreq = f),
+                                            labelStyle: TextStyle(
+                                              color: _autoFreq == f
+                                                  ? colors.accent
+                                                  : colors.textSecondary,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        )
+                                        .toList(),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    )
-                    .animate(target: _submitting ? 0 : 1)
-                    .shimmer(
-                      delay: 600.ms,
-                      duration: 1400.ms,
-                      color: Colors.white.withValues(alpha: 0.30),
                     ),
-              ],
-            ),
-          ),
-        ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: _submitting ? null : _submit,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.accent,
+                              foregroundColor: colors.isDark
+                                  ? Colors.black
+                                  : Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              elevation: 0,
+                            ),
+                            child: Text(
+                              _submitting ? 'Creating…' : 'Create Vault',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                        )
+                        .animate(target: _submitting ? 0 : 1)
+                        .shimmer(
+                          delay: 600.ms,
+                          duration: 1400.ms,
+                          color: Colors.white.withValues(alpha: 0.30),
+                        ),
+                  ],
+                ),
+              ),
       ),
     );
   }

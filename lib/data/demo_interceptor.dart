@@ -144,10 +144,6 @@ class DemoInterceptor {
         return DemoSeedData.stakes();
       case '/azm-auction/current':
         return DemoSeedData.auctionCurrent();
-      case '/p2p/ads':
-        return DemoSeedData.p2pAds();
-      case '/p2p/my-ads':
-        return DemoSeedData.emptyData();
       case '/ads/mine':
         return DemoSeedData.myAds();
       case '/stories/feed':
@@ -204,7 +200,7 @@ class DemoInterceptor {
         return DemoSeedData.emptyData();
       case '/contacts/invite':
         return {
-          'data': {'link': 'https://azaman.app/invite/kwesi123'},
+          'success': true, 'link': 'https://azaman.me/invite/kwesi123',
         };
       case '/vendor/applications':
         return DemoSeedData.emptyData();
@@ -448,7 +444,7 @@ class DemoInterceptor {
     // /business/{bizId}/menu
     final menuMatch = RegExp(r'^/business/([^/]+)/menu$').firstMatch(path);
     if (menuMatch != null) {
-      return DemoMarketplaceSeed.getMenu(menuMatch.group(1)!);
+      return DemoMarketplaceSeed.publicMenu(menuMatch.group(1)!);
     }
 
     // /business/{bizId}/products

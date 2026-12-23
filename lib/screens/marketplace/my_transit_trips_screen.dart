@@ -3,15 +3,8 @@
 // YOUR TRIPS — the passenger's transit bookings (GET /transit/bookings), and
 // the way back to each booking's boarding QR on the day.
 //
-// A paid fare reaches the operator only when the passenger boards by their
-// own QR, so the QR must be one tap away when it matters: every CONFIRMED
-// booking offers it. Before, nothing in the app listed a passenger's
-// bookings at all; "View My Trips" opened the trip catalogue.
-//
-// Staff can also board a passenger after checking their ID. The trip then
-// asks "Was this you?": "Yes, it was me" lets the operator be paid when the
-// trip ends; "Not me" reports it and the fare stays held for review. With no
-// answer, the fare is paid out 24 hours after departure.
+// Passengers can confirm an ID check or report it for review. These actions
+// update the boarding record. The app does not move the fare.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -75,9 +68,7 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
           .confirmIdCheckBoarding(t.id);
       messenger.showSnackBar(
         const SnackBar(
-          content: Text(
-            'Thanks for confirming. The operator is paid when the trip ends.',
-          ),
+          content: Text('Thanks for confirming that you boarded.'),
         ),
       );
       ref.invalidate(myTransitBookingsProvider);
@@ -111,7 +102,7 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
           content: Text(
             already
                 ? 'Already reported. We are looking into it.'
-                : 'Reported. The fare stays held while we look into it.',
+                : 'Reported. We will review the boarding record.',
           ),
         ),
       );
@@ -343,7 +334,7 @@ class _TripCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Text(
-                'Reported · the fare is held while we look into it.',
+                'Reported · boarding under review.',
                 key: ValueKey('boarding-reported-${trip.id}'),
                 style: TextStyle(color: colors.warning, fontSize: 12.5),
               ),
@@ -448,7 +439,7 @@ class _ReportSheetState extends State<_ReportSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            'We hold the fare and look into it. The operator is not paid while we do.',
+            'Tell us what happened so we can check the boarding record. Reporting does not reverse a payment.',
             style: TextStyle(color: c.textSecondary, fontSize: 13),
           ),
           const SizedBox(height: 14),

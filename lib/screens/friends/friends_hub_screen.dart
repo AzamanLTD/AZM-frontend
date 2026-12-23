@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,6 +41,8 @@ import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'context_inbox.dart';
+import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel;
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
@@ -59,6 +62,7 @@ class FriendsHubScreen extends ConsumerStatefulWidget {
 class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
+  int _channel = 0;
 
   /// One scroll owner for rail + rows (Overhaul 04 §2).
   ///
@@ -455,7 +459,12 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                         color: tone.upperFill,
                       ),
                     ),
-                    Expanded(child: ColoredBox(color: tone.lowerFill)),
+                    Expanded(
+                      child: ColoredBox(
+                        color: tone.lowerFill,
+                        child: const PrintField(child: SizedBox.expand()),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -492,7 +501,40 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                       Positioned.fill(
                         child: _isSearching
                             ? _buildSearchResults(tone, provider)
-                            : _buildInbox(tone, provider),
+                            : _channel == 0
+                            ? _buildInbox(tone, provider)
+                            : Material(
+                                color: tone.lowerFill,
+                                child: DefaultTextStyle.merge(
+                                  style: TextStyle(
+                                    color: tone.lower.textPrimary,
+                                  ),
+                                  child: ListTileTheme(
+                                    data: ListTileThemeData(
+                                      textColor: tone.lower.textPrimary,
+                                      titleTextStyle: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            color: tone.lower.textPrimary,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 16,
+                                          ),
+                                      subtitleTextStyle: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: tone.lower.textSecondary,
+                                            fontSize: 14,
+                                          ),
+                                    ),
+                                    child: ContextInbox(
+                                      key: ValueKey(_channel),
+                                      work: _channel == 1,
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
                       // Rows scrolling up ease into the upper tone instead
                       // of meeting it at a hard edge.
@@ -524,7 +566,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             // Telegram-style stories: while the rail is between its open
             // row and the stack in the title's place, the same avatars fly
             // between the two.
-            if (!_isSearching)
+            if (!_isSearching && _channel == 0)
               Positioned.fill(
                 child: StoryMorphOverlay(
                   scroll: _inboxScroll,
@@ -569,7 +611,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           ),
         ),
       ),
-    ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0);
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
@@ -586,30 +628,44 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                   child: SizedBox(
                     key: _titleSlotKey,
                     height: StoryRailCompact.height,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        AnimatedBuilder(
-                          animation: _inboxScroll,
-                          builder: (context, child) {
-                            final p = StoryMorphOverlay.progressOf(
-                              _inboxScroll,
-                            );
-                            return Opacity(
-                              opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
-                              child: child,
-                            );
-                          },
-                          child: title,
-                        ),
-                        StoryRailCompact(
-                          onTap: _openRail,
-                          railOpen: _railOpenNotifier,
-                          reveal: _inboxScroll,
-                          inTitle: true,
-                        ),
-                      ],
-                    ),
+                    child: _channel != 0
+                        ? Padding(
+                            padding: const EdgeInsets.only(left: 20),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Chats',
+                                style: AzText.display.copyWith(
+                                  color: colors.textPrimary,
+                                  fontSize: 30,
+                                ),
+                              ),
+                            ),
+                          )
+                        : Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              AnimatedBuilder(
+                                animation: _inboxScroll,
+                                builder: (context, child) {
+                                  final p = StoryMorphOverlay.progressOf(
+                                    _inboxScroll,
+                                  );
+                                  return Opacity(
+                                    opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
+                                    child: child,
+                                  );
+                                },
+                                child: title,
+                              ),
+                              StoryRailCompact(
+                                onTap: _openRail,
+                                railOpen: _railOpenNotifier,
+                                reveal: _inboxScroll,
+                                inTitle: true,
+                              ),
+                            ],
+                          ),
                   ),
                 ),
                 Semantics(
@@ -653,7 +709,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           // The open story row: the row directly under the collapsed stories
           // (the title's place). It opens here and pushes the search field
           // and everything under it down; it does not travel past them.
-          _isSearching
+          _isSearching || _channel != 0
               ? const SizedBox.shrink()
               : StoryRailSlot(
                   key: _railSlotKey,
@@ -664,11 +720,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                   child: _buildStoryRow(),
                 ),
           const SizedBox(height: 14),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _buildSearchField(tone),
-          ),
-          if (!_isSearching && _visibleActions().isNotEmpty) ...[
+          if (_channel == 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _buildSearchField(tone),
+            ),
+          if (!_isSearching &&
+              _channel == 0 &&
+              _visibleActions().isNotEmpty) ...[
             const SizedBox(height: 12),
             InboxActionPills(
               tone: tone,
@@ -676,6 +735,57 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
               actions: _visibleActions(),
             ),
           ],
+          if (!_isSearching)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (index, label) in const [
+                      'Personal',
+                      'Work',
+                      'Marketplace',
+                    ].indexed)
+                      Semantics(
+                        selected: _channel == index,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(60, 48),
+                            backgroundColor: _channel == index
+                                ? tone.chipFill
+                                : null,
+                            foregroundColor: colors.textPrimary,
+                          ),
+                          onPressed: () {
+                            _openRow.value = null;
+                            setState(() => _channel = index);
+                          },
+                          child: index == 1
+                              ? WorkUnreadLabel(
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontWeight: _channel == index
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontWeight: _channel == index
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -687,11 +797,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   /// and Scan all move money, so they vanish together while sending waits, and
   /// Susu vanishes while Susu waits. Group always stays.
   List<InboxAction> _visibleActions() {
-    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final sendWaits =
+        !LaunchEdition.externalRecords &&
+        ref.watch(featureLockedProvider(LaunchFeature.send));
     final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
     return [
       for (final a in InboxAction.values)
-        if (!(sendWaits &&
+        if ((!LaunchEdition.externalRecords ||
+                (a != InboxAction.ticket && a != InboxAction.scan)) &&
+            !(sendWaits &&
                 (a == InboxAction.send ||
                     a == InboxAction.request ||
                     a == InboxAction.ticket ||
@@ -808,7 +922,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       // Launch edition: no swipe-to-send while sending waits.
       onSend:
           e.kind == InboxKind.friend &&
-              !ref.watch(featureLockedProvider(LaunchFeature.send))
+              (LaunchEdition.externalRecords ||
+                  !ref.watch(featureLockedProvider(LaunchFeature.send)))
           ? () => _openEntry(e, startAction: ChatStartAction.send)
           : null,
       child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
@@ -1302,6 +1417,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       controller: _inboxScroll,
       center: _centerKey,
       physics: StoryRailSnapPhysics(
+        progressive: true,
         travel: travel,
         parent: const AlwaysScrollableScrollPhysics(),
       ),

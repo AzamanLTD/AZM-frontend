@@ -97,6 +97,15 @@ class SeatSelectorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Solves the loaded layout again for a new width. The selector calls this
+  /// while it is being laid out and draws the result itself, so listeners are
+  /// not told: no seat, fare or selection changes here.
+  void refitGeometry(SeatGeometryConfig config) {
+    final layout = _layout;
+    if (layout == null) return;
+    _geometry = SeatGeometrySolver(config).compute(layout);
+  }
+
   /// Toggle a seat's selection state. Returns true if the seat was
   /// successfully toggled (false if e.g. selection limit reached).
   bool toggleSeat(String seatId) {

@@ -53,23 +53,42 @@ class _AnimatedRatingStarsState extends State<AnimatedRatingStars> {
     final filled = widget.filledColor ?? const Color(0xFFF0B90B);
     final empty =
         widget.emptyColor ?? (isDark ? Colors.white12 : Colors.black12);
+    if (widget.interactive) {
+      return Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          for (int i = 1; i <= 5; i++)
+            Semantics(
+              selected: _currentRating == i,
+              child: IconButton(
+                tooltip: i == 1 ? '1 star' : '$i stars',
+                constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+                padding: EdgeInsets.zero,
+                onPressed: () {
+                  setState(() => _currentRating = i.toDouble());
+                  widget.onRatingChanged?.call(_currentRating);
+                },
+                icon: _buildStar(
+                  _currentRating >= i,
+                  false,
+                  filled,
+                  empty,
+                  i - 1,
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: List.generate(5, (i) {
         final starValue = i + 1.0;
         final isFilled = _currentRating >= starValue;
         final isHalf = !isFilled && _currentRating >= starValue - 0.5;
-        return GestureDetector(
-          onTap: widget.interactive
-              ? () {
-                  setState(() => _currentRating = starValue);
-                  widget.onRatingChanged?.call(starValue);
-                }
-              : null,
-          child: Padding(
-            padding: EdgeInsets.only(right: i < 4 ? widget.size * 0.15 : 0),
-            child: _buildStar(isFilled, isHalf, filled, empty, i),
-          ),
+        return Padding(
+          padding: EdgeInsets.only(right: i < 4 ? widget.size * 0.15 : 0),
+          child: _buildStar(isFilled, isHalf, filled, empty, i),
         );
       }),
     );
@@ -92,6 +111,7 @@ class _AnimatedRatingStarsState extends State<AnimatedRatingStars> {
       size: widget.size,
       color: isFilled || isHalf ? filled : empty,
     );
+    if (MediaQuery.disableAnimationsOf(context)) return star;
     if (widget.interactive) {
       return star
           .animate(target: isFilled ? 1 : 0)

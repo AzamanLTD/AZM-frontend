@@ -78,15 +78,6 @@ abstract final class NotificationActionDispatcher {
     final action = payload['action']?.toString();
 
     switch (action) {
-      // ── Trade lifecycle ──────────────────────────────────────────────
-      case 'OPEN_TRADE':
-      case 'PING_TOPUP':
-        final tradeId = payload['tradeId']?.toString();
-        if (tradeId != null && tradeId.isNotEmpty) {
-          return NotificationAction.navigable('/trade/$tradeId');
-        }
-        return const NotificationAction.unsupportedAction();
-
       // ── Disputes ─────────────────────────────────────────────────────
       case 'OPEN_DISPUTE':
         final disputeId = payload['disputeId']?.toString();
@@ -106,15 +97,6 @@ abstract final class NotificationActionDispatcher {
       case 'OPEN_PAYMENT_REQUESTS':
         return const NotificationAction.navigable('/payment-requests');
 
-      // ── Queue / Waiting Room ──────────────────────────────────────────
-      case 'OPEN_QUEUE':
-        final queueId = payload['queueId']?.toString() ?? '';
-        final position = payload['queuePosition']?.toString() ?? '1';
-        final adId = payload['adId']?.toString() ?? '';
-        return NotificationAction.navigable(
-          '/queue?queueId=$queueId&position=$position&adId=$adId',
-        );
-
       // ── Wallet / balance-related ──────────────────────────────────────
       // No dedicated wallet route — the destination is the surface the
       // user is already on (MainWrapper/Home). There is nothing to push.
@@ -131,11 +113,11 @@ abstract final class NotificationActionDispatcher {
         return const NotificationAction.navigable('/savings');
 
       // ── Marketplace ───────────────────────────────────────────────────
-      // OPEN_AD is a P2P ad (the crypto market). OPEN_MARKETPLACE is the
-      // stores marketplace: the store itself when the payload names it,
-      // else the marketplace (on its category when given) — never P2P.
-      case 'OPEN_AD':
-        return const NotificationAction.navigable('/marketplace');
+      // OPEN_MARKETPLACE is the stores marketplace: the store itself when
+      // the payload names it, else the marketplace (on its category when
+      // given). The retired buy-and-sell board's OPEN_AD, OPEN_TRADE,
+      // PING_TOPUP and OPEN_QUEUE actions are unsupported: they fall to the
+      // default below and never navigate.
       case 'OPEN_MARKETPLACE':
         final storeId = payload['businessProfileId']?.toString();
         if (storeId != null && storeId.isNotEmpty) {
@@ -147,6 +129,10 @@ abstract final class NotificationActionDispatcher {
               ? '/business-market'
               : '/business-market?category=${Uri.encodeQueryComponent(category)}',
         );
+
+      // Quotes belong to the buyer. Ignore any supplied path or amount.
+      case 'VIEW_SHOP_QUOTE':
+        return const NotificationAction.navigable('/my-orders');
 
       // A new order for the owner's store: their business notifications
       // (the app has no owner order inbox yet). Older servers sent
@@ -243,12 +229,9 @@ abstract final class NotificationActionDispatcher {
         if (action != null && action.isNotEmpty) {
           return const NotificationAction.unsupportedAction();
         }
-        // Legacy: some older notifications used flat tradeId/disputeId
-        // keys without an action field.
-        final tradeId = payload['tradeId']?.toString();
-        if (tradeId != null && tradeId.isNotEmpty) {
-          return NotificationAction.navigable('/trade/$tradeId');
-        }
+        // Legacy: some older notifications used a flat disputeId key
+        // without an action field. A flat tradeId is ignored: the trade
+        // screens are gone.
         final disputeId = payload['disputeId']?.toString();
         if (disputeId != null && disputeId.isNotEmpty) {
           return NotificationAction.navigable('/dispute/$disputeId');
@@ -312,7 +295,7 @@ abstract final class NotificationActionDispatcher {
     '/friends',
     '/leaderboard', // retired: the router redirects it to Home
     '/loyalty-cards',
-    '/marketplace',
+    '/marketplace', // sub-paths only (transit, booking): see below
     '/messages',
     '/my-orders',
     '/notification-preferences',
@@ -321,7 +304,6 @@ abstract final class NotificationActionDispatcher {
     '/payment-requests',
     '/profile',
     '/proof-of-residency',
-    '/queue',
     '/receive',
     '/referral',
     '/request',
@@ -338,7 +320,6 @@ abstract final class NotificationActionDispatcher {
     '/story-editor',
     '/story-highlights',
     '/susu',
-    '/trade',
     '/transactions',
     '/vault',
     '/wallet-pass',
@@ -357,6 +338,10 @@ abstract final class NotificationActionDispatcher {
     if (path.length > 1 && path.endsWith('/')) {
       path = path.substring(0, path.length - 1);
     }
+    // Bare `/marketplace` was the retired buy-and-sell board and has no
+    // route; only its sub-paths (`/marketplace/transit`, `/marketplace/
+    // booking/...`) are real.
+    if (path == '/marketplace') return false;
     if (_knownTopLevelRoutes.contains(path)) return true;
     final seg = path.split('/');
     if (seg.length > 2 && _knownTopLevelRoutes.contains('/${seg[1]}')) {

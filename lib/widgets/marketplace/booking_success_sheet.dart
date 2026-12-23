@@ -43,6 +43,11 @@ class BookingSuccessSheet extends ConsumerWidget {
   /// Takes the place of [paidTotalUsdc] when present.
   final String? paidTotalGhs;
 
+  /// The confirmed booking whose boarding pass can be shown right now. When
+  /// it is set the main button opens the ticket's QR code, so the rider is one
+  /// tap from the code after paying instead of three.
+  final String? ticketBookingId;
+
   /// Wire for the panel weight's own scroll view (see [show]). Null keeps
   /// the whisper layout: content-sized, no scrolling.
   final ScrollController? scrollController;
@@ -59,6 +64,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     this.pending = false,
     this.paidTotalUsdc,
     this.paidTotalGhs,
+    this.ticketBookingId,
   });
 
   /// Convenience method to show the sheet.
@@ -77,6 +83,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     bool pending = false,
     double? paidTotalUsdc,
     String? paidTotalGhs,
+    String? ticketBookingId,
   }) {
     if (pending) {
       AzamanHaptics.success();
@@ -99,6 +106,7 @@ class BookingSuccessSheet extends ConsumerWidget {
           pending: pending,
           paidTotalUsdc: paidTotalUsdc,
           paidTotalGhs: paidTotalGhs,
+          ticketBookingId: ticketBookingId,
         ),
       );
     }
@@ -119,6 +127,7 @@ class BookingSuccessSheet extends ConsumerWidget {
         pending: pending,
         paidTotalUsdc: paidTotalUsdc,
         paidTotalGhs: paidTotalGhs,
+        ticketBookingId: ticketBookingId,
       ),
     );
   }
@@ -271,11 +280,18 @@ class BookingSuccessSheet extends ConsumerWidget {
                   onPressed: () {
                     AzamanHaptics.confirm();
                     Navigator.pop(context);
-                    context.push('/bookings?tab=trips');
+                    final ticket = ticketBookingId;
+                    context.push(
+                      ticket != null && ticket.isNotEmpty
+                          ? '/marketplace/transit/boarding/$ticket'
+                          : '/bookings?tab=trips',
+                    );
                   },
-                  child: const Text(
-                    'View My Trips',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  child: Text(
+                    ticketBookingId != null && ticketBookingId!.isNotEmpty
+                        ? 'Show my ticket'
+                        : 'View My Trips',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
               ),

@@ -1,0 +1,249 @@
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/providers/hotel_marketplace_provider.dart';
+import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/hotel_marketplace_service.dart';
+import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/widgets/chat_media_bubble.dart';
+import 'package:azaman/widgets/inline_link_preview.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const store = '/business/BIZ-WEST';
+final business = BusinessProfile.fromJson({
+  'id': 'biz',
+  'bizId': 'BIZ-WEST',
+  'businessName': 'West Lodge',
+  'adAccentColor': '#002040',
+  'category': 'HOSPITALITY',
+});
+
+class _Stores extends BusinessService {
+  int reads = 0;
+  bool offline = false;
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async {
+    reads++;
+    if (offline) throw Exception('offline');
+    return business;
+  }
+
+  @override
+  Future<BusinessProduct?> getProductById(String id) async =>
+      BusinessProduct.fromJson({
+        'id': 'p1',
+        'name': 'Breakfast',
+        'businessProfileId': 'biz',
+        'isActive': true,
+        'priceGhs': '50.00',
+      });
+}
+
+class _Rooms extends HotelMarketplaceService {
+  @override
+  Future<HotelBusinessDetail> fetchHotel(String bizId) async =>
+      HotelBusinessDetail(
+        business: business,
+        rooms: [
+          for (final owner in ['biz', 'other'])
+            HotelRoom(
+              id: 'r-$owner',
+              businessProfileId: owner,
+              roomNumber: '15',
+              roomType: 'Deluxe',
+              capacity: 2,
+              status: 'AVAILABLE',
+              basePriceUsdc: 0,
+              amenities: const [],
+              imageUrls: const [],
+            ),
+        ],
+      );
+}
+
+class _Trips extends MarketplaceBookingService {
+  @override
+  Future<TransitTrip?> getTrip(String tripId) async => TransitTrip(
+    id: tripId,
+    businessProfileId: 'biz',
+    vehicleId: 'v',
+    routeName: 'Express',
+    origin: 'Accra',
+    destination: 'Kumasi',
+    departureAt: DateTime.now().subtract(const Duration(minutes: 10)),
+    fareUsdc: 0,
+    availableSeats: 1,
+    status: TripStatus.scheduled,
+  );
+  @override
+  Future<SeatAvailability> getTripSeats(String tripId) async =>
+      SeatAvailability(
+        tripId: tripId,
+        seats: const [],
+        availableCount: 1,
+        totalSeats: 2,
+        tripStatus: tripId == 'late' ? 'DELAYED' : 'CANCELLED',
+        fareUsdc: 0,
+      );
+}
+
+Future<_Stores> _open(
+  WidgetTester t,
+  String path, {
+  bool pasted = false,
+  bool offline = false,
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  final stores = _Stores()..offline = offline;
+  final url = 'https://azaman.me$path';
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Scaffold(
+          body: Center(
+            child: pasted
+                ? InlineLinkPreview(text: 'See $url', isMe: false)
+                : ChatMediaBubble(
+                    isMe: false,
+                    payload: ChatMediaPayload(
+                      type: 'LINK',
+                      url: url,
+                      caption: 'A note',
+                      linkPreview: LinkPreview(
+                        url: url,
+                        title: 'Shared listing',
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+      for (final route in ['/business/:biz', '/ride/:trip'])
+        GoRoute(
+          path: route,
+          builder: (_, state) => Scaffold(body: Text(state.uri.toString())),
+        ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [
+        businessServiceProvider.overrideWithValue(stores),
+        hotelMarketplaceServiceProvider.overrideWithValue(_Rooms()),
+        marketplaceBookingServiceProvider.overrideWithValue(_Trips()),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await t.pumpAndSettle();
+  final card = pasted
+      ? find.textContaining('Preview ')
+      : find.text('Shared listing');
+  await t.tap(card);
+  await t.pumpAndSettle();
+  return stores;
+}
+
+void main() {
+  test('sentence punctuation stays outside the listing URL', () {
+    expect(
+      extractUrl('See https://azaman.me/ride/late.'),
+      'https://azaman.me/ride/late',
+    );
+  });
+  test('invalid, ambiguous and cross-domain targets cannot open a listing', () {
+    for (final url in [
+      'https://outside.org$store',
+      'https://azaman.me$store?product=one&room=two',
+      'https://azaman.me$store?product=one&product=two',
+      'https://azaman.me$store?room=',
+      'https://azaman.me$store?product=p%2Fother',
+    ]) {
+      expect(marketplaceLocation(Uri.parse(url)), isNull);
+    }
+  });
+  test(
+    'forwarded details and decimal amounts survive parsing and a state change',
+    () {
+      final m = ChatMessage.fromJson({
+        'id': '1',
+        'senderId': '2',
+        'type': 'STICKER',
+        'forwardedFromUser': 'Jo',
+        'stickerAssetPath': 'assets/smile.png',
+        'stickerIsAnimated': true,
+        'metadata': {'amount': '5.00000000'},
+      }, myUserId: '1').copyWith(status: MessageStatus.read);
+      expect(m.forwardedFromUser, 'Jo');
+      expect(m.stickerAssetPath, 'assets/smile.png');
+      expect(m.isAnimatedSticker, isTrue);
+      expect(m.amount, 5);
+      for (final bad in ['NaN', 'Infinity', '', -1, null]) {
+        expect(chatAmount(bad), isNull);
+      }
+    },
+  );
+  for (final entry in {
+    store: 'Open store',
+    '$store?product=p1': 'Open in store',
+    '$store?room=r-biz': 'View room at hotel',
+    '/ride/late': 'View departure',
+  }.entries) {
+    for (final pasted in [false, true]) {
+      testWidgets(
+        '${entry.key} opens after confirmation and returns to chat, pasted $pasted',
+        (t) async {
+          await _open(t, entry.key, pasted: pasted);
+          expect(find.text(entry.key), findsNothing);
+          await t.ensureVisible(find.text(entry.value));
+          await t.tap(find.text(entry.value));
+          await t.pumpAndSettle();
+          expect(find.text(entry.key), findsOneWidget);
+          await t.binding.handlePopRoute();
+          await t.pumpAndSettle();
+          expect(
+            pasted
+                ? find.textContaining('Preview ')
+                : find.text('Shared listing'),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+  }
+  testWidgets('retry a failed read and dismiss without leaving chat', (
+    t,
+  ) async {
+    final service = await _open(t, store, offline: true);
+    expect(find.text('Open store'), findsNothing);
+    service.offline = false;
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(service.reads, 2);
+    expect(find.text('West Lodge'), findsOneWidget);
+    expect(find.text('WL'), findsOneWidget);
+    await t.tap(find.text('Not now'));
+    await t.pumpAndSettle();
+    expect(find.text('Shared listing'), findsOneWidget);
+  });
+  for (final path in [
+    '$store?room=r-other',
+    '/ride/cancelled',
+    '$store?product=wrong',
+  ]) {
+    testWidgets('withholds stale or mismatched target $path', (t) async {
+      await _open(t, path);
+      expect(find.text('Close'), findsOneWidget);
+      expect(find.text('Not now'), findsNothing);
+    });
+  }
+}

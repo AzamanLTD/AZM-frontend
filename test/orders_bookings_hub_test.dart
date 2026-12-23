@@ -8,7 +8,6 @@
 //      Reservations shows the QR only when it applies; Bills lists unpaid
 //      first. Captured light and dark (test/goldens/hub/).
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +25,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
@@ -176,13 +176,20 @@ class _Bookings extends MarketplaceBookingService {
 
 class _Storefront extends StorefrontService {
   _Storefront(this.orders);
+  bool failOnce = false;
   final List<Map<String, dynamic>> orders;
   @override
   Future<Map<String, dynamic>> getMyOrders({
     String? status,
     int limit = 20,
     String? cursor,
-  }) async => {'orders': orders, 'nextCursor': null};
+  }) async {
+    if (failOnce) {
+      failOnce = false;
+      throw Exception('private server detail');
+    }
+    return {'orders': orders, 'nextCursor': null};
+  }
 }
 
 // A table tab as GET /dine-in/my-tabs returns it (a cedi tab).
@@ -241,6 +248,7 @@ Future<GoRouter> _pumpHub(
   HubTab tab = HubTab.orders,
   bool dark = true,
   _Bookings? bookings,
+  _Storefront? storefront,
   Size size = const Size(390, 844),
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -287,7 +295,19 @@ Future<GoRouter> _pumpHub(
         launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         unlockedMoneyAccess(),
-        storefrontServiceProvider.overrideWithValue(_Storefront(orders)),
+        storefrontServiceProvider.overrideWithValue(
+          storefront ?? _Storefront(orders),
+        ),
+        myShopOrderProvider.overrideWith(
+          (ref, id) async => ShopOrderView.fromJson({
+            'id': id,
+            'orderRef': 'ORD-live',
+            'status': 'PAID',
+            'payment': 'PAID',
+            'pickupQr': 'azaman-pickup:v1:again:246810',
+            'pickupCode': '246810',
+          }),
+        ),
         myStoreOrdersProvider.overrideWith((ref) async => orders),
         myTransitBookingsProvider.overrideWith((ref) async => trips),
         myReservationsProvider.overrideWith((ref) async => stays),
@@ -530,6 +550,71 @@ void main() {
       // push() opens the page on top; the opened page is the proof.
       expect(find.text('check-in today'), findsOneWidget);
     });
+
+    testWidgets(
+      'a failed history read offers recovery without reporting an empty store',
+      (tester) async {
+        final orders = [_order(id: 'retry')];
+        await _pumpHub(
+          tester,
+          orders: orders,
+          storefront: _Storefront(orders)..failOnce = true,
+        );
+        expect(find.text('Could not load orders'), findsOneWidget);
+        expect(find.text('No orders yet'), findsNothing);
+        expect(find.textContaining('private server detail'), findsNothing);
+        await tester.tap(find.text('Try again'));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text('ORD-retry'), findsOneWidget);
+      },
+    );
+    testWidgets('reopen a pickup without putting its code in history', (
+      tester,
+    ) async {
+      await _pumpHub(
+        tester,
+        orders: [
+          {..._order(id: 'again', status: 'PAID'), 'fulfilment': 'PICKUP'},
+        ],
+      );
+      expect(find.text('246 810'), findsNothing);
+      final action = find.byKey(const ValueKey('track-order-again'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const ValueKey('shop-order-qr')), findsOneWidget);
+      expect(find.text('246 810'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(action, findsOneWidget);
+    });
+    testWidgets(
+      'delivery has a distinct action and handed-over orders have no code shortcut',
+      (tester) async {
+        await _pumpHub(
+          tester,
+          orders: [
+            {
+              ..._order(id: 'delivery', status: 'PAID'),
+              'fulfilment': 'DELIVERY',
+            },
+            {
+              ..._order(id: 'past', status: 'PAID'),
+              'fulfilment': 'PICKUP',
+              'shopStage': 'HANDED_OVER',
+            },
+          ],
+        );
+        expect(find.text('Track delivery'), findsOneWidget);
+        expect(find.byKey(const ValueKey('track-order-past')), findsNothing);
+      },
+    );
 
     testWidgets('a task without a route switches to its tab', (tester) async {
       await _pumpHub(

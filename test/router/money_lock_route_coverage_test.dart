@@ -22,7 +22,6 @@ const _mustBeGated = <String, String>{
   '/my-orders': 'order totals and payment state',
   '/bookings': 'orders, trips, reservations and bills with their amounts',
   '/marketplace/transit/my-trips': 'trip fares and payment state',
-  '/trade/:tradeId': 'trade amount, counterparty and payment method',
   '/vault/:vaultId/yield': 'vault yield figures',
   '/storefront/staking': 'stake amounts and rewards',
   '/susu/completion': 'group payout amounts',
@@ -53,7 +52,6 @@ const _mustBeGated = <String, String>{
 /// Routes that must stay browsable: catalogue, social or configuration data.
 const _mustStayOpen = <String>[
   '/bills',
-  '/marketplace',
   '/business-market',
   // Owner decisions, 2026-10-31: these three are browsable, and only their
   // money-bearing section or commitment is gated.
@@ -147,6 +145,21 @@ void main() {
       reason:
           'these routes expose the member\'s money with no gate: '
           '${unguarded.join('; ')}',
+    );
+  });
+
+  // The USDC buy-and-sell board was removed (owner decision, 17 Dec 2026):
+  // no route, no typed link. These paths must stay unmounted, so a typed
+  // link falls to the router's not-found page ("Back to Home"), never a
+  // screen.
+  test('the removed buy-and-sell board routes are not mounted', () {
+    for (final path in ['/marketplace', '/trade/:tradeId', '/queue']) {
+      expect(blocks.containsKey(path), isFalse, reason: '$path came back');
+    }
+    expect(
+      source.contains("path: '/marketplace'"),
+      isFalse,
+      reason: 'bare /marketplace must have no route',
     );
   });
 

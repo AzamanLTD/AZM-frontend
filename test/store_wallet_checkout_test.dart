@@ -366,6 +366,7 @@ void main() {
     Future<_FakeStorefront> pumpCart(
       WidgetTester tester,
       _FakeStorefront svc, {
+      bool external = false,
       double? unitPrice = 6.25,
       String? unitPriceGhs,
     }) async {
@@ -378,8 +379,10 @@ void main() {
             unlockedMoneyAccess(),
             launchEditionServerProvider.overrideWith((ref) => false),
           ],
-          child: const MaterialApp(
-            home: CartScreen(secondFactorPrompt: _askCode),
+          child: MaterialApp(
+            home: external
+                ? const CartScreen.external()
+                : const CartScreen(secondFactorPrompt: _askCode),
           ),
         ),
       );
@@ -411,6 +414,37 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
     }
+
+    testWidgets(
+      'external checkout requires confirmation and never funds escrow',
+      (tester) async {
+        final svc = await pumpCart(
+          tester,
+          _FakeStorefront(),
+          external: true,
+          unitPriceGhs: '75.50',
+        );
+        await checkout(tester);
+        expect(svc.modes, isEmpty);
+        await tester.tap(find.byKey(const ValueKey('cart-send-direct')));
+        await tester.pumpAndSettle();
+        expect(svc.modes, ['DIRECT']);
+        expect(svc.currencies, ['GHS']);
+        expect(find.textContaining('Your order is unpaid'), findsOneWidget);
+      },
+    );
+
+    testWidgets('external checkout refuses a cart missing a cedi price', (
+      tester,
+    ) async {
+      final svc = await pumpCart(tester, _FakeStorefront(), external: true);
+      final button = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('cart-checkout')),
+      );
+      expect(button.onPressed, isNull);
+      expect(find.textContaining('USDC'), findsNothing);
+      expect(svc.modes, isEmpty);
+    });
 
     testWidgets(
       'creates a held-payment order, shows its numbers, pays with the second factor',
@@ -537,8 +571,9 @@ void main() {
   group('My orders', () {
     Future<_FakeStorefront> pumpOrders(
       WidgetTester tester,
-      List<Map<String, dynamic>> orders,
-    ) async {
+      List<Map<String, dynamic>> orders, {
+      bool launch = false,
+    }) async {
       final svc = _FakeStorefront(orders: orders);
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -547,7 +582,7 @@ void main() {
           overrides: [
             storefrontServiceProvider.overrideWithValue(svc),
             unlockedMoneyAccess(),
-            launchEditionServerProvider.overrideWith((ref) => false),
+            launchEditionServerProvider.overrideWith((ref) => launch),
           ],
           child: const MaterialApp(
             home: StorefrontOrderHistoryScreen(secondFactorPrompt: _askCode),
@@ -557,6 +592,18 @@ void main() {
       await tester.pumpAndSettle();
       return svc;
     }
+
+    testWidgets(
+      'legacy unpaid orders cannot restart wallet checkout at launch',
+      (tester) async {
+        await pumpOrders(tester, [_order()], launch: true);
+        expect(find.byKey(const ValueKey('order-pay-ord-1')), findsNothing);
+        expect(
+          find.text('Contact the store about this earlier order.'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets('a cedi order shows GH₵, on the card and in its details', (
       tester,

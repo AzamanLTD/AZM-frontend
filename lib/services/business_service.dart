@@ -16,6 +16,7 @@
 // `.nextCursor`) so call sites read clearly.
 // =============================================================================
 
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -159,6 +160,7 @@ class BusinessService {
         workplaceId == null
             ? '/business/me'
             : '/business/me?workplace=${Uri.encodeQueryComponent(workplaceId)}',
+        headers: workplaceHeaders(workplaceId),
       );
       final body = jsonDecode(res.body);
       if (body is! Map) return null;
@@ -414,10 +416,26 @@ class BusinessService {
     );
   }
 
+  Future<List<ReviewPurchase>> reviewPurchases(String businessId) async {
+    final res = await _client.get(
+      '/business/reviews/eligible?businessProfileId=${Uri.encodeQueryComponent(businessId)}',
+    );
+    final body = _ok(res.body, res.statusCode, 'Could not check purchases');
+    if (body['success'] != true || body['sources'] is! List) {
+      throw const FormatException();
+    }
+    return (body['sources'] as List)
+        .map((row) => ReviewPurchase.parse(row))
+        .toList();
+  }
+
   /// POST /business/reviews
   Future<BusinessReview> createReview(Map<String, dynamic> data) async {
     final res = await _client.post('/business/reviews', data);
     final body = _ok(res.body, res.statusCode, 'Create review failed');
+    if (body['success'] != true || body['review'] is! Map<String, dynamic>) {
+      throw const FormatException();
+    }
     return BusinessReview.fromJson(body['review'] as Map<String, dynamic>);
   }
 
@@ -618,6 +636,32 @@ class BusinessService {
   }
 }
 
+class ReviewPurchase {
+  const ReviewPurchase.order(this.id, this.reference) : type = 'ORDER';
+  const ReviewPurchase.invoice(this.id, this.reference) : type = 'INVOICE';
+  final String type, id, reference;
+  String get label =>
+      type == 'ORDER' ? 'Order $reference' : 'Invoice $reference';
+  Map<String, String> get fields => {
+    'sourceType': type,
+    if (type == 'ORDER') 'orderId': id else 'invoiceId': id,
+  };
+  factory ReviewPurchase.parse(dynamic row) {
+    if (row is! Map ||
+        row['id'] is! String ||
+        (row['id'] as String).trim().isEmpty ||
+        row['reference'] is! String ||
+        (row['reference'] as String).trim().isEmpty) {
+      throw const FormatException();
+    }
+    return switch (row['sourceType']) {
+      'ORDER' => ReviewPurchase.order(row['id'], row['reference']),
+      'INVOICE' => ReviewPurchase.invoice(row['id'], row['reference']),
+      _ => throw const FormatException(),
+    };
+  }
+}
+
 class BusinessServiceException implements Exception {
   final int statusCode;
   final String message;
@@ -725,16 +769,29 @@ class StaffAccess {
   ];
   bool get canPairWithPortal => canAny(pairWithPortalRights);
 
-  /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp =>
+  /// Shortcuts in the worker hub. A dedicated task can exist without any
+  /// secondary shortcuts, for example a cook who only reads kitchen tickets.
+  bool hasWorkShortcuts({
+    bool hideRooms = false,
+    bool hideFloor = false,
+    bool hideDesk = false,
+  }) =>
+      canRunTrips ||
+      (canRunFrontDesk && !hideDesk) ||
+      (canKeepRooms && !hideRooms) ||
+      (canWaitTables && !hideFloor) ||
       canCheckIn ||
       canShootProducts ||
-      canWaitTables ||
-      canPairWithPortal ||
-      canRunTrips ||
-      canRunFrontDesk ||
-      canKeepRooms ||
-      canSeeOrders;
+      canSeeOrders ||
+      canPairWithPortal;
+
+  /// Whether any job with a screen in the app is theirs.
+  bool get hasWorkInApp =>
+      hasWorkShortcuts() ||
+      canViewKitchen ||
+      canViewStock ||
+      can('transit.counter.sell') ||
+      (canAssignVehicles && can('transit.fleet.view'));
 }
 
 final businessServiceProvider = Provider<BusinessService>(

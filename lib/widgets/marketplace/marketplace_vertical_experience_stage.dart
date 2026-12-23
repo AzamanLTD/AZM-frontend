@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/share/shop_share_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -8,6 +9,7 @@ import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -197,7 +199,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       if (_hasMenu && (onAddToTray != null || onOrderProduct != null)) {
         return _restaurantStage(_blueprint, renderNow);
       }
-      if (profile.supports(MarketplaceExperienceCapability.reservation))
+      if (profile.supports(MarketplaceExperienceCapability.reservation)) {
         return _bookCtaCard(
           icon: Icons.table_restaurant_outlined,
           title: 'Reserve a Table',
@@ -207,13 +209,17 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           onTap: onOpenOrderSheet,
           blueprint: _blueprint,
         );
+      }
     }
-    if (profile.supports(MarketplaceExperienceCapability.retailCollection))
+    if (profile.supports(MarketplaceExperienceCapability.retailCollection)) {
       return _retailStage(context, _blueprint);
-    if (profile.supports(MarketplaceExperienceCapability.hotelFloorMap))
+    }
+    if (profile.supports(MarketplaceExperienceCapability.hotelFloorMap)) {
       return _hotelStage(_blueprint);
-    if (profile.supports(MarketplaceExperienceCapability.transitSeatMap))
+    }
+    if (profile.supports(MarketplaceExperienceCapability.transitSeatMap)) {
       return _transitStage(_blueprint);
+    }
     return ServiceExperienceStage(
       business: business,
       colors: colors,
@@ -349,16 +355,16 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     BuildContext context,
     MarketplaceExperienceBlueprint blueprint,
   ) {
-    if (business.products.isEmpty)
+    if (business.products.isEmpty) {
       return _bookCtaCard(
         icon: Icons.shopping_bag_outlined,
         title: 'Shop the Catalog',
-        subtitle:
-            'Browse this business\'s full catalog and check out with escrow-backed payment protection.',
+        subtitle: 'Explore the shop for available products.',
         buttonLabel: 'Shop Now',
         onTap: onOpenCatalogView,
         blueprint: blueprint,
       );
+    }
     final products = visibleProducts
         .take(6)
         .map(_retailOf)
@@ -375,7 +381,75 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
             final shelves = ref
                 .watch(shopShelvesProvider(business.id))
                 .valueOrNull;
-            if (shelves == null || shelves.isEmpty) {
+            if (onOpenProduct != null && storeQuery.trim().isEmpty) {
+              final curated =
+                  shelves?.where((s) => s.products.isNotEmpty).toList() ??
+                  const <ShopShelf>[];
+              final rows = curated.isNotEmpty
+                  ? curated
+                  : [
+                      for (final section in menuSections)
+                        if (section.products.isNotEmpty)
+                          ShopShelf(
+                            id: section.id,
+                            name: section.name,
+                            featured: false,
+                            productCount: section.products.length,
+                            products: section.products,
+                          ),
+                      if (uncategorisedProducts.isNotEmpty ||
+                          menuSections.isEmpty)
+                        ShopShelf(
+                          id: null,
+                          name: menuSections.isEmpty ? 'Shelf' : 'More',
+                          featured: false,
+                          productCount: menuSections.isEmpty
+                              ? business.products.length
+                              : uncategorisedProducts.length,
+                          products: menuSections.isEmpty
+                              ? business.products
+                              : uncategorisedProducts,
+                        ),
+                    ];
+              if (rows.isNotEmpty) {
+                return _StoreRack(
+                  key: ValueKey(business.id),
+                  rows: rows,
+                  colors: colors,
+                  onBrowse: curated.isEmpty
+                      ? onOpenCatalogView
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ShopAislesScreen(
+                              business: business,
+                              businessProfileId: business.id,
+                              businessName: business.businessName,
+                              retailOf: _retailOf,
+                            ),
+                          ),
+                        ),
+                  onWall: curated.isEmpty
+                      ? null
+                      : (row) => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ShopShelfWallScreen(
+                              business: business,
+                              businessProfileId: business.id,
+                              businessName: business.businessName,
+                              shelfKey: row.wallKey,
+                              title: row.name,
+                              retailOf: _retailOf,
+                            ),
+                          ),
+                        ),
+                  onOpen: onOpenProduct!,
+                  business: business,
+                );
+              }
+            }
+            if (shelves == null ||
+                shelves.isEmpty ||
+                storeQuery.trim().isNotEmpty) {
               return RetailCollectionBox(
                 inset: 16,
                 style: style,
@@ -415,6 +489,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => ShopAislesScreen(
+                            business: business,
                             businessProfileId: business.id,
                             businessName: business.businessName,
                             retailOf: _retailOf,
@@ -463,6 +538,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                           ? () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => ShopShelfWallScreen(
+                                  business: business,
                                   businessProfileId: business.id,
                                   businessName: business.businessName,
                                   shelfKey: shelf.wallKey,
@@ -906,3 +982,117 @@ bool retailSwatchesCoverOptions(BusinessProduct product) {
 /// An option that changes the price, in either currency.
 bool _changesPrice(ProductOption o) =>
     o.priceDelta != 0 || (o.priceDeltaGhsPesewas ?? 0) != 0;
+
+class _StoreRack extends StatefulWidget {
+  const _StoreRack({
+    super.key,
+    required this.rows,
+    required this.colors,
+    required this.onOpen,
+    required this.business,
+    required this.onBrowse,
+    required this.onWall,
+  });
+  final List<ShopShelf> rows;
+  final AzamanColors colors;
+  final BusinessProfile business;
+  final ValueChanged<BusinessProduct> onOpen;
+  final VoidCallback? onBrowse;
+  final ValueChanged<ShopShelf>? onWall;
+  @override
+  State<_StoreRack> createState() => _StoreRackState();
+}
+
+class _StoreRackState extends State<_StoreRack> {
+  String? selected;
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.rows;
+    final colors = widget.colors;
+    final row =
+        rows.where((r) => r.wallKey == selected).firstOrNull ?? rows.first;
+    return Column(
+      key: const Key('shop-shelves'),
+      children: [
+        ShopSizeMatches(
+          business: widget.business,
+          products: rows.expand((r) => r.products),
+          onOpen: widget.onOpen,
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    for (final entry in rows)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Semantics(
+                          selected: entry == row,
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              backgroundColor: entry == row
+                                  ? colors.textPrimary
+                                  : Colors.transparent,
+                              foregroundColor: entry == row
+                                  ? colors.background
+                                  : colors.textSecondary,
+                            ),
+                            onPressed: () =>
+                                setState(() => selected = entry.wallKey),
+                            child: Text(entry.name),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.onBrowse != null)
+              IconButton(
+                key: const Key('shop-walk-aisles'),
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                tooltip: widget.onWall == null
+                    ? 'Full catalogue'
+                    : 'Walk the aisles',
+                onPressed: widget.onBrowse,
+                icon: Icon(HugeIconsStroke.store01, color: colors.textPrimary),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        RetailCollectionBox(
+          key: Key('shop-shelf-${row.wallKey}'),
+          showcase: true,
+          shareButton: (p) => ShopShareButton(
+            business: widget.business,
+            product: row.products.firstWhere((item) => item.id == p.id),
+          ),
+          maxProducts: row.products.length,
+          collection: RetailCollection(
+            id: row.wallKey,
+            title: row.name,
+            products: row.products
+                .map(MarketplaceVerticalExperienceStage._retailOf)
+                .toList(),
+          ),
+          onProductTap: (p) =>
+              widget.onOpen(row.products.firstWhere((item) => item.id == p.id)),
+        ),
+        if (widget.onWall != null && row.productCount > row.products.length)
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => widget.onWall!(row),
+            child: Text('See all ${row.productCount} in ${row.name}'),
+          ),
+      ],
+    );
+  }
+}

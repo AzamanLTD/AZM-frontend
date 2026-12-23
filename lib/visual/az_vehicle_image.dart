@@ -20,6 +20,7 @@ import 'package:azaman/visual/az_vehicle_catalogue.dart';
 class AzVehicleImage extends StatelessWidget {
   /// The picture of a type of transport (lists, the board).
   AzVehicleImage.generic({
+    this.livery,
     super.key,
     String? type,
     String? make,
@@ -40,12 +41,14 @@ class AzVehicleImage extends StatelessWidget {
     this.height,
     this.fit = BoxFit.contain,
     this.placeholderColor,
-  }) : vehicle = azRealVehicleFor(make: make, model: model),
+  }) : livery = null,
+       vehicle = azRealVehicleFor(make: make, model: model),
        generic = false;
 
   /// The catalogue entry shown, or null for the neutral placeholder.
   final AzVehicleModel? vehicle;
   final bool generic;
+  final Color? livery;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -64,16 +67,19 @@ class AzVehicleImage extends StatelessWidget {
         color: placeholderColor,
       );
     }
-    return AzLitImage(
-      key: ValueKey('az-vehicle-${v.key}'),
-      albedo: AssetImage(v.albedoAsset),
-      normal: AssetImage(v.normalAsset),
-      ao: AssetImage(v.aoAsset),
-      width: width,
-      height: height,
-      fit: fit,
-      // A list picture only names the type; the model is named on open.
-      semanticLabel: generic ? _kindLabel(v.kind) : v.label,
+    return vehicleLivery(
+      livery,
+      AzLitImage(
+        key: ValueKey('az-vehicle-${v.key}'),
+        albedo: AssetImage(v.albedoAsset),
+        normal: AssetImage(v.normalAsset),
+        ao: AssetImage(v.aoAsset),
+        width: width,
+        height: height,
+        fit: fit,
+        // A list picture only names the type; the model is named on open.
+        semanticLabel: generic ? _kindLabel(v.kind) : v.label,
+      ),
     );
   }
 }
@@ -113,4 +119,36 @@ class _Placeholder extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Multiply the neutral paint by the operator colour while retaining shading.
+/// Keep the windows and tyres dark and the transparent background clear.
+Widget vehicleLivery(Color? color, Widget child) {
+  if (color == null) return child;
+  final tint = Color.lerp(Colors.white, color, .70)!;
+  return ColorFiltered(
+    colorFilter: ColorFilter.matrix([
+      tint.r,
+      0,
+      0,
+      0,
+      0,
+      0,
+      tint.g,
+      0,
+      0,
+      0,
+      0,
+      0,
+      tint.b,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+    ]),
+    child: child,
+  );
 }

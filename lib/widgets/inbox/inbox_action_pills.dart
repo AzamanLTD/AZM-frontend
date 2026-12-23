@@ -57,7 +57,7 @@ extension InboxActionLook on InboxAction {
   };
 }
 
-class InboxActionPills extends StatelessWidget {
+class InboxActionPills extends StatefulWidget {
   const InboxActionPills({
     super.key,
     required this.tone,
@@ -76,65 +76,133 @@ class InboxActionPills extends StatelessWidget {
   static const double height = 48;
   static const double iconDisc = 36;
 
+  /// How wide the soft edge is where the row scrolls on, so a pill that is
+  /// cut by the screen edge reads as "more this way", not as a broken layout.
+  static const double fadeWidth = 28;
+
+  @override
+  State<InboxActionPills> createState() => _InboxActionPillsState();
+}
+
+class _InboxActionPillsState extends State<InboxActionPills> {
+  final ScrollController _scroll = ScrollController();
+  bool _moreLeft = false;
+  bool _moreRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_measure);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_measure);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _measure() {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    final left = p.pixels > 1;
+    final right = p.pixels < p.maxScrollExtent - 1;
+    if (left != _moreLeft || right != _moreRight) {
+      setState(() {
+        _moreLeft = left;
+        _moreRight = right;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tone = widget.tone;
+    final actions = widget.actions;
+    final onAction = widget.onAction;
+    const height = InboxActionPills.height;
+    const iconDisc = InboxActionPills.iconDisc;
     final colors = tone.upper;
-    return SizedBox(
-      key: const ValueKey('inbox_action_pills'),
-      height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: actions.length,
-        separatorBuilder: (_, _) => const SizedBox(width: AzSpace.sm),
-        itemBuilder: (context, i) {
-          final a = actions[i];
-          return Semantics(
-            button: true,
-            label: a.semantics,
-            excludeSemantics: true,
-            child: ScaleTap(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onAction(a);
-              },
-              child: Container(
-                key: ValueKey('inbox_action_${a.name}'),
-                height: height,
-                padding: const EdgeInsets.only(left: 6, right: 16),
-                decoration: BoxDecoration(
-                  color: tone.chipFill,
-                  borderRadius: BorderRadius.circular(height / 2),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: iconDisc,
-                      height: iconDisc,
-                      decoration: BoxDecoration(
-                        color: a.color,
-                        shape: BoxShape.circle,
+    return ShaderMask(
+      // The key names the fades that are showing, so a test can read them.
+      key: ValueKey(
+        'inbox_action_pills_fade_${_moreLeft ? 'L' : '-'}${_moreRight ? 'R' : '-'}',
+      ),
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final fadeStop = (InboxActionPills.fadeWidth / bounds.width).clamp(
+          0.0,
+          0.4,
+        );
+        return LinearGradient(
+          colors: [
+            _moreLeft ? Colors.transparent : Colors.black,
+            Colors.black,
+            Colors.black,
+            _moreRight ? Colors.transparent : Colors.black,
+          ],
+          stops: [0, fadeStop, 1 - fadeStop, 1],
+        ).createShader(bounds);
+      },
+      child: SizedBox(
+        key: const ValueKey('inbox_action_pills'),
+        height: height,
+        child: ListView.separated(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          itemCount: actions.length,
+          separatorBuilder: (_, _) => const SizedBox(width: AzSpace.sm),
+          itemBuilder: (context, i) {
+            final a = actions[i];
+            return Semantics(
+              button: true,
+              label: a.semantics,
+              excludeSemantics: true,
+              child: ScaleTap(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onAction(a);
+                },
+                child: Container(
+                  key: ValueKey('inbox_action_${a.name}'),
+                  height: height,
+                  padding: const EdgeInsets.only(left: 6, right: 16),
+                  decoration: BoxDecoration(
+                    color: tone.chipFill,
+                    borderRadius: BorderRadius.circular(height / 2),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: iconDisc,
+                        height: iconDisc,
+                        decoration: BoxDecoration(
+                          color: a.color,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(a.icon, size: 20, color: Colors.white),
                       ),
-                      alignment: Alignment.center,
-                      child: Icon(a.icon, size: 20, color: Colors.white),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      a.label,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.1,
+                      const SizedBox(width: 10),
+                      Text(
+                        a.label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.1,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

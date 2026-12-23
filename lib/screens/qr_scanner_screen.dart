@@ -16,6 +16,7 @@
 //   - Settings drawer QR button (long-press or second tap)
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -64,7 +65,7 @@ class QrScannerScreen extends ConsumerStatefulWidget {
   ConsumerState<QrScannerScreen> createState() => _QrScannerScreenState();
 }
 
-class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
+class _QrScannerScreenState extends ConsumerState<QrScannerScreen> with HideAssistant<QrScannerScreen> {
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,

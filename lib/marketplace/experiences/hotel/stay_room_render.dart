@@ -88,7 +88,11 @@ class StayRoomPreview extends StatelessWidget {
     this.accent = kStayTeal,
     this.textColor,
     this.mutedColor,
+    this.note = 'An illustration. The hotel\'s own photos show the real room.',
   });
+
+  /// Says the picture is not the real room.
+  final String note;
 
   /// The hotel's room type label (raw or tidy), or null when unknown.
   final String? roomType;
@@ -136,10 +140,7 @@ class StayRoomPreview extends StatelessWidget {
               key: const ValueKey('stay-room-hint'),
               style: AzText.caption.copyWith(color: mutedColor),
             ),
-            Text(
-              'An illustration. The hotel\'s own photos show the real room.',
-              style: AzText.caption.copyWith(color: mutedColor),
-            ),
+            Text(note, style: AzText.caption.copyWith(color: mutedColor)),
           ],
         );
       },

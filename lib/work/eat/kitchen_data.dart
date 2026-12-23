@@ -24,6 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/workplace_headers.dart';
 
 enum TicketAge { fresh, slowing, late, unknown }
 
@@ -163,13 +165,15 @@ String? _s(Object? v) {
 DateTime? _d(Object? v) => v == null ? null : DateTime.tryParse(v.toString());
 
 class KitchenService {
-  KitchenService(this._api);
+  KitchenService(this._api, {String? workplaceId})
+    : _headers = workplaceHeaders(workplaceId);
+  final Map<String, String>? _headers;
   final ApiClient _api;
 
   static const _base = '/business-os/restaurant/kds';
 
   Future<List<KitchenTicket>> _board(String query) async {
-    final res = await _api.get('$_base$query');
+    final res = await _api.get('$_base$query', headers: _headers);
     final body = jsonDecode(res.body);
     final board = body is Map ? body['board'] : null;
     final all = board is Map ? board['allOrders'] : null;
@@ -180,7 +184,7 @@ class KitchenService {
     ];
   }
 
-  /// New and cooking, then ready. The server's default board omits READY.
+  /// Older boards omitted READY. Merge their separate queue by ticket ID.
   Future<List<KitchenTicket>> board() async {
     final active = await _board('');
     final ready = await _board('?status=READY');
@@ -192,23 +196,31 @@ class KitchenService {
   }
 
   Future<void> setStatus(String id, String status) async {
-    await _api.patch('$_base/$id/status', body: {'status': status});
+    await _api.patch(
+      '$_base/$id/status',
+      headers: _headers,
+      body: {'status': status},
+    );
   }
 
   Future<void> serve(String id) async {
-    await _api.post('$_base/$id/bump', const {});
+    await _api.post('$_base/$id/bump', const {}, headers: _headers);
   }
 
   Future<void> setItem(String id, String itemId, String status) async {
     await _api.patch(
       '$_base/$id/item-status',
+      headers: _headers,
       body: {'itemId': itemId, 'status': status},
     );
   }
 }
 
 final kitchenServiceProvider = Provider<KitchenService>(
-  (ref) => KitchenService(ref.read(apiClientProvider)),
+  (ref) => KitchenService(
+    ref.watch(apiClientProvider),
+    workplaceId: ref.watch(activeWorkplaceProvider),
+  ),
 );
 
 class KitchenBoardState {
@@ -245,7 +257,8 @@ class KitchenBoardState {
         .where((t) => t.status == status)
         .toList();
     list.sort((a, b) {
-      // Oldest first; one with no time goes last.
+      // Follow the kitchen board's rush priority, then oldest first.
+      if (a.isRush != b.isRush) return a.isRush ? -1 : 1;
       final x = a.sentAt, y = b.sentAt;
       if (x == null && y == null) return 0;
       if (x == null) return 1;
@@ -353,7 +366,7 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
 
 final kitchenBoardProvider =
     StateNotifierProvider.autoDispose<KitchenBoard, KitchenBoardState>(
-      (ref) => KitchenBoard(ref.read(kitchenServiceProvider)),
+      (ref) => KitchenBoard(ref.watch(kitchenServiceProvider)),
     );
 
 /// The three age colours, one place (also used by the tests).

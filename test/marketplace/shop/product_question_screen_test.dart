@@ -1,0 +1,175 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+http.Response _ok(Object value) => http.Response(
+  jsonEncode(value),
+  200,
+  headers: {'content-type': 'application/json'},
+);
+Map<String, dynamic> _message(String text, String role) => {
+  'text': text,
+  'senderType': role,
+  'createdAt': '2026-12-20T10:00:00Z',
+  'id': role,
+};
+
+class _Api extends ApiClient {
+  final events = StreamController<void>.broadcast();
+  final sent = Completer<http.Response>();
+  final posts = <Map<String, dynamic>>[];
+  int? refusal;
+  final messages = <Map<String, dynamic>>[];
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    expect(endpoint, '/direct-messages/my-thread?businessId=internal');
+    if (refusal != null) {
+      throw ApiException(message: 'Rejected', statusCode: refusal!);
+    }
+    return _ok({'success': true, 'messages': messages});
+  }
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) {
+    expect(endpoint, '/direct-messages/product-question');
+    posts.add(body);
+    return sent.future;
+  }
+}
+
+Future<void> _open(WidgetTester t, _Api api) async {
+  addTearDown(api.events.close);
+  SharedPreferences.setMockInitialValues({});
+  t.view.devicePixelRatio = 1;
+  t.view.physicalSize = const Size(360, 640);
+  addTearDown(t.view.reset);
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [
+        shopReplyEventsProvider.overrideWithValue(api.events.stream),
+        apiClientProvider.overrideWithValue(api),
+      ],
+      child: MaterialApp(
+        home: ShopProductPage(
+          business: BusinessProfile.fromJson({
+            'id': 'internal',
+            'bizId': 'BIZ-SHOP01',
+            'businessName': 'North',
+            'category': 'RETAIL',
+          }),
+          product: BusinessProduct.fromJson({
+            'id': 'p1',
+            'businessProfileId': 'internal',
+            'name': 'Tee',
+            'priceGhs': '25.50',
+            'isActive': true,
+          }),
+        ),
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+  final button = find.byKey(const Key('shop-product-question'));
+  await Scrollable.ensureVisible(t.element(button), alignment: .45);
+  await t.pumpAndSettle();
+  await t.tap(button);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'incoming support activity reloads this shop and preserves a draft',
+    (t) async {
+      final api = _Api();
+      await _open(t, api);
+      await t.enterText(find.byType(TextField), 'Which sizes?');
+      api.messages.add(_message('We have two left', 'business'));
+      api.events.add(null);
+      await t.pumpAndSettle();
+      expect(find.text('We have two left'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Which sizes?',
+      );
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(api.events.hasListener, isFalse);
+    },
+  );
+  testWidgets(
+    'a prompt only drafts and an explicit send waits for server text',
+    (t) async {
+      final api = _Api();
+      await _open(t, api);
+      await t.tap(find.text('Is this available for pickup?'));
+      await t.pump();
+      expect(api.posts, isEmpty);
+      await t.enterText(find.byType(TextField), '  Size?  ');
+      await t.pump();
+      await t.tap(find.byTooltip('Send question'));
+      await t.pump();
+      await t.tap(find.byTooltip('Send question'));
+      expect(api.posts, [
+        {'businessId': 'internal', 'productId': 'p1', 'text': 'Size?'},
+      ]);
+      expect(find.text('You'), findsNothing);
+      api.sent.complete(
+        _ok({'success': true, 'message': _message('About Tee: Size?', 'user')}),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('About Tee: Size?'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+    },
+  );
+  testWidgets(
+    'uncertain delivery locks resend until the customer checks the thread',
+    (t) async {
+      final api = _Api();
+      await _open(t, api);
+      await t.enterText(find.byType(TextField), 'Stock?');
+      await t.pump();
+      await t.tap(find.byTooltip('Send question'));
+      api.sent.complete(_ok({'success': true}));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Delivery unknown'), findsOneWidget);
+      await t.tap(find.byTooltip('Send question'));
+      expect(api.posts, hasLength(1));
+      api.messages.add(_message('Yes, available', 'business'));
+      await t.tap(find.byTooltip('Refresh messages'));
+      await t.pumpAndSettle();
+      expect(find.text('Yes, available'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Stock?',
+      );
+    },
+  );
+  testWidgets('ambiguous support history cannot start another thread', (
+    t,
+  ) async {
+    await _open(t, _Api()..refusal = 409);
+    expect(find.textContaining('older conversation'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+}

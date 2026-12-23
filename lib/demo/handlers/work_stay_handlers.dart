@@ -63,7 +63,7 @@ List<_Rq> _model(DemoState s) {
   final existing = b['model'];
   if (existing is List<_Rq>) return existing;
   final m = <_Rq>[
-    _Rq('gr1', 'HOUSEKEEPING', 'Extra towels', 'Room 204', 6, guest: 'Ama K.'),
+    _Rq('gr1', 'HOUSEKEEPING', 'Extra towels', 'Room 118', 6, guest: 'Nana B.'),
     _Rq(
       'gr2',
       'MAINTENANCE',
@@ -77,12 +77,12 @@ List<_Rq> _model(DemoState s) {
       'gr3',
       'LATE_CHECKOUT',
       'Late check-out to 14:00',
-      'Room 118',
+      'Room 112',
       60,
-      guest: 'Nana Adjei',
+      guest: 'Yaa A.',
       status: 'NEEDS_APPROVAL',
       extraCost: '150.00',
-      nextArrival: '15:30 · Room 118',
+      nextArrival: '15:30 · Room 112',
       detail: 'Deluxe king · departs today 11:00',
     ),
     _Rq(
@@ -126,7 +126,7 @@ Map<String, dynamic> _json(_Rq r) => {
 List<String> workStayOpenItems(DemoState s) {
   final open = _model(s).where((r) => r.status != 'DONE').length;
   return [
-    'Room 204: check-out not settled',
+    'Room 112: check-out not settled',
     if (open > 0) '$open guest request${open == 1 ? '' : 's'} still open',
   ];
 }

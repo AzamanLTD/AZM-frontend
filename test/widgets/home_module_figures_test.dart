@@ -96,48 +96,6 @@ void main() {
     });
   });
 
-  group('P2P', () {
-    test('each open stage of a trade', () {
-      expect(
-        p2pFigure([
-          {'status': 'PENDING_PAYMENT'},
-        ]).progress,
-        closeTo(1 / 3, 1e-9),
-      );
-      expect(
-        p2pFigure([
-          {'status': 'PAID'},
-        ]).progress,
-        closeTo(2 / 3, 1e-9),
-      );
-    });
-    test('a dispute holds where it stopped and is cautionary', () {
-      final f = p2pFigure([
-        {'status': 'DISPUTED'},
-      ]);
-      expect(f.progress, closeTo(2 / 3, 1e-9));
-      expect(f.caution, isTrue);
-    });
-    test('the newest trade leads and the count is spoken', () {
-      final f = p2pFigure([
-        {'status': 'PAID'},
-        {'status': 'PENDING_PAYMENT'},
-      ]);
-      expect(f.progress, closeTo(2 / 3, 1e-9));
-      expect(f.semantics, contains('2 open trades'));
-    });
-    test('no open trade, unknown, or a status we do not know: no bar', () {
-      expect(p2pFigure(null), ModuleFigure.none);
-      expect(p2pFigure(const []), ModuleFigure.none);
-      expect(
-        p2pFigure([
-          {'status': 'COMPLETED'},
-        ]),
-        ModuleFigure.none,
-      );
-    });
-  });
-
   test('the outline starts at top centre and is closed', () {
     final path = stadiumOutline(const Size(80, 52), 1.3);
     final metric = path.computeMetrics().single;

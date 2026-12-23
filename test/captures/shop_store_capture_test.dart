@@ -13,6 +13,10 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'catalogue_connection.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:azaman/storefront/widgets/shop_presentation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -113,6 +117,7 @@ final _products = [
 ];
 
 class _Client extends ApiClient {
+  int menuStatus = 200;
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -175,6 +180,7 @@ class _Client extends ApiClient {
       });
     }
     if (endpoint.startsWith('/business/BIZ-SHOP01/menu')) {
+      if (menuStatus != 200) return _json(menuStatus, {'success': false});
       return _json(200, {
         'success': true,
         'sections': const [],
@@ -223,6 +229,9 @@ class _Service extends BusinessService {
 Future<void> _fonts(WidgetTester tester) => tester.runAsync(() async {
   await loadGoldenFonts();
   for (final (family, path) in const [
+    ('serif', kGoldenFontPath),
+    ('Georgia', kGoldenFontPath),
+    ('Inter', kGoldenFontPath),
     ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
     (
       'packages/hugeicons_pro/HugeIconsSolid',
@@ -247,6 +256,7 @@ Future<void> _capture(
   WidgetTester tester, {
   required bool dark,
   required String shot,
+  bool interrupt = false,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   tester.view
@@ -278,6 +288,21 @@ Future<void> _capture(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (templates.contains(shot))
+          storefrontExperienceProvider('biz-1').overrideWith(
+            (_) async => {
+              'presentation': {
+                'version': 1,
+                'template': shot,
+                'heading': 'The weekly edit',
+                'palette': 'forest',
+                'density': 'airy',
+                'media': 'square',
+                'selection': [],
+                'showDescription': true,
+              },
+            },
+          ),
         apiClientProvider.overrideWithValue(client),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
@@ -288,7 +313,13 @@ Future<void> _capture(
         key: const Key('capture-root'),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
+          theme: ThemeData(
+            brightness: templates.contains(shot) && dark
+                ? Brightness.dark
+                : Brightness.light,
+            fontFamily: kGoldenFontFamily,
+            useMaterial3: true,
+          ),
           home: shot == 'cart'
               ? const CartScreen()
               : shot == 'wall'
@@ -317,6 +348,14 @@ Future<void> _capture(
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+  if (interrupt) {
+    await checkCatalogueConnection(
+      tester,
+      'shop',
+      find.byType(ShopPresentation),
+      (status) => client.menuStatus = status,
+    );
+  }
   if (shot == 'shelf') {
     await tester.drag(
       find.byKey(const Key('storefront-scroll')),
@@ -326,6 +365,40 @@ Future<void> _capture(
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
+  if (templates.contains(shot)) {
+    expect(find.byType(ShopPresentation), findsOneWidget);
+    expect(
+      Theme.of(tester.element(find.byType(ShopPresentation))).brightness,
+      dark ? Brightness.dark : Brightness.light,
+    );
+    expect(
+      find
+              .textContaining('weekly edit', findRichText: true)
+              .evaluate()
+              .isNotEmpty ||
+          find
+              .textContaining('WEEKLY EDIT', findRichText: true)
+              .evaluate()
+              .isNotEmpty,
+      isTrue,
+    );
+    if (const bool.fromEnvironment('STORE_CAPTURE')) {
+      final b = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const Key('capture-root')),
+      );
+      await tester.runAsync(() async {
+        final img = await b.toImage();
+        final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        final file = File(
+          '.screenshots/templates/page-$shot${dark ? '-dark' : ''}.png',
+        );
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(bytes!.buffer.asUint8List());
+        img.dispose();
+      });
+    }
+    return;
+  }
   await expectLater(
     find.byKey(const Key('capture-root')),
     matchesGoldenFile(
@@ -334,7 +407,30 @@ Future<void> _capture(
   );
 }
 
+const templates = [
+  'lookbook',
+  'drop',
+  'catalogue',
+  'boutique',
+  'aisles',
+  'spotlight',
+];
 void main() {
+  testWidgets(
+    'customer catalogue warns on failed resume and recovers on retry',
+    (tester) =>
+        _capture(tester, dark: false, shot: 'catalogue', interrupt: true),
+  );
+  for (final design in templates) {
+    testWidgets(
+      'customer profile loads $design',
+      (tester) => _capture(tester, dark: false, shot: design),
+    );
+    testWidgets(
+      'customer profile loads $design in dark mode',
+      (tester) => _capture(tester, dark: true, shot: design),
+    );
+  }
   for (final shot in ['top', 'shelf', 'wall', 'cart']) {
     for (final dark in [false, true]) {
       testWidgets(

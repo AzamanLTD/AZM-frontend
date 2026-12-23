@@ -35,6 +35,10 @@ import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
+import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -69,6 +73,7 @@ class _Client extends ApiClient {
   /// map: an older server's menu with no priceGhs key.
   final Map<String, String?>? menuGhs;
   final requested = <String>[];
+  List<Map<String, dynamic>>? shelves;
 
   /// The `GET /business/:bizId/experience` answer (AZM-backend #448); null
   /// answers 404, as an older server does.
@@ -81,6 +86,12 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     requested.add(endpoint);
+    if (endpoint == '/storefront/biz-1/shelves' && shelves != null) {
+      return _json(200, {
+        'success': true,
+        'data': {'shelves': shelves},
+      });
+    }
     if (endpoint == '/business/BIZ-TEST01/experience') {
       final answer = experience;
       return answer == null
@@ -160,6 +171,8 @@ class _Service extends BusinessService {
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required String category,
+  StorePresentation? publishedDesign,
+  String? sharedProduct,
   List<Map<String, dynamic>>? menu,
   Map<String, String> ghsById = const {},
   Map<String, String?>? menuGhs,
@@ -187,6 +200,8 @@ Future<ProviderContainer> _pump(
       child: MaterialApp(
         home: BusinessProfileScreen(
           bizId: 'BIZ-TEST01',
+          initialProductId: sharedProduct,
+          publishedDesign: publishedDesign,
           service: _Service(category, client),
         ),
       ),
@@ -196,11 +211,59 @@ Future<ProviderContainer> _pump(
     await tester.pump(const Duration(milliseconds: 50));
   }
   return ProviderScope.containerOf(
-    tester.element(find.byType(BusinessProfileScreen)),
+    tester.element(find.byType(BusinessProfileScreen, skipOffstage: false)),
   );
 }
 
 void main() {
+  for (final category in ['FOOD_BEVERAGE', 'RETAIL']) {
+    testWidgets(
+      'Published components own the $category header and retain store actions',
+      (tester) async {
+        final design = StorePresentation.fromExperience({
+          'presentation': {
+            'version': 1,
+            'template': category == 'RETAIL' ? 'lookbook' : 'counter',
+            'palette': 'brand',
+            'density': 'airy',
+            'media': 'square',
+            'heading': 'Today',
+            'showDescription': true,
+            'selection': <String>[],
+          },
+          'components': {
+            'version': 1,
+            'header': 'split',
+            'banner': 'collage',
+            'edge': 'round',
+            'body': 'cream',
+            'type': 'editorial',
+            'categories': 'photos',
+            'icons': 'outline',
+            'cards': 'grid',
+            'action': 'bar',
+          },
+        }, category)!;
+        await _pump(
+          tester,
+          category: category,
+          publishedDesign: design,
+          ghsById: const {'p1': '42.00'},
+        );
+        expect(find.byKey(const Key('components-header')), findsOneWidget);
+        expect(find.byKey(const Key('storefront-actions')), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byKey(const Key('components-header'))).dy,
+          lessThan(160),
+        );
+        expect(find.byKey(const Key('component-item-p1')), findsOneWidget);
+        if (category == 'FOOD_BEVERAGE') {
+          expect(find.text('Full menu book'), findsOneWidget);
+        }
+      },
+    );
+  }
+
   group('storefrontExperienceFor', () {
     BusinessProfile biz(String category) => BusinessProfile.fromJson({
       'id': 'biz-1',
@@ -349,7 +412,201 @@ void main() {
       );
       final deco = box.decoration! as BoxDecoration;
       expect(deco.boxShadow ?? const [], isEmpty);
+      expect(rect.height, greaterThan(80));
+      await tester.drag(pill, const Offset(-500, -500));
+      await tester.pumpAndSettle();
+      final moved = tester.getRect(pill);
+      expect(moved.left, greaterThanOrEqualTo(0));
+      expect(moved.left, lessThan(rect.left));
+      expect(moved.top, greaterThanOrEqualTo(70));
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
+        findsOneWidget,
+      );
+      final panel = find.byKey(const ValueKey('restaurant-tray-rail-expanded'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Jollof rice')),
+      );
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      final info = find.byKey(const Key('storefront-action-Info'));
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(tester.getRect(pill), moved);
+      expect(container.read(cartProvider).itemCount, 1);
+      expect(find.byKey(const Key('storefront-info-sheet')), findsNothing);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
       container.read(cartProvider.notifier).clearCart();
+    });
+
+    test('chat only routes public listing identifiers into the app', () {
+      expect(
+        marketplaceLocation(
+          Uri.parse(
+            'https://azaman.me/business/BIZ-TEST01?product=p1&unrelated=ignored',
+          ),
+        ),
+        '/business/BIZ-TEST01?product=p1',
+      );
+      for (final url in [
+        'https://example.org/business/BIZ-TEST01',
+        'https://azaman.me/business/register',
+        'https://azaman.me/business/BIZ-TEST01/other',
+      ]) {
+        expect(marketplaceLocation(Uri.parse(url)), isNull);
+      }
+    });
+
+    testWidgets(
+      'merchant placement wins and switching a shelf resets its focus',
+      (tester) async {
+        final one = _product('p1', 'Kente shirt', 30);
+        final two = _product('p2', 'Tote bag', 10);
+        await _pump(
+          tester,
+          category: 'RETAIL',
+          menu: [one, two],
+          onClient: (client) {
+            client.shelves = [
+              {
+                'id': 'first',
+                'name': 'Weekend',
+                'featured': true,
+                'products': [two, one],
+              },
+              {
+                'id': 'next',
+                'name': 'Summer',
+                'products': [one],
+              },
+            ];
+          },
+        );
+        expect(find.byKey(const Key('shop-shelf-first')), findsOneWidget);
+        expect(find.byKey(const Key('shop-walk-aisles')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RetailCollectionBox),
+            matching: find.text('Tote bag'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Summer'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('shop-shelf-next')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RetailCollectionBox),
+            matching: find.text('Kente shirt'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('Next product'), findsNothing);
+      },
+    );
+
+    test('store cover leaves a real portrait recess at bottom left', () {
+      final path = const StoreCoverClipper().getClip(const Size(328, 252));
+      expect(path.contains(const Offset(38, 214)), isFalse);
+      expect(path.contains(const Offset(110, 214)), isTrue);
+      expect(path.contains(const Offset(1, 1)), isFalse);
+    });
+    testWidgets(
+      'a long shop pins its identity in the centre and returns to its cover',
+      (tester) async {
+        await _pump(
+          tester,
+          category: 'RETAIL',
+          menu: List.generate(18, (i) => _product('p$i', 'Item $i', 24)),
+        );
+        final scroll = find.byKey(const Key('storefront-scroll'));
+        final controller = tester.widget<CustomScrollView>(scroll).controller!;
+        controller.jumpTo(720);
+        await tester.pumpAndSettle();
+        final pill = find.byKey(const Key('store-return-to-top'));
+        expect(
+          tester.getCenter(pill).dx,
+          closeTo(tester.getCenter(scroll).dx, 1),
+        );
+        expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+        await tester.tap(pill);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 0);
+        expect(find.byKey(const ValueKey('share-product-p0')), findsWidgets);
+      },
+    );
+    testWidgets('swiping the rack browses without changing the bag', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'RETAIL',
+        menu: [
+          _product('p1', 'Kente shirt', 30),
+          _product('p2', 'Tote bag', 10),
+        ],
+      );
+      expect(find.byType(ShopStorefrontHero), findsNothing);
+      final rack = find.byKey(const Key('shop-product-rack'));
+      await tester.ensureVisible(rack);
+      await tester.pump();
+      await tester.drag(rack, const Offset(-192, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('rack-item-p2')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('sharing a dish opens the right plate without ordering', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        menu: [_product('p1', 'Starter', 10), _product('p2', 'Soup', 12)],
+        sharedProduct: 'p2',
+        menuGhs: {'p1': '10.00', 'p2': '12.00'},
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('serve-dish-name'))).data,
+        'Soup',
+      );
+      expect(find.byTooltip('Share dish'), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('a shared item opens its current store listing once', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        category: 'RETAIL',
+        sharedProduct: 'p1',
+        menu: [_product('p1', 'Kente shirt', 30)],
+        menuGhs: {'p1': '450.00'},
+      );
+      final page = tester.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.product.id, 'p1');
+      expect(page.product.priceGhs, '450.00');
+      Navigator.of(tester.element(find.byType(ShopProductPage))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsNothing);
+    });
+
+    testWidgets('a removed product link leaves the store usable', (
+      tester,
+    ) async {
+      await _pump(tester, category: 'RETAIL', sharedProduct: 'removed');
+      expect(find.byType(ShopProductPage), findsNothing);
+      expect(find.text('This product is no longer listed.'), findsOneWidget);
     });
 
     testWidgets('a retail store opens onto the shelf, cedi first', (

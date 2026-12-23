@@ -72,14 +72,4 @@ abstract final class DemoFixtures {
     relationship: 'Friend',
     reasonForTrust: 'We have saved together for two years.',
   );
-
-  static Map<String, dynamic> trade() => {
-    'id': 'trade-1',
-    'status': 'COMPLETED',
-    'amountUsdc': '50.00',
-    'amountGhs': '771.00',
-    'rate': '15.42',
-    'paymentMethod': 'MTN MoMo',
-    'createdAt': DateTime.now().toUtc().toIso8601String(),
-  };
 }

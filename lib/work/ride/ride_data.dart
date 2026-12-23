@@ -2,13 +2,13 @@
 // =============================================================================
 // RIDE on a conductor's, dispatcher's or counter clerk's phone (Work mode).
 //
-// What exists on the real server: the manifests (passengers and boarding) and
-// boarding by scan, used by the existing Trips screen. PROPOSED and demo only:
+// DEMO ONLY. What the real server has (manifests, boarding, the cash counter,
+// the trip report) is in ride_live_data.dart, and that is what a real worker
+// sees. PROPOSED, with no server behind it:
 // the crew trip summary, the staff seat map, counter sales (cash or MoMo), the
 // counter summary and closing, the vehicle list and reassigning a vehicle. The
 // contract is written at the top of lib/demo/handlers/work_ride_handlers.dart.
-// Against a real server those calls answer 404 and every screen says plainly
-// that the operator's server does not do it yet; nothing is invented.
+// None of these calls is made outside demo mode.
 //
 // Rules kept here: a seat is "sold" only after the server says so (one
 // idempotency key per basket of seats, so a double tap never sells twice); an

@@ -21,9 +21,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../storefront/providers/storefront_provider.dart';
+import 'marketplace/business_profile_screen.dart';
 import '../storefront/core/storefront_renderer.dart';
 import '../storefront/services/storefront_tracking_service.dart';
 import 'storefront_order_sheet.dart';
+import '../storefront/core/collection_products.dart';
 import '../storefront/core/scroll_to_products_notification.dart';
 import '../storefront/widgets/storefront_skeleton.dart';
 import '../providers/theme_provider.dart';
@@ -31,10 +33,9 @@ import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
 import 'marketplace/cart_screen.dart';
-import 'package:azaman/utils/az_money.dart';
-import 'package:azaman/marketplace/store_price.dart' show storeUsdcPriceOf;
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, storeUsdcPriceOf;
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/router/pending_deep_link.dart';
@@ -43,7 +44,11 @@ class StorefrontScreen extends ConsumerStatefulWidget {
   final String businessProfileId;
   final String? businessName;
 
+  final bool external;
+  final bool sectionsOnly;
   const StorefrontScreen({
+    this.external = false,
+    this.sectionsOnly = false,
     super.key,
     required this.businessProfileId,
     this.businessName,
@@ -87,9 +92,12 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       {'widgetType': 'app_bar'},
     );
     final shareUrl = '$kAzamanLinkBase/storefront/${widget.businessProfileId}';
-    Share.share(
-      'Check out ${widget.businessName ?? 'this business'} on AZAMAN! $shareUrl',
-      subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
+    SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Check out ${widget.businessName ?? 'this business'} on AZAMAN! $shareUrl',
+        subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
+      ),
     );
   }
 
@@ -104,6 +112,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => StorefrontOrderSheet(
+        external: widget.external,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName ?? 'Business',
         product: product,
@@ -111,7 +120,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     );
     if (result != null && mounted) {
       final order = result['order'] as Map<String, dynamic>?;
-      final orderRef = order?['orderRef'] as String? ?? 'N/A';
+      final orderRef = order?['orderRef'] as String? ?? '\u2014';
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -144,22 +153,20 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       {'ctaType': 'add_to_cart', 'productId': product['id']},
     );
 
-    // The cart is paid in USDC: a product with no USDC price (a cedi-only
-    // product) is not added, never at 0.
-    if (storeUsdcPriceOf(product['priceUsdc']) == null) {
-      final ghs = AzMoney.ghsExact(product['priceGhs'] as String?);
+    final price = _parsePriceGhs(product['priceGhs']);
+    final legacy = storeUsdcPriceOf(product['priceUsdc']);
+    if (widget.external ? (cediPesewas(price) ?? 0) <= 0 : legacy == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            ghs != null
-                ? '${product['name'] ?? 'This item'} is priced in cedis only and cannot be ordered in the app yet.'
-                : '${product['name'] ?? 'This item'} has no price yet, so it cannot be ordered.',
+            !widget.external
+                ? 'Price unavailable'
+                : 'This item needs a confirmed cedi price before you can order.',
           ),
         ),
       );
       return;
     }
-
     final cart = ref.read(cartProvider);
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
@@ -214,7 +221,12 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           businessName: bizName,
           productId: product['id'] as String,
           name: product['name'] as String? ?? 'Product',
-          unitPrice: storeUsdcPriceOf(product['priceUsdc'])!,
+          unitPrice: widget.external
+              ? null
+              : storeUsdcPriceOf(product['priceUsdc']),
+          unitPriceGhs: widget.external
+              ? _parsePriceGhs(product['priceGhs'])
+              : null,
           imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
           category: product['category'] as String?,
         );
@@ -234,7 +246,10 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
   }
 
   void _openCart() {
-    pushWithVerticalTransition(context, const CartScreen());
+    pushWithVerticalTransition(
+      context,
+      widget.external ? const CartScreen.external() : const CartScreen(),
+    );
   }
 
   @override
@@ -243,6 +258,33 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final renderAsync = ref.watch(
       storefrontRenderProvider(widget.businessProfileId),
     );
+    // The marketplace page opens AzRoutes.cart, which is wired to
+    // CartScreen.external. Shared stores keep their unpaid checkout.
+    final rendered = renderAsync.asData?.value;
+    final code = rendered?.business.bizId;
+    if (!widget.sectionsOnly &&
+        rendered != null &&
+        rendered.presentation != null &&
+        code != null &&
+        code.trim().isNotEmpty) {
+      return BusinessProfileScreen(
+        key: ValueKey(code),
+        bizId: code,
+        publishedDesign: rendered.presentation,
+        onOpenSections: rendered.layout.tiles.isEmpty
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => StorefrontScreen(
+                    businessProfileId: widget.businessProfileId,
+                    businessName: rendered.business.name,
+                    external: widget.external,
+                    sectionsOnly: true,
+                  ),
+                ),
+              ),
+      );
+    }
     final productsAsync = ref.watch(
       storefrontProductsProvider(widget.businessProfileId),
     );
@@ -379,11 +421,8 @@ class _ProductsSection extends StatelessWidget {
       error: (_, __) =>
           const SizedBox.shrink(), // Silently hide on error — storefront still works
       data: (data) {
-        final products = (data['products'] as List?) ?? [];
+        final products = collectionProducts(data);
         if (products.isEmpty) return const SizedBox.shrink();
-
-        final businessName =
-            (data['business'] as Map<String, dynamic>?)?['name'] as String?;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -437,7 +476,7 @@ class _ProductsSection extends StatelessWidget {
               ),
               itemCount: products.length,
               itemBuilder: (ctx, i) {
-                final p = products[i] as Map<String, dynamic>;
+                final p = products[i];
                 return _ProductCard(
                   data: p,
                   colors: colors,

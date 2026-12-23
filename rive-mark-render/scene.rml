@@ -1,0 +1,74 @@
+<Rive version="1" kind="fragment">
+<Artboard width="932" height="1460" name="AZMSilverSVG (1)" id="0:1">
+    <Node name="Azaman Â· Silver Â· SVG">
+        <Shape x="512" y="646.342" name="03 Â· Foundation">
+            <PointsPath isClosed="true" name="Path">
+                <CubicMirroredVertex x="0" y="-116.342" rotation="0" distance="84.2"/>
+                <CubicAsymmetricVertex x="235" y="-19.7424" rotation="0.761011" inDistance="84.5931" outDistance="11.6"/>
+                <CubicAsymmetricVertex x="252.8" y="13.2576" rotation="1.19197" inDistance="15.7098" outDistance="22.1721"/>
+                <CubicAsymmetricVertex x="280" y="83.6576" rotation="1.23535" inDistance="24.3516" outDistance="23.0868"/>
+                <CubicDetachedVertex x="247" y="113.258" inRotation="0.463649" inDistance="23.7023" outRotation="-2.59668" outDistance="106.879"/>
+                <CubicMirroredVertex x="0" y="24.4576" rotation="3.14159" distance="78.8"/>
+                <CubicDetachedVertex x="-247" y="113.258" inRotation="-0.544912" inDistance="106.879" outRotation="2.67794" outDistance="23.7023"/>
+                <CubicAsymmetricVertex x="-280" y="83.6576" rotation="-1.23606" inDistance="23.0868" outDistance="24.3516"/>
+                <CubicAsymmetricVertex x="-252.8" y="13.2576" rotation="-1.19265" inDistance="22.1721" outDistance="15.7098"/>
+                <CubicAsymmetricVertex x="-235" y="-19.7424" rotation="-0.761991" inDistance="11.6" outDistance="84.5931"/>
+            </PointsPath>
+            <Fill name="Fill">
+                <LinearGradient startX="-281.683" startY="116.343" endX="-117.484" endY="-281.208" name="Gradient">
+                    <GradientStop colorValue="FF80898B" position="0"/>
+                    <GradientStop colorValue="FFDCE0E0" position="0.19"/>
+                    <GradientStop colorValue="FF8D9699" position="0.39"/>
+                    <GradientStop colorValue="FFF1F3F3" position="0.62"/>
+                    <GradientStop colorValue="FF929A9D" position="0.83"/>
+                    <GradientStop colorValue="FF717A7D" position="1"/>
+                </LinearGradient>
+            </Fill>
+        </Shape>
+        <Shape x="512" y="445.319" name="02 Â· Middle">
+            <PointsPath isClosed="true" name="Path">
+                <CubicMirroredVertex x="0" y="-73.7194" rotation="0" distance="52"/>
+                <CubicDetachedVertex x="171.8" y="38.8806" inRotation="-2.26412" inDistance="72.2897" outRotation="0.880347" outDistance="11.9332"/>
+                <CubicDetachedVertex x="171.2" y="67.6806" inRotation="-0.773052" inDistance="11.456" outRotation="2.38058" outDistance="11.6"/>
+                <CubicDetachedVertex x="142.8" y="69.6806" inRotation="0.442375" inDistance="12.6143" outRotation="-2.73227" outDistance="59.2985"/>
+                <CubicMirroredVertex x="0" y="33.0806" rotation="3.14159" distance="44"/>
+                <CubicDetachedVertex x="-142.8" y="69.6806" inRotation="-0.409321" inDistance="59.2986" outRotation="2.69922" outDistance="12.6143"/>
+                <CubicDetachedVertex x="-171.2" y="67.6806" inRotation="0.761011" inDistance="11.6" outRotation="-2.36854" outDistance="11.456"/>
+                <CubicDetachedVertex x="-171.8" y="38.8806" inRotation="2.26124" inDistance="11.9331" outRotation="-0.877475" outDistance="72.2897"/>
+            </PointsPath>
+            <Fill name="Fill">
+                <LinearGradient startX="-177.427" startY="73.7196" endX="-72.945" endY="-177.746" name="Gradient">
+                    <GradientStop colorValue="FF80898B" position="0"/>
+                    <GradientStop colorValue="FFDCE0E0" position="0.19"/>
+                    <GradientStop colorValue="FF8D9699" position="0.39"/>
+                    <GradientStop colorValue="FFF1F3F3" position="0.62"/>
+                    <GradientStop colorValue="FF929A9D" position="0.83"/>
+                    <GradientStop colorValue="FF717A7D" position="1"/>
+                </LinearGradient>
+            </Fill>
+        </Shape>
+        <Shape x="512" y="286.964" name="01 Â· Crown">
+            <PointsPath isClosed="true" name="Path">
+                <CubicMirroredVertex x="0" y="-72.9642" rotation="0" distance="8.79999"/>
+                <CubicDetachedVertex x="22.2" y="-61.1642" inRotation="-2.27306" inDistance="10.2177" outRotation="0.87128" outDistance="42.8672"/>
+                <CubicDetachedVertex x="110.2" y="52.6358" inRotation="-2.09359" inDistance="40.8573" outRotation="1.03962" outDistance="18.5569"/>
+                <CubicDetachedVertex x="94.2" y="70.8358" inRotation="0.44558" inDistance="14.8499" outRotation="-2.71225" outDistance="36.5141"/>
+                <CubicMirroredVertex x="0" y="43.0358" rotation="3.14159" distance="28.8"/>
+                <CubicDetachedVertex x="-94.2" y="70.8358" inRotation="-0.429347" inDistance="36.5141" outRotation="2.69601" outDistance="14.8499"/>
+                <CubicDetachedVertex x="-110.2" y="52.6358" inRotation="2.10197" inDistance="18.5569" outRotation="-1.04801" outDistance="40.8573"/>
+                <CubicDetachedVertex x="-22.2" y="-61.1642" inRotation="2.27031" inDistance="42.8672" outRotation="-0.868539" outDistance="10.2176"/>
+            </PointsPath>
+            <Fill name="Fill">
+                <LinearGradient startX="-113.55" startY="72.9638" endX="19.184" endY="-133.601" name="Gradient">
+                    <GradientStop colorValue="FF80898B" position="0"/>
+                    <GradientStop colorValue="FFDCE0E0" position="0.19"/>
+                    <GradientStop colorValue="FF8D9699" position="0.39"/>
+                    <GradientStop colorValue="FFF1F3F3" position="0.62"/>
+                    <GradientStop colorValue="FF929A9D" position="0.83"/>
+                    <GradientStop colorValue="FF717A7D" position="1"/>
+                </LinearGradient>
+            </Fill>
+        </Shape>
+    </Node>
+</Artboard>
+</Rive>

@@ -167,7 +167,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '$total',
+                        total == null ? '\u2014' : '$total',
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 28,
@@ -324,7 +324,7 @@ class _CategoryRow extends StatelessWidget {
   final Color iconTint;
   final String label;
   final String description;
-  final int count;
+  final int? count;
 
   const _CategoryRow({
     required this.colors,
@@ -381,7 +381,7 @@ class _CategoryRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Text(
-            '$count',
+            count == null ? '\u2014' : '$count',
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 18,

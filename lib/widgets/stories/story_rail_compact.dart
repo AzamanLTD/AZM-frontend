@@ -14,7 +14,6 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/story_ring.dart';
-import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 
 /// Data-neutral item for the shared collapsed story presentation.
@@ -234,16 +233,7 @@ class StoryRailCompact extends ConsumerWidget {
               builder: (context, child) {
                 // 0 = closed at rest (strip fully shown), 1 = rail fully
                 // open (strip fully collapsed, nothing underneath).
-                double extent = 0;
-                if (rail.hasClients) {
-                  final pos = rail.position;
-                  if (pos.hasContentDimensions && pos.hasPixels) {
-                    extent = InboxStoryRailSliver.revealExtent(
-                      minScrollExtent: pos.minScrollExtent,
-                      pixels: pos.pixels,
-                    );
-                  }
-                }
+                final extent = StoryMorphOverlay.progressOf(rail);
                 final collapse = Curves.easeOut.transform(extent);
                 // Shown only at rest; between the detents the story morph
                 // flies these same avatars (the strip keeps collapsing its

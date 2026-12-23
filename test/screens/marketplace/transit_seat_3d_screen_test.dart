@@ -1,8 +1,10 @@
 // The Ride seat screen with the seat flow: seats are picked on the plan of the
 // vehicle seen from above, the tap carries the same vehicle on to the 3D view
 // with the booking dock under it, "Change seat" goes back, and reduced motion
-// drops to Still. A vehicle with no body keeps the classic top view.
+// drops to Still. A vehicle with no body gets the same plan in a drawn cabin.
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +18,7 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_painter.dart';
 
 Seat3dBody _voxy() => const Seat3dBody(
   key: 'mpv_voxy',
@@ -59,6 +62,7 @@ TransitTrip _trip() => TransitTrip(
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   bool reduceMotion = false,
+  Future<Seat3dCatalogue>? delayedCatalogue,
 }) async {
   tester.view
     ..physicalSize = const Size(400, 800) * 2
@@ -66,9 +70,11 @@ Future<ProviderContainer> _pump(
   addTearDown(tester.view.reset);
   final container = ProviderContainer(
     overrides: [
+      // Exercise the full-edition wallet contract explicitly.
+      launchEditionServerProvider.overrideWith((ref) => false),
       azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
       seat3dCatalogueProvider.overrideWith(
-        (ref) async => Seat3dCatalogue([_voxy()]),
+        (ref) => delayedCatalogue ?? Future.value(Seat3dCatalogue([_voxy()])),
       ),
       tripDetailProvider('demo-trip-7').overrideWith((ref) async => _trip()),
       ...const DemoSeatRepository().overrideFor('demo-trip-7'),
@@ -83,8 +89,8 @@ Future<ProviderContainer> _pump(
           size: const Size(400, 800),
           disableAnimations: reduceMotion,
         ),
-        child: MaterialApp(
-          home: const TransitSeatSelectionScreen(
+        child: const MaterialApp(
+          home: TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
             holdGateway: DemoTransitHoldGateway(),
           ),
@@ -111,6 +117,22 @@ Future<void> _unmount(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('a cold catalogue never flashes the classic plan', (
+    tester,
+  ) async {
+    final pending = Completer<Seat3dCatalogue>();
+    await _pump(tester, delayedCatalogue: pending.future);
+    expect(find.byKey(const ValueKey('seat-plan-loading')), findsOneWidget);
+    expect(find.byType(BusSeatSelector), findsNothing);
+    pending.complete(Seat3dCatalogue([_voxy()]));
+    for (var frame = 0; frame < 12; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(BusSeatSelector), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsOneWidget);
+    await _unmount(tester);
+  });
+
   testWidgets('opens on the plan of the real model, with no 3D toggle', (
     tester,
   ) async {
@@ -136,7 +158,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(container.read(selectedSeatsProvider), {'2A'});
-    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.text('Selected seat 2A'), findsOneWidget);
     expect(find.byKey(const ValueKey('transit-booking-dock')), findsOneWidget);
     expect(find.byKey(const ValueKey('seat-change')), findsOneWidget);
     expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
@@ -180,18 +202,22 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.text('Selected seat 2A'), findsOneWidget);
     expect(find.text('Drag to turn the vehicle'), findsNothing);
     await _unmount(tester);
   });
 
-  testWidgets('a coach with no body keeps the top view alone', (tester) async {
+  testWidgets('a coach with no body picks and books in a drawn cabin', (
+    tester,
+  ) async {
     tester.view
       ..physicalSize = const Size(400, 800) * 2
       ..devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final container = ProviderContainer(
       overrides: [
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
         azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue([_voxy()]),
@@ -223,8 +249,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-          home: const TransitSeatSelectionScreen(
+        child: const MaterialApp(
+          home: TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
             holdGateway: DemoTransitHoldGateway(),
           ),
@@ -234,8 +260,32 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(find.byKey(const ValueKey('seat-pick-2A')), findsNothing);
-    expect(find.byType(BusSeatSelector), findsOneWidget);
+    expect(find.byType(BusSeatSelector), findsNothing);
+    SeatStagePainter painter() =>
+        tester
+                .widget<CustomPaint>(
+                  find.byKey(const ValueKey('seat-stage-paint')),
+                )
+                .painter!
+            as SeatStagePainter;
+    // Never the Voxy's body, though the seat count would fit it.
+    expect(painter().body.drawn, isTrue);
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(container.read(selectedSeatsProvider), {'2A'});
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsOneWidget);
+    expect(painter().morph.value, 0);
+    expect(painter().frame, isNull);
+    // Letting the seat go on the plan takes the dock away.
+    await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(container.read(selectedSeatsProvider), isEmpty);
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
     await _unmount(tester);
   });
 }

@@ -11,13 +11,13 @@
 // Reference: WhatsApp, Telegram, Cash App call screens
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:azaman/services/socket_service.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
@@ -41,7 +41,7 @@ class CallScreen extends ConsumerStatefulWidget {
 }
 
 class _CallScreenState extends ConsumerState<CallScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, HideAssistant<CallScreen> {
   late final AnimationController _pulseController;
   late final AnimationController _ringController;
   late final WebRTCService _webrtc;

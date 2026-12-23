@@ -11,7 +11,7 @@
 // Usage:
 //   ImageLightbox.show(context, urls: imageUrls, initialIndex: tappedIndex);
 // =============================================================================
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -47,7 +47,7 @@ class ImageLightbox extends StatefulWidget {
   State<ImageLightbox> createState() => _ImageLightboxState();
 }
 
-class _ImageLightboxState extends State<ImageLightbox> {
+class _ImageLightboxState extends State<ImageLightbox> with HideAssistant<ImageLightbox> {
   late final PageController _ctrl;
   late int _current;
 

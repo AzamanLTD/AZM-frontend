@@ -24,7 +24,11 @@ import 'studio_export.dart';
 
 /// A product picture made in the studio, uploaded.
 class ProductPhoto {
-  const ProductPhoto({required this.imageUrl, this.cutoutUrl, this.edit = const {}});
+  const ProductPhoto({
+    required this.imageUrl,
+    this.cutoutUrl,
+    this.edit = const {},
+  });
 
   /// The finished picture: first in the product's `imageUrls`.
   final String imageUrl;
@@ -42,25 +46,42 @@ class ProductPhoto {
   };
 
   /// [existing] with this picture put first (and not repeated), at most ten.
-  List<String> firstAmong(List<String> existing) => [
-    imageUrl,
-    ...existing.where((u) => u != imageUrl),
-  ].take(10).toList();
+  List<String> firstAmong(List<String> existing) =>
+      [imageUrl, ...existing.where((u) => u != imageUrl)].take(10).toList();
 }
 
 /// Uploads a file and returns its address. Swapped out in tests.
 typedef StudioUpload = Future<String> Function(File file);
 
-/// Uploads what the editor made. Throws [StudioSaveFailure] with a sentence
+/// The address an upload answered with. An answer without a usable one (the
+/// business service turns a missing address into the word "null") is a failed
+/// upload, not a photo.
+String _uploadedAddress(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      !(uri.isScheme('https') || uri.isScheme('http'))) {
+    throw const StudioSaveFailure(
+      'The server did not confirm your photo. Tap Done again. Your edit is still here.',
+    );
+  }
+  return url;
+}
+
+/// Uploads what the editor made, then removes the files from this phone (a
+/// second try makes them again). Throws [StudioSaveFailure] with a sentence
 /// for staff when it did not work.
-Future<ProductPhoto> uploadStudioOutput(StudioOutput output, StudioUpload upload) async {
+Future<ProductPhoto> uploadStudioOutput(
+  StudioOutput output,
+  StudioUpload upload,
+) async {
   try {
-    final imageUrl = await upload(output.picture);
+    final imageUrl = _uploadedAddress(await upload(output.picture));
     String? cutoutUrl;
     final cutout = output.cutout;
     if (cutout != null) {
       try {
-        cutoutUrl = await upload(cutout);
+        cutoutUrl = _uploadedAddress(await upload(cutout));
       } catch (_) {
         // The picture is what customers see; the cut-out is an extra. A
         // picture that uploaded is not thrown away because its cut-out did
@@ -68,7 +89,11 @@ Future<ProductPhoto> uploadStudioOutput(StudioOutput output, StudioUpload upload
         cutoutUrl = null;
       }
     }
-    return ProductPhoto(imageUrl: imageUrl, cutoutUrl: cutoutUrl, edit: output.edit);
+    return ProductPhoto(
+      imageUrl: imageUrl,
+      cutoutUrl: cutoutUrl,
+      edit: output.edit,
+    );
   } on StudioSaveFailure {
     rethrow;
   } catch (e) {
@@ -80,6 +105,8 @@ Future<ProductPhoto> uploadStudioOutput(StudioOutput output, StudioUpload upload
           ? 'This picture was refused by the server. Try a different photo.'
           : 'Your photo could not be uploaded. Check your connection and tap Done again. Your edit is still here.',
     );
+  } finally {
+    await output.deleteFiles();
   }
 }
 
@@ -92,9 +119,21 @@ int? refusalStatus(Object error) => switch (error) {
 };
 
 /// Asks where the product photo comes from.
-Future<ImageSource?> showStudioSourceSheet(BuildContext context, {required Color accent}) {
-  Widget option(BuildContext context, String key, IconData icon, String title, String body, ImageSource source) =>
-      InkWell(
+Future<ImageSource?> showStudioSourceSheet(
+  BuildContext context, {
+  required Color accent,
+}) {
+  Widget option(
+    BuildContext context,
+    String key,
+    IconData icon,
+    String title,
+    String body,
+    ImageSource source,
+  ) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      child: InkWell(
         key: ValueKey(key),
         borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(context).pop(source),
@@ -132,7 +171,11 @@ Future<ImageSource?> showStudioSourceSheet(BuildContext context, {required Color
                     const SizedBox(height: 2),
                     Text(
                       body,
-                      style: const TextStyle(color: StudioPalette.textDim, fontSize: 12.5, height: 1.3),
+                      style: const TextStyle(
+                        color: StudioPalette.textDim,
+                        fontSize: 12.5,
+                        height: 1.3,
+                      ),
                     ),
                   ],
                 ),
@@ -140,12 +183,16 @@ Future<ImageSource?> showStudioSourceSheet(BuildContext context, {required Color
             ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   return showModalBottomSheet<ImageSource>(
     context: context,
     backgroundColor: StudioPalette.panel,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
     builder: (context) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -157,18 +204,29 @@ Future<ImageSource?> showStudioSourceSheet(BuildContext context, {required Color
               child: Container(
                 width: 36,
                 height: 4,
-                decoration: BoxDecoration(color: StudioPalette.line, borderRadius: BorderRadius.circular(4)),
+                decoration: BoxDecoration(
+                  color: StudioPalette.line,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
             ),
             const SizedBox(height: 14),
             const Text(
               'Product photo',
-              style: TextStyle(color: StudioPalette.text, fontSize: 18, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: StudioPalette.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 4),
             const Text(
               'For the cleanest cut-out: one product, in good light, on a surface that is a different colour from it.',
-              style: TextStyle(color: StudioPalette.textDim, fontSize: 13, height: 1.35),
+              style: TextStyle(
+                color: StudioPalette.textDim,
+                fontSize: 13,
+                height: 1.35,
+              ),
             ),
             const SizedBox(height: 14),
             option(
@@ -224,7 +282,10 @@ Future<ProductPhoto?> openProductPhotoStudio(
     return null;
   }
   if (path == null || !context.mounted) return null;
-  final send = upload ?? (File file) => BusinessService().uploadBusinessImage(file, folder: 'products');
+  final send =
+      upload ??
+      (File file) =>
+          BusinessService().uploadBusinessImage(file, folder: 'products');
   final result = await Navigator.of(context).push<Object?>(
     MaterialPageRoute(
       fullscreenDialog: true,

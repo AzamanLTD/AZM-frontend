@@ -17,6 +17,11 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/home/azaman_card_face.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/balance_card_valuation_provider.dart';
@@ -30,7 +35,8 @@ import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/home/money_privacy.dart';
 
 class HomeBalanceCard extends ConsumerStatefulWidget {
-  const HomeBalanceCard({super.key});
+  const HomeBalanceCard({super.key, this.recordsOnly = false});
+  final bool recordsOnly;
 
   @override
   ConsumerState<HomeBalanceCard> createState() => _HomeBalanceCardState();
@@ -60,7 +66,6 @@ class _HomeBalanceCardState extends ConsumerState<HomeBalanceCard> {
 
   @override
   Widget build(BuildContext context) {
-    final valuation = ref.watch(balanceCardValuationProvider);
     final theme = ref.watch(themeProvider);
     // THE GATE, INSIDE THE CARD (owner requirement 2026-10-30): the deck stays
     // exactly where it is — same pouch, same artwork, same 180dp geometry.
@@ -74,6 +79,88 @@ class _HomeBalanceCardState extends ConsumerState<HomeBalanceCard> {
     final colors = theme.colors;
     final variant = theme.cardVariant;
 
+    if (widget.recordsOnly) {
+      final ink = kCardPalettes[variant]!.inkPrimary;
+      return Semantics(
+        button: true,
+        hint: canViewMoney ? 'Open records' : 'Unlock money to view records',
+        child: GestureDetector(
+          key: _cardKey,
+          behavior: HitTestBehavior.opaque,
+          onLongPress: _openSelector,
+          onTap: () {
+            if (canViewMoney) {
+              context.push(AzRoutes.paymentRequests);
+            } else {
+              blockedMoneyAccessFeedback(ref);
+              showMoneyLockedHint(context);
+            }
+          },
+          child: AzamanCardSurface(
+            variant: variant,
+            radius: BalanceCardGeometry.radius,
+            showChip: false,
+            childInsetOverride: const EdgeInsets.fromLTRB(23, 51, 22, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Payment records',
+                        style: TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 27,
+                          letterSpacing: -.8,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Icon(
+                      canViewMoney
+                          ? HugeIconsStroke.invoice01
+                          : HugeIconsStroke.lockKey,
+                      color: ink,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            canViewMoney
+                                ? 'Receipts and requests'
+                                : 'Unlock to view receipts',
+                            style: TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canViewMoney)
+                      Icon(HugeIconsStroke.arrowRight01, size: 19, color: ink),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final valuation = ref.watch(balanceCardValuationProvider);
     return Stack(
       key: _cardKey,
       fit: StackFit.passthrough,

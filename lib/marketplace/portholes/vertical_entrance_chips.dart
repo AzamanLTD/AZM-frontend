@@ -9,6 +9,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 
@@ -70,7 +71,10 @@ class VerticalEntranceChips extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
                 child: Center(
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: AzMotion.duration(
+                      context,
+                      const Duration(milliseconds: 160),
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 8,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -70,9 +72,8 @@ Future<void> _pump(
       ),
     ),
   );
-  // BusSeatSelector intentionally keeps a repeating pulse animation alive,
-  // so pumpAndSettle() can never observe a settled frame here. Advance time
-  // deterministically instead.
+  // The hold ring ticks while a seat is held, so pumpAndSettle() can never
+  // observe a settled frame here. Advance time deterministically instead.
   await tester.pump(const Duration(milliseconds: 250));
 }
 
@@ -82,21 +83,25 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-        // These tests are about booking, holds and money: the classic top view
-        // (no vehicle body) keeps them on the seat grid.
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
+        // These tests are about booking, holds and money: a vehicle with
+        // no body keeps them on the drawn seat plan.
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue.empty,
         ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider('trip-1')
-            .overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider(
+          'trip-1',
+        ).overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
 
     await _pump(tester, tripId: 'trip-1', container: container);
 
-    expect(find.byType(BusSeatSelector), findsOneWidget);
+    expect(find.byType(RideSeatFlow), findsOneWidget);
+    expect(find.byType(BusSeatSelector), findsNothing);
     // The bar says what the screen is for; the strip carries the route.
     expect(find.text('Choose your seat'), findsOneWidget);
     expect(find.text('Accra → Kumasi'), findsOneWidget);
@@ -115,14 +120,17 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-        // These tests are about booking, holds and money: the classic top view
-        // (no vehicle body) keeps them on the seat grid.
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
+        // These tests are about booking, holds and money: a vehicle with
+        // no body keeps them on the drawn seat plan.
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue.empty,
         ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider('trip-1')
-            .overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider(
+          'trip-1',
+        ).overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -139,8 +147,10 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-        // These tests are about booking, holds and money: the classic top view
-        // (no vehicle body) keeps them on the seat grid.
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
+        // These tests are about booking, holds and money: a vehicle with
+        // no body keeps them on the drawn seat plan.
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue.empty,
         ),

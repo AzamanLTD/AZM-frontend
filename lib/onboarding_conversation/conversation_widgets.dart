@@ -160,10 +160,20 @@ class ConvThread extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     // Large text shrinks the heading a little so a line still fits; it never
     // goes below 20 sp at the system's own scale.
+    final history = items
+        .where((item) => item.kind == ThreadKind.answer)
+        .length;
     final lineStyle = TextStyle(
-      fontSize: scale > 1.3 ? 22 : 24,
-      height: 1.25,
-      fontWeight: FontWeight.w700,
+      fontSize: scale > 1.3
+          ? 22
+          : history >= 2
+          ? 24
+          : MediaQuery.sizeOf(context).width < 360
+          ? 25
+          : 29,
+      height: 1.16,
+      letterSpacing: -.55,
+      fontWeight: FontWeight.w800,
       color: colors.textPrimary,
     );
     final hintStyle = TextStyle(
@@ -173,7 +183,8 @@ class ConvThread extends StatelessWidget {
     );
     // Reverse list: index 0 sits at the bottom, just above the bar, and the
     // newest content stays in view when the keyboard shrinks the viewport.
-    return ListView.builder(
+    final thread = ListView.builder(
+      shrinkWrap: history == 0,
       key: const Key('conv-thread'),
       reverse: true,
       padding: EdgeInsets.fromLTRB(24, 24, 24, scale > 1.3 ? 8 : 16),
@@ -206,7 +217,15 @@ class ConvThread extends StatelessWidget {
         return LyricLine(
           key: ValueKey('t-${item.id}'),
           text: item.text,
-          style: isHint ? hintStyle : lineStyle,
+          style: isHint
+              ? hintStyle
+              : item.step == state.step
+              ? lineStyle
+              : lineStyle.copyWith(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
+                ),
           tier: tier,
           skip: skip,
           arrivalIndex: arrival.clamp(0, 5),
@@ -222,6 +241,9 @@ class ConvThread extends StatelessWidget {
         );
       },
     );
+    return history == 0
+        ? Align(alignment: const Alignment(0, .12), child: thread)
+        : thread;
   }
 }
 

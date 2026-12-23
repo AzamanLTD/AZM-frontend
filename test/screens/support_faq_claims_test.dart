@@ -13,9 +13,8 @@
 //     limits exist, so no "raise limits / unlock withdrawals" promise
 //   • AZM ID is AZM-\d{9} (services/identity/identity.service.js); lookup
 //     returns exactly { azamanId, displayName, avatar } — never balances
-//   • P2P escrow locks at trade ACCEPTANCE and releases on payment
-//     confirmation (services/p2p.service.js); disputes exist
-//     (routes/escrowRoutes.js raiseDispute)
+//   • (the P2P escrow answer was removed with the buy-and-sell board, 17 Dec
+//     2026)
 // This test pins the corrected wording so unsupported promises cannot
 // silently return.
 // =============================================================================
@@ -44,7 +43,6 @@ Future<void> _expandAll(WidgetTester tester) async {
     'Where do withdrawals arrive?',
     'What does verification (KYC) do?',
     'What is my AZM ID?',
-    'How does a P2P trade stay safe?',
     'How do I protect my account?',
   ]) {
     await tester.tap(find.text(q));
@@ -62,8 +60,7 @@ void main() {
       'Where do withdrawals arrive?',
       'What does verification (KYC) do?',
       'What is my AZM ID?',
-      'How does a P2P trade stay safe?',
-      'How do I protect my account?',
+        'How do I protect my account?',
     ]) {
       expect(find.text(q), findsOneWidget, reason: 'lost FAQ: $q');
     }
@@ -78,8 +75,9 @@ void main() {
     expect(find.textContaining('saved payout destination'), findsOneWidget);
     expect(find.textContaining('confirms your identity'), findsOneWidget);
     expect(find.textContaining('never reveals your balance'), findsOneWidget);
-    expect(find.textContaining('held in escrow'), findsOneWidget);
-    expect(find.textContaining('open a dispute'), findsOneWidget);
+    // The buy-and-sell board is gone, so its escrow and dispute answer is too.
+    expect(find.textContaining('held in escrow'), findsNothing);
+    expect(find.textContaining('open a dispute'), findsNothing);
     expect(find.textContaining('biometric lock'), findsOneWidget);
 
     // The UNSUPPORTED promises must never render:
@@ -89,19 +87,5 @@ void main() {
     expect(find.textContaining('enables withdrawals'), findsNothing);
     // Escrow locks at trade acceptance — NOT "the moment you pay".
     expect(find.textContaining('locked the moment you pay'), findsNothing);
-  });
-
-  testWidgets('escrow timing documents the real lock moment', (tester) async {
-    await _pump(tester);
-    await _expandAll(tester);
-    expect(
-      find.textContaining('locked as soon as the trade is accepted'),
-      findsOneWidget,
-      reason: 'the escrow locks at trade acceptance, before payment',
-    );
-    expect(
-      find.textContaining('releases when you confirm your payment'),
-      findsOneWidget,
-    );
   });
 }

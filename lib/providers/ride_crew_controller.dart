@@ -11,6 +11,10 @@
 //     is sent: the right trip, a passenger on it, not boarded, not expired.
 //     The signature is the server's to check; a pass the server refuses later
 //     is taken off "boarded" and the conductor is told whom to check again.
+//   • A ticket sold at the counter (AZT1) boards only with a signal: this
+//     trip's list is read again from the server, for the workplace in use, and
+//     the ticket is sent only when it is on that list. Its code is a bearer
+//     secret, so it never joins the queue or the phone's copy.
 //   • What the server refuses is never retried: a tap that no longer fits
 //     (the coach already left) is dropped with a note; a pass already used
 //     counts as boarded. What never reached the server stays queued.
@@ -23,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/ride_crew_service.dart';
 import 'package:azaman/utils/checkin_scan.dart';
@@ -34,11 +39,27 @@ abstract class RideCrewStore {
 }
 
 class PrefsRideCrewStore implements RideCrewStore {
-  const PrefsRideCrewStore();
+  const PrefsRideCrewStore({this.account, this.workplace});
+  final String? account;
+  final String? workplace;
+
+  // Never replay the old shared queue. It has no trustworthy owner or employer.
+  String? _scoped(String key) {
+    if (account == null ||
+        account!.trim().isEmpty ||
+        workplace == null ||
+        workplace!.trim().isEmpty) {
+      return null;
+    }
+    return 'ride_v2/${Uri.encodeComponent(account!)}/${Uri.encodeComponent(workplace!)}/$key';
+  }
+
   @override
   Future<String?> read(String key) async {
     try {
-      return (await SharedPreferences.getInstance()).getString(key);
+      final scoped = _scoped(key);
+      if (scoped == null) return null;
+      return (await SharedPreferences.getInstance()).getString(scoped);
     } catch (_) {
       return null;
     }
@@ -47,7 +68,9 @@ class PrefsRideCrewStore implements RideCrewStore {
   @override
   Future<void> write(String key, String value) async {
     try {
-      await (await SharedPreferences.getInstance()).setString(key, value);
+      final scoped = _scoped(key);
+      if (scoped == null) return;
+      await (await SharedPreferences.getInstance()).setString(scoped, value);
     } catch (_) {
       // The phone's copy is a convenience; the server is the record.
     }
@@ -127,6 +150,24 @@ class CrewScanOutcome {
   final String message;
   final CrewPassenger? passenger;
   const CrewScanOutcome(this.boarded, this.message, {this.passenger});
+  bool get pending => boarded && passenger?.boardedHere == true;
+
+  factory CrewScanOutcome.afterScan(CrewPassenger? current) {
+    if (current == null || !current.boarded) {
+      return CrewScanOutcome(
+        false,
+        'Boarding was not accepted. Check the passenger list.',
+        passenger: current,
+      );
+    }
+    return CrewScanOutcome(
+      true,
+      current.boardedHere
+          ? 'Awaiting confirmation for ${current.seatText}'
+          : 'Boarded: ${current.seatText}',
+      passenger: current,
+    );
+  }
 }
 
 class RideCrewController extends StateNotifier<RideCrewState> {
@@ -175,6 +216,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
     state = state.copyWith(loading: true, clearLoadError: true);
     final cached = await _store.read(_tripsKey(_today));
     final queued = await _store.read(_queueKey);
+    if (!mounted) return;
     var trips = state.trips;
     DateTime? downloadedAt = state.downloadedAt;
     if (cached != null && trips.isEmpty) {
@@ -206,6 +248,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
 
     try {
       final fresh = await _svc.today(_today);
+      if (!mounted) return;
       state = state.copyWith(
         trips: _withQueue(fresh, state.queue),
         downloadedAt: _now(),
@@ -214,9 +257,13 @@ class RideCrewController extends StateNotifier<RideCrewState> {
       );
       await _saveTrips();
     } on RideCrewUnreachable {
+      if (!mounted) return;
       state = state.copyWith(offline: true, loading: false);
     } on RideCrewRefused catch (e) {
-      state = state.copyWith(loading: false, loadError: e.message);
+      if (!mounted) return;
+      state = RideCrewState(loadError: e.message);
+      await _saveTrips();
+      return;
     }
     await flush();
   }
@@ -258,7 +305,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
       trips: _withQueue(state.trips, [tap]),
     );
     await _saveQueue();
-    await _saveTrips();
+    if (mounted) await _saveTrips();
   }
 
   /// A status tap. Returns null when queued, or why it cannot be done.
@@ -296,6 +343,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
 
   /// A scanned code, checked against today's list before anything is sent.
   Future<CrewScanOutcome> scan(String raw, {String? onTripId}) async {
+    if (isCounterTicket(raw)) return _boardCounterTicket(raw, onTripId);
     final parsed = parseCheckInScan(raw);
     if (parsed.kind != CheckInScanKind.transit) {
       return const CrewScanOutcome(false, 'This is not a boarding pass.');
@@ -349,16 +397,133 @@ class RideCrewController extends StateNotifier<RideCrewState> {
       ),
     );
     await flush();
-    return CrewScanOutcome(
-      true,
-      'Boarded: ${passenger.seatText}',
-      passenger: passenger,
+    if (!mounted) return const CrewScanOutcome(false, 'Workplace changed.');
+    return CrewScanOutcome.afterScan(
+      state
+          .trip(trip.id)
+          ?.passengers
+          .where((p) => p.bookingId == passenger.bookingId)
+          .firstOrNull,
     );
+  }
+
+  /// A counter ticket: checked against this trip's list as the server has it
+  /// now, then sent once. Nothing is queued or tried again by itself.
+  Future<CrewScanOutcome> _boardCounterTicket(
+    String raw,
+    String? tripId,
+  ) async {
+    const changed = CrewScanOutcome(false, 'Workplace changed.');
+    final ticket = readCounterTicket(raw);
+    if (ticket == null) {
+      return const CrewScanOutcome(
+        false,
+        'This counter ticket cannot be read. Nobody was boarded.',
+      );
+    }
+    if (tripId == null || state.trip(tripId) == null) {
+      return const CrewScanOutcome(
+        false,
+        'Open the trip first, then scan the counter ticket.',
+      );
+    }
+    try {
+      final fresh = await _svc.trip(tripId);
+      if (!mounted) return changed;
+      final trip = _withQueue([fresh], state.queue).single;
+      state = state.copyWith(
+        offline: false,
+        trips: [for (final t in state.trips) t.id == tripId ? trip : t],
+      );
+      await _saveTrips();
+    } on RideCrewUnreachable {
+      if (!mounted) return changed;
+      state = state.copyWith(offline: true);
+      return const CrewScanOutcome(
+        false,
+        'The server could not be reached, and a counter ticket needs a signal. Nobody was boarded. Scan it again when you are connected.',
+      );
+    } on RideCrewRefused catch (e) {
+      if (!mounted) return changed;
+      return CrewScanOutcome(false, '${e.message} Nobody was boarded.');
+    }
+    if (!mounted) return changed;
+
+    CrewPassenger? find() => state
+        .trip(tripId)
+        ?.passengers
+        .where((p) => p.bookingRef.toUpperCase() == ticket.bookingRef)
+        .firstOrNull;
+    final passenger = find();
+    if (passenger == null) {
+      return const CrewScanOutcome(
+        false,
+        'This ticket is not on this trip\'s list. Nobody was boarded.',
+      );
+    }
+    if (passenger.boarded) {
+      return CrewScanOutcome(
+        false,
+        passenger.boardedHere
+            ? 'Already scanned on this phone, not confirmed yet: ${passenger.seatText}.'
+            : 'Already boarded: ${passenger.seatText}.',
+        passenger: passenger,
+      );
+    }
+    if (passenger.status != 'CONFIRMED') {
+      return CrewScanOutcome(
+        false,
+        'This booking is ${passenger.status.toLowerCase().replaceAll('_', ' ')}.',
+        passenger: passenger,
+      );
+    }
+
+    void markBoarded() => _setPassenger(
+      tripId,
+      passenger.bookingId,
+      (p) => p.copyWith(status: 'IN_PROGRESS', boardedHere: false),
+    );
+    try {
+      await _svc.boardCounterTicket(
+        bookingRef: ticket.bookingRef,
+        code: ticket.code,
+        bookingId: passenger.bookingId,
+        tripId: tripId,
+      );
+      if (!mounted) return changed;
+      markBoarded();
+      await _saveTrips();
+      if (!mounted) return changed;
+      return CrewScanOutcome.afterScan(find());
+    } on RideCrewUnreachable {
+      return CrewScanOutcome(
+        false,
+        'No clear answer from the server. Scan the same ticket again: it cannot be boarded twice.',
+        passenger: passenger,
+      );
+    } on RideCrewRefused catch (e) {
+      if (!mounted) return changed;
+      if (e.code == 'ALREADY_BOARDED') {
+        markBoarded();
+        await _saveTrips();
+        return CrewScanOutcome(
+          false,
+          'Already boarded: ${passenger.seatText}.',
+          passenger: passenger,
+        );
+      }
+      return CrewScanOutcome(
+        false,
+        '${e.message} Nobody was boarded.',
+        passenger: passenger,
+      );
+    }
   }
 
   /// Sends the queue in order. Stops at the first request that does not
   /// reach the server; what the server answers is never sent again.
   Future<void> flush() async {
+    if (!mounted) return;
     if (state.syncing || state.queue.isEmpty) {
       if (state.queue.isEmpty && state.offline && !state.loading) {
         // Nothing to send; whether we are offline is learnt on the next call.
@@ -372,22 +537,29 @@ class RideCrewController extends StateNotifier<RideCrewState> {
       try {
         if (q.kind == 'status') {
           final told = await _svc.status(q);
+          if (!mounted) return;
           _note(
-            '${_label(q.status!)} sent · $told passenger${told == 1 ? '' : 's'} told',
+            told == null
+                ? '${_label(q.status!)} sent. Passenger count unavailable.'
+                : '${_label(q.status!)} sent · $told passenger${told == 1 ? '' : 's'} told',
           );
         } else {
           await _svc.board(q.token!, q.at);
+          if (!mounted) return;
           _confirmBoarded(q);
         }
         _drop(q);
       } on RideCrewUnreachable {
+        if (!mounted) return;
         reached = false;
         break;
       } on RideCrewRefused catch (e) {
+        if (!mounted) return;
         _refused(q, e);
         _drop(q);
       }
       await _saveQueue();
+      if (!mounted) return;
     }
     state = state.copyWith(syncing: false, offline: !reached);
     await _saveTrips();
@@ -466,7 +638,16 @@ class RideCrewController extends StateNotifier<RideCrewState> {
 
 final rideCrewProvider =
     StateNotifierProvider.autoDispose<RideCrewController, RideCrewState>((ref) {
-      final controller = RideCrewController(ref.watch(rideCrewServiceProvider));
+      final account = ref.watch(
+        authProvider.select((a) => a.isAuthenticated ? a.user?.azamanId : null),
+      );
+      final controller = RideCrewController(
+        ref.watch(rideCrewServiceProvider),
+        store: PrefsRideCrewStore(
+          account: account,
+          workplace: ref.watch(rideWorkplaceProvider),
+        ),
+      );
       // Send the queue as soon as the signal comes back.
       ref.listen<AsyncValue<bool>>(connectivityProvider, (prev, next) {
         if (next.valueOrNull == true && prev?.valueOrNull != true) {
@@ -474,4 +655,4 @@ final rideCrewProvider =
         }
       });
       return controller;
-    });
+    }, dependencies: [rideCrewServiceProvider, rideWorkplaceProvider]);

@@ -20,21 +20,21 @@ import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_ui.dart';
 
-final _doneOrdersProvider = FutureProvider.autoDispose<List<ShopOrderView>>(
-  (ref) => ref.read(shopFulfilmentApiProvider).staffOrders(done: true),
-);
-
 class WorkPickupsTab extends ConsumerStatefulWidget {
   const WorkPickupsTab({
     super.key,
     required this.tone,
     required this.canWork,
+    this.workplaceId,
     this.scanner,
   });
   final WorkTone tone;
 
   /// orders.manage: may move a step and hand over.
   final bool canWork;
+
+  /// The store whose orders these are (BusinessProfile.id).
+  final String? workplaceId;
   final Future<String?> Function(BuildContext)? scanner;
 
   @override
@@ -52,36 +52,45 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
   Future<void> _move(ShopOrderView o) async {
     final next = o.nextStage;
     if (next == null) return;
+    final store = widget.workplaceId;
     setState(() {
       _busy.add(o.id);
       _problems.remove(o.id);
     });
     try {
-      await ref.read(shopFulfilmentApiProvider).moveStage(o.id, next);
+      await ref.read(staffShopApiProvider(store)).moveStage(o.id, next);
     } catch (e) {
       if (mounted) _problems[o.id] = handoverRefusal(e);
     } finally {
-      if (mounted) setState(() => _busy.remove(o.id));
-      ref.invalidate(staffShopOrdersProvider);
+      if (mounted) {
+        setState(() => _busy.remove(o.id));
+        ref.invalidate(staffShopOrdersProvider(store));
+      }
     }
   }
 
   Future<void> _handOver(ShopOrderView o) async {
-    await showShopHandoverSheet(context, ref, o, scanner: widget.scanner);
-    ref.invalidate(staffShopOrdersProvider);
-    ref.invalidate(_doneOrdersProvider);
+    final store = widget.workplaceId;
+    await showShopHandoverSheet(
+      context,
+      ref,
+      o,
+      workplaceId: store,
+      scanner: widget.scanner,
+    );
+    if (!mounted) return;
+    ref.invalidate(staffShopOrdersProvider(store));
+    ref.invalidate(staffDoneShopOrdersProvider(store));
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final open = ref.watch(staffShopOrdersProvider);
-    final done = ref.watch(_doneOrdersProvider);
+    final open = ref.watch(staffShopOrdersProvider(widget.workplaceId));
+    final done = ref.watch(staffDoneShopOrdersProvider(widget.workplaceId));
     final all = open.valueOrNull;
-    final collect = all == null ? null : all.where(_toCollect).toList();
-    final packing = all == null
-        ? null
-        : all.where((o) => !_toCollect(o)).toList();
+    final collect = all?.where(_toCollect).toList();
+    final packing = all?.where((o) => !_toCollect(o)).toList();
 
     Widget seg(String key, String label, int? n) {
       final on = _seg == key;

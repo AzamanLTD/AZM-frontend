@@ -14,6 +14,12 @@
 //   POST /business-os/employees/clock-in                   PROPOSED: no shift
 //   POST /business-os/employees/clock-out                  PROPOSED: no shift
 //
+// Which shift to start: the workplaces list may name today's shift; the server
+// does not send it today, so the member's own schedule is read instead
+// (GET /business-os/employees/my-shifts, every workplace in one list) and the
+// shift is matched to the workplace they picked. The same read settles a
+// clock-in or clock-out whose answer was lost.
+//
 // The two PROPOSED calls serve the owner's decision that staff may clock in
 // with no scheduled shift (16 Dec 2026). A server that does not have them
 // refuses, and the phone then says "not confirmed" and stays off shift. The
@@ -21,10 +27,12 @@
 // server does not send one, the screen shows "—" rather than a guess.
 // =============================================================================
 
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'package:azaman/models/employee_models.dart';
@@ -148,6 +156,109 @@ class WorkSession {
   );
 }
 
+// ── The member's own schedule ────────────────────────────────────────────────
+
+/// The member's shifts as the server lists them, for every workplace.
+class WorkSchedule {
+  const WorkSchedule({required this.known, this.shifts = const []});
+
+  /// False when the server could not say, or sent a shift this app cannot
+  /// read. Nothing may then claim that no shift is scheduled.
+  final bool known;
+  final List<Shift> shifts;
+
+  static const unknown = WorkSchedule(known: false);
+
+  /// The shift that can be started at [workplaceId] now: scheduled, not over,
+  /// and either already begun or due later today. The earliest one wins.
+  Shift? startableAt(String workplaceId, DateTime now) {
+    final today = now.toLocal();
+    Shift? best;
+    for (final s in shifts) {
+      if (s.businessProfileId != workplaceId) continue;
+      if (s.status != ShiftStatus.scheduled || !s.endTime.isAfter(now)) {
+        continue;
+      }
+      final start = s.startTime.toLocal();
+      final dueToday =
+          start.year == today.year &&
+          start.month == today.month &&
+          start.day == today.day;
+      if (!dueToday && start.isAfter(today)) continue;
+      if (best == null || s.startTime.isBefore(best.startTime)) best = s;
+    }
+    return best;
+  }
+
+  /// The shift the server already has open at [workplaceId].
+  Shift? openAt(String workplaceId) {
+    for (final s in shifts) {
+      if (s.businessProfileId == workplaceId &&
+          (s.status == ShiftStatus.clockedIn || s.status == ShiftStatus.late) &&
+          s.clockedInAt != null &&
+          s.clockedOutAt == null) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  /// The shift [id] once the server has closed it.
+  Shift? closed(String? id) {
+    for (final s in shifts) {
+      if (s.id == id &&
+          s.status == ShiftStatus.clockedOut &&
+          s.clockedOutAt != null) {
+        return s;
+      }
+    }
+    return null;
+  }
+}
+
+/// Reads the schedule. A server without the list (404) is
+/// [WorkSchedule.unknown]; any other refusal is an [ApiException], and a dead
+/// network throws as the client does.
+Future<WorkSchedule> readWorkSchedule(ApiClient api) async {
+  const unreadable = 'Your schedule could not be read. Try again.';
+  final http.Response res;
+  try {
+    res = await api.get('/business-os/employees/my-shifts');
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return WorkSchedule.unknown;
+    rethrow;
+  }
+  if (res.statusCode == 404) return WorkSchedule.unknown;
+  Object? body;
+  try {
+    body = jsonDecode(res.body);
+  } on FormatException {
+    body = null;
+  }
+  if (res.statusCode != 200 ||
+      body is! Map ||
+      body['success'] != true ||
+      body['shifts'] is! List) {
+    throw ApiException(message: unreadable, statusCode: res.statusCode);
+  }
+  final rows = body['shifts'] as List;
+  final shifts = rows.map(Shift.tryParse).nonNulls.toList();
+  // The readable shifts can still be started, but with a row missing nothing
+  // may claim that no shift is scheduled.
+  return WorkSchedule(known: shifts.length == rows.length, shifts: shifts);
+}
+
+/// The schedule for display. A failed read is unknown, never "no shift".
+final workScheduleProvider = FutureProvider.autoDispose<WorkSchedule>((
+  ref,
+) async {
+  try {
+    return await readWorkSchedule(ref.watch(apiClientProvider));
+  } catch (_) {
+    return WorkSchedule.unknown;
+  }
+});
+
 /// How long the "clocking in" state stays up at least, so a fast answer does
 /// not flash past before the member can read what happened.
 const Duration kWorkMinPending = Duration(milliseconds: 900);
@@ -197,24 +308,46 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
     final w = state.workplace;
     if (w == null) return;
     final started = DateTime.now();
-    final shiftId = state.shiftId;
-    final path = shiftId != null
-        ? '/business-os/employees/shifts/$shiftId/clock-in'
-        : '/business-os/employees/clock-in';
+    var shiftId = state.shiftId;
     try {
-      final res = await _ref.read(apiClientProvider).post(path, {
-        'workplace': w.id,
-      }, idempotencyKey: _clockInKey);
+      if (shiftId == null) {
+        final schedule = await readWorkSchedule(_ref.read(apiClientProvider));
+        if (attempt != _attempt) return;
+        final open = schedule.openAt(w.id);
+        if (open != null) {
+          await _holdMinimum(started);
+          if (attempt != _attempt) return;
+          _adoptOpen(open);
+          return;
+        }
+        shiftId = schedule.startableAt(w.id, DateTime.now())?.id;
+        if (shiftId != null) state = state.copyWith(shiftId: shiftId);
+      }
+      final path = shiftId != null
+          ? '/business-os/employees/shifts/$shiftId/clock-in'
+          : '/business-os/employees/clock-in';
+      final res = await _ref
+          .read(apiClientProvider)
+          .post(
+            path,
+            {'workplace': w.id},
+            headers: workplaceHeaders(w.id),
+            idempotencyKey: _clockInKey,
+          );
       await _holdMinimum(started);
       if (attempt != _attempt) return; // cancelled, or a newer attempt
-      final body = _decode(res.body);
+      final body = _shiftReply(res.statusCode, res.body);
       if (res.statusCode >= 400 || body['success'] == false) {
-        _refused(body['message']?.toString());
+        await _refusedUnlessOpen(
+          attempt,
+          w,
+          shiftId == null && res.statusCode == 404
+              ? _noUnscheduled
+              : body['message']?.toString(),
+        );
         return;
       }
-      final shift = body['shift'] is Map
-          ? Shift.fromJson((body['shift'] as Map).cast<String, dynamic>())
-          : null;
+      final shift = _shiftOf(body);
       final server =
           DateTime.tryParse('${body['serverTime'] ?? ''}') ??
           shift?.clockedInAt;
@@ -231,7 +364,11 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
     } on ApiException catch (e) {
       await _holdMinimum(started);
       if (attempt != _attempt) return;
-      _refused(e.message);
+      await _refusedUnlessOpen(
+        attempt,
+        w,
+        shiftId == null && e.statusCode == 404 ? _noUnscheduled : e.message,
+      );
     } catch (_) {
       // No answer: the request may or may not have arrived. The same key goes
       // again, so the server cannot clock the member in twice.
@@ -244,6 +381,44 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
           _sendClockIn(attempt);
         }
       });
+    }
+  }
+
+  static const _noUnscheduled =
+      'This workplace cannot start a shift that is not scheduled. Ask your '
+      'manager to add you to the schedule.';
+
+  /// The server's own record says this shift is open.
+  void _adoptOpen(Shift open) {
+    _retry?.cancel();
+    state = state.copyWith(
+      phase: WorkPhase.onShift,
+      shiftId: open.id,
+      confirmedAt: open.clockedInAt,
+      lastConfirmed: open.clockedInAt,
+      waitingForNetwork: false,
+      clearMessage: true,
+    );
+    _refreshServerViews();
+  }
+
+  /// A refusal can follow a clock-in that did land but whose answer was lost
+  /// ("Already clocked in."). The server's record decides, not the refusal.
+  Future<void> _refusedUnlessOpen(int attempt, Workplace w, String? why) async {
+    final open = (await _scheduleOrUnknown()).openAt(w.id);
+    if (attempt != _attempt) return;
+    if (open != null) {
+      _adoptOpen(open);
+    } else {
+      _refused(why);
+    }
+  }
+
+  Future<WorkSchedule> _scheduleOrUnknown() async {
+    try {
+      return await readWorkSchedule(_ref.read(apiClientProvider));
+    } catch (_) {
+      return WorkSchedule.unknown;
     }
   }
 
@@ -302,39 +477,29 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
         : '/business-os/employees/clock-out';
     final started = DateTime.now();
     try {
-      final res = await _ref.read(apiClientProvider).post(path, {
-        if (state.workplace != null) 'workplace': state.workplace!.id,
-        if (_handOver != null) 'handOverTo': _handOver,
-      }, idempotencyKey: _clockOutKey);
+      final res = await _ref
+          .read(apiClientProvider)
+          .post(
+            path,
+            {
+              if (state.workplace != null) 'workplace': state.workplace!.id,
+              if (_handOver != null) 'handOverTo': _handOver,
+            },
+            headers: workplaceHeaders(state.workplace?.id),
+            idempotencyKey: _clockOutKey,
+          );
       await _holdMinimum(started);
-      final body = _decode(res.body);
+      final body = _shiftReply(res.statusCode, res.body);
       if (res.statusCode >= 400 || body['success'] == false) {
-        state = state.copyWith(
-          phase: WorkPhase.onShift,
-          message: body['message']?.toString() ?? 'The server did not end it.',
+        await _openUnlessClosed(
+          body['message']?.toString() ?? 'The server did not end it.',
         );
         return;
       }
-      _retry?.cancel();
-      final shift = body['shift'] is Map
-          ? Shift.fromJson((body['shift'] as Map).cast<String, dynamic>())
-          : null;
-      final out =
-          DateTime.tryParse('${body['serverTime'] ?? ''}') ??
-          shift?.clockedOutAt;
-      state = state.copyWith(
-        phase: WorkPhase.ended,
-        lastConfirmed: out,
-        summary: _summaryFrom(body, shift, out),
-        clearMessage: true,
-      );
-      _clockInKey = null;
-      _clockOutKey = null;
-      _handOver = null;
-      _refreshServerViews();
+      _ended(body, _shiftOf(body));
     } on ApiException catch (e) {
       await _holdMinimum(started);
-      state = state.copyWith(phase: WorkPhase.onShift, message: e.message);
+      await _openUnlessClosed(e.message);
     } catch (_) {
       await _holdMinimum(started);
       state = state.copyWith(
@@ -348,6 +513,41 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
         }
       });
     }
+  }
+
+  void _ended(Map<String, dynamic> body, Shift? shift) {
+    _retry?.cancel();
+    final out =
+        DateTime.tryParse('${body['serverTime'] ?? ''}') ?? shift?.clockedOutAt;
+    state = state.copyWith(
+      phase: WorkPhase.ended,
+      lastConfirmed: out,
+      summary: _summaryFrom(body, shift, out),
+      clearMessage: true,
+    );
+    _clockInKey = null;
+    _clockOutKey = null;
+    _handOver = null;
+    _refreshServerViews();
+  }
+
+  /// A refused clock-out leaves the shift open, unless the server's record
+  /// shows it closed: an earlier send landed and its answer was lost.
+  Future<void> _openUnlessClosed(String why) async {
+    final closed = (await _scheduleOrUnknown()).closed(state.shiftId);
+    if (closed != null) {
+      _ended(const {}, closed);
+    } else {
+      state = state.copyWith(phase: WorkPhase.onShift, message: why);
+    }
+  }
+
+  /// The shift in an answer. Clock-in sends it as `shift`; clock-out wraps it
+  /// once more, beside the worked hours.
+  Shift? _shiftOf(Map<String, dynamic> body) {
+    var raw = body['shift'];
+    if (raw is Map && raw['shift'] is Map) raw = raw['shift'];
+    return raw is Map ? Shift.fromJson(raw.cast<String, dynamic>()) : null;
   }
 
   WorkShiftSummary _summaryFrom(
@@ -400,12 +600,22 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
   void _refreshServerViews() {
     _ref.invalidate(workerDashboardProvider);
     _ref.invalidate(myShiftsProvider);
+    _ref.invalidate(workScheduleProvider);
     _ref.invalidate(myWorkplacesProvider);
   }
 
   Future<void> _holdMinimum(DateTime started) async {
     final spent = DateTime.now().difference(started);
     if (spent < _minPending) await Future<void>.delayed(_minPending - spent);
+  }
+
+  Map<String, dynamic> _shiftReply(int status, String raw) {
+    final body = _decode(raw);
+    // Retry an ambiguous result with the original idempotency key.
+    if (status < 400 && (status >= 300 || body['success'] is! bool)) {
+      throw const FormatException('Missing shift acknowledgement');
+    }
+    return body;
   }
 
   Map<String, dynamic> _decode(String raw) {
@@ -462,6 +672,7 @@ final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
         .get(
           '/business-os/employees/work/open-items'
           '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+          headers: workplaceHeaders(id),
         );
     if (res.statusCode != 200) return WorkOpenItems.unknown;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -527,6 +738,7 @@ final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
         .get(
           '/business-os/employees/work/today'
           '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+          headers: workplaceHeaders(id),
         );
     if (res.statusCode != 200) return WorkToday.none;
     final body = jsonDecode(res.body) as Map<String, dynamic>;

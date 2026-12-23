@@ -47,6 +47,7 @@ class StaySummaryBar extends StatelessWidget {
   final String? unavailableReason;
 
   final String ctaLabel;
+  final bool cediOnly;
 
   /// One line under the total, e.g. where the stay is paid.
   final String? note;
@@ -64,6 +65,7 @@ class StaySummaryBar extends StatelessWidget {
     this.pricing = false,
     this.unavailableReason,
     this.ctaLabel = 'Request stay',
+    this.cediOnly = false,
     this.note,
   });
 
@@ -81,7 +83,10 @@ class StaySummaryBar extends StatelessWidget {
     // The quote's total, else the room's nightly rate as a rate (never
     // nights x rate passed off as a total), else "No price set". Never 0.
     final nightly = room?.nightly;
-    final totalText = nights == 0 || room == null
+    final totalText =
+        nights == 0 ||
+            room == null ||
+            (cediOnly && (quotedTotal ?? nightly)?.isCedi != true)
         ? '—'
         : pricing
         ? 'Pricing…'

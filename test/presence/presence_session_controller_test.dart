@@ -521,6 +521,7 @@ class _ChallengeInvalidOnce implements PresenceApiGateway {
   Future<PresenceChallenge> requestChallenge() => inner.requestChallenge();
   @override
   Future<PresenceResolveResult> resolve({
+    bool discoveryOnly = false,
     required String challengeId,
     required String nonce,
     required List<BeaconObservation> observations,

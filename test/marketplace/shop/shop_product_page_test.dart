@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 
@@ -92,6 +93,93 @@ void main() {
     return container;
   }
 
+  testWidgets('a different seller never appears inside this shop', (t) async {
+    final other = _p('other', extra: {'businessProfileId': 'biz-2'});
+    final c = await pump(t, _p('a'), more: [other]);
+    final seller = BusinessProfile.fromJson({
+      'id': 'biz-2',
+      'businessName': 'Other shop',
+    });
+    c.read(shopVisitsProvider.notifier).state = [
+      (seller: seller, product: other),
+    ];
+    await t.pump();
+    expect(find.byKey(const Key('shop-product-recent')), findsNothing);
+    expect(find.byKey(const Key('shop-product-more')), findsNothing);
+  });
+
+  testWidgets(
+    'hub checks the seller and outlet before opening the current listing',
+    (t) async {
+      var current = _p('a', extra: {'businessProfileId': 'biz-2'});
+      final c = ProviderContainer(
+        overrides: [
+          refreshShopListingProvider.overrideWithValue((id) async => current),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(shopVisitsProvider.notifier).state = [
+        (seller: _business, product: _p('a')),
+      ];
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: Scaffold(body: RecentShopVisits())),
+        ),
+      );
+      await t.tap(find.byKey(const Key('recent-shop-visits')));
+      await t.pumpAndSettle();
+      final row = find.byKey(const Key('recent-biz-1-a'));
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(
+        find.text('This listing is no longer available here.'),
+        findsOneWidget,
+      );
+      current = _p('a', extra: {'locationId': 'new-outlet'});
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsNothing);
+      current = _p('a', name: 'Updated tee');
+      await t.tap(row);
+      await t.pumpAndSettle();
+      final page = t.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.business.id, 'biz-1');
+      expect(page.product.name, 'Updated tee');
+    },
+  );
+
+  testWidgets('the hub hides on clear and resets when accounts change', (
+    t,
+  ) async {
+    final account = StateProvider<String?>((ref) => 'first');
+    final c = ProviderContainer(
+      overrides: [
+        shopVisitAccountProvider.overrideWith((ref) => ref.watch(account)),
+      ],
+    );
+    addTearDown(c.dispose);
+    final visits = [(seller: _business, product: _p('a'))];
+    c.read(shopVisitsProvider.notifier).state = visits;
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(home: Scaffold(body: RecentShopVisits())),
+      ),
+    );
+    await t.tap(find.byKey(const Key('recent-shop-visits')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(find.byType(ListTile), findsNothing);
+    c.read(shopVisitsProvider.notifier).state = visits;
+    await t.pump();
+    c.read(account.notifier).state = 'second';
+    await t.pump();
+    expect(c.read(shopVisitsProvider), isEmpty);
+    expect(find.byType(ListTile), findsNothing);
+  });
+
   final sizes = {
     'variants': [
       {
@@ -115,6 +203,62 @@ void main() {
     await t.pump();
     expect(find.text('Add to bag · GH₵ 51.00'), findsOneWidget);
   });
+
+  testWidgets(
+    'a published range compares locally and never selects the option',
+    (t) async {
+      await pump(
+        t,
+        _p(
+          'tee',
+          extra: {
+            'category': 'RETAIL',
+            'variants': [
+              {
+                'name': 'M',
+                'bodySize': {
+                  'kind': 'shirts',
+                  'mm': {
+                    'chest': [905, 990],
+                  },
+                },
+              },
+              {
+                'name': 'L',
+                'bodySize': {
+                  'kind': 'shirts',
+                  'mm': {
+                    'chest': [991, 1100],
+                  },
+                },
+              },
+            ],
+          },
+        ),
+      );
+      final open = find.text('My sizes');
+      await t.scrollUntilVisible(
+        open,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(open);
+      await t.tap(open);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Still needed'), findsNWidgets(2));
+      await t.enterText(find.byKey(const Key('measure-value')), '96');
+      await t.pump();
+      expect(find.textContaining('Within this store'), findsOneWidget);
+      expect(find.textContaining('Outside range'), findsOneWidget);
+      await t.ensureVisible(find.text('Save sizes'));
+      await t.tap(find.text('Save sizes'));
+      await t.pumpAndSettle();
+      expect(
+        tester(t, find.byKey(const Key('shop-product-add'))).onPressed,
+        isNull,
+      );
+    },
+  );
 
   testWidgets('a product with sizes asks for one before it can be added', (
     t,
@@ -152,7 +296,7 @@ void main() {
     );
   });
 
-  testWidgets('trust rows say what protects the buyer, verified only if so', (
+  testWidgets('payment instructions require external payment and review', (
     t,
   ) async {
     await pump(t, _p('a'));
@@ -161,7 +305,10 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Paid safely in cedis'), findsOneWidget);
+    expect(find.text('Pay the shop directly'), findsOneWidget);
+    expect(find.textContaining('Pay outside Azaman'), findsOneWidget);
+    expect(find.textContaining('upload proof'), findsOneWidget);
+    expect(find.textContaining('payment is held'), findsNothing);
     expect(find.byKey(const Key('shop-product-verified')), findsOneWidget);
     // No invented promises: nothing about free delivery.
     expect(find.textContaining('Free delivery'), findsNothing);

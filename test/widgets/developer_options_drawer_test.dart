@@ -111,6 +111,25 @@ void main() {
     expect(find.text('Jump to a screen'), findsOneWidget);
     expect(find.text('Reset demo data'), findsOneWidget);
 
+    final originalRole = DemoState.instance.workStaffRole;
+    final originalWork = DemoState.instance.workMode;
+    addTearDown(() {
+      DemoState.instance.workMode = originalWork;
+      DemoState.instance.workStaffRole = originalRole;
+    });
+    if (!originalWork) await tester.tap(find.text('Work mode (employee)'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('demo-staff')));
+    await tester.pump();
+    expect(DemoState.instance.workStaffRole, isTrue);
+    await tester.tap(find.byKey(const ValueKey('demo-manager')));
+    await tester.pump();
+    expect(DemoState.instance.workStaffRole, isFalse);
+    await tester.tap(find.text('Work mode (employee)'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('demo-manager')), findsNothing);
+    expect(DemoState.instance.workMode, isFalse);
+
     // A switch still works: Fail the next change flips the shared state.
     DemoState.instance.failNext = false;
     await tester.tap(find.text('Fail the next change'));

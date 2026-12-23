@@ -21,8 +21,11 @@ class _Call {
 /// A scripted employer: each post takes the next step, which may answer, fail
 /// with a refusal, or throw as a dead network does.
 class _Employer extends ApiClient {
-  _Employer(this.steps);
+  _Employer(this.steps, {this.schedule});
   final List<FutureOr<http.Response> Function()> steps;
+
+  /// Answers GET my-shifts; null is a server without the list.
+  final FutureOr<http.Response> Function()? schedule;
   final calls = <_Call>[];
 
   @override
@@ -42,8 +45,37 @@ class _Employer extends ApiClient {
     String endpoint, {
     Map<String, String>? headers,
     bool requireAuth = true,
-  }) async => http.Response('{}', 404);
+  }) async => endpoint == '/business-os/employees/my-shifts' && schedule != null
+      ? await schedule!()
+      : http.Response('{}', 404);
 }
+
+/// A shift row as the server's my-shifts sends it, timed around now.
+Map<String, dynamic> _row(
+  String id, {
+  String business = 'eat',
+  String status = 'SCHEDULED',
+  Duration start = const Duration(minutes: -10),
+  Duration end = const Duration(hours: 8),
+  String? clockIn,
+  String? clockOut,
+}) {
+  final now = DateTime.now().toUtc();
+  return {
+    'id': id,
+    'businessProfileId': business,
+    'employeeId': 'e1',
+    'shiftDate': now.add(start).toIso8601String(),
+    'startTime': now.add(start).toIso8601String(),
+    'endTime': now.add(end).toIso8601String(),
+    'status': status,
+    'clockInTime': clockIn,
+    'clockOutTime': clockOut,
+  };
+}
+
+http.Response _shifts(List<Map<String, dynamic>> rows) =>
+    _ok({'success': true, 'shifts': rows});
 
 http.Response _ok(Map<String, dynamic> b) => http.Response(jsonEncode(b), 200);
 
@@ -90,6 +122,28 @@ ProviderContainer _container(_Employer e) {
 }
 
 void main() {
+  test('a missing confirmation cannot start or end a shift', () async {
+    final e = _Employer([
+      () => _ok({}),
+      () => _ok({'success': true}),
+      () => http.Response('invalid', 200),
+      () => _ok({'success': true}),
+    ]);
+    final c = _container(e);
+    final session = c.read(workSessionProvider.notifier);
+    await session.clockIn(_scheduled());
+    expect(c.read(workSessionProvider).phase, WorkPhase.clockingIn);
+    expect(c.read(workSessionProvider).waitingForNetwork, isTrue);
+    session.cancelClockIn();
+    await session.clockIn(_scheduled());
+    expect(c.read(workSessionProvider).phase, WorkPhase.onShift);
+    await session.endShift();
+    expect(c.read(workSessionProvider).phase, WorkPhase.clockOutQueued);
+    await session.endShift();
+    expect(c.read(workSessionProvider).phase, WorkPhase.ended);
+    expect(e.calls[2].key, e.calls[3].key);
+  });
+
   test('clock-in is not on shift until the server confirms', () async {
     final gate = Completer<http.Response>();
     final e = _Employer([() => gate.future]);
@@ -100,7 +154,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(c.read(workSessionProvider).phase, WorkPhase.clockingIn);
     expect(c.read(workSessionProvider).isOnShift, isFalse);
-    expect(e.calls.single.path, '/business-os/employees/shifts/eat-today/clock-in');
+    expect(
+      e.calls.single.path,
+      '/business-os/employees/shifts/eat-today/clock-in',
+    );
     expect(e.calls.single.key, isNotEmpty);
 
     gate.complete(
@@ -114,6 +171,186 @@ void main() {
     final s = c.read(workSessionProvider);
     expect(s.phase, WorkPhase.onShift);
     expect(s.confirmedAt, DateTime(2026, 12, 16, 8, 2, 7));
+  });
+
+  test('the schedule names the shift when the workplace does not', () async {
+    final e = _Employer(
+      [
+        () => _ok({
+          'success': true,
+          'shift': {
+            'id': 'mine',
+            'status': 'LATE',
+            'clockInTime': '2026-12-16T08:12:00.000Z',
+          },
+        }),
+      ],
+      schedule: () => _shifts([
+        _row('other-job', business: 'shop', start: const Duration(hours: -1)),
+        _row(
+          'over',
+          start: const Duration(hours: -9),
+          end: const Duration(hours: -1),
+        ),
+        _row('missed', status: 'NO_SHOW'),
+        _row('unknown-status', status: 'PAUSED'),
+        _row('mine'),
+      ]),
+    );
+    final c = _container(e);
+    await c.read(workSessionProvider.notifier).clockIn(_eat);
+    expect(e.calls.single.path, '/business-os/employees/shifts/mine/clock-in');
+    final s = c.read(workSessionProvider);
+    expect(s.phase, WorkPhase.onShift);
+    expect(s.confirmedAt, DateTime.utc(2026, 12, 16, 8, 12));
+  });
+
+  test('a shift on another day is not started today', () {
+    final now = DateTime(2026, 12, 16, 9);
+    Shift at(String id, DateTime start, DateTime end) => Shift(
+      id: id,
+      businessProfileId: 'eat',
+      employeeId: 'e1',
+      shiftDate: start,
+      startTime: start,
+      endTime: end,
+      status: ShiftStatus.scheduled,
+    );
+    final tomorrow = at(
+      'tomorrow',
+      DateTime(2026, 12, 17, 8),
+      DateTime(2026, 12, 17, 16),
+    );
+    final tonight = at(
+      'tonight',
+      DateTime(2026, 12, 16, 22),
+      DateTime(2026, 12, 17, 6),
+    );
+    expect(
+      WorkSchedule(known: true, shifts: [tomorrow]).startableAt('eat', now),
+      isNull,
+    );
+    final both = WorkSchedule(known: true, shifts: [tomorrow, tonight]);
+    expect(both.startableAt('eat', now)?.id, 'tonight');
+    expect(both.startableAt('shop', now), isNull);
+    // After midnight the night shift is still the one to start.
+    expect(both.startableAt('eat', DateTime(2026, 12, 17, 1))?.id, 'tonight');
+  });
+
+  test('an unreadable schedule sends no clock-in and says why', () async {
+    final e = _Employer(
+      [],
+      schedule: () =>
+          throw ApiException(message: 'Server is busy.', statusCode: 503),
+    );
+    final c = _container(e);
+    c.listen(workScheduleProvider, (_, _) {});
+    await c.read(workSessionProvider.notifier).clockIn(_eat);
+    expect(e.calls, isEmpty);
+    expect(c.read(workSessionProvider).phase, WorkPhase.clockInRefused);
+    expect(c.read(workSessionProvider).message, 'Server is busy.');
+    expect((await c.read(workScheduleProvider.future)).known, isFalse);
+  });
+
+  test('a server without unscheduled clock-in is explained', () async {
+    final e = _Employer([
+      () => throw ApiException(
+        message: 'Request failed with status 404',
+        statusCode: 404,
+      ),
+    ], schedule: () => _shifts([]));
+    final c = _container(e);
+    await c.read(workSessionProvider.notifier).clockIn(_eat);
+    expect(e.calls.single.path, '/business-os/employees/clock-in');
+    final s = c.read(workSessionProvider);
+    expect(s.phase, WorkPhase.clockInRefused);
+    expect(s.message, contains('Ask your manager'));
+  });
+
+  test('a clock-in that landed without an answer is not a refusal', () async {
+    final e = _Employer(
+      [
+        () =>
+            throw ApiException(message: 'Already clocked in.', statusCode: 400),
+      ],
+      schedule: () => _shifts([
+        _row(
+          'eat-today',
+          status: 'CLOCKED_IN',
+          clockIn: '2026-12-16T08:02:00.000Z',
+        ),
+      ]),
+    );
+    final c = _container(e);
+    await c.read(workSessionProvider.notifier).clockIn(_scheduled());
+    final s = c.read(workSessionProvider);
+    expect(s.phase, WorkPhase.onShift);
+    expect(s.confirmedAt, DateTime.utc(2026, 12, 16, 8, 2));
+  });
+
+  test('the wrapped clock-out answer gives the server times', () async {
+    final e = _Employer([
+      () => _ok({
+        'success': true,
+        'shift': {'id': 'eat-today', 'status': 'CLOCKED_IN'},
+      }),
+      () => _ok({
+        'success': true,
+        'shift': {
+          'shift': {
+            'id': 'eat-today',
+            'status': 'CLOCKED_OUT',
+            'clockInTime': '2026-12-16T08:02:00.000Z',
+            'clockOutTime': '2026-12-16T16:04:11.000Z',
+          },
+          'workedHours': 7.53,
+          'accruedThisShift': 0,
+        },
+      }),
+    ]);
+    final c = _container(e);
+    final session = c.read(workSessionProvider.notifier);
+    await session.clockIn(_scheduled());
+    await session.endShift();
+    final s = c.read(workSessionProvider);
+    expect(s.phase, WorkPhase.ended);
+    expect(
+      s.summary!.worked,
+      const Duration(hours: 8, minutes: 2, seconds: 11),
+    );
+  });
+
+  test('a clock-out that landed without an answer ends the shift', () async {
+    final e = _Employer(
+      [
+        () => _ok({
+          'success': true,
+          'shift': {'id': 'eat-today', 'status': 'CLOCKED_IN'},
+        }),
+        _dead,
+        () => throw ApiException(
+          message: 'Must be clocked in to clock out.',
+          statusCode: 400,
+        ),
+      ],
+      schedule: () => _shifts([
+        _row(
+          'eat-today',
+          status: 'CLOCKED_OUT',
+          clockIn: '2026-12-16T08:02:00.000Z',
+          clockOut: '2026-12-16T16:02:00.000Z',
+        ),
+      ]),
+    );
+    final c = _container(e);
+    final session = c.read(workSessionProvider.notifier);
+    await session.clockIn(_scheduled());
+    await session.endShift();
+    expect(c.read(workSessionProvider).phase, WorkPhase.clockOutQueued);
+    await session.endShift();
+    final s = c.read(workSessionProvider);
+    expect(s.phase, WorkPhase.ended);
+    expect(s.summary!.worked, const Duration(hours: 8));
   });
 
   test('no scheduled shift: the proposed unscheduled path is used', () async {
@@ -131,19 +368,22 @@ void main() {
     expect(c.read(workSessionProvider).phase, WorkPhase.onShift);
   });
 
-  test('a dead network keeps it waiting and never on shift; cancel ends it', () async {
-    final e = _Employer([_dead]);
-    final c = _container(e);
-    final session = c.read(workSessionProvider.notifier);
-    await session.clockIn(_scheduled());
-    var s = c.read(workSessionProvider);
-    expect(s.phase, WorkPhase.clockingIn);
-    expect(s.waitingForNetwork, isTrue);
-    expect(s.isOnShift, isFalse);
-    session.cancelClockIn();
-    s = c.read(workSessionProvider);
-    expect(s.phase, WorkPhase.off);
-  });
+  test(
+    'a dead network keeps it waiting and never on shift; cancel ends it',
+    () async {
+      final e = _Employer([_dead]);
+      final c = _container(e);
+      final session = c.read(workSessionProvider.notifier);
+      await session.clockIn(_scheduled());
+      var s = c.read(workSessionProvider);
+      expect(s.phase, WorkPhase.clockingIn);
+      expect(s.waitingForNetwork, isTrue);
+      expect(s.isOnShift, isFalse);
+      session.cancelClockIn();
+      s = c.read(workSessionProvider);
+      expect(s.phase, WorkPhase.off);
+    },
+  );
 
   test('a refusal says why and stays off shift', () async {
     final e = _Employer([
@@ -199,7 +439,10 @@ void main() {
     s = c.read(workSessionProvider);
     expect(s.phase, WorkPhase.ended);
     expect(e.calls[1].key, e.calls[2].key, reason: 'same key, counted once');
-    expect(s.summary!.worked, const Duration(hours: 8, minutes: 2, seconds: 11));
+    expect(
+      s.summary!.worked,
+      const Duration(hours: 8, minutes: 2, seconds: 11),
+    );
     expect(s.summary!.rows[1], ('Tips', null), reason: 'unknown stays unknown');
   });
 
@@ -210,7 +453,8 @@ void main() {
         'serverTime': '2026-12-16T08:02:00.000',
         'shift': {'id': 'eat-today'},
       }),
-      () => throw ApiException(message: 'Close the till first.', statusCode: 409),
+      () =>
+          throw ApiException(message: 'Close the till first.', statusCode: 409),
     ]);
     final c = _container(e);
     final session = c.read(workSessionProvider.notifier);
@@ -223,14 +467,16 @@ void main() {
 
   test('the server saying you are clocked in puts the phone on shift', () {
     final c = _container(_Employer([]));
-    c.read(workSessionProvider.notifier).hydrate(
-      _scheduled(),
-      Shift.fromJson({
-        'id': 'eat-today',
-        'status': 'CLOCKED_IN',
-        'clockedInAt': '2026-12-16T08:02:00.000',
-      }),
-    );
+    c
+        .read(workSessionProvider.notifier)
+        .hydrate(
+          _scheduled(),
+          Shift.fromJson({
+            'id': 'eat-today',
+            'status': 'CLOCKED_IN',
+            'clockedInAt': '2026-12-16T08:02:00.000',
+          }),
+        );
     expect(c.read(workSessionProvider).phase, WorkPhase.onShift);
   });
 }

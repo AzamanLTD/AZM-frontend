@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,7 @@ import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
@@ -92,6 +94,7 @@ TransitPaymentQuote _quote({String available = '500.00', int seats = 1}) =>
     );
 
 class _FakeService extends MarketplaceBookingService {
+  int quoteCalls = 0;
   _FakeService(this.quote);
   final TransitPaymentQuote quote;
   final calls =
@@ -101,10 +104,13 @@ class _FakeService extends MarketplaceBookingService {
   Future<TransitPaymentQuote> quoteSeats({
     required String tripId,
     required List<String> seatIds,
-  }) async => _quote(
-    available: quote.availableGhs ?? '500.00',
-    seats: seatIds.isEmpty ? 1 : seatIds.length,
-  );
+  }) async {
+    quoteCalls++;
+    return _quote(
+      available: quote.availableGhs ?? '500.00',
+      seats: seatIds.isEmpty ? 1 : seatIds.length,
+    );
+  }
 
   @override
   Future<BookSeatResult> bookSeats({
@@ -200,8 +206,13 @@ Future<(_FakeService, _ServerHold)> _pump(
   WidgetTester tester, {
   TransitPaymentQuote? quote,
   bool dark = false,
+  bool launch = false,
+  BalanceCardVariant? savedCard,
 }) async {
-  SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
+  SharedPreferences.setMockInitialValues({
+    'azaman_theme': dark ? 1 : 0,
+    if (savedCard != null) kBalanceCardVariantPrefKey: savedCard.storageValue,
+  });
   tester.view
     ..physicalSize = const Size(360, 780) * 3.0
     ..devicePixelRatio = 3.0;
@@ -212,16 +223,19 @@ Future<(_FakeService, _ServerHold)> _pump(
   final tp = ThemeProvider();
   final container = ProviderContainer(
     overrides: [
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
+      // Exercise the full-edition wallet contract explicitly.
+      if (!launch) launchEditionServerProvider.overrideWith((ref) => false),
+      // These tests are about booking, holds and money: a vehicle with
+      // no body keeps them on the drawn seat plan.
       seat3dCatalogueProvider.overrideWith(
         (ref) async => Seat3dCatalogue.empty,
       ),
       unlockedMoneyAccess(),
       themeProvider.overrideWith((ref) => tp),
       tripDetailProvider('trip-6am').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider('trip-6am')
-          .overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider(
+        'trip-6am',
+      ).overrideWith((ref) async => _availability()),
       marketplaceBookingServiceProvider.overrideWithValue(svc),
     ],
   );
@@ -267,6 +281,21 @@ Future<void> _pick(WidgetTester tester, String seat) async {
 }
 
 void main() {
+  testWidgets(
+    'launch seat selection never holds a seat or offers wallet checkout',
+    (tester) async {
+      final (service, gateway) = await _pump(tester, launch: true);
+      await _pick(tester, '1A');
+      expect(find.byKey(const ValueKey('ride-seat-preview')), findsOneWidget);
+      expect(find.text('GH\u20b5${_nb}150.00'), findsWidgets);
+      expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
+      expect(find.textContaining('wallet'), findsNothing);
+      expect(gateway.holds, isEmpty);
+      expect(service.quoteCalls, 0);
+      expect(service.calls, isEmpty);
+      await _unmount(tester);
+    },
+  );
   testWidgets('seats and the dock speak cedis, exactly', (tester) async {
     final (_, gateway) = await _pump(tester);
     // The strip carries the trip's cedi fare; seats announce theirs.
@@ -387,7 +416,9 @@ void main() {
   for (final dark in [false, true]) {
     final name = 'seat_cedi_${dark ? 'dark' : 'light'}';
     testWidgets('ride $name capture', (tester) async {
-      await _pump(tester, dark: dark);
+      // These legacy booking captures represent the saved Blue theme.
+      // Functional tests above still exercise the current install default.
+      await _pump(tester, dark: dark, savedCard: BalanceCardVariant.blue);
       await _pick(tester, '1A');
       await _pick(tester, '1B');
       await expectLater(

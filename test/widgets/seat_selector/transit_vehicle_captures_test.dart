@@ -3,9 +3,9 @@
 // default grid — light and dark. Real fonts (FontLoader pattern;
 // test/goldens/README.md).
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -299,9 +299,11 @@ void main() {
         final trip = _trip(type, seats.length);
         final container = ProviderContainer(
           overrides: [
+            // Exercise the full-edition wallet contract explicitly.
+            launchEditionServerProvider.overrideWith((ref) => false),
             // The trotro has a body (the HiAce, by its seat count) and shows
-            // the new plan; the coach and the portal grid have none and keep
-            // the classic top view.
+            // its plan; the coach and the portal grid have none and show a
+            // drawn cabin.
             seat3dCatalogueProvider.overrideWith(
               (ref) async => entry.key == 'trotro'
                   ? Seat3dCatalogue([_hiace()])

@@ -11,6 +11,9 @@ class _QuietSearch extends BusinessSearchNotifier {
   _QuietSearch() : super(BusinessService());
 
   final List<String?> categories = [];
+  _QuietSearch? child;
+  @override
+  BusinessSearchNotifier newSession() => child = _QuietSearch();
 
   @override
   Future<void> search(
@@ -64,7 +67,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('porthole-hit-eat')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
-    expect(search.categories, contains('FOOD_BEVERAGE'));
+    expect(search.categories, [null]);
+    expect(search.child!.categories, ['FOOD_BEVERAGE']);
     expect(find.byTooltip('Back to the marketplace'), findsNothing);
     expect(find.bySemanticsLabel('Back to the marketplace'), findsWidgets);
     // Leave the way we came in.

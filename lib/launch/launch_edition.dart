@@ -117,6 +117,11 @@ abstract final class LaunchEdition {
   /// default so a link opened during start-up is already covered.
   static bool active = buildDefault && !AppConfig.demoMode;
 
+  /// The local preview keeps catalogue data but uses the same money routes
+  /// as launch. Legacy wallet demos require an explicit non-launch build.
+  static bool get externalRecords =>
+      !AppConfig.demoMode || buildDefault || active;
+
   /// Mirror of [lockedFeaturesServerProvider] for the router: null when the
   /// server has said nothing (every waiting feature is covered).
   static Set<LaunchFeature>? serverLocked;

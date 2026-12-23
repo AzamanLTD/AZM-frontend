@@ -25,6 +25,7 @@ import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/work/work_session.dart';
@@ -161,8 +162,7 @@ class DeveloperOptionsSheet extends ConsumerWidget {
               Text('Developer options', style: text.titleLarge),
               const SizedBox(height: 4),
               Text(
-                'Everything here is made up. Nothing is saved to this phone '
-                'or sent anywhere.',
+                'Test the app with sample data. These controls do not change a real account.',
                 style: text.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -171,9 +171,8 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                 title: const Text('Launch edition'),
                 subtitle: Text(
                   state.launchEdition
-                      ? 'On: Save, Susu, Bills, Send and Wallet tools do not '
-                            'appear anywhere in the app.'
-                      : 'Off: the full app, every feature open.',
+                      ? 'Show launch features only. Payments stay external.'
+                      : 'Preview later features. Payments still stay external.',
                 ),
                 value: state.launchEdition,
                 onChanged: (v) => applyDemoLaunchEdition(ref, v),
@@ -183,28 +182,54 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                 title: const Text('Work mode (employee)'),
                 subtitle: Text(
                   state.workMode
-                      ? 'On: you are a general manager at five places (Eat, Shop, Stay, Ride, Fuel). Workplace shows '
-                            'in Settings and the drawer, and the worker hub '
-                            'opens with shifts, pay, team and time off.'
-                      : 'Off: you work nowhere, so there is no Work mode.',
+                      ? 'Close this panel and tap Work or open Workplace in the drawer.'
+                      : 'Turn on five sample workplaces to test employee screens.',
                 ),
                 value: state.workMode,
                 onChanged: (v) => applyDemoWorkMode(ref, v),
               ),
-              if (state.workMode)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Work role: staff, not manager'),
-                  subtitle: Text(
-                    state.workStaffRole
-                        ? 'On: Waiter, Cashier, Receptionist, Counter clerk '
-                              'and Pump attendant. Work mode opens on Today.'
-                        : 'Off: General manager everywhere. Work mode opens on '
-                              'My Business, with On Shift one tap away.',
-                  ),
-                  value: state.workStaffRole,
-                  onChanged: (v) => applyDemoWorkRole(ref, v),
+              if (state.workMode) ...[
+                Text('Preview as', style: text.titleSmall),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final staff in [false, true])
+                      ChoiceChip(
+                        key: ValueKey(staff ? 'demo-staff' : 'demo-manager'),
+                        label: Text(staff ? 'Staff' : 'Manager'),
+                        selected: state.workStaffRole == staff,
+                        onSelected: (_) {
+                          if (state.workStaffRole != staff) {
+                            applyDemoWorkRole(ref, staff);
+                          }
+                        },
+                      ),
+                  ],
                 ),
+                Text(
+                  state.workStaffRole
+                      ? 'Today shows your tasks. Switch workplaces to try waiter, cashier, receptionist, counter clerk or pump attendant.'
+                      : 'My Business shows the manager tools. Switch to On Shift to see daily tasks.',
+                  style: text.bodySmall,
+                ),
+                const SizedBox(height: 12),
+              ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('New member (no PIN yet)'),
+                subtitle: Text(
+                  state.unlockPin == null
+                      ? 'On: your money is locked and has no PIN. The unlock '
+                            'sheet asks you to create one.'
+                      : 'Off: the demo member already has the PIN 1234.',
+                ),
+                value: state.unlockPin == null,
+                onChanged: (v) {
+                  state.unlockPin = v ? null : kDemoUnlockPin;
+                  // Lock again, so the next money tap meets the sheet.
+                  ref.read(moneyAccessProvider).lock();
+                },
+              ),
               const Divider(),
               const SizedBox(height: 4),
               Text('Network', style: text.titleSmall),
@@ -243,9 +268,7 @@ class DeveloperOptionsSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Not verified: withdrawals and sends above '
-                '${kDemoUnverifiedSendLimit.toStringAsFixed(0)} are refused, '
-                'and the verify prompt appears.',
+                'Turn this off to preview the identity verification prompt.',
                 style: text.bodySmall,
               ),
               Text('Fast-forward the clock', style: text.titleSmall),

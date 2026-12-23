@@ -18,6 +18,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import 'studio_controller.dart';
 import 'studio_models.dart';
@@ -42,7 +43,12 @@ abstract final class StudioPalette {
 
 /// A checkerboard over [area] (which stands for "nothing here"), with tiles
 /// of [tile] in the canvas's current units, aligned to [origin].
-void paintStudioChecker(Canvas canvas, Rect area, double tile, {Offset origin = Offset.zero}) {
+void paintStudioChecker(
+  Canvas canvas,
+  Rect area,
+  double tile, {
+  Offset origin = Offset.zero,
+}) {
   if (area.isEmpty || tile <= 0) return;
   canvas.drawRect(area, Paint()..color = StudioPalette.checkerLight);
   final x0 = ((area.left - origin.dx) / tile).floor();
@@ -57,7 +63,12 @@ void paintStudioChecker(Canvas canvas, Rect area, double tile, {Offset origin = 
     for (var x = x0; x < x1; x++) {
       if ((x + y).isOdd) {
         dark.addRect(
-          Rect.fromLTWH(origin.dx + x * tile, origin.dy + y * tile, tile, tile).intersect(area),
+          Rect.fromLTWH(
+            origin.dx + x * tile,
+            origin.dy + y * tile,
+            tile,
+            tile,
+          ).intersect(area),
         );
       }
     }
@@ -67,13 +78,18 @@ void paintStudioChecker(Canvas canvas, Rect area, double tile, {Offset origin = 
 
 /// Where a frame of [aspect] sits inside [box], with [padding] around it.
 Rect studioFrameRect(Size box, double aspect, {double padding = 16}) {
-  final w = math.max(1.0, box.width - padding * 2), h = math.max(1.0, box.height - padding * 2);
+  final w = math.max(1.0, box.width - padding * 2),
+      h = math.max(1.0, box.height - padding * 2);
   var fw = w, fh = w / aspect;
   if (fh > h) {
     fh = h;
     fw = h * aspect;
   }
-  return Rect.fromCenter(center: Offset(box.width / 2, box.height / 2), width: fw, height: fh);
+  return Rect.fromCenter(
+    center: Offset(box.width / 2, box.height / 2),
+    width: fw,
+    height: fh,
+  );
 }
 
 // ── The finished picture ────────────────────────────────────────────────────
@@ -138,7 +154,11 @@ class _StudioComposedViewState extends State<StudioComposedView> {
     }
     widget.controller.preview(
       (doc) => doc.copyWith(
-        placement: start.copyWith(scale: scale, offset: Offset(dx, dy), rotation: rotation),
+        placement: start.copyWith(
+          scale: scale,
+          offset: Offset(dx, dy),
+          rotation: rotation,
+        ),
       ),
     );
   }
@@ -155,6 +175,27 @@ class _StudioComposedViewState extends State<StudioComposedView> {
     }
   }
 
+  /// One step of moving or resizing, for staff who cannot drag or pinch.
+  void _step(SubjectPlacement Function(SubjectPlacement p) change) {
+    if (!widget.interactive || widget.controller.busy) return;
+    widget.controller.apply((d) => d.copyWith(placement: change(d.placement)));
+  }
+
+  Map<CustomSemanticsAction, VoidCallback> get _steps {
+    VoidCallback move(double dx, double dy) =>
+        () => _step((p) => p.copyWith(offset: p.offset + Offset(dx, dy)));
+    VoidCallback resize(double by) =>
+        () => _step((p) => p.copyWith(scale: p.scale * by));
+    return {
+      const CustomSemanticsAction(label: 'Move left'): move(-0.05, 0),
+      const CustomSemanticsAction(label: 'Move right'): move(0.05, 0),
+      const CustomSemanticsAction(label: 'Move up'): move(0, -0.05),
+      const CustomSemanticsAction(label: 'Move down'): move(0, 0.05),
+      const CustomSemanticsAction(label: 'Make larger'): resize(1.1),
+      const CustomSemanticsAction(label: 'Make smaller'): resize(1 / 1.1),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -166,19 +207,26 @@ class _StudioComposedViewState extends State<StudioComposedView> {
             final scene = widget.controller.scene;
             if (scene == null) return const SizedBox.expand();
             _frame = studioFrameRect(box, scene.doc.frame.aspect);
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onScaleStart: _onStart,
-              onScaleUpdate: _onUpdate,
-              onScaleEnd: _onEnd,
-              child: CustomPaint(
-                size: box,
-                painter: _ComposedPainter(
-                  scene: scene,
-                  frame: _frame,
-                  guideX: _snapX,
-                  guideY: _snapY,
-                  accent: widget.accent,
+            return Semantics(
+              container: true,
+              image: true,
+              label: 'The finished picture',
+              customSemanticsActions:
+                  widget.interactive && !widget.controller.busy ? _steps : null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onScaleStart: _onStart,
+                onScaleUpdate: _onUpdate,
+                onScaleEnd: _onEnd,
+                child: CustomPaint(
+                  size: box,
+                  painter: _ComposedPainter(
+                    scene: scene,
+                    frame: _frame,
+                    guideX: _snapX,
+                    guideY: _snapY,
+                    accent: widget.accent,
+                  ),
                 ),
               ),
             );
@@ -226,10 +274,18 @@ class _ComposedPainter extends CustomPainter {
       ..color = accent
       ..strokeWidth = 1;
     if (guideX) {
-      canvas.drawLine(Offset(frame.center.dx, frame.top), Offset(frame.center.dx, frame.bottom), guide);
+      canvas.drawLine(
+        Offset(frame.center.dx, frame.top),
+        Offset(frame.center.dx, frame.bottom),
+        guide,
+      );
     }
     if (guideY) {
-      canvas.drawLine(Offset(frame.left, frame.center.dy), Offset(frame.right, frame.center.dy), guide);
+      canvas.drawLine(
+        Offset(frame.left, frame.center.dy),
+        Offset(frame.right, frame.center.dy),
+        guide,
+      );
     }
   }
 
@@ -257,7 +313,11 @@ class StudioOriginalView extends StatelessWidget {
     child: Center(
       child: AspectRatio(
         aspectRatio: photo.width / photo.height,
-        child: RawImage(image: photo, fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+        child: RawImage(
+          image: photo,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+        ),
       ),
     ),
   );
@@ -279,7 +339,8 @@ class StudioViewport {
     Offset pan = Offset.zero,
     double padding = 16,
   }) {
-    final w = math.max(1.0, box.width - padding * 2), h = math.max(1.0, box.height - padding * 2);
+    final w = math.max(1.0, box.width - padding * 2),
+        h = math.max(1.0, box.height - padding * 2);
     final scale = math.min(w / photo.width, h / photo.height) * zoom;
     return StudioViewport(
       origin:
@@ -346,10 +407,13 @@ class StudioBrushViewState extends State<StudioBrushView> {
 
   Size get _photoSize {
     final photo = widget.controller.photo;
-    return photo == null ? const Size(1, 1) : Size(photo.width.toDouble(), photo.height.toDouble());
+    return photo == null
+        ? const Size(1, 1)
+        : Size(photo.width.toDouble(), photo.height.toDouble());
   }
 
-  StudioViewport get _viewport => StudioViewport.fit(_box, _photoSize, zoom: _zoom, pan: _pan);
+  StudioViewport get _viewport =>
+      StudioViewport.fit(_box, _photoSize, zoom: _zoom, pan: _pan);
 
   bool get isZoomed => _zoom != 1 || _pan != Offset.zero;
 
@@ -373,9 +437,18 @@ class StudioBrushViewState extends State<StudioBrushView> {
     final fitted = StudioViewport.fit(_box, _photoSize, zoom: zoom);
     final s = _photoSize;
     // The photo may leave the canvas, but never entirely.
-    final maxX = math.max(0.0, s.width * fitted.scale / 2 + _box.width / 2 - 72);
-    final maxY = math.max(0.0, s.height * fitted.scale / 2 + _box.height / 2 - 72);
-    return Offset(pan.dx.clamp(-maxX, maxX).toDouble(), pan.dy.clamp(-maxY, maxY).toDouble());
+    final maxX = math.max(
+      0.0,
+      s.width * fitted.scale / 2 + _box.width / 2 - 72,
+    );
+    final maxY = math.max(
+      0.0,
+      s.height * fitted.scale / 2 + _box.height / 2 - 72,
+    );
+    return Offset(
+      pan.dx.clamp(-maxX, maxX).toDouble(),
+      pan.dy.clamp(-maxY, maxY).toDouble(),
+    );
   }
 
   void _setView(double zoom, Offset pan) {
@@ -390,7 +463,10 @@ class StudioBrushViewState extends State<StudioBrushView> {
   (Offset focal, double distance) _pinchNow() {
     final pts = _pointers.values.toList();
     final a = pts[0], b = pts[1];
-    return (Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2), math.max(1.0, (a - b).distance));
+    return (
+      Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2),
+      math.max(1.0, (a - b).distance),
+    );
   }
 
   void _down(PointerDownEvent e) {
@@ -402,7 +478,9 @@ class StudioBrushViewState extends State<StudioBrushView> {
       widget.controller.strokeStart(
         _photoFraction(e.localPosition),
         mode: widget.mode,
-        radius: ((widget.brushDiameter / 2) / v.scale / short).clamp(0.002, 0.5).toDouble(),
+        radius: ((widget.brushDiameter / 2) / v.scale / short)
+            .clamp(0.002, 0.5)
+            .toDouble(),
         hardness: widget.hardness,
       );
       _painting = widget.controller.isBrushing;
@@ -415,7 +493,8 @@ class StudioBrushViewState extends State<StudioBrushView> {
         // not a stroke. A stroke already well under way is kept.
         final young =
             _strokePoints < 10 &&
-            DateTime.now().difference(_strokeStarted) < const Duration(milliseconds: 260);
+            DateTime.now().difference(_strokeStarted) <
+                const Duration(milliseconds: 260);
         if (young) {
           widget.controller.strokeCancel();
         } else {
@@ -433,12 +512,15 @@ class StudioBrushViewState extends State<StudioBrushView> {
   }
 
   void _move(PointerMoveEvent e) {
-    if (!_pointers.containsKey(e.pointer)) return;
+    // A finger can outlive this view (another finger changed the tool).
+    if (!mounted || !_pointers.containsKey(e.pointer)) return;
     final previous = _pointers[e.pointer]!;
     _pointers[e.pointer] = e.localPosition;
     if (_pointers.length >= 2) {
       final (focal, distance) = _pinchNow();
-      final zoom = (_pinchZoom * distance / _pinchDistance).clamp(1.0, _maxZoom).toDouble();
+      final zoom = (_pinchZoom * distance / _pinchDistance)
+          .clamp(1.0, _maxZoom)
+          .toDouble();
       // Keep the photo point that was between the fingers between them.
       final fitted = StudioViewport.fit(_box, _photoSize, zoom: zoom);
       final wanted = focal - _pinchPhotoPoint * fitted.scale;
@@ -456,7 +538,7 @@ class StudioBrushViewState extends State<StudioBrushView> {
   }
 
   void _up(PointerEvent e) {
-    if (_pointers.remove(e.pointer) == null) return;
+    if (_pointers.remove(e.pointer) == null || !mounted) return;
     _dragLast = null;
     if (_pointers.isEmpty) {
       if (_painting) widget.controller.strokeEnd();
@@ -470,7 +552,9 @@ class StudioBrushViewState extends State<StudioBrushView> {
     // A mouse wheel or trackpad zooms about the pointer.
     if (e is! PointerScrollEvent) return;
     final photoPoint = _viewport.toPhoto(e.localPosition);
-    final zoom = (_zoom * math.exp(-e.scrollDelta.dy / 400)).clamp(1.0, _maxZoom).toDouble();
+    final zoom = (_zoom * math.exp(-e.scrollDelta.dy / 400))
+        .clamp(1.0, _maxZoom)
+        .toDouble();
     final fitted = StudioViewport.fit(_box, _photoSize, zoom: zoom);
     _setView(zoom, e.localPosition - photoPoint * fitted.scale - fitted.origin);
   }
@@ -541,7 +625,12 @@ class _BrushPainter extends CustomPainter {
       photoRect.width * viewport.scale,
       photoRect.height * viewport.scale,
     );
-    paintStudioChecker(canvas, onCanvas.intersect(visible), 9, origin: onCanvas.topLeft);
+    paintStudioChecker(
+      canvas,
+      onCanvas.intersect(visible),
+      9,
+      origin: onCanvas.topLeft,
+    );
 
     canvas.save();
     canvas.translate(viewport.origin.dx, viewport.origin.dy);
@@ -558,7 +647,13 @@ class _BrushPainter extends CustomPainter {
     final filter = scene.doc.adjustments.filter;
     if (filter != null) paint.colorFilter = filter;
     canvas.drawImage(scene.photo, Offset.zero, paint);
-    paintStudioMask(canvas, photoRect, scene.mask, scene.doc, blend: BlendMode.dstIn);
+    paintStudioMask(
+      canvas,
+      photoRect,
+      scene.mask,
+      scene.doc,
+      blend: BlendMode.dstIn,
+    );
     canvas.restore();
     canvas.restore();
   }
@@ -611,7 +706,10 @@ class _BrushPainter extends CustomPainter {
     canvas.translate(centre.dx, centre.dy);
     canvas.scale(_loupeZoom);
     canvas.translate(-at.dx, -at.dy);
-    _photoView(canvas, Rect.fromCircle(center: at, radius: _loupeRadius / _loupeZoom + 2));
+    _photoView(
+      canvas,
+      Rect.fromCircle(center: at, radius: _loupeRadius / _loupeZoom + 2),
+    );
     canvas.restore();
     final magnified = brushRadius * _loupeZoom;
     if (magnified <= _loupeRadius - 8) {
@@ -630,7 +728,9 @@ class _BrushPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5
-        ..color = mode == MaskStrokeMode.erase ? StudioPalette.erase : StudioPalette.restore,
+        ..color = mode == MaskStrokeMode.erase
+            ? StudioPalette.erase
+            : StudioPalette.restore,
     );
   }
 

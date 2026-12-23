@@ -59,12 +59,6 @@ class SettingsProvider with ChangeNotifier {
       order: 3,
     ),
     HQShortcut(
-      id: 'p2p',
-      label: 'P2P Trading',
-      icon: Icons.swap_horiz,
-      order: 4,
-    ),
-    HQShortcut(
       id: 'savings',
       label: 'Savings',
       icon: Icons.savings_outlined,
@@ -75,12 +69,6 @@ class SettingsProvider with ChangeNotifier {
       label: 'Support',
       icon: Icons.headset_mic_outlined,
       order: 6,
-    ),
-    HQShortcut(
-      id: 'ads',
-      label: 'Ad Manager',
-      icon: Icons.campaign_outlined,
-      order: 7,
     ),
     HQShortcut(
       id: 'settings',

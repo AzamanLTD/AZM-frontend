@@ -52,6 +52,9 @@ class DemoRequestLog {
   final DateTime at;
 }
 
+/// The published demo PIN. A demo value only, never a real credential.
+const String kDemoUnlockPin = '1234';
+
 class DemoState extends ChangeNotifier {
   DemoState._();
 
@@ -95,10 +98,14 @@ class DemoState extends ChangeNotifier {
   /// Work mode: when on, the demo server says the member is an employee, so
   /// the Workplace rows and the worker hub open populated. Off by default,
   /// like a customer who works nowhere. Kept for the session.
+  final shiftCovers = <String, Map<String, dynamic>>{};
+  final teamThreads = <String, List<Map<String, dynamic>>>{};
   bool _workMode = false;
   bool get workMode => _workMode;
   set workMode(bool value) {
     if (_workMode == value) return;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workMode = value;
     notifyListeners();
   }
@@ -111,6 +118,8 @@ class DemoState extends ChangeNotifier {
   bool get workStaffRole => _workStaffRole;
   set workStaffRole(bool value) {
     if (_workStaffRole == value) return;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workStaffRole = value;
     notifyListeners();
   }
@@ -128,6 +137,17 @@ class DemoState extends ChangeNotifier {
     if (_clockSkew == value) return;
     _clockSkew = value;
     orderExpiryClockSkew = value;
+    notifyListeners();
+  }
+
+  /// The demo member's unlock PIN, or null when the demo starts as a brand-new
+  /// member with no PIN yet (Developer options). Creating one in the unlock
+  /// sheet fills it for the rest of the session. In memory only.
+  String? _unlockPin = kDemoUnlockPin;
+  String? get unlockPin => _unlockPin;
+  set unlockPin(String? value) {
+    if (_unlockPin == value) return;
+    _unlockPin = value;
     notifyListeners();
   }
 
@@ -175,11 +195,14 @@ class DemoState extends ChangeNotifier {
     _network = DemoNetwork.normal;
     _failNext = false;
     _launchEdition = false;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workMode = false;
     _workStaffRole = false;
     _clockSkew = Duration.zero;
     orderExpiryClockSkew = Duration.zero;
     extraNotifications.clear();
+    _unlockPin = kDemoUnlockPin;
     _changeCount = 0;
     earlyAccessJoined.clear();
     _buckets.clear();

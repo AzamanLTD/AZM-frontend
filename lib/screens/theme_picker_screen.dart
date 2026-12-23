@@ -79,7 +79,10 @@ class ThemePickerScreen extends ConsumerWidget {
             // Truthful preview: the card's brand accent applied to that
             // appearance, computed exactly as the live shell computes it.
             final base = ThemeProvider.getColors(t);
-            final c = base.withBrand(brandAccentFor(selectedCard, base.isDark));
+            final c = base.withBrand(
+              brandAccentFor(selectedCard, base.isDark),
+              variant: selectedCard,
+            );
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child:

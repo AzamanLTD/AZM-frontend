@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/storefront_models.dart';
 import '../services/storefront_service.dart';
-import '../services/storefront_conflict_exception.dart';
 
 final storefrontServiceProvider = Provider<StorefrontService>(
   (ref) => StorefrontService(),
@@ -91,7 +90,9 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
       state = state.copyWith(
         isSaving: false,
         error: e.toString(),
-        hasConflict: e is StorefrontConflictException,
+        hasConflict:
+            StorefrontService.classifyStorefrontFailure(e) ==
+            StorefrontFailureClass.domainConflict,
       );
       return false;
     }
@@ -109,7 +110,9 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
       state = state.copyWith(
         isPublishing: false,
         error: e.toString(),
-        hasConflict: e is StorefrontConflictException,
+        hasConflict:
+            StorefrontService.classifyStorefrontFailure(e) ==
+            StorefrontFailureClass.domainConflict,
       );
       return false;
     }
@@ -127,7 +130,9 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
       state = state.copyWith(
         isLoading: false,
         error: e.toString(),
-        hasConflict: e is StorefrontConflictException,
+        hasConflict:
+            StorefrontService.classifyStorefrontFailure(e) ==
+            StorefrontFailureClass.domainConflict,
       );
     }
   }
@@ -144,7 +149,9 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
       state = state.copyWith(
         isLoading: false,
         error: e.toString(),
-        hasConflict: e is StorefrontConflictException,
+        hasConflict:
+            StorefrontService.classifyStorefrontFailure(e) ==
+            StorefrontFailureClass.domainConflict,
       );
     }
   }
@@ -162,13 +169,13 @@ final storefrontHistoryProvider = FutureProvider<List<StorefrontLayoutVersion>>(
 final storefrontEligibilityProvider = FutureProvider<StorefrontEligibility>(
   (ref) => ref.read(storefrontServiceProvider).getEligibility(),
 );
-final storefrontRenderProvider =
-    FutureProvider.family<StorefrontRenderResponse?, String>(
+final storefrontRenderProvider = FutureProvider.autoDispose
+    .family<StorefrontRenderResponse?, String>(
       (ref, bizId) =>
           ref.read(storefrontServiceProvider).renderStorefront(bizId),
     );
-final storefrontExperienceProvider =
-    FutureProvider.family<Map<String, dynamic>?, String>(
+final storefrontExperienceProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, String>(
       (ref, bizId) =>
           ref.read(storefrontServiceProvider).getPublicExperience(bizId),
     );

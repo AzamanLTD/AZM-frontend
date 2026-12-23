@@ -153,6 +153,56 @@
           "sliding": true
         }
       ]
+    },
+    {
+      "key": "van_urvan",
+      "models": [
+        "urvan"
+      ],
+      "minSeats": 0,
+      "maxSeats": 0,
+      "frontPad": 0.75,
+      "rearPad": 0.3,
+      "sidePad": 0.1,
+      "noseLen": 0.4,
+      "noseNarrow": 0.8,
+      "tailLen": 0.15,
+      "tailNarrow": 0.93,
+      "doors": [
+        {
+          "side": "right",
+          "from": 0.11,
+          "to": 0.31
+        },
+        {
+          "side": "right",
+          "from": 0.32,
+          "to": 0.58,
+          "sliding": true
+        }
+      ]
+    },
+    {
+      "key": "coach_intercity",
+      "models": [
+        "coach"
+      ],
+      "minSeats": 0,
+      "maxSeats": 0,
+      "frontPad": 0.5,
+      "rearPad": 0.3,
+      "sidePad": 0.12,
+      "noseLen": 0.25,
+      "noseNarrow": 0.95,
+      "tailLen": 0.2,
+      "tailNarrow": 0.97,
+      "doors": [
+        {
+          "side": "right",
+          "from": 0.03,
+          "to": 0.11
+        }
+      ]
     }
   ]
 }

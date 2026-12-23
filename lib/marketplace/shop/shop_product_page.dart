@@ -21,9 +21,13 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/shop/shop_aisles_screen.dart'
     show shopPriceLabel, shopUnavailableLabel;
@@ -34,6 +38,8 @@ import 'package:azaman/marketplace/store_price.dart'
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -49,9 +55,46 @@ import 'package:azaman/widgets/marketplace/store_order_pay.dart'
 
 /// The products this shopper looked at, newest first. Lives for the session;
 /// nothing is sent anywhere.
-final shopRecentlyViewedProvider = StateProvider<List<BusinessProduct>>(
-  (ref) => const [],
+typedef ShopVisit = ({BusinessProfile seller, BusinessProduct product});
+
+final shopVisitAccountProvider = Provider<String?>(
+  (ref) => ref.watch(
+    authProvider.select((a) => a.isAuthenticated ? a.user?.azamanId : null),
+  ),
 );
+
+final shopVisitsProvider = StateProvider<List<ShopVisit>>((ref) {
+  ref.watch(shopVisitAccountProvider);
+  return const [];
+});
+
+final shopRecentlyViewedProvider = Provider<List<BusinessProduct>>(
+  (ref) => [for (final visit in ref.watch(shopVisitsProvider)) visit.product],
+);
+
+void rememberShopVisit(
+  WidgetRef ref,
+  BusinessProfile seller,
+  BusinessProduct product,
+) {
+  if (seller.id.isEmpty ||
+      product.id.isEmpty ||
+      product.businessProfileId != seller.id) {
+    return;
+  }
+  final visits = ref.read(shopVisitsProvider.notifier);
+  visits.state = [
+    (seller: seller, product: product),
+    ...visits.state.where(
+      (v) => v.product.id != product.id || v.seller.id != seller.id,
+    ),
+  ].take(8).toList(growable: false);
+}
+
+final refreshShopListingProvider =
+    Provider<Future<BusinessProduct?> Function(String)>(
+      (ref) => ref.watch(businessServiceProvider).getProductById,
+    );
 
 /// [seen] with [product] moved to the front, at most [limit] long.
 List<BusinessProduct> shopRecentlyViewedWith(
@@ -99,9 +142,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
     // After the first frame: a provider may not change while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final seen = ref.read(shopRecentlyViewedProvider);
-      ref.read(shopRecentlyViewedProvider.notifier).state =
-          shopRecentlyViewedWith(seen, widget.product);
+      rememberShopVisit(ref, widget.business, widget.product);
     });
   }
 
@@ -164,6 +205,15 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final product = widget.product;
+    final chartSizes = [
+      for (final g in _groups)
+        if (g.isVariant)
+          for (final option in g.options)
+            if (option.bodySize != null) option,
+    ];
+    final sizeCategory = chartSizes.isEmpty
+        ? fitCategoryFor(product.category)
+        : fitCategoryFor(chartSizes.first.bodySize!.kind);
     final width = MediaQuery.sizeOf(context).width;
     final photoSide = width.clamp(280.0, 520.0);
     final unavailable = shopUnavailableLabel(product);
@@ -188,14 +238,15 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
 
     final recent = [
       for (final p in ref.watch(shopRecentlyViewedProvider))
-        if (p.id != product.id) p,
+        if (p.id != product.id && p.businessProfileId == widget.business.id) p,
     ];
     final more = [
       for (final p in widget.moreFromShop)
-        if (p.id != product.id) p,
+        if (p.id != product.id && p.businessProfileId == widget.business.id) p,
     ];
 
     final clearance = MediaQuery.paddingOf(context).bottom;
+    final share = MarketplaceShare.product(widget.business, product);
     return Scaffold(
       key: const Key('shop-product-page'),
       backgroundColor: colors.background,
@@ -285,6 +336,16 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                               ),
                             ),
                           ],
+                          if (sizeCategory case final category?)
+                            TextButton.icon(
+                              onPressed: () => showShopFitNotes(
+                                context,
+                                category: category,
+                                sizes: chartSizes,
+                              ),
+                              icon: const Icon(HugeIconsStroke.settings02),
+                              label: const Text('My sizes'),
+                            ),
                           for (final g in _groups) ...[
                             const SizedBox(height: AzSpace.xl),
                             _OptionGroup(
@@ -296,6 +357,28 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                             ),
                           ],
                           const SizedBox(height: AzSpace.xl),
+                          if (share != null &&
+                              widget.business.id.isNotEmpty &&
+                              product.id.isNotEmpty) ...[
+                            OutlinedButton.icon(
+                              key: const Key('shop-product-question'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                foregroundColor: colors.textPrimary,
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ProductQuestionScreen(
+                                    business: widget.business,
+                                    product: product,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(HugeIconsStroke.message01),
+                              label: const Text('Ask the shop'),
+                            ),
+                            const SizedBox(height: AzSpace.sm),
+                          ],
                           _InfoCard(
                             key: const Key('shop-product-delivery'),
                             icon: HugeIconsStroke.deliveryTruck01,
@@ -308,12 +391,10 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                           const SizedBox(height: AzSpace.sm),
                           _InfoCard(
                             key: const Key('shop-product-protected'),
-                            icon: HugeIconsStroke.shield01,
-                            title: 'Paid safely in cedis',
+                            icon: HugeIconsStroke.store01,
+                            title: 'Pay the shop directly',
                             body:
-                                'The shop is paid when you confirm it arrived. '
-                                'If something is wrong, report it and the '
-                                'payment is held.',
+                                'Wait for the shop to accept and confirm your total. Pay outside Azaman using the approved details, then upload proof for the shop to review.',
                             colors: colors,
                           ),
                           if (widget.business.isVerified) ...[
@@ -396,7 +477,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                 padding: EdgeInsets.only(
                   top: MediaQuery.paddingOf(context).top,
                   left: 72,
-                  right: AzSpace.lg,
+                  right: share == null ? AzSpace.lg : 72,
                 ),
                 alignment: Alignment.centerLeft,
                 decoration: BoxDecoration(
@@ -422,6 +503,18 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
               onTap: () => Navigator.of(context).maybePop(),
             ),
           ),
+          if (share != null)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + AzSpace.sm,
+              right: AzSpace.md,
+              child: _RoundButton(
+                key: const Key('shop-product-share'),
+                icon: HugeIconsStroke.share01,
+                label: 'Share product',
+                colors: colors,
+                onTap: () => showMarketplaceShareSheet(context, share),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
@@ -445,6 +538,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
   }
 
   void _openOther(BusinessProduct other) {
+    if (other.businessProfileId != widget.business.id) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ShopProductPage(
@@ -974,8 +1068,14 @@ class _BuyBar extends StatelessWidget {
         ],
         Expanded(
           child: SizedBox(
-            height: 52,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 52),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
               key: const Key('shop-product-add'),
               onPressed: onAdd == null
                   ? null
@@ -985,8 +1085,7 @@ class _BuyBar extends StatelessWidget {
                     },
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: AzText.button,
               ),
             ),

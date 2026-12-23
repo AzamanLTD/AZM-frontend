@@ -187,7 +187,7 @@ class ShareProfileScreen extends ConsumerWidget {
                     Clipboard.setData(
                       ClipboardData(
                         text:
-                            'Add me on Azaman P2P! My username: @$username\nhttps://azaman.me',
+                            'Add me on Azaman! My username: @$username\nhttps://azaman.me',
                       ),
                     );
                     HapticFeedback.mediumImpact();

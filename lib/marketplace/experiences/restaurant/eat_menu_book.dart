@@ -699,13 +699,13 @@ class _PrintedDish extends ConsumerWidget {
     );
     final reason = section.unavailableReason(item);
     final price = StorePrice.of(product);
-    final from = config.ordering.hasOptions(product);
+    final priceText = cataloguePriceLabel(product);
     final strong = MediaQuery.highContrastOf(context);
     final paper = homePanelFill(c.isDark);
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.isKnown ? price.label(from: from) : 'no price'}'
+          '${product.name}, ${price.isKnown ? priceText : 'no price'}'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -769,9 +769,7 @@ class _PrintedDish extends ConsumerWidget {
                                 child: Padding(
                                   padding: const EdgeInsets.only(left: 6),
                                   child: Text(
-                                    price.isKnown
-                                        ? price.label(from: from)
-                                        : '—',
+                                    price.isKnown ? priceText : '—',
                                     style: TextStyle(
                                       color: c.textPrimary,
                                       fontSize: 14,
