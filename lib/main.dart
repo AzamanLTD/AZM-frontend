@@ -945,6 +945,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    final enabled = ref.watch(assistantEnabledProvider);
     void assist() {
       _plus.close();
       openAssistant();
@@ -984,10 +985,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
-            // Assistance remains available when money actions are hidden.
             trailing: plusActions.isEmpty
-                ? AssistantButton(onOpen: assist)
-                : PlusLauncherTrigger(controller: _plus, onAssist: assist),
+                ? (enabled ? AssistantButton(onOpen: assist) : null)
+                : PlusLauncherTrigger(
+                    controller: _plus,
+                    onAssist: enabled ? assist : null,
+                  ),
             selectedIndex: _selectedIndex,
             onItemSelected: _onNavItemSelected,
             // NEW-C (§2.3): tap on the already-active tab springs the page to
