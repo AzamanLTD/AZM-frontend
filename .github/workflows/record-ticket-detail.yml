@@ -1,0 +1,29 @@
+name: Record ticket detail references
+on:
+  push:
+    branches: [feat/ticket-detail]
+    paths: ['.github/workflows/record-ticket-detail.yml']
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test --update-goldens test/goldens/chat/ticket_detail_goldens_test.dart
+      - run: flutter test test/goldens/chat/ticket_detail_goldens_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ticket-detail-linux
+          path: test/goldens/chat/ticket_detail_*.png
+          if-no-files-found: error
+          retention-days: 3
