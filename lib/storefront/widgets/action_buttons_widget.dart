@@ -1,3 +1,4 @@
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/storefront_models.dart';
@@ -71,7 +72,7 @@ class ActionButtonsWidget extends StatelessWidget {
             final bizId = StorefrontTrackingScope.of(context);
             if (bizId != null) {
               Share.share(
-                'Check out this storefront on AZAMAN! https://azaman.app/storefront/$bizId',
+                'Check out this storefront on AZAMAN! $kAzamanLinkBase/storefront/$bizId',
               );
             }
           },

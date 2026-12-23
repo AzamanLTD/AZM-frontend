@@ -2,7 +2,7 @@
 // INVITE LANDING SCREEN — Phase 4 (Master Sprint, 2026-05-31)
 //
 // Public-route screen reached via the shared private invite URL
-// `https://azaman.app/susu/invite/:token` and the local GoRoute
+// `https://azaman.me/susu/invite/:token` and the local GoRoute
 // `/susu/invite/:token`. Calls `/api/susu/invites/preview/:token`
 // without a JWT — this is the only Susu endpoint that is public.
 //

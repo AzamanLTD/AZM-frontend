@@ -9,18 +9,22 @@
 import 'dart:convert';
 
 import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/services/api_client.dart';
 
-/// The table's token from a scanned code: `https://azaman.app/t/<token>`
+/// The table's token from a scanned code: `https://azaman.me/t/<token>`
 /// or `azaman://table/<token>`. Null for anything else.
+///
+/// Codes made before 24 Dec 2026 carry azaman.app, a domain that is not
+/// ours. Only the token is read from them; that address is never opened.
 String? eatTableToken(String raw) {
   final uri = Uri.tryParse(raw.trim());
   if (uri == null) return null;
   List<String> segments;
   if (uri.scheme == 'azaman' && uri.host == 'table') {
     segments = uri.pathSegments;
-  } else if ((uri.scheme == 'https' || uri.scheme == 'http') &&
-      (uri.host == 'azaman.app' || uri.host == 'www.azaman.app') &&
+  } else if ((isAzamanWebLink(uri) ||
+          (uri.scheme == 'https' && uri.host == 'azaman.app')) &&
       uri.pathSegments.length == 2 &&
       uri.pathSegments.first == 't') {
     segments = uri.pathSegments.sublist(1);

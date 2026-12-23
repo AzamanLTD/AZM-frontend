@@ -339,7 +339,7 @@ class PdfReceiptService {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            'Azaman Financial Services  ·  azaman.app',
+            'Azaman Financial Services  ·  azaman.me',
             style: const pw.TextStyle(color: _grey, fontSize: 8),
           ),
           pw.Text(

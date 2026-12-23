@@ -2,7 +2,7 @@
 // =============================================================================
 // A link that arrived before the user was signed in.
 //
-// azaman.me links (a business, a storefront, a Susu invite, a referral) can
+// azaman.me links (a business, a trip, a table, a person, a referral) can
 // open the app while nobody is signed in. The router sends the user to the
 // splash/sign-in first; without this, the link was simply lost. The router
 // holds the link here, and the app shell opens it once the user lands on it
@@ -18,6 +18,13 @@
 const String kAzamanLinkHost = 'azaman.me';
 const String kAzamanLinkBase = 'https://$kAzamanLinkHost';
 
+/// True for a link on our website, with or without www.
+bool isAzamanWebLink(Uri uri) =>
+    uri.scheme == 'https' &&
+    (uri.host == kAzamanLinkHost || uri.host == 'www.$kAzamanLinkHost') &&
+    uri.userInfo.isEmpty &&
+    uri.port == 443;
+
 class PendingDeepLink {
   PendingDeepLink._();
 
@@ -31,6 +38,10 @@ class PendingDeepLink {
     '/storefront/',
     '/susu/invite/',
     '/invite/',
+    '/id/',
+    '/user/',
+    '/t/',
+    '/table/',
   ];
 
   static bool isDeepLinkable(String path) =>
@@ -72,12 +83,7 @@ bool validDepartureId(String id) =>
 /// Only public Marketplace pages from our verified domain open inside chat.
 /// Reconstruct the location from public identifiers, dropping unrelated data.
 String? marketplaceLocation(Uri uri) {
-  if (uri.scheme != 'https' ||
-      uri.host != kAzamanLinkHost ||
-      uri.userInfo.isNotEmpty ||
-      uri.port != 443) {
-    return null;
-  }
+  if (!isAzamanWebLink(uri)) return null;
   final parts = uri.pathSegments;
   if (parts.length == 2 &&
       parts.first == 'ride' &&

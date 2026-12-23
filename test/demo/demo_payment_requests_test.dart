@@ -78,7 +78,7 @@ void main() {
     expect(res!.statusCode, 201);
     final request = jsonDecode(res.body)['data']['request'] as Map;
     final url = request['shareUrl'] as String;
-    expect(url, startsWith('https://azaman.app/request/'));
+    expect(url, startsWith('https://azaman.me/request/'));
     final token = url.split('/').last;
     final page = await DemoServer.get('/payment-requests/public/$token');
     final pub = jsonDecode(page!.body)['data']['request'] as Map;

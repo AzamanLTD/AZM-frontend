@@ -131,6 +131,7 @@ import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/marketplace/share/shared_departure.dart';
+import 'package:azaman/screens/shared_link_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -615,6 +616,24 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         ),
       ),
     ),
+
+    // ── Shared links with no other page (azaman.me and phone cameras) ────
+    GoRoute(
+      path: '/id/:number',
+      builder: (_, state) =>
+          SharedPersonScreen(number: state.pathParameters['number']!),
+    ),
+    GoRoute(
+      path: '/user/:username',
+      builder: (_, state) =>
+          SharedPersonScreen(username: state.pathParameters['username']!),
+    ),
+    for (final path in const ['/t/:token', '/table/:token'])
+      GoRoute(
+        path: path,
+        builder: (_, state) =>
+            SharedTableScreen(token: state.pathParameters['token']!),
+      ),
 
     // ── Receive (full-page fiat / crypto receiver) ───────────────────────
     GoRoute(
