@@ -31,6 +31,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/seat_selector/seat_fit.dart';
 import 'package:azaman/widgets/seat_selector/seat_layout_models.dart';
 import 'package:azaman/widgets/seat_selector/seat_selector_controller.dart';
 
@@ -90,6 +91,7 @@ class RideSeatFlow extends StatefulWidget {
     this.frameLoader = defaultSeat3dFrameLoader,
     this.onSelectionChanged,
     this.onConfirmedChanged,
+    this.totalLabel,
   });
 
   /// The rendered body for this vehicle, or null for the classic top view.
@@ -114,6 +116,9 @@ class RideSeatFlow extends StatefulWidget {
 
   /// The flow moved to the confirm step (true) or back to picking (false).
   final ValueChanged<bool>? onConfirmedChanged;
+
+  /// What the chosen seats come to, shown beside Continue on the plan.
+  final String? totalLabel;
 
   @override
   State<RideSeatFlow> createState() => _RideSeatFlowState();
@@ -408,7 +413,8 @@ class _RideSeatFlowState extends State<RideSeatFlow>
             colors: colors,
             layout: widget.layout,
             palette: _palette,
-            keepSelection: widget.controller.selectedSeats.isNotEmpty,
+            selected: widget.controller.selectedSeats,
+            totalLabel: widget.totalLabel,
             onContinue: _goConfirm,
           ),
       ],
@@ -630,14 +636,16 @@ class _Legend extends StatelessWidget {
     required this.colors,
     required this.layout,
     required this.palette,
-    required this.keepSelection,
+    required this.selected,
+    required this.totalLabel,
     required this.onContinue,
   });
 
   final RideSeatPickerColors colors;
   final VehicleLayout layout;
   final Seat3dPalette palette;
-  final bool keepSelection;
+  final Set<String> selected;
+  final String? totalLabel;
   final VoidCallback onContinue;
 
   @override
@@ -689,8 +697,17 @@ class _Legend extends StatelessWidget {
               if (hasVip) chip('VIP', palette.vip),
             ],
           ),
-          if (keepSelection) ...[
+          if (selected.isNotEmpty) ...[
             const SizedBox(height: 10),
+            if (totalLabel != null) ...[
+              SeatTotalRow(
+                selected: selected,
+                total: totalLabel!,
+                ink: colors.textPrimary,
+                muted: colors.textSecondary,
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -713,6 +730,56 @@ class _Legend extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The chosen seats and what they come to.
+class SeatTotalRow extends StatelessWidget {
+  const SeatTotalRow({
+    super.key,
+    required this.selected,
+    required this.total,
+    required this.ink,
+    required this.muted,
+  });
+
+  final Set<String> selected;
+  final String total;
+  final Color ink;
+  final Color muted;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        children: [
+          Text(
+            seatSelectionLabel(selected),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: muted,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+
+          Text(
+            total,
+            key: const ValueKey('seat-total'),
+            style: TextStyle(
+              color: ink,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ConfirmBar extends StatelessWidget {
