@@ -22,7 +22,10 @@ enum PauseReason {
   captionReveal(32),
 
   /// The member's own story was not posted: it waits for their decision.
-  unposted(64);
+  unposted(64),
+
+  /// The reply field is open.
+  reply(128);
 
   const PauseReason(this.bit);
   final int bit;

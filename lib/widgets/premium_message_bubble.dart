@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
@@ -166,6 +167,66 @@ class _State extends ConsumerState<PremiumMessageBubble>
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── STORY THIS ANSWERS ─────────────────────────────────────────────────
+  // A small picture of the story while it is up, and which way it went.
+  Widget _storyHeader(ChatTone tone) {
+    final story = widget.message.storyReply;
+    if (story == null) return const SizedBox.shrink();
+    final ink = _isMe ? tone.outgoingInk : tone.incomingInk;
+    final what = switch ((_isMe, story.reaction)) {
+      (true, false) => 'You replied to their story',
+      (true, true) => 'You reacted to their story',
+      (false, false) => 'Replied to your story',
+      (false, true) => 'Reacted to your story',
+    };
+    return Padding(
+      key: const ValueKey('bubble_story_reply'),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (story.picture != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 40,
+                height: 56,
+                child: story.video
+                    ? const ColoredBox(
+                        color: Colors.black,
+                        child: Icon(
+                          HugeIconsStroke.play,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      )
+                    : AzamanNetworkImage(
+                        imageUrl: story.picture,
+                        width: 40,
+                        height: 56,
+                        // A story deleted since the chat was opened.
+                        errorWidget: (_, __, ___) =>
+                            ColoredBox(color: ink.withValues(alpha: 0.12)),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Flexible(
+            child: Text(
+              what,
+              style: TextStyle(
+                color: ink.withValues(alpha: 0.75),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
@@ -729,6 +790,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                 children: [
                                   // Reply quote
                                   _replyHeader(tone),
+                                  _storyHeader(tone),
                                   Padding(
                                     padding: EdgeInsets.symmetric(
                                       horizontal: msg.replyToId != null ? 8 : 0,

@@ -3,6 +3,7 @@
 //
 //   DELETE /api/stories/:id           delete my own
 //   GET    /api/stories/:id/viewers   who has seen my own
+//   POST   /api/stories/:id/reply     answer a person's, in words or a reaction
 //
 // Nothing here answers "done" before the server has. A server that does not
 // have a route yet is told apart from a refusal, so the screen can leave the
@@ -24,6 +25,19 @@ class StoryActionFailure implements Exception {
   @override
   String toString() => message;
 }
+
+/// The quick reactions the server takes, and what a screen reader calls them.
+const kStoryReactions = [
+  ('❤️', 'love'),
+  ('🔥', 'fire'),
+  ('😂', 'laughter'),
+  ('👏', 'applause'),
+  ('😮', 'surprise'),
+  ('😢', 'sadness'),
+];
+
+/// The longest reply the server takes.
+const kStoryReplyMaxLength = 1000;
 
 /// Somebody who opened a story.
 class StoryViewer {
@@ -86,6 +100,39 @@ class StoryActions {
       // No answer, or one that cannot be read: nothing is claimed.
     }
     throw const StoryActionFailure(_unconfirmed);
+  }
+
+  /// Answers a person's story with [content]: words, or one of
+  /// [kStoryReactions]. It becomes a message in the chat of the two people.
+  /// Completes only when the server has it. Sending the same [localId] again
+  /// after a lost answer is one message.
+  Future<void> reply(
+    String storyId,
+    String content, {
+    required bool reaction,
+    required String localId,
+  }) async {
+    try {
+      final res = await _api.post('/stories/$storyId/reply', {
+        'localId': localId,
+        if (reaction) 'reaction': content else 'text': content,
+      });
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      final message = body is Map ? body['message'] : null;
+      if (message is Map && message['id'] != null) return;
+    } on ApiException catch (e) {
+      if (e.code != null && e.statusCode < 500) {
+        throw StoryActionFailure(e.message);
+      }
+    } catch (_) {
+      // No answer, or one that cannot be read: nothing is claimed.
+    }
+    throw StoryActionFailure(
+      reaction
+          ? 'Your reaction was not confirmed. Try again.'
+          : 'Your reply was not confirmed. It is still here, so you can try '
+                'again.',
+    );
   }
 
   /// Who has seen the member's own story, or null when this server cannot say.

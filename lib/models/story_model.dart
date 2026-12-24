@@ -24,6 +24,10 @@ class StoryItem {
   /// never sent (Overhaul 05 §1, backend services/storyService.js feed map).
   final int? durationSecondsProvided;
 
+  /// The server takes a reply to it from this member. False on a server that
+  /// does not say.
+  final bool canReply;
+
   /// Who posted it, when that is known for this story alone. The stories of
   /// one business can come from several people.
   final int? postedBy;
@@ -44,6 +48,7 @@ class StoryItem {
     required this.seen,
     required this.createdAt,
     this.durationSecondsProvided,
+    this.canReply = false,
     this.postedBy,
     this.pending,
   });
@@ -61,6 +66,7 @@ class StoryItem {
     seen: true,
     createdAt: createdAt,
     durationSecondsProvided: durationSecondsProvided,
+    canReply: canReply,
     postedBy: postedBy,
     pending: pending,
   );
@@ -91,6 +97,7 @@ class StoryItem {
     createdAt:
         DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
     durationSecondsProvided: (j['durationSeconds'] as num?)?.toInt(),
+    canReply: j['canReply'] == true,
   );
 }
 

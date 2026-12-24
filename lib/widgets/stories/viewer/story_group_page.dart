@@ -114,6 +114,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   /// True while an unposted story of the member's own holds playback.
   bool _waitingForDecision = false;
 
+  /// The reply field is open.
+  bool _replying = false;
+
   /// The server is being asked to delete the story on screen.
   bool _deleting = false;
 
@@ -164,10 +167,18 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       _media[_playback.index]?.play();
       _markViewed();
     } else {
+      if (_replying) FocusManager.instance.primaryFocus?.unfocus();
       for (final m in _media.values) {
         m.pause();
       }
     }
+  }
+
+  void _onReplying(bool open) {
+    setState(() => _replying = open);
+    open
+        ? _playback.hold(PauseReason.reply)
+        : _playback.release(PauseReason.reply);
   }
 
   void _onPlaybackChanged() {
@@ -190,7 +201,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       }
     }
     if (_isActive) {
-      _media[i]?.play();
+      _replying ? _media[i]?.pause() : _media[i]?.play();
       _markViewed();
     }
     setState(() {}); // page-local rebuild: media/caption/header swap only
@@ -262,8 +273,14 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   StoryItem currentStory() => _playback.item;
 
   @override
-  void tap(bool rightSide) =>
-      rightSide ? _playback.next() : _playback.previous();
+  void tap(bool rightSide) {
+    // A tap beside the open reply field closes it; the words stay.
+    if (_replying) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      return;
+    }
+    rightSide ? _playback.next() : _playback.previous();
+  }
 
   @override
   void holdStart() => _playback.hold(PauseReason.hold);
@@ -578,7 +595,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
             // The whole bottom block is CHROME: its buttons are never
             // story tap-zones, its scrollable never dismisses the viewer.
             child: StoryChromeRegion(
@@ -592,7 +609,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                     // viewer shows the author's words (if any) and renders
                     // the link as the "open product" tray below, never raw
                     // URL text (StoryProductLink on StoryItem).
-                    if (item.captionText?.isNotEmpty ?? false)
+                    if (!_replying && (item.captionText?.isNotEmpty ?? false))
                       // Keyed by the story: the reveal state never leaks
                       // from one story into the next.
                       _StoryCaptionBlock(
@@ -652,11 +669,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                         onDiscarded: () => Navigator.of(context).maybePop(),
                       ),
                     StoryInteractionBar(
+                      key: ValueKey('story-reply-${item.id}'),
                       story: item,
-                      authorId: widget.group.authorId,
-                      onFocusChanged: (focused) => focused
-                          ? _playback.hold(PauseReason.sheet)
-                          : _playback.release(PauseReason.sheet),
+                      authorName: widget.group.authorUsername,
+                      onFocusChanged: _onReplying,
                     ),
                   ],
                 ),
