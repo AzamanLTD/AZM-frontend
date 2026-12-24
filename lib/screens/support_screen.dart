@@ -6,16 +6,17 @@
 //   • real answers only — every FAQ below documents behaviour that exists
 //     in the codebase (STK-push MoMo deposits, payout destinations, KYC
 //     tiers, AZM ID, biometric lock);
-//   • NO invented contact channels: when Azaman's official support email /
-//     WhatsApp number is decided, a "Contact us" row slots in under the
-//     FAQ with a one-line wiring change. Until then this screen stays
-//     honest — it never shows a fake email or number.
+//   • one real contact channel: the support address (utils/support_contact).
+//     No answer time is promised, because none is set.
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/support_contact.dart';
 
 class _FaqItem {
   final IconData icon;
@@ -96,7 +97,7 @@ class SupportScreen extends StatelessWidget {
       body: ListView.builder(
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        itemCount: _faq.length + 1,
+        itemCount: _faq.length + 2,
         itemBuilder: (context, index) {
           if (index == 0) {
             return Padding(
@@ -107,6 +108,7 @@ class SupportScreen extends StatelessWidget {
               ),
             );
           }
+          if (index == _faq.length + 1) return _WriteToUs(colors: colors);
           final item = _faq[index - 1];
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
@@ -155,6 +157,70 @@ class SupportScreen extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Opens a message to support, or copies the address when the phone has no
+/// mail app. The address itself is always readable.
+class _WriteToUs extends StatelessWidget {
+  final AzamanColors colors;
+  const _WriteToUs({required this.colors});
+
+  Future<void> _write(BuildContext context) async {
+    AzamanHaptics.nav();
+    if (await writeToSupport() || !context.mounted) return;
+    await _copy(context, 'No mail app on this phone. Address copied.');
+  }
+
+  Future<void> _copy(BuildContext context, String said) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(const ClipboardData(text: kSupportEmail));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: colors.divider),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Material(
+        color: colors.card,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+          leading: Icon(HugeIconsStroke.mail01, color: colors.accent, size: 21),
+          minLeadingWidth: 19,
+          title: Text(
+            'Write to us',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            kSupportEmail,
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
+          ),
+          trailing: IconButton(
+            tooltip: 'Copy the address',
+            icon: Icon(
+              HugeIconsStroke.copy01,
+              color: colors.textTertiary,
+              size: 19,
+            ),
+            onPressed: () => _copy(context, 'Address copied.'),
+          ),
+          onTap: () => _write(context),
+        ),
       ),
     );
   }
