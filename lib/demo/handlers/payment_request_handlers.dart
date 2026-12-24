@@ -239,7 +239,7 @@ DemoReply? paymentRequestHandler(DemoCall call) {
       'data': {
         'request': {
           ...r.toJson(),
-          if (!direct) 'shareUrl': 'https://azaman.me/request/${r.token}',
+          if (!direct) 'shareUrl': 'https://azaman.tech/request/${r.token}',
         },
       },
     });

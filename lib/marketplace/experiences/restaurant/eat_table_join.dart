@@ -12,7 +12,7 @@ import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/services/api_client.dart';
 
-/// The table's token from a scanned code: `https://azaman.me/t/<token>`
+/// The table's token from a scanned code: `https://azaman.tech/t/<token>`
 /// or `azaman://table/<token>`. Null for anything else.
 ///
 /// Codes made before 24 Dec 2026 carry azaman.app, a domain that is not

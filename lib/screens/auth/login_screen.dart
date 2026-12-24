@@ -40,7 +40,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
-  // Pre-filled from an azaman.me/invite/<code> link (PendingDeepLink).
+  // Pre-filled from an azaman.tech/invite/<code> link (PendingDeepLink).
   final _referralController = TextEditingController(
     text: PendingDeepLink.referralCode ?? '',
   );

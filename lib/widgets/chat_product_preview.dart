@@ -5,7 +5,7 @@ import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
 // CHAT PRODUCT PREVIEW — an Azaman product link opened inside the chat.
 //
 // When a chat link points at a single Marketplace product
-// (azaman.me/business/<bizId>?product=<id>, reconstructed by
+// (azaman.tech/business/<bizId>?product=<id>, reconstructed by
 // `marketplaceLocation` into `/business/<bizId>?product=<id>`), tapping it no
 // longer jumps straight to the storefront. It lifts a small preview sheet over
 // the chat: a live lookup confirms the store is active and the item is still

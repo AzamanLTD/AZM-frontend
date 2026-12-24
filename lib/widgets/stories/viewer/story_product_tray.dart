@@ -2,7 +2,7 @@
 // AZAMAN — STORY VIEWER: PRODUCT TRAY
 //
 // Story → product continuity for a PUBLIC product shared to a PERSONAL story.
-// The product reference travels as a canonical azaman.me product link in the
+// The product reference travels as a canonical azaman.tech product link in the
 // caption (StoryProductLink on StoryItem); the story is never attributed to the
 // shop, so this tray is the only product affordance — an "open product" action,
 // never a payment. The internal route is already validated against our verified

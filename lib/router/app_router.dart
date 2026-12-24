@@ -623,7 +623,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       ),
     ),
 
-    // ── Shared links with no other page (azaman.me and phone cameras) ────
+    // ── Shared links with no other page (azaman.tech and phone cameras) ────
     GoRoute(
       path: '/id/:number',
       builder: (_, state) =>

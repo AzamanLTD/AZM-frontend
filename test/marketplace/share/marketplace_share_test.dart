@@ -17,7 +17,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/api_client.dart';
 
 const _productLink = '$_link?product=p1';
-const _link = 'https://azaman.me/business/BIZ-SHOP01';
+const _link = 'https://azaman.tech/business/BIZ-SHOP01';
 
 BusinessProfile _store([Map<String, dynamic> extra = const {}]) =>
     BusinessProfile.fromJson({

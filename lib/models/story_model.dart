@@ -56,7 +56,7 @@ class StoryItem {
 /// Reads a shared-product link out of a story caption.
 ///
 /// A product shared to a personal story carries its reference as a canonical
-/// azaman.me product link in the caption (no Story column, no impersonation —
+/// azaman.tech product link in the caption (no Story column, no impersonation —
 /// the story is never attributed to the shop). The viewer surfaces an "open
 /// product" action from this, and shows the caption with the link removed.
 /// Only our own verified-domain product links qualify ([marketplaceLocation]),

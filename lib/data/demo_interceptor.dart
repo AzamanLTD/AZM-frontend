@@ -201,7 +201,7 @@ class DemoInterceptor {
       case '/contacts/invite':
         return {
           'success': true,
-          'link': 'https://azaman.me/invite/${DemoSeedData.demoUsername}',
+          'link': 'https://azaman.tech/invite/${DemoSeedData.demoUsername}',
         };
       case '/vendor/applications':
         return DemoSeedData.emptyData();

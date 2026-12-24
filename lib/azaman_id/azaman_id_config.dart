@@ -5,11 +5,9 @@
 // never re-issued (owner, 14 Dec 2026): everyone keeps the one they have, and
 // only the way it is written on screen is grouped for reading.
 
-/// The website domain that share links live on. One value, so the domain can
-/// change later without touching a screen.
-const String kAzamanShareDomain = 'azaman.me';
+import 'package:azaman/router/pending_deep_link.dart';
 
-/// The path on [kAzamanShareDomain] that holds a person's ID page.
+/// The path on [kAzamanLinkHost] that holds a person's ID page.
 const String kAzamanShareIdPath = 'id';
 
 /// The scheme and host of the in-app QR payload.
@@ -44,7 +42,7 @@ String azamanIdQrPayload(String number) => '$kAzamanIdQrPrefix$number';
 
 /// The link a person shares, on the website domain.
 String azamanIdShareLink(String number) =>
-    'https://$kAzamanShareDomain/$kAzamanShareIdPath/'
+    '$kAzamanLinkBase/$kAzamanShareIdPath/'
     '${Uri.encodeComponent(number)}';
 
 /// The Azaman number inside a scanned code or a pasted share link, or null
@@ -53,14 +51,14 @@ String azamanIdShareLink(String number) =>
 String? azamanNumberFromPayload(String raw) {
   final t = raw.trim();
   if (t.toLowerCase().startsWith(kAzamanIdQrPrefix)) {
-    return normalizeAzamanNumber(Uri.decodeComponent(
-      t.substring(kAzamanIdQrPrefix.length),
-    ));
+    return normalizeAzamanNumber(
+      Uri.decodeComponent(t.substring(kAzamanIdQrPrefix.length)),
+    );
   }
   final uri = Uri.tryParse(t);
   if (uri != null &&
       (uri.scheme == 'https' || uri.scheme == 'http') &&
-      (uri.host == kAzamanShareDomain || uri.host == 'www.$kAzamanShareDomain') &&
+      kAzamanWebHosts.contains(uri.host) &&
       uri.pathSegments.length == 2 &&
       uri.pathSegments.first == kAzamanShareIdPath) {
     return normalizeAzamanNumber(uri.pathSegments[1]);
