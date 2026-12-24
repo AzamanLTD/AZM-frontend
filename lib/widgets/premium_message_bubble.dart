@@ -428,6 +428,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
   void _showContextMenu(BuildContext ctx, AzamanColors c) {
     final forward = ChatForwardScope.maybeOf(ctx);
+    final safety = ChatSafetyScope.maybeOf(ctx);
     HapticFeedback.mediumImpact();
     final msg = widget.message;
     showModalBottomSheet(
@@ -435,6 +436,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
       backgroundColor: Colors.transparent,
       builder: (_) => _ContextMenuSheet(
         onForward: forward,
+        safety: safety,
         message: msg,
         colors: c,
         isMe: _isMe,
@@ -996,8 +998,10 @@ class _ContextMenuSheet extends StatelessWidget {
   final OnDeleteCallback? onDelete;
 
   final void Function(ChatMessage)? onForward;
+  final ChatSafetyScope? safety;
   const _ContextMenuSheet({
     this.onForward,
+    this.safety,
     required this.message,
     required this.colors,
     required this.isMe,
@@ -1110,6 +1114,27 @@ class _ContextMenuSheet extends StatelessWidget {
               Navigator.pop(context);
             },
           ),
+          if (safety?.offersReport(message) ?? false)
+            _ActionRow(
+              icon: HugeIconsSolid.flag01,
+              label: 'Report',
+              colors: colors,
+              onTap: () {
+                Navigator.pop(context);
+                safety!.onReport(message);
+              },
+            ),
+          if (safety?.offersBlock(message) ?? false)
+            _ActionRow(
+              icon: HugeIconsSolid.userBlock01,
+              label: 'Block',
+              colors: colors,
+              isDestructive: true,
+              onTap: () {
+                Navigator.pop(context);
+                safety!.onBlock!(message);
+              },
+            ),
         ],
       ),
     );

@@ -37,6 +37,7 @@ import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
     show
         StoreIdentityPill,
@@ -423,6 +424,20 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           locations: widget.locations,
                           colors: colors,
                           onLaunch: widget.onLaunch,
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            key: const Key('stay-report'),
+                            onPressed: () => reportStore(context, b),
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.textSecondary,
+                              minimumSize: const Size(0, 44),
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(HugeIconsStroke.flag01, size: 18),
+                            label: const Text('Report this place'),
+                          ),
                         ),
                         const SizedBox(height: 24),
                       ],

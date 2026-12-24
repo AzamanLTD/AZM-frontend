@@ -39,6 +39,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/server_social_proof_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -309,6 +310,7 @@ class StorefrontFrame extends ConsumerWidget {
         scrollController: scrollController,
         primaryLocation: _primaryLocation,
         onShowLess: () => openJoystickShowLessConfirm(context, ref, business),
+        onReport: () => reportStore(context, business),
       ),
     );
   }
@@ -842,6 +844,7 @@ class _InfoSheet extends StatelessWidget {
     required this.scrollController,
     required this.primaryLocation,
     required this.onShowLess,
+    required this.onReport,
   });
 
   final StorefrontFrame frame;
@@ -849,6 +852,7 @@ class _InfoSheet extends StatelessWidget {
   final ScrollController scrollController;
   final BusinessLocation? primaryLocation;
   final VoidCallback onShowLess;
+  final VoidCallback onReport;
 
   BusinessProfile get business => frame.business;
 
@@ -998,6 +1002,13 @@ class _InfoSheet extends StatelessWidget {
         Icons.visibility_off_outlined,
         'Show less of this store',
         () => _closeThen(context, onShowLess),
+      ),
+    );
+    rows.add(
+      _row(
+        HugeIconsStroke.flag01,
+        'Report this store',
+        () => _closeThen(context, onReport),
       ),
     );
     children.addAll(rows);

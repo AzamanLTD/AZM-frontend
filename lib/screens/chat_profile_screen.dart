@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -42,6 +43,9 @@ import 'package:azaman/widgets/profile/az_profile_header.dart';
 import 'package:azaman/providers/chat_profile_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/ticket_provider.dart';
+import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_profile_service.dart';
@@ -253,6 +257,12 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
         semanticsLabel: 'More',
       ),
       chips: [
+        if (ref.watch(isBlockedProvider(f.id)))
+          AzProfileChip(
+            icon: HugeIconsStroke.userBlock01,
+            label: 'Blocked',
+            tone: colors.danger,
+          ),
         AzProfileChip(
           icon: Icons.handshake_outlined,
           label: 'Friends since ${_monthYear(profile.friendSince)}',
@@ -346,8 +356,17 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   Future<void> _openMore(ChatProfileResponse profile) async {
     AzamanHaptics.toggle();
     final colors = ref.read(themeProvider).colors;
+    final person = SafetyPerson(
+      id: profile.friend.id,
+      name: profile.friend.username.isNotEmpty
+          ? profile.friend.username
+          : widget.fallbackUsername,
+      avatarUrl: profile.friend.profilePictureUrl,
+    );
+    final blocked = ref.read(isBlockedProvider(person.id));
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: colors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -374,6 +393,38 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               onTap: () => Navigator.pop(sheet, 'trust'),
             ),
             ListTile(
+              key: const ValueKey('profile-report'),
+              leading: Icon(HugeIconsStroke.flag01, color: colors.textPrimary),
+              title: Text(
+                'Report',
+                style: TextStyle(color: colors.textPrimary),
+              ),
+              onTap: () => Navigator.pop(sheet, 'report'),
+            ),
+            if (blocked)
+              ListTile(
+                key: const ValueKey('profile-unblock'),
+                leading: Icon(
+                  HugeIconsStroke.userCheck01,
+                  color: colors.textPrimary,
+                ),
+                title: Text(
+                  'Unblock',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+                onTap: () => Navigator.pop(sheet, 'unblock'),
+              )
+            else
+              ListTile(
+                key: const ValueKey('profile-block'),
+                leading: Icon(
+                  HugeIconsStroke.userBlock01,
+                  color: colors.danger,
+                ),
+                title: Text('Block', style: TextStyle(color: colors.danger)),
+                onTap: () => Navigator.pop(sheet, 'block'),
+              ),
+            ListTile(
               key: const ValueKey('profile-remove-friend'),
               leading: Icon(Icons.person_remove_outlined, color: colors.danger),
               title: Text(
@@ -393,6 +444,17 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
         await _editNickname(profile);
       case 'trust':
         _showTrustBreakdown(profile);
+      case 'report':
+        await showReportSheet(
+          context,
+          target: ReportTarget(ReportTargetType.user, '${person.id}'),
+          reportWhat: person.shownName,
+          person: person,
+        );
+      case 'block':
+        await blockPerson(context, person);
+      case 'unblock':
+        await unblockPerson(context, person);
       case 'remove':
         await _confirmRemove(profile);
     }

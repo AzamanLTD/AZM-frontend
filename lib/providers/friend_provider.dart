@@ -17,6 +17,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
@@ -283,6 +284,33 @@ class FriendProvider with ChangeNotifier {
     }
   }
 
+  static int? _personIdOf(Map<String, dynamic> row) {
+    final person = row['friend'];
+    final id = (person is Map ? person['id'] : null) ?? row['friendId'];
+    return int.tryParse('$id');
+  }
+
+  /// What the friends list says about blocking [userId]. Null when they are
+  /// not in it, or the server does not say.
+  bool? blockedByMe(int userId) {
+    for (final row in friends) {
+      if (_personIdOf(row) != userId) continue;
+      final blocked = row['blockedByMe'];
+      return blocked is bool ? blocked : null;
+    }
+    return null;
+  }
+
+  /// The server confirmed a block or an unblock: the row says so at once, and
+  /// the list is read again behind it.
+  void markBlocked(int userId, bool blocked) {
+    final i = friends.indexWhere((row) => _personIdOf(row) == userId);
+    if (i < 0) return;
+    friends[i] = {...friends[i], 'blockedByMe': blocked};
+    notifyListeners();
+    fetchFriends();
+  }
+
   Future<void> fetchUnreadCount() async {
     final token = _token;
     if (token == null) return;
@@ -348,7 +376,9 @@ class FriendProvider with ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('FriendProvider.sendRequest error: $e');
-      error = e.toString();
+      error =
+          cannotContactText(e) ??
+          'The friend request could not be sent. Try again.';
       notifyListeners();
       return false;
     }

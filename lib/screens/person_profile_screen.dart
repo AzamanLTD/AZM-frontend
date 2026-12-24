@@ -13,9 +13,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/money_stage/money_stage.dart' show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
 
 /// The public fields of a person, as the backend serves them.
@@ -119,6 +124,15 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
     return f;
   }
 
+  @override
+  void initState() {
+    super.initState();
+    // They are not in the friends list, so only this says they are blocked.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(blockedPeopleProvider.notifier).ensureLoaded();
+    });
+  }
+
   void _retry() {
     final next = _load();
     setState(() {
@@ -129,6 +143,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    final blocked = ref.watch(isBlockedProvider(widget.userId));
     return Scaffold(
       backgroundColor: colors.background,
       body: FutureBuilder<PublicProfile>(
@@ -154,6 +169,11 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
             );
           }
           final p = snap.data;
+          final person = SafetyPerson(
+            id: widget.userId,
+            name: p?.username ?? widget.username,
+            avatarUrl: p?.profilePictureUrl,
+          );
           return SingleChildScrollView(
             child: AzProfileHeader(
               seed: widget.userId,
@@ -162,7 +182,20 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
               avatarUrl: p?.profilePictureUrl,
               verified: p?.isVerified ?? false,
               onBack: () => Navigator.of(context).maybePop(),
+              trailing: AzStageRoundButton(
+                key: const ValueKey('person-more'),
+                icon: Icons.more_horiz_rounded,
+                semanticsLabel: 'Report or block',
+                onTap: () => showSafetyMenu(
+                  context,
+                  target: ReportTarget(ReportTargetType.user, '${widget.userId}'),
+                  reportWhat: person.shownName,
+                  person: person,
+                ),
+              ),
               chips: [
+                if (blocked)
+                  AzProfileChip(icon: HugeIconsStroke.userBlock01, label: 'Blocked', tone: colors.danger),
                 if (p?.memberSince != null)
                   AzProfileChip(icon: Icons.calendar_today_outlined, label: 'Member since ${_monthYear(p!.memberSince!)}'),
                 if (p?.loyaltyTier != null && p!.loyaltyTier!.isNotEmpty)
@@ -176,13 +209,22 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                       AzProfileStat(value: '${p.positiveReviews}', label: 'Good reviews'),
                     ],
               actions: [
-                AzProfileAction(
-                  key: const ValueKey('person-add-friend'),
-                  label: widget.requestSent ? 'Request sent' : 'Add friend',
-                  icon: widget.requestSent ? Icons.schedule_rounded : Icons.person_add_alt_1_rounded,
-                  primary: !widget.requestSent,
-                  onTap: widget.requestSent ? null : widget.onAddFriend,
-                ),
+                if (blocked)
+                  AzProfileAction(
+                    key: const ValueKey('person-unblock'),
+                    label: 'Unblock',
+                    icon: HugeIconsStroke.userCheck01,
+                    primary: true,
+                    onTap: () => unblockPerson(context, person),
+                  )
+                else
+                  AzProfileAction(
+                    key: const ValueKey('person-add-friend'),
+                    label: widget.requestSent ? 'Request sent' : 'Add friend',
+                    icon: widget.requestSent ? Icons.schedule_rounded : Icons.person_add_alt_1_rounded,
+                    primary: !widget.requestSent,
+                    onTap: widget.requestSent ? null : widget.onAddFriend,
+                  ),
               ],
             ),
           );

@@ -143,6 +143,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
+  testWidgets('a person found by username can be reported or blocked', (
+    tester,
+  ) async {
+    await open(tester, 'azaman://user/kofi');
+    await tester.tap(find.byKey(const ValueKey('shared-person-more')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Report Kofi'), findsOneWidget);
+    expect(find.text('Block Kofi'), findsOneWidget);
+    expect(server.posts, isEmpty);
+  });
+
+  testWidgets('a number alone gives no one to report', (tester) async {
+    await open(tester, '/id/AZM-123456789');
+    expect(find.text('Ama Mensah'), findsOneWidget);
+    expect(find.byKey(const ValueKey('shared-person-more')), findsNothing);
+  });
+
   testWidgets('no such number is final; no network can be tried again', (
     tester,
   ) async {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/services/api_client.dart';
 import 'azaman_id_config.dart';
@@ -111,9 +112,11 @@ class PersonalInviteState extends ConsumerState<PersonalInvite> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => status = e is ApiException && e.statusCode == 409
-              ? 'Check your existing friend requests'
-              : 'Request unconfirmed. Check Personal.',
+          () => status =
+              cannotContactText(e) ??
+              (e is ApiException && e.statusCode == 409
+                  ? 'Check your existing friend requests'
+                  : 'Request unconfirmed. Check Personal.'),
         );
       }
     }

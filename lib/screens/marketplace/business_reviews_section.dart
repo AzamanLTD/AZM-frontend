@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/store_report.dart';
 
 /// Extracted from business_profile_screen.dart to reduce its size.
 /// Displays business reviews with rating distribution and individual review cards.
@@ -194,6 +195,7 @@ class BusinessReviewsSection extends StatelessWidget {
                 _formatDate(r.createdAt),
                 style: TextStyle(color: colors.textTertiary, fontSize: 10),
               ),
+              ReviewSafetyButton(review: r, color: colors.textTertiary),
             ],
           ),
           const SizedBox(height: 6),
