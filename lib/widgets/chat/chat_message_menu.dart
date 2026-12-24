@@ -148,8 +148,9 @@ class ChatMenuActions {
       reply: !m.isDeleted,
       forward: chatMessageCanForward(m),
       copy: m.text.trim().isNotEmpty,
-      // Only text can be edited; a photo or a voice note cannot.
-      edit: mine && m.kind == MessageKind.text,
+      // Only text can be edited; a photo or a voice note cannot. The server
+      // edits what it has, so an unsent message is not offered it.
+      edit: mine && m.kind == MessageKind.text && m.id.isNotEmpty,
       delete: mine,
     );
   }

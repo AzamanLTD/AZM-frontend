@@ -524,11 +524,12 @@ void main() {
     chat.sendSticker(_wave);
     await tester.pump(const Duration(seconds: 7));
     await settle(tester);
-    expect(messages().first.status, MessageStatus.failed);
+    // Nobody knows yet: it waits for the connection, and is not sent.
+    expect(messages().first.status, MessageStatus.waiting);
 
     chat.retryMessage(messages().first.localId);
     await settle(tester);
-    expect(messages().first.status, MessageStatus.failed);
+    expect(messages().first.status, MessageStatus.waiting);
     expect(socket.of('send_friend_message_v2'), hasLength(1));
     expect(posts, isEmpty);
   });
@@ -602,7 +603,8 @@ void main() {
     socket.connected = false;
     chat.sendSticker(_wave);
     await settle(tester);
-    expect(messages().first.status, MessageStatus.failed);
+    // It waits for the socket, which keeps the timer.
+    expect(messages().first.status, MessageStatus.waiting);
     expect(posts, isEmpty);
   });
 

@@ -31,6 +31,7 @@ import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -448,6 +449,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
                             itemBuilder: (context, i) {
                               final msg = chatState.messages[i];
+                              final chat = ref.read(
+                                premiumChatProvider(params).notifier,
+                              );
                               // Marks where this message ends; no size.
                               final end = SizedBox.shrink(
                                 key: i == newest ? _newestEndKey : null,
@@ -512,22 +516,22 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           m,
                                           params,
                                         ),
-                                        onDelete: (id) => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .deleteMessage(id),
-                                        onRetry: () => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .retryMessage(msg.localId),
+                                        onDelete: (id) => id.isEmpty
+                                            ? chat.discardMessage(msg.localId)
+                                            : chat.deleteMessage(id),
+                                        onRetry: () =>
+                                            chat.retryMessage(msg.localId),
                                       ),
                                     ),
+                                  ),
+                                  ChatUnsentActions(
+                                    message: msg,
+                                    tone: tone,
+                                    reason: chat.failureReason(msg.localId),
+                                    onRetry: () =>
+                                        chat.retryMessage(msg.localId),
+                                    onDelete: () =>
+                                        chat.discardMessage(msg.localId),
                                   ),
                                   end,
                                 ],

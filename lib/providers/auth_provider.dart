@@ -37,6 +37,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/push_notification_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/router/auth_guard.dart';
@@ -426,6 +427,8 @@ class AuthProvider with ChangeNotifier {
       if (drafts != null) clears.add(drafts.clearForLogout());
       final deposits = ref?.read(depositContinuationsProvider.notifier);
       if (deposits != null) clears.add(deposits.clearForLogout());
+      final outbox = ref?.read(chatOutboxProvider);
+      if (outbox != null) clears.add(outbox.clear());
     } catch (_) {
       // Draft clearing must never block the logout itself.
     }

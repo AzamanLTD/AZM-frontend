@@ -90,7 +90,10 @@ abstract final class ChatRun {
 
 /// True when a bubble built now for [message] should play its arrival.
 bool chatMessageIsFresh(ChatMessage message, {DateTime? now}) {
-  if (message.status == MessageStatus.failed) return false;
+  if (message.status == MessageStatus.failed ||
+      message.status == MessageStatus.waiting) {
+    return false;
+  }
   final at = now ?? DateTime.now();
   return at.difference(message.timestamp).abs() <= kChatFreshWindow;
 }
@@ -189,6 +192,7 @@ class _ChatBubbleSettleState extends ConsumerState<ChatBubbleSettle>
 
 /// The words a screen reader gives each state.
 String chatStatusLabel(MessageStatus status) => switch (status) {
+  MessageStatus.waiting => 'Waiting to send',
   MessageStatus.sending => 'Sending',
   MessageStatus.sent => 'Sent',
   MessageStatus.delivered => 'Delivered',
@@ -224,7 +228,7 @@ class ChatTicks extends ConsumerWidget {
     final tier = azTierOf(context, ref);
     final meta = tone.outgoingMeta;
     final Widget glyph = switch (status) {
-      MessageStatus.sending => Icon(
+      MessageStatus.waiting || MessageStatus.sending => Icon(
         Icons.access_time_rounded,
         size: 12,
         color: meta.withValues(alpha: 0.6),

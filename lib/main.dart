@@ -81,6 +81,7 @@ import 'package:azaman/theme/az_vertical_accent.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
 
 class P2POrder {
@@ -945,6 +946,8 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    // Sends chat messages that waited for the connection.
+    ref.watch(chatOutboxSenderProvider);
     final enabled = ref.watch(assistantEnabledProvider);
     void assist() {
       _plus.close();

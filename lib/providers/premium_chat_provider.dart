@@ -6,7 +6,9 @@ import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_chat_peer.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/link_previews.dart';
 import 'package:azaman/utils/chat_links.dart';
@@ -159,8 +161,27 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// the newest messages, and the older ones load on scroll.
   static const _maxCatchUpPages = 6;
 
-  /// Stickers whose send was tried and not confirmed, by localId.
-  final Map<String, _StickerAttempt> _stickerAttempts = {};
+  /// Messages this phone wrote here and the server has not confirmed, by
+  /// localId. The outbox keeps the same objects across a restart.
+  final Map<String, UnsentMessage> _unsent = {};
+  late final ChatOutbox _outbox;
+
+  /// Moves on whenever the socket connection ends.
+  int _connection = 0;
+
+  /// The connection each unconfirmed socket send went out on.
+  final Map<String, int> _sentOn = {};
+
+  /// Sent on a connection that looks open while the server cannot be reached.
+  /// It may still carry the message, so it is not sent again until the
+  /// connection ends or has had time to deliver it.
+  final Map<String, Timer> _held = {};
+  static const _holdTime = Duration(seconds: 60);
+
+  bool _resuming = false;
+  bool _resumeAgain = false;
+  int _resumeTries = 0;
+  Timer? _resumeTimer;
 
   /// Demo mode only: stands in for the chat server's delivered / read /
   /// typing events (see demo_chat_peer.dart). Null in every real build path.
@@ -170,6 +191,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   PremiumChatNotifier(this._ref, this._params)
     : super(const PremiumChatState()) {
     _cachedUserId = _ref.read(authProvider).user?.id.toString() ?? '';
+    _outbox = _ref.read(chatOutboxProvider);
     _init();
   }
 
@@ -200,6 +222,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _rebindSocket() {
     _unsubscribeFromSocket();
     _gap = true;
+    _connectionEnded();
     if (!mounted ||
         SocketService.instance.rawSocket == null ||
         _ref.read(authProvider).user?.id.toString() != _cachedUserId) {
@@ -212,6 +235,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _init() {
     SocketService.instance.socketChanges.addListener(_rebindSocket);
     _joinRoom();
+    _restoreUnsent();
     loadMessages();
     _subscribeToSocket();
     _startDisappearSweep();
@@ -273,6 +297,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
     _catchUpTimer?.cancel();
+    _resumeTimer?.cancel();
+    for (final timer in _held.values) {
+      timer.cancel();
+    }
     SocketService.instance.socketChanges.removeListener(_rebindSocket);
     for (final timer in _ackTimers.values) {
       timer.cancel();
@@ -323,6 +351,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             : body['hasMore'] == true,
         isLoading: false,
       );
+      unawaited(resumeSending());
     } catch (e) {
       if (!mounted) return;
       if (loadMore) {
@@ -402,6 +431,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         hasMore: state.hasMore || _olderUnread,
       );
       _olderUnread = false;
+      unawaited(resumeSending());
     } catch (_) {
       if (!mounted) return;
       _syncedTo = from;
@@ -420,6 +450,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _onReconnected() {
     _catchUpTries = 0;
     unawaited(catchUp());
+    unawaited(resumeSending());
   }
 
   /// [state] now holds everything up to the newest of [rows].
@@ -465,7 +496,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   ChatMessage _refreshed(ChatMessage held, ChatMessage row) {
     if (held.id.isEmpty) {
       _cancelAckTimer(held.localId);
-      _stickerAttempts.remove(held.localId);
+      _forget(held.localId);
     }
     final known = held.id.isNotEmpty && held.status.index > row.status.index
         ? held.status
@@ -516,10 +547,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
-  // ── OPTIMISTIC SEND ─────────────────────────────────────────────────────
-  // Creates a local placeholder immediately, then sends over socket.
-  // On message_ack, placeholder is upgraded with the server ID.
-  // On message_error, placeholder is marked failed (retry button shows).
+  // ── SENDING ─────────────────────────────────────────────────────────────
+  // A message shows at once and is kept on the phone until the server confirms
+  // it. It goes out over the socket, or over HTTP while there is no socket.
+  //   confirmed                      -> sent
+  //   refused, or not on the server  -> failed: "Try again" or "Delete"
+  //   the server cannot be reached   -> waiting: sent by itself, in order
+  // The server does not recognise a repeated message, so nothing is sent a
+  // second time before the chat was read to see whether it arrived.
   Future<void> sendTextMessage(
     String text, {
     String? replyToId,
@@ -539,17 +574,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       replyToSenderName: replyToSenderName,
       disappearAfterSeconds: disappear,
     );
-    // Prepend to list (newest first)
-    state = state.copyWith(messages: [optimistic, ...state.messages]);
-    _emitSendEvent(
-      localId,
-      text.trim(),
-      'TEXT',
-      replyToId: replyToId,
-      replyToText: replyToText,
-      replyToSenderName: replyToSenderName,
-      disappearAfterSeconds: disappear,
-    );
+    _sendNew(optimistic);
 
     // ── Async link preview: detect URLs in text, fetch OG metadata ─────────
     _maybeFetchLinkPreview(localId, text.trim());
@@ -661,40 +686,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       mediaType: mediaType,
       mediaDuration: duration,
       waveformPeaks: waveformPeaks,
+      mediaMimeType: mimeType,
+      mediaSize: size,
+      linkPreview: linkPreview,
       metadata: hasSize
           ? {
               'media': {'width': width, 'height': height},
             }
           : null,
     );
-    state = state.copyWith(messages: [optimistic, ...state.messages]);
-    _emitSendEvent(
-      localId,
-      caption ?? '',
-      messageType,
-      replyToId: replyToId,
-      replyToText: replyToText,
-      replyToSenderName: replyToSenderName,
-      mediaUrl: mediaUrl,
-      mediaType: mediaType,
-      mediaMimeType: mimeType,
-      mediaSize: size,
-      mediaDuration: duration,
-      waveformPeaks: waveformPeaks,
-      linkPreview: linkPreview,
-      mediaWidth: hasSize ? width : null,
-      mediaHeight: hasSize ? height : null,
-    );
+    _sendNew(optimistic);
   }
 
   // ── STICKERS ────────────────────────────────────────────────────────────
   /// Sends one of the app's own stickers. Returns false, and sends nothing,
   /// where stickers do not belong or when the picture is not one of ours.
-  ///
-  /// A sticker goes out once per attempt, over the socket or over HTTP, never
-  /// both: the server cannot recognise a repeat, so a second route would post
-  /// it twice. When no answer comes, the chat is read back to learn whether it
-  /// arrived. It shows as sent only when the server has it.
   bool sendSticker(
     String assetPath, {
     String? replyToId,
@@ -721,47 +727,263 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       replyToSenderName: quotes ? replyToSenderName : null,
       disappearAfterSeconds: state.disappearAfterSeconds,
     );
-    state = state.copyWith(messages: [sticker, ...state.messages]);
-    _deliverSticker(sticker);
+    _sendNew(sticker);
     return true;
   }
 
-  void _deliverSticker(ChatMessage sticker) {
-    final localId = sticker.localId;
-    final attempt = _stickerAttempts.putIfAbsent(
-      localId,
-      () => _StickerAttempt.after(state.messages, sticker),
-    );
-    final fields = <String, dynamic>{
-      'content': '',
-      'stickerAssetPath': sticker.stickerAssetPath,
-      'stickerIsAnimated': sticker.isAnimatedSticker,
-      if (sticker.replyToId != null) 'replyToId': sticker.replyToId,
-      if (sticker.replyToText != null) 'replyToText': sticker.replyToText,
-      if (sticker.replyToSenderName != null)
-        'replyToSenderName': sticker.replyToSenderName,
-    };
-    final group = _params.context == ChatContext.group;
+  // ── THE OUTBOX ──────────────────────────────────────────────────────────
+  String get _chatKey => '${_params.context.name}:${_params.contextId}';
 
-    // An event given to a disconnected socket waits in its buffer and goes out
-    // later, unseen, so the socket is used only while it is connected.
-    final socket = SocketService.instance.rawSocket;
-    if (socket != null && socket.connected) {
-      socket.emit(group ? 'send_group_message' : 'send_friend_message_v2', {
-        ...fields,
-        'localId': localId,
-        'senderId': _myUserId,
-        'messageType': 'STICKER',
-        if (group) ...{
-          'groupId': _params.contextId,
-          'type': 'STICKER',
-        } else ...{
-          'friendshipId': _params.contextId,
-          'tempId': localId,
+  bool _hasStatus(String localId, MessageStatus status) =>
+      mounted &&
+      state.messages.any((m) => m.localId == localId && m.status == status);
+
+  bool _isPending(String localId) => _hasStatus(localId, MessageStatus.sending);
+
+  bool _isWaiting(String localId) => _hasStatus(localId, MessageStatus.waiting);
+
+  bool _isUnsent(String localId) =>
+      mounted &&
+      state.messages.any((m) => m.localId == localId && m.id.isEmpty);
+
+  bool get _anyWaiting =>
+      state.messages.any((m) => m.status == MessageStatus.waiting);
+
+  /// Why the server refused this message, when it said so.
+  String? failureReason(String localId) => _unsent[localId]?.reason;
+
+  /// The demo's server confirms at once and its account is not a real one.
+  Future<void> _keep(UnsentMessage unsent) =>
+      AppConfig.demoMode ? Future.value() : _outbox.save(_myUserId, unsent);
+
+  void _forget(String localId) {
+    _held.remove(localId)?.cancel();
+    _sentOn.remove(localId);
+    if (_unsent.remove(localId) == null) return;
+    unawaited(_outbox.remove(_myUserId, localId));
+  }
+
+  /// Shows again what was written here before the app was closed.
+  Future<void> _restoreUnsent() async {
+    if (AppConfig.demoMode) return;
+    await _outbox.open(_myUserId);
+    if (!mounted) return;
+    final restored = <ChatMessage>[];
+    for (final unsent in _outbox.items) {
+      final localId = unsent.localId;
+      if (unsent.chat != _chatKey || _unsent.containsKey(localId)) continue;
+      if (state.messages.any((m) => m.localId == localId)) {
+        // The history says it arrived.
+        unawaited(_outbox.remove(_myUserId, localId));
+        continue;
+      }
+      _unsent[localId] = unsent;
+      restored.add(
+        unsent.message.copyWith(
+          status: unsent.failed ? MessageStatus.failed : MessageStatus.waiting,
+        ),
+      );
+    }
+    if (restored.isEmpty) return;
+    state = state.copyWith(messages: _joined(state.messages, restored));
+    unawaited(resumeSending());
+  }
+
+  /// The newest thing the server is known to have. With nothing known, the
+  /// phone's own clock less a margin.
+  DateTime get _newestStored =>
+      state.messages.where((m) => m.id.isNotEmpty).firstOrNull?.timestamp ??
+      _syncedTo ??
+      DateTime.now().subtract(const Duration(minutes: 2));
+
+  /// [message] with a time after every unsent one before it. The order they
+  /// are shown and sent in rests on it, and the phone's clock can give the
+  /// same time twice or be set back.
+  ChatMessage _afterUnsent(ChatMessage message) {
+    var time = message.timestamp;
+    for (final m in state.messages) {
+      if (m.id.isEmpty && !time.isAfter(m.timestamp)) {
+        time = m.timestamp.add(const Duration(milliseconds: 1));
+      }
+    }
+    return message.copyWith(timestamp: time);
+  }
+
+  /// Shows [written], keeps it, and sends it after any older one that waits.
+  void _sendNew(ChatMessage written) {
+    final message = _afterUnsent(written);
+    final unsent = _unsent[message.localId] = UnsentMessage(
+      chat: _chatKey,
+      message: message,
+      since: _newestStored,
+    );
+    final queued = _resuming || _anyWaiting;
+    state = state.copyWith(
+      messages: [
+        queued ? message.copyWith(status: MessageStatus.waiting) : message,
+        ...state.messages,
+      ],
+    );
+    if (queued) {
+      unawaited(_keep(unsent));
+      unawaited(resumeSending());
+    } else {
+      _deliver(unsent);
+    }
+  }
+
+  /// "Try again": it takes its place among the waiting messages.
+  void retryMessage(String localId) {
+    final unsent = _unsent[localId];
+    if (unsent == null || !_isUnsent(localId) || _isPending(localId)) return;
+    if (unsent.failed) {
+      unsent
+        ..failed = false
+        ..reason = null;
+      _sentOn.remove(localId);
+      unawaited(_keep(unsent));
+      _markWaiting(localId);
+    }
+    unawaited(resumeSending());
+  }
+
+  /// "Delete" on a message the server never confirmed. Only this phone
+  /// forgets it. One that is on its way has to be settled first.
+  void discardMessage(String localId) {
+    if (!_isUnsent(localId) || _isPending(localId)) return;
+    _forget(localId);
+    state = state.copyWith(
+      messages: state.messages.where((m) => m.localId != localId).toList(),
+    );
+  }
+
+  /// Sends the waiting messages, oldest first, each one settled before the
+  /// next. Stops at the first that cannot leave, and tries again later.
+  Future<void> resumeSending() async {
+    if (!mounted) return;
+    if (_resuming) {
+      _resumeAgain = true;
+      return;
+    }
+    if (!_anyWaiting) return;
+    _resumeTimer?.cancel();
+    _resuming = true;
+    var stopped = false;
+    try {
+      do {
+        _resumeAgain = false;
+        stopped = false;
+        while (mounted && !stopped) {
+          final next = state.messages
+              .where((m) => m.status == MessageStatus.waiting)
+              .lastOrNull;
+          if (next == null) break;
+          stopped = !await _sendWaiting(next.localId);
+        }
+      } while (mounted && stopped && _resumeAgain);
+    } finally {
+      _resuming = false;
+    }
+    if (!mounted) return;
+    if (!stopped) {
+      _resumeTries = 0;
+      // One written after the last look at the list.
+      if (_anyWaiting) unawaited(resumeSending());
+      return;
+    }
+    final wait = _resumeTries < 4 ? 5 << _resumeTries++ : 60;
+    _resumeTimer = Timer(Duration(seconds: wait), resumeSending);
+  }
+
+  /// False when neither this message nor the ones behind it can leave now.
+  Future<bool> _sendWaiting(String localId) async {
+    final unsent = _unsent[localId];
+    if (unsent == null) return false;
+    if (unsent.tried) {
+      final bool? stored;
+      try {
+        stored = await _findStoredMessage(localId);
+      } catch (e) {
+        if (!mounted || !_refused(e)) return false;
+        _markFailed(localId, reason: cannotContactText(e));
+        return true;
+      }
+      if (!mounted) return false;
+      if (!_isWaiting(localId)) return true;
+      if (stored == null) {
+        _markFailed(localId);
+        return true;
+      }
+      if (_held.containsKey(localId)) return false;
+    }
+    if (!_socketOpen && !_canPost(unsent.message)) return false;
+    unsent.tried = true;
+    await _keep(unsent);
+    if (!mounted) return false;
+    if (!_isWaiting(localId)) return true;
+    _setStatus(localId, MessageStatus.sending);
+    _deliver(unsent);
+    await _untilSettled(localId);
+    return !_isWaiting(localId);
+  }
+
+  Future<void> _untilSettled(String localId) async {
+    bool settled(PremiumChatState s) => !s.messages.any(
+      (m) => m.localId == localId && m.status == MessageStatus.sending,
+    );
+    if (settled(state)) return;
+    try {
+      await stream.firstWhere(settled);
+    } on StateError {
+      // The chat was closed first.
+    }
+  }
+
+  // ── ONE ATTEMPT ─────────────────────────────────────────────────────────
+  /// Ticket messages are written over HTTP only. An event given to a
+  /// disconnected socket waits in its buffer and goes out later, unseen, so
+  /// the socket is used only while it is connected.
+  bool get _socketOpen =>
+      _params.context != ChatContext.ticket &&
+      (SocketService.instance.rawSocket?.connected ?? false);
+
+  /// The HTTP routes keep no disappearing timer: the message would stay in
+  /// the other person's chat for good. It waits for the socket instead.
+  bool _canPost(ChatMessage m) =>
+      _httpSendEndpoint() != null &&
+      (AppConfig.demoMode || m.disappearAfterSeconds == null);
+
+  /// Sends [unsent] by one route, once. The caller knows it is not on the
+  /// server.
+  void _deliver(UnsentMessage unsent) {
+    final localId = unsent.localId;
+    unsent.tried = true;
+    if (_socketOpen) {
+      unawaited(_keep(unsent));
+      final group = _params.context == ChatContext.group;
+      SocketService.instance.rawSocket!.emit(
+        switch (_params.context) {
+          ChatContext.group => 'send_group_message',
+          ChatContext.trade => 'send_trade_message',
+          _ => 'send_friend_message_v2',
         },
-        if (sticker.disappearAfterSeconds != null)
-          'disappearAfterSeconds': sticker.disappearAfterSeconds,
-      });
+        {
+          ..._fieldsOf(unsent.message),
+          'localId': localId,
+          'senderId': _myUserId,
+          'messageType': _wireType(unsent.message),
+          if (group) ...{
+            'groupId': _params.contextId,
+            'type': _wireType(unsent.message),
+          } else if (_params.context == ChatContext.trade)
+            'tradeId': _params.contextId
+          else ...{
+            'friendshipId': _params.contextId,
+            'tempId': localId,
+          },
+        },
+      );
+      _sentOn[localId] = _connection;
       _cancelAckTimer(localId);
       _ackTimers[localId] = Timer(_ackTimeout, () {
         _ackTimers.remove(localId);
@@ -769,38 +991,91 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       });
       return;
     }
-
-    // The HTTP routes keep no disappearing timer: this sticker would stay in
-    // the other person's chat for good. It waits for the connection instead.
-    if (sticker.disappearAfterSeconds != null) {
-      _markFailed(localId);
+    if (!_canPost(unsent.message)) {
+      unawaited(_keep(unsent));
+      _markWaiting(localId);
+      unawaited(resumeSending());
       return;
     }
-    _postSticker(localId, attempt, {
-      ...fields,
-      (group ? 'type' : 'messageType'): 'STICKER',
-    });
+    unsent.viaHttp = true;
+    unawaited(_post(unsent));
   }
 
-  Future<void> _postSticker(
-    String localId,
-    _StickerAttempt attempt,
-    Map<String, dynamic> body,
-  ) async {
-    // HTTP history has no local ID. Overlapping identical sends cannot be
-    // distinguished by their picture, even after one response arrives.
-    for (final other in state.messages) {
-      final prior = _stickerAttempts[other.localId];
-      if (other.localId != localId &&
-          prior != null &&
-          prior.viaHttp &&
-          other.stickerAssetPath == body['stickerAssetPath']) {
-        prior.ambiguous = attempt.ambiguous = true;
-      }
+  /// The server's name for the message's kind. A text whose link has a
+  /// preview is still a text.
+  static String _wireType(ChatMessage m) =>
+      m.kind == MessageKind.link && m.mediaUrl == null
+      ? 'TEXT'
+      : m.kind.name.toUpperCase();
+
+  /// What a message carries on every route, by the socket's names.
+  Map<String, dynamic> _fieldsOf(ChatMessage m) {
+    final sticker = m.kind == MessageKind.sticker;
+    final size = m.mediaDimensions;
+    return {
+      'content': m.text,
+      if (sticker) 'stickerAssetPath': m.stickerAssetPath,
+      if (sticker) 'stickerIsAnimated': m.isAnimatedSticker,
+      if (m.replyToId != null) 'replyToId': m.replyToId,
+      if (m.replyToText != null) 'replyToText': m.replyToText,
+      if (m.replyToSenderName != null) 'replyToSenderName': m.replyToSenderName,
+      if (m.mediaUrl != null) 'mediaUrl': m.mediaUrl,
+      if (m.mediaType != null) 'mediaType': m.mediaType,
+      if (m.mediaMimeType != null) 'mediaMimeType': m.mediaMimeType,
+      if (m.mediaSize != null) 'mediaSize': m.mediaSize,
+      if (m.mediaDuration != null) 'mediaDuration': m.mediaDuration,
+      if (m.waveformPeaks != null) 'mediaWaveformPeaks': m.waveformPeaks,
+      if (m.linkPreview != null) 'linkPreview': m.linkPreview,
+      if (size != null) 'mediaWidth': size.width,
+      if (size != null) 'mediaHeight': size.height,
+      if (m.disappearAfterSeconds != null)
+        'disappearAfterSeconds': m.disappearAfterSeconds,
+    };
+  }
+
+  /// The group route takes the attachment as one `media` object.
+  Map<String, dynamic> _httpBodyOf(ChatMessage m) {
+    final fields = _fieldsOf(m);
+    if (_params.context != ChatContext.group) {
+      final type = _params.context == ChatContext.ticket
+          ? 'type'
+          : 'messageType';
+      return {...fields, type: _wireType(m), 'localId': m.localId};
     }
-    attempt.viaHttp = true;
+    const media = {
+      'mediaUrl': 'url',
+      'mediaType': 'type',
+      'mediaMimeType': 'mimeType',
+      'mediaSize': 'size',
+      'mediaDuration': 'duration',
+      'mediaWaveformPeaks': 'waveformPeaks',
+      'linkPreview': 'linkPreview',
+      'mediaWidth': 'width',
+      'mediaHeight': 'height',
+    };
+    return {
+      for (final field in fields.entries)
+        if (!media.containsKey(field.key)) field.key: field.value,
+      if (m.mediaUrl != null)
+        'media': {
+          for (final field in fields.entries)
+            if (media.containsKey(field.key)) media[field.key]!: field.value,
+        },
+      'type': _wireType(m),
+      'localId': m.localId,
+    };
+  }
+
+  Future<void> _post(UnsentMessage unsent) async {
+    final localId = unsent.localId;
+    // The phone has to know of this attempt before the server can.
+    await _keep(unsent);
+    if (!mounted) return;
     try {
-      final res = await apiClient.post(_httpSendEndpoint()!, body);
+      final res = await apiClient.post(
+        _httpSendEndpoint()!,
+        _httpBodyOf(unsent.message),
+      );
       final decoded = jsonDecode(res.body);
       final saved = decoded is Map ? decoded['message'] : null;
       final id = saved is Map ? saved['id']?.toString() ?? '' : '';
@@ -808,95 +1083,136 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (!mounted) return;
       _confirmSent(localId, id, _serverTime(saved['createdAt']));
       if (AppConfig.demoMode) _playDemoPeer(localId);
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
-      // A refusal is final. A server fault may have come after the message
+      // A refusal is final. Any other fault may have come after the message
       // was stored.
-      if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408) {
-        _markFailed(localId);
+      if (_refused(e)) {
+        _markFailed(localId, reason: cannotContactText(e));
       } else {
         await _settleMessage(localId);
       }
-    } catch (_) {
-      if (mounted) await _settleMessage(localId);
     }
   }
 
-  /// No answer came for this sticker: read the chat, then show it as sent if
-  /// the server has it and as failed otherwise.
+  static bool _refused(Object e) =>
+      e is ApiException &&
+      e.statusCode >= 400 &&
+      e.statusCode < 500 &&
+      e.statusCode != 408;
+
+  // ── DID IT ARRIVE? ──────────────────────────────────────────────────────
+  /// No answer came: read the chat to learn whether the server has it.
   Future<void> _settleMessage(String localId) async {
     if (!_isPending(localId)) return;
+    final sentOn = _sentOn[localId];
     try {
-      if (await _findStoredMessage(localId)) return;
-    } catch (_) {
-      // Still unknown. A retry looks again before it sends.
+      final stored = await _findStoredMessage(localId);
+      if (stored == true || !_isPending(localId)) return;
+      // It went down with a connection that has ended: send it again.
+      if (stored == false && sentOn != null && sentOn != _connection) {
+        _markWaiting(localId);
+        unawaited(resumeSending());
+        return;
+      }
+      _markFailed(localId);
+    } catch (e) {
+      if (!_isPending(localId)) return;
+      if (_refused(e)) {
+        _markFailed(localId, reason: cannotContactText(e));
+        return;
+      }
+      if (sentOn == _connection) {
+        _held[localId]?.cancel();
+        _held[localId] = Timer(_holdTime, () {
+          _held.remove(localId);
+          resumeSending();
+        });
+      }
+      _markWaiting(localId);
+      unawaited(resumeSending());
     }
-    if (_isPending(localId)) _markFailed(localId);
   }
 
-  Future<void> _retrySticker(String localId) async {
-    _updateMessage(localId, (m) {
-      m.status = MessageStatus.sending;
-      return m;
-    });
-    try {
-      // The attempt before may have arrived after all.
-      if (await _findStoredMessage(localId)) return;
-    } catch (_) {
-      if (_isPending(localId)) _markFailed(localId);
-      return;
+  /// Whatever the old connection carried has arrived or is lost.
+  void _connectionEnded() {
+    _connection++;
+    for (final timer in _held.values) {
+      timer.cancel();
     }
-    if (!_isPending(localId)) return;
-    _deliverSticker(state.messages.firstWhere((m) => m.localId == localId));
+    _held.clear();
   }
 
-  bool _isPending(String localId) =>
-      mounted &&
-      state.messages.any(
-        (m) => m.localId == localId && m.status == MessageStatus.sending,
+  /// Looks for the message in what the server stored since it was written and
+  /// confirms it when it is there. Null when that cannot be told. Throws when
+  /// the chat cannot be read, which is not the same as "not there".
+  Future<bool?> _findStoredMessage(String localId) async {
+    final group = _params.context == ChatContext.group;
+    final paged = group || _params.context == ChatContext.friend;
+    var unsure = false;
+    String? cursor;
+    for (var page = 1; page <= 20; page++) {
+      final res = await apiClient.get(
+        paged ? _pageEndpoint(page, cursor) : _messagesEndpoint(),
       );
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if ((body['messages'] ?? body['data']) is! List) {
+        throw const FormatException('no messages');
+      }
+      if (!mounted) return null;
+      final unsent = _unsent[localId];
+      if (unsent == null) return _isUnsent(localId) ? null : true;
 
-  /// Reads the newest messages and confirms the message if it is among them.
-  /// Throws when the chat cannot be read, which is not the same as "not there".
-  Future<bool> _findStoredMessage(String localId) async {
-    final res = await apiClient.get(_messagesEndpoint());
-    final rows = (jsonDecode(res.body) as Map)['messages'] as List;
-    if (!mounted) return false;
-    final mine = state.messages.where((m) => m.localId == localId).firstOrNull;
-    if (mine == null) return false;
-    if (mine.id.isNotEmpty) return true;
-    final stored = [
-      for (final row in rows)
-        ChatMessage.fromJson(
-          Map<String, dynamic>.from(row as Map),
-          myUserId: _myUserId,
-        ),
-    ].where((m) => m.isMe && m.id.isNotEmpty);
-
-    var found = stored.where((m) => m.localId == localId).firstOrNull;
-    final attempt = _stickerAttempts[localId];
-    if (found == null &&
-        attempt != null &&
-        attempt.viaHttp &&
-        !attempt.ambiguous) {
-      // The HTTP routes do not keep the localId, so the row is known by being
-      // this same sticker, new since the attempt, and no other bubble's.
-      found = stored
-          .where(
-            (m) =>
-                m.localId == m.id &&
-                m.kind == MessageKind.sticker &&
-                m.stickerAssetPath == mine.stickerAssetPath &&
-                m.timestamp.isAfter(attempt.since) &&
-                !state.messages.any((o) => o.id == m.id && o.localId != m.id),
-          )
-          .firstOrNull;
+      final rows = _parseRows(body);
+      final mine = rows.where((m) => m.isMe && m.id.isNotEmpty);
+      var found = mine.where((m) => m.localId == localId).firstOrNull;
+      if (found == null && unsent.viaHttp) {
+        // The HTTP routes do not keep the localId, so the row is known by
+        // saying the same thing, being new since the message was written, and
+        // being no other bubble's.
+        found = mine
+            .where(
+              (m) =>
+                  m.localId == m.id &&
+                  m.timestamp.isAfter(unsent.since) &&
+                  _saysTheSame(m, unsent.message) &&
+                  !state.messages.any((o) => o.id == m.id && o.localId != m.id),
+            )
+            .firstOrNull;
+        // An identical message still on its way may be the one it belongs to.
+        if (found != null && _twinOnItsWay(unsent)) {
+          unsure = true;
+          found = null;
+        }
+      }
+      if (found != null) {
+        _confirmSent(localId, found.id, found.timestamp);
+        return true;
+      }
+      cursor = body['nextCursor']?.toString();
+      final more = group ? cursor != null : body['hasMore'] == true;
+      if (!paged ||
+          !more ||
+          rows.any((m) => !m.timestamp.isAfter(unsent.since))) {
+        return unsure ? null : false;
+      }
     }
-    if (found == null) return false;
-    _cancelAckTimer(localId);
-    _confirmSent(localId, found.id, found.timestamp);
-    return true;
+    return null;
   }
+
+  bool _twinOnItsWay(UnsentMessage unsent) => _unsent.values.any(
+    (other) =>
+        other.localId != unsent.localId &&
+        other.viaHttp &&
+        _isPending(other.localId) &&
+        _saysTheSame(other.message, unsent.message),
+  );
+
+  static bool _saysTheSame(ChatMessage a, ChatMessage b) =>
+      _wireType(a) == _wireType(b) &&
+      a.text.trim() == b.text.trim() &&
+      a.mediaUrl == b.mediaUrl &&
+      a.stickerAssetPath == b.stickerAssetPath;
 
   static DateTime _serverTime(Object? raw) =>
       DateTime.tryParse(raw?.toString() ?? '')?.toLocal() ?? DateTime.now();
@@ -906,7 +1222,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// first is dropped: one message, one bubble.
   void _confirmSent(String localId, String serverId, DateTime at) {
     if (serverId.isEmpty) return;
-    _stickerAttempts.remove(localId);
+    _cancelAckTimer(localId);
+    _forget(localId);
     if (!state.messages.any((m) => m.localId == localId)) return;
     if (state.messages.any((m) => m.id == serverId && m.localId != localId)) {
       state = state.copyWith(
@@ -920,230 +1237,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (preview != null) unawaited(_persistLinkPreview(localId, preview));
   }
 
-  void _emitSendEvent(
-    String localId,
-    String content,
-    String messageType, {
-    String? replyToId,
-    String? replyToText,
-    String? replyToSenderName,
-    String? mediaUrl,
-    String? mediaType,
-    String? mediaMimeType,
-    int? mediaSize,
-    int? mediaDuration,
-    List<int>? waveformPeaks,
-    Map<String, dynamic>? linkPreview,
-    int? disappearAfterSeconds,
-    int? mediaWidth,
-    int? mediaHeight,
-  }) {
-    // Ticket chat has NO socket send handler on the backend by design --
-    // authoritative writes are REST-only. Skip straight to HTTP.
-    if (_params.context == ChatContext.ticket) {
-      _sendViaHttp(
-        localId,
-        content,
-        messageType,
-        replyToId: replyToId,
-        replyToText: replyToText,
-        replyToSenderName: replyToSenderName,
-        mediaUrl: mediaUrl,
-        mediaType: mediaType,
-        mediaMimeType: mediaMimeType,
-        mediaSize: mediaSize,
-        mediaDuration: mediaDuration,
-        waveformPeaks: waveformPeaks,
-        linkPreview: linkPreview,
-        disappearAfterSeconds: disappearAfterSeconds,
-        mediaWidth: mediaWidth,
-        mediaHeight: mediaHeight,
-      );
-      return;
-    }
-
-    final socket = SocketService.instance.rawSocket;
-    if (socket == null || !socket.connected) {
-      _sendViaHttp(
-        localId,
-        content,
-        messageType,
-        replyToId: replyToId,
-        replyToText: replyToText,
-        replyToSenderName: replyToSenderName,
-        mediaUrl: mediaUrl,
-        mediaType: mediaType,
-        mediaMimeType: mediaMimeType,
-        mediaSize: mediaSize,
-        mediaDuration: mediaDuration,
-        waveformPeaks: waveformPeaks,
-        linkPreview: linkPreview,
-        disappearAfterSeconds: disappearAfterSeconds,
-        mediaWidth: mediaWidth,
-        mediaHeight: mediaHeight,
-      );
-      return;
-    }
-
-    final base = {
-      'localId': localId,
-      'senderId': _myUserId,
-      'content': content,
-      'messageType': messageType,
-      if (replyToId != null) 'replyToId': replyToId,
-      if (replyToText != null) 'replyToText': replyToText,
-      if (replyToSenderName != null) 'replyToSenderName': replyToSenderName,
-      if (mediaUrl != null) 'mediaUrl': mediaUrl,
-      if (mediaType != null) 'mediaType': mediaType,
-      if (mediaMimeType != null) 'mediaMimeType': mediaMimeType,
-      if (mediaSize != null) 'mediaSize': mediaSize,
-      if (mediaDuration != null) 'mediaDuration': mediaDuration,
-      if (waveformPeaks != null) 'mediaWaveformPeaks': waveformPeaks,
-      if (linkPreview != null) 'linkPreview': linkPreview,
-      if (mediaWidth != null) 'mediaWidth': mediaWidth,
-      if (mediaHeight != null) 'mediaHeight': mediaHeight,
-      if (disappearAfterSeconds != null)
-        'disappearAfterSeconds': disappearAfterSeconds,
-    };
-
-    switch (_params.context) {
-      case ChatContext.friend:
-        socket.emit('send_friend_message_v2', {
-          ...base,
-          'friendshipId': _params.contextId,
-          'tempId': localId,
-        });
-        break;
-      case ChatContext.trade:
-        socket.emit('send_trade_message', {
-          ...base,
-          'tradeId': _params.contextId,
-        });
-        break;
-      case ChatContext.group:
-        socket.emit('send_group_message', {
-          ...base,
-          'groupId': _params.contextId,
-          'type': messageType,
-        });
-        break;
-      case ChatContext.ticket:
-        break;
-    }
-
-    // A missing acknowledgement is not proof that delivery failed.
-    // Consult history before offering a retry, without replaying the send.
-    _ackTimers[localId]?.cancel();
-    _ackTimers[localId] = Timer(_ackTimeout, () {
-      _ackTimers.remove(localId);
-      _settleMessage(localId);
-    });
-  }
-
   void _cancelAckTimer(String localId) {
     _ackTimers[localId]?.cancel();
     _ackTimers.remove(localId);
-  }
-
-  Future<void> _sendViaHttp(
-    String localId,
-    String content,
-    String messageType, {
-    String? replyToId,
-    String? replyToText,
-    String? replyToSenderName,
-    String? mediaUrl,
-    String? mediaType,
-    String? mediaMimeType,
-    int? mediaSize,
-    int? mediaDuration,
-    List<int>? waveformPeaks,
-    Map<String, dynamic>? linkPreview,
-    int? disappearAfterSeconds,
-    int? mediaWidth,
-    int? mediaHeight,
-  }) async {
-    final endpoint = _httpSendEndpoint();
-    if (endpoint == null) {
-      _markFailed(localId);
-      return;
-    }
-
-    final Map<String, dynamic> bodyMap;
-    if (_params.context == ChatContext.group) {
-      bodyMap = {
-        'type': messageType,
-        'content': content,
-        if (replyToId != null) 'replyToId': replyToId,
-        if (replyToText != null) 'replyToText': replyToText,
-        if (replyToSenderName != null) 'replyToSenderName': replyToSenderName,
-        if (mediaUrl != null)
-          'media': {
-            'url': mediaUrl,
-            'type': mediaType,
-            if (mediaMimeType != null) 'mimeType': mediaMimeType,
-            if (mediaSize != null) 'size': mediaSize,
-            if (mediaDuration != null) 'duration': mediaDuration,
-            if (waveformPeaks != null) 'waveformPeaks': waveformPeaks,
-            if (linkPreview != null) 'linkPreview': linkPreview,
-            if (mediaWidth != null) 'width': mediaWidth,
-            if (mediaHeight != null) 'height': mediaHeight,
-          },
-        if (disappearAfterSeconds != null)
-          'disappearAfterSeconds': disappearAfterSeconds,
-      };
-    } else {
-      bodyMap = {
-        'content': content,
-        'messageType': messageType,
-        if (replyToId != null) 'replyToId': replyToId,
-        if (replyToText != null) 'replyToText': replyToText,
-        if (replyToSenderName != null) 'replyToSenderName': replyToSenderName,
-        if (mediaUrl != null) 'mediaUrl': mediaUrl,
-        if (mediaType != null) 'mediaType': mediaType,
-        if (mediaMimeType != null) 'mediaMimeType': mediaMimeType,
-        if (mediaSize != null) 'mediaSize': mediaSize,
-        if (mediaDuration != null) 'mediaDuration': mediaDuration,
-        if (waveformPeaks != null) 'mediaWaveformPeaks': waveformPeaks,
-        if (linkPreview != null) 'linkPreview': linkPreview,
-        if (mediaWidth != null) 'mediaWidth': mediaWidth,
-        if (mediaHeight != null) 'mediaHeight': mediaHeight,
-        if (disappearAfterSeconds != null)
-          'disappearAfterSeconds': disappearAfterSeconds,
-      };
-    }
-
-    try {
-      final res = await apiClient.post(endpoint, bodyMap);
-      if (!mounted) return;
-      if (res.statusCode != 200 && res.statusCode != 201) {
-        _markFailed(localId);
-        return;
-      }
-      final decoded = jsonDecode(res.body);
-      if (decoded is! Map<String, dynamic>) {
-        _markFailed(localId);
-        return;
-      }
-      final serverMsg = decoded['message'];
-      if (serverMsg is Map<String, dynamic>) {
-        final serverId = serverMsg['id']?.toString() ?? '';
-        final rawTs = serverMsg['createdAt'];
-        final ts = rawTs != null
-            ? (DateTime.tryParse(rawTs.toString())?.toLocal() ?? DateTime.now())
-            : DateTime.now();
-        if (serverId.isNotEmpty) {
-          _confirmSent(localId, serverId, ts);
-          if (AppConfig.demoMode) _playDemoPeer(localId);
-        } else {
-          _markFailed(localId);
-        }
-      } else {
-        _markFailed(localId);
-      }
-    } catch (_) {
-      _markFailed(localId);
-    }
   }
 
   String? _httpSendEndpoint() {
@@ -1157,32 +1253,6 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       case ChatContext.trade:
         return null;
     }
-  }
-
-  void retryMessage(String localId) {
-    final idx = state.messages.indexWhere((m) => m.localId == localId);
-    if (idx == -1) return;
-    final msg = state.messages[idx];
-    if (msg.status != MessageStatus.failed) return;
-    if (msg.kind == MessageKind.sticker) {
-      _retrySticker(localId);
-      return;
-    }
-    _updateMessage(localId, (m) {
-      m.status = MessageStatus.sending;
-      return m;
-    });
-    _emitSendEvent(
-      localId,
-      msg.text,
-      msg.kind.name.toUpperCase(),
-      mediaUrl: msg.mediaUrl,
-      mediaType: msg.mediaType,
-      replyToId: msg.replyToId,
-      replyToText: msg.replyToText,
-      replyToSenderName: msg.replyToSenderName,
-      disappearAfterSeconds: msg.disappearAfterSeconds,
-    );
   }
 
   // ── SOCKET SUBSCRIPTIONS ────────────────────────────────────────────────
@@ -1268,7 +1338,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         return;
       }
       _cancelAckTimer(localId);
-      _markFailed(localId);
+      _markFailed(
+        localId,
+        reason: data['reason'] == kCannotContactCode
+            ? kCannotContactMessage
+            : null,
+      );
     });
 
     // new incoming messages
@@ -1288,9 +1363,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         // De-dupe: if we already have this localId (our own optimistic echo), skip
         final localId = incoming.localId;
-        if (localId.isNotEmpty) _cancelAckTimer(localId);
         if (localId.isNotEmpty &&
             state.messages.any((m) => m.localId == localId)) {
+          // The server's own copy says as much as its acknowledgement.
+          if (incoming.isMe && _unsent.containsKey(localId)) {
+            _confirmSent(localId, incoming.id, incoming.timestamp);
+          }
           return;
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
@@ -1305,7 +1383,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       });
     }
 
-    _onSocket('disconnect', (_) => _gap = true);
+    _onSocket('disconnect', (_) {
+      _gap = true;
+      _connectionEnded();
+    });
 
     // A mark sent just before the connection dropped may be lost. Forget it and
     // refresh, so the group screen checks again what is on show.
@@ -1469,6 +1550,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   // ── REACT TO MESSAGE ─────────────────────────────────────────────────────
   void reactToMessage(String messageId, String emoji) {
+    if (messageId.isEmpty) return;
     final socket = SocketService.instance.rawSocket;
     if (socket == null) {
       if (AppConfig.demoMode) _demoEcho(messageId, (m) => _toggled(m, emoji));
@@ -1485,6 +1567,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   // ── EDIT MESSAGE ─────────────────────────────────────────────────────────
   void editMessage(String messageId, String newContent) {
+    if (messageId.isEmpty) return;
     final socket = SocketService.instance.rawSocket;
     if (socket == null) {
       if (AppConfig.demoMode) {
@@ -1506,6 +1589,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   // ── DELETE MESSAGE ───────────────────────────────────────────────────────
   void deleteMessage(String messageId) {
+    if (messageId.isEmpty) return;
     final socket = SocketService.instance.rawSocket;
     if (socket == null) {
       if (AppConfig.demoMode) {
@@ -1601,30 +1685,23 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _demoPeer!.play(localId);
   }
 
-  void _markFailed(String localId) {
-    if (!_isPending(localId)) return;
-    _updateMessage(localId, (m) {
-      m.status = MessageStatus.failed;
-      return m;
-    });
+  /// Keeps the message for the member to decide: "Try again" or "Delete".
+  void _markFailed(String localId, {String? reason}) {
+    if (!_isUnsent(localId)) return;
+    _setStatus(localId, MessageStatus.failed);
+    final unsent = _unsent[localId];
+    if (unsent == null) return;
+    unsent
+      ..failed = true
+      ..reason = reason;
+    unawaited(_keep(unsent));
   }
-}
 
-/// What is known about a sticker that was sent and not yet confirmed.
-class _StickerAttempt {
-  _StickerAttempt(this.since);
+  /// Keeps the message to be sent by itself.
+  void _markWaiting(String localId) {
+    if (_isUnsent(localId)) _setStatus(localId, MessageStatus.waiting);
+  }
 
-  /// Taken before the first try. The newest message the server had is on the
-  /// server's own clock; with none loaded, the phone's clock less a margin.
-  factory _StickerAttempt.after(List<ChatMessage> shown, ChatMessage sticker) =>
-      _StickerAttempt(
-        shown.where((m) => m.id.isNotEmpty).firstOrNull?.timestamp ??
-            sticker.timestamp.subtract(const Duration(minutes: 2)),
-      );
-
-  final DateTime since;
-
-  /// Whether any try went over HTTP, where the server keeps no localId.
-  bool viaHttp = false;
-  bool ambiguous = false;
+  void _setStatus(String localId, MessageStatus status) =>
+      _updateMessage(localId, (m) => m.copyWith(status: status));
 }

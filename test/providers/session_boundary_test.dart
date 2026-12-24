@@ -9,12 +9,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:flutter/services.dart';
@@ -269,6 +271,32 @@ void main() {
       expect(auth.user, isNull);
       expect(auth.status, AuthStatus.unauthenticated);
       expect(AuthGuard.isAuthenticated, isFalse);
+    });
+
+    test('signing out deletes the messages that were never sent', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      _onListRequest = (request) async => _json({'success': true});
+      final auth = container.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      final outbox = container.read(chatOutboxProvider);
+      await outbox.open('u1');
+      await outbox.save(
+        'u1',
+        UnsentMessage(
+          chat: 'friend:f1',
+          since: DateTime.utc(2026),
+          message: ChatMessage.optimistic(
+            localId: 'l1',
+            senderId: 'u1',
+            text: 'private',
+          ),
+        ),
+      );
+      expect(_stored[ChatOutbox.storageKey], contains('private'));
+      await auth.logout();
+      expect(outbox.items, isEmpty);
+      expect(_stored, isNot(contains(ChatOutbox.storageKey)));
     });
 
     test('a slow server revoke neither holds up the logout nor deletes the '

@@ -23,6 +23,7 @@ class MessageStatusTicks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, color) = switch (status) {
+      MessageStatus.waiting ||
       MessageStatus.sending => (Icons.access_time_rounded, Colors.white38),
       MessageStatus.sent => (Icons.done_rounded, Colors.white54),
       MessageStatus.delivered => (Icons.done_all_rounded, Colors.white54),

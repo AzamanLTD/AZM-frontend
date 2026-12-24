@@ -58,6 +58,7 @@ import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 
@@ -1093,6 +1094,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 ),
                                 itemBuilder: (ctx, i) {
                                   final msg = chatState.messages[i];
+                                  final chat = ref.read(
+                                    premiumChatProvider(params).notifier,
+                                  );
                                   final msgDate = msg.timestamp;
                                   final prevMsg =
                                       i < chatState.messages.length - 1
@@ -1102,6 +1106,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                       prevMsg == null ||
                                       msgDate.day != prevMsg.timestamp.day ||
                                       msgDate.month != prevMsg.timestamp.month;
+
+                                  // Nothing is sent to someone they blocked;
+                                  // an unsent message can still be deleted.
+                                  final retry = blocked
+                                      ? null
+                                      : () => chat.retryMessage(msg.localId);
 
                                   final bubble = PremiumMessageBubble(
                                     key: ValueKey(msg.localId),
@@ -1128,16 +1138,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                         .reactToMessage(id, emoji),
                                     onEdit: (m) =>
                                         _showEditDialog(context, c, m, params),
-                                    onDelete: (id) => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .deleteMessage(id),
-                                    onRetry: () => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .retryMessage(msg.localId),
+                                    onDelete: (id) => id.isEmpty
+                                        ? chat.discardMessage(msg.localId)
+                                        : chat.deleteMessage(id),
+                                    onRetry: retry,
                                   );
                                   final money = moneyOf(msg);
 
@@ -1169,6 +1173,14 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                           onReply: () => _startReply(msg),
                                           child: bubble,
                                         ),
+                                      ChatUnsentActions(
+                                        message: msg,
+                                        tone: tone,
+                                        reason: chat.failureReason(msg.localId),
+                                        onRetry: retry,
+                                        onDelete: () =>
+                                            chat.discardMessage(msg.localId),
+                                      ),
                                     ],
                                   );
                                 },
