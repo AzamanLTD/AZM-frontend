@@ -8,6 +8,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/security/backup_codes.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -425,7 +426,12 @@ class _SecuritySettingsScreenState
 
     try {
       final apiClient = ref.read(securityApiClientProvider);
-      final res = await apiClient.post('/security/2fa/verify', {'token': code});
+      // An older server ignores withBackupCodes and sends none; the row below
+      // the switch then offers to make them.
+      final res = await apiClient.post('/security/2fa/verify', {
+        'token': code,
+        'withBackupCodes': true,
+      });
       if (!mounted) return;
 
       if (res.statusCode == 200) {
@@ -438,6 +444,14 @@ class _SecuritySettingsScreenState
           _twoFactorEnabled = true;
           _verificationCodeController.clear();
         });
+        final codes = backupCodesIn(jsonDecode(res.body));
+        if (codes != null) {
+          await showBackupCodes(
+            context,
+            codes: codes,
+            colors: ref.read(themeProvider).colors,
+          );
+        }
       } else {
         final errBody = jsonDecode(res.body);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -894,6 +908,11 @@ class _SecuritySettingsScreenState
                 value: _twoFactorEnabled,
                 onChanged: _loading2fa ? null : _onToggle2fa,
               ),
+              if (_twoFactorEnabled)
+                BackupCodesRow(
+                  api: ref.read(securityApiClientProvider),
+                  colors: colors,
+                ),
               if (_showQrSetup && !_twoFactorEnabled) ...[
                 const SizedBox(height: 4),
                 Divider(color: colors.divider, height: 1),

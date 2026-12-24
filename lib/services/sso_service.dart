@@ -74,17 +74,29 @@ class SsoResult {
   /// What happened to a sent referral code, in words for the person.
   final String? referralNote;
 
+  /// How many backup codes are left, when one of them was used to sign in.
+  final int? backupCodesLeft;
+
   const SsoResult({
     required this.user,
     required this.isNewUser,
     required this.message,
     this.referralApplied,
     this.referralNote,
+    this.backupCodesLeft,
   });
 
-  /// The sign-in message with what happened to the referral code, if any.
-  String get fullMessage =>
-      referralNote == null ? message : '$message $referralNote';
+  /// The sign-in message with what happened to the referral code and which
+  /// backup code was used, if any.
+  String get fullMessage => [
+    message,
+    ?referralNote,
+    if (backupCodesLeft case final left?)
+      left > 3
+          ? 'You used a backup code. $left left.'
+          : 'You used a backup code. ${left == 0 ? 'None' : 'Only $left'} '
+                'left: make new ones in Settings, under Security.',
+  ].join(' ');
 }
 
 /// The backend's answer about a sent referral code, as a sentence. The app
@@ -305,6 +317,9 @@ class SsoService {
       isNewUser: data['isNewUser'] == true,
       referralApplied: referral?.applied,
       referralNote: referral?.note,
+      backupCodesLeft: data['backupCodesLeft'] is int
+          ? data['backupCodesLeft'] as int
+          : null,
       message:
           data['message']?.toString() ??
           (data['isNewUser'] == true
