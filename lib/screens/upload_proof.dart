@@ -13,6 +13,8 @@ import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class UploadProofScreen extends ConsumerStatefulWidget {
   final String orderId;
@@ -103,19 +105,11 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          "Order ${widget.orderId}",
-          style: TextStyle(fontSize: 14, color: colors.textPrimary),
-        ),
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        elevation: 0,
-      ),
+    return AzTwoTonePage(
+      title: "Order ${widget.orderId}",
+      doodles: DoodlePage.marketplace,
       body: Padding(
         padding: const EdgeInsets.all(20.0),
         child: Column(

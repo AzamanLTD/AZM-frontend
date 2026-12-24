@@ -23,6 +23,8 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class TransitBoardingQrScreen extends ConsumerWidget {
   const TransitBoardingQrScreen({super.key, required this.bookingId});
@@ -31,7 +33,7 @@ class TransitBoardingQrScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final code = ref.watch(transitBoardingCodeProvider(bookingId));
     // Where the coach is, from the same booking list as Your trips. Absent
     // until that list has loaded; the code works without it.
@@ -44,16 +46,9 @@ class TransitBoardingQrScreen extends ConsumerWidget {
       context,
     ).formatTimeOfDay(TimeOfDay.fromDateTime(d.toLocal()));
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        title: Text(
-          'Boarding pass',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Boarding pass',
+      doodles: DoodlePage.marketplace,
       body: Center(
         child: code.when(
           loading: () => const AzTurning(size: 28),

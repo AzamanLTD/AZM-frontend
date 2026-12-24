@@ -22,6 +22,8 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -87,25 +89,19 @@ class StoryHighlightsScreen extends ConsumerStatefulWidget {
 class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final highlights = ref.watch(storyHighlightProvider);
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text('Highlights', style: TextStyle(color: colors.textPrimary)),
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+    return AzTwoTonePage(
+      title: 'Highlights',
+      doodles: DoodlePage.chat,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.plusSign,
+          label: 'New highlight',
+          onTap: () => _showCreateDialog(context, ref),
         ),
-        actions: [
-          IconButton(
-            icon: Icon(HugeIconsSolid.plusSign, color: colors.accent),
-            onPressed: () => _showCreateDialog(context, ref),
-          ),
-        ],
-      ),
+      ],
       body: highlights.when(
         loading: () => AzLoadingRows(),
         error: (e, _) => Center(

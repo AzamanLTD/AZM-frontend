@@ -24,6 +24,8 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -118,25 +120,22 @@ class _UserLocalPaymentMethodsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        centerTitle: false,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    return AzTwoTonePage(
+      title: 'Payment Methods',
+      doodles: DoodlePage.save,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: colors.accent,
+        foregroundColor: Colors.black,
+        icon: const Icon(HugeIconsStroke.add01),
+        label: const Text(
+          'Add Method',
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        title: Text(
-          'Payment Methods',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          _showAddSheet(ref.read(themeProvider).colors);
+        },
       ),
       body: AzPullToRefresh(
         color: colors.accent,
@@ -151,19 +150,6 @@ class _UserLocalPaymentMethodsScreenState
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (_, i) => _buildTile(_methods[i], colors),
               ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: colors.accent,
-        foregroundColor: Colors.black,
-        icon: const Icon(HugeIconsStroke.add01),
-        label: const Text(
-          'Add Method',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        onPressed: () {
-          HapticFeedback.selectionClick();
-          _showAddSheet(colors);
-        },
       ),
     );
   }
@@ -190,11 +176,7 @@ class _UserLocalPaymentMethodsScreenState
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          HugeIconsStroke.wallet01,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(

@@ -20,6 +20,8 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class BusinessNotificationsScreen extends ConsumerStatefulWidget {
   const BusinessNotificationsScreen({super.key});
@@ -196,30 +198,18 @@ class _BusinessNotificationsScreenState
       }
     });
 
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        title: Text(
-          'Business Alerts',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
+    return AzTwoTonePage(
+      title: 'Business Alerts',
+      doodles: DoodlePage.marketplace,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.tickDouble02,
+          label: 'Mark all read',
+          onTap: _markAllRead,
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Mark all read',
-            icon: Icon(HugeIconsStroke.tickDouble02, color: colors.accent),
-            onPressed: _markAllRead,
-          ),
-        ],
-      ),
+      ],
       body: _loading
           ? const SkeletonList(itemHeight: 64, count: 6)
           : _items.isEmpty

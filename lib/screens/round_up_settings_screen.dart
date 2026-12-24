@@ -19,6 +19,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/round_up_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class RoundUpSettingsScreen extends ConsumerStatefulWidget {
   const RoundUpSettingsScreen({super.key});
@@ -77,30 +79,11 @@ class _RoundUpSettingsScreenState extends ConsumerState<RoundUpSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            size: 20,
-            color: colors.textPrimary,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Round-Up Savings',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Round-Up Savings',
+      doodles: DoodlePage.save,
       body: _isLoading
           ? const AzLoadingRows()
           : SingleChildScrollView(

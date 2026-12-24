@@ -50,6 +50,8 @@ import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
   const SavedWalletsScreen({super.key});
@@ -252,35 +254,20 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final mobileMoney = _wallets.where((w) => !_isCrypto(w)).toList();
     final crypto = _wallets.where((w) => _isCrypto(w)).toList();
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.of(context).pop(),
+    return AzTwoTonePage(
+      title: 'Payout destinations',
+      doodles: DoodlePage.save,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.add01,
+          label: 'Add a payout destination',
+          onTap: () => _showAddSheet(ref.read(themeProvider).colors),
         ),
-        title: Text(
-          'Payout destinations',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(HugeIconsStroke.add01, color: colors.accent, size: 24),
-            onPressed: () => _showAddSheet(colors),
-          ),
-        ],
-      ),
+      ],
       body: Column(
         children: [
           _SegmentedTabs(
@@ -334,7 +321,9 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                isCrypto ? HugeIconsStroke.bitcoin01 : HugeIconsStroke.smartPhone01,
+                isCrypto
+                    ? HugeIconsStroke.bitcoin01
+                    : HugeIconsStroke.smartPhone01,
                 size: 44,
                 color: colors.textTertiary,
               ),
@@ -506,7 +495,11 @@ class _WalletTile extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: Icon(HugeIconsStroke.delete02, color: colors.danger, size: 18),
+            icon: Icon(
+              HugeIconsStroke.delete02,
+              color: colors.danger,
+              size: 18,
+            ),
             onPressed: onDelete,
           ),
         ],
@@ -835,7 +828,11 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(HugeIconsStroke.cancel01, color: colors.textTertiary, size: 20),
+                  icon: Icon(
+                    HugeIconsStroke.cancel01,
+                    color: colors.textTertiary,
+                    size: 20,
+                  ),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -1069,7 +1066,11 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           ),
           child: Row(
             children: [
-              Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 16),
+              Icon(
+                HugeIconsStroke.checkmarkCircle02,
+                color: colors.success,
+                size: 16,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

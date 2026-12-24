@@ -26,31 +26,37 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SavedMomoAccountsScreen extends ConsumerWidget {
   const SavedMomoAccountsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final accountsAsync = ref.watch(savedMomoProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
+    return AzTwoTonePage(
+      title: 'MoMo deposits',
+      doodles: DoodlePage.save,
+      floatingActionButton: FloatingActionButton.extended(
         elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'MoMo deposits',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
+        onPressed: () {
+          HapticFeedback.lightImpact();
+          // NEW-B: Panel weight — a four-field form with a verify-then-save commit.
+          AzamanSheet.showPanel<void>(
+            context,
+            builder: (_, scrollController) =>
+                AddMomoAccountSheet(scrollController: scrollController),
+          );
+        },
+        backgroundColor: colors.accent,
+        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        icon: const Icon(HugeIconsStroke.add01, size: 18),
+        label: const Text(
+          'Add Account',
+          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
         ),
       ),
       body: AzPullToRefresh(
@@ -118,25 +124,6 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
           },
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        elevation: 0,
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          // NEW-B: Panel weight — a four-field form with a verify-then-save commit.
-          AzamanSheet.showPanel<void>(
-            context,
-            builder: (_, scrollController) =>
-                AddMomoAccountSheet(scrollController: scrollController),
-          );
-        },
-        backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(HugeIconsStroke.add01, size: 18),
-        label: const Text(
-          'Add Account',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
-        ),
-      ),
     );
   }
 }
@@ -195,7 +182,11 @@ class _MomoTile extends ConsumerWidget {
                     ),
                     if (account.isPrimary) ...[
                       const SizedBox(width: 6),
-                      Icon(HugeIconsStroke.star, color: colors.warning, size: 12),
+                      Icon(
+                        HugeIconsStroke.star,
+                        color: colors.warning,
+                        size: 12,
+                      ),
                     ],
                   ],
                 ),

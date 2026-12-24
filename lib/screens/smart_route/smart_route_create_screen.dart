@@ -14,6 +14,8 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SmartRouteCreateScreen extends ConsumerStatefulWidget {
   const SmartRouteCreateScreen({super.key});
@@ -96,25 +98,10 @@ class _SmartRouteCreateScreenState
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          'New Smart Route',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    return AzTwoTonePage(
+      title: 'New Smart Route',
+      doodles: DoodlePage.save,
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
         child: Column(

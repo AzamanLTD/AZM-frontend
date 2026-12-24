@@ -32,6 +32,8 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -53,44 +55,19 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final accountState = ref.watch(tradeAccountProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        centerTitle: false,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Trade Accounts',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
+    return AzTwoTonePage(
+      title: 'Trade Accounts',
+      doodles: DoodlePage.save,
+      actions: [
+        if (accountState.isLoading)
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(child: AzTurning(size: 18, color: colors.accent)),
           ),
-        ),
-        actions: [
-          if (accountState.isLoading)
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(child: AzTurning(size: 18, color: colors.accent)),
-            ),
-        ],
-      ),
-      body: AzPullToRefresh(
-        color: colors.accent,
-        onRefresh: () => ref.read(tradeAccountProvider.notifier).refresh(),
-        child: accountState.isLoading && accountState.accounts.isEmpty
-            ? _buildSkeleton(colors)
-            : accountState.accounts.isEmpty
-            ? _buildEmpty(colors)
-            : _buildAccountList(accountState.accounts, colors),
-      ),
+      ],
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
         foregroundColor: Colors.black,
@@ -101,8 +78,17 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
         ),
         onPressed: () {
           HapticFeedback.selectionClick();
-          _showAddAccountSheet(colors);
+          _showAddAccountSheet(ref.read(themeProvider).colors);
         },
+      ),
+      body: AzPullToRefresh(
+        color: colors.accent,
+        onRefresh: () => ref.read(tradeAccountProvider.notifier).refresh(),
+        child: accountState.isLoading && accountState.accounts.isEmpty
+            ? _buildSkeleton(colors)
+            : accountState.accounts.isEmpty
+            ? _buildEmpty(colors)
+            : _buildAccountList(accountState.accounts, colors),
       ),
     );
   }
@@ -201,7 +187,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           ),
           // Delete button
           IconButton(
-            icon: Icon(HugeIconsStroke.delete02, color: colors.danger, size: 20),
+            icon: Icon(
+              HugeIconsStroke.delete02,
+              color: colors.danger,
+              size: 20,
+            ),
             onPressed: () => _confirmDelete(account),
           ),
         ],
@@ -216,11 +206,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          HugeIconsStroke.wallet01,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(
@@ -251,7 +237,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
             ),
             child: Column(
               children: [
-                Icon(HugeIconsStroke.informationCircle, color: colors.accent, size: 20),
+                Icon(
+                  HugeIconsStroke.informationCircle,
+                  color: colors.accent,
+                  size: 20,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   'Accounts require admin approval before\nthey can be linked to your P2P ads.',
@@ -811,7 +801,11 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                         ),
                         child: Row(
                           children: [
-                            Icon(HugeIconsStroke.informationCircle, size: 16, color: c.accent),
+                            Icon(
+                              HugeIconsStroke.informationCircle,
+                              size: 16,
+                              color: c.accent,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(

@@ -22,6 +22,8 @@ import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -132,69 +134,52 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final colors = tone.lower;
     final friends = ref.watch(closeFriendsProvider);
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Close Friends',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: Column(
-        children: [
-          // Search bar
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              controller: _searchCtrl,
-              onChanged: (_) => _search(),
-              decoration: InputDecoration(
-                hintText: 'Search for friends to add...',
-                hintStyle: TextStyle(color: colors.textTertiary),
-                prefixIcon: Icon(
-                  HugeIconsSolid.search01,
-                  color: colors.textTertiary,
-                  size: 20,
-                ),
-                filled: true,
-                fillColor: colors.softSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-              style: TextStyle(color: colors.textPrimary),
+    return AzTwoTonePage(
+      title: 'Close Friends',
+      doodles: DoodlePage.chat,
+      upper: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: TextField(
+          controller: _searchCtrl,
+          onChanged: (_) => _search(),
+          decoration: InputDecoration(
+            hintText: 'Search for friends to add...',
+            hintStyle: TextStyle(color: tone.upper.textTertiary),
+            prefixIcon: Icon(
+              HugeIconsStroke.search01,
+              color: tone.upper.textTertiary,
+              size: 20,
+            ),
+            filled: true,
+            fillColor: tone.chipFill,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
             ),
           ),
-
-          // Search results or friends list
-          Expanded(
-            child: _searchCtrl.text.trim().isNotEmpty
-                ? _buildSearchResults(colors)
-                : friends.when(
-                    loading: () => AzLoadingRows(),
-                    error: (e, _) => LoadFailedState(
-                      title: "Couldn't load your close friends",
-                      message: plainError(e),
-                      onRetry: ref.read(closeFriendsProvider.notifier).load,
-                    ),
-                    data: (list) => _buildFriendsList(list, colors),
-                  ),
-          ),
-        ],
+          style: TextStyle(color: tone.upper.textPrimary),
+        ),
       ),
+      // Search results or the friends already on the list.
+      body: _searchCtrl.text.trim().isNotEmpty
+          ? _buildSearchResults(colors)
+          : friends.when(
+              loading: () => AzLoadingRows(),
+              error: (e, _) => LoadFailedState(
+                title: "Couldn't load your close friends",
+                message: plainError(e),
+                onRetry: ref.read(closeFriendsProvider.notifier).load,
+              ),
+              data: (list) => _buildFriendsList(list, colors),
+            ),
     );
   }
 

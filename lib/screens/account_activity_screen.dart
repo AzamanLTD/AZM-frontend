@@ -28,6 +28,8 @@ import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class AccountActivityScreen extends ConsumerStatefulWidget {
   const AccountActivityScreen({super.key});
@@ -189,27 +191,11 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Account Activity',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Account Activity',
+      doodles: DoodlePage.settings,
       body: AzPullToRefresh(onRefresh: _loadInitial, child: _buildBody(colors)),
     );
   }

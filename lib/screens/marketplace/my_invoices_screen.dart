@@ -23,6 +23,8 @@ import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class MyInvoicesScreen extends ConsumerStatefulWidget {
   const MyInvoicesScreen({super.key});
@@ -96,45 +98,34 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final colors = tone.lower;
     final state = ref.watch(myInvoicesProvider);
     final invoices = _filtered(state.invoices);
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        title: Text(
-          'My Invoices',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
+    return AzTwoTonePage(
+      title: 'My Invoices',
+      doodles: DoodlePage.marketplace,
+      upper: TabBar(
+        controller: _tabs,
+        labelColor: tone.upper.accent,
+        unselectedLabelColor: tone.upper.textTertiary,
+        indicatorColor: tone.upper.accent,
+        labelStyle: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
         ),
-        bottom: TabBar(
-          controller: _tabs,
-          labelColor: colors.accent,
-          unselectedLabelColor: colors.textTertiary,
-          indicatorColor: colors.accent,
-          labelStyle: const TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
+        tabs: [
+          Tab(
+            text:
+                'Unpaid  (${state.invoices.where((i) => i.status == InvoiceStatus.sent).length})',
           ),
-          tabs: [
-            Tab(
-              text:
-                  'Unpaid  (${state.invoices.where((i) => i.status == InvoiceStatus.sent).length})',
-            ),
-            Tab(
-              text:
-                  'Paid  (${state.invoices.where((i) => i.status == InvoiceStatus.paid).length})',
-            ),
-            Tab(text: 'All  (${state.invoices.length})'),
-          ],
-        ),
+          Tab(
+            text:
+                'Paid  (${state.invoices.where((i) => i.status == InvoiceStatus.paid).length})',
+          ),
+          Tab(text: 'All  (${state.invoices.length})'),
+        ],
       ),
       body: state.isLoading
           ? const SkeletonList(itemHeight: 72, count: 5)

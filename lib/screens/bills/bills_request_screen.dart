@@ -18,6 +18,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class BillsRequestScreen extends ConsumerStatefulWidget {
   /// When [requestId] is given the screen opens an existing request instead of
@@ -156,20 +158,13 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final isDemo = ref.watch(billsGatewayProvider).isDemo;
     final title = widget.requestId != null ? 'A bill to pay' : 'Ask to pay';
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: colors.scaffoldBackground,
-        elevation: 0,
-        title: Text(
-          title,
-          style: AzText.title.copyWith(color: colors.textPrimary),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: title,
+      doodles: DoodlePage.bills,
       body: _loading
           ? Center(child: AzTurning(size: 28, color: colors.mutedAccent))
           : ListView(
@@ -217,7 +212,11 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
                 subtitle: account.billerName,
                 maskedIdentifier: account.identifierMasked,
                 trailing: _account?.id == account.id
-                    ? Icon(HugeIconsStroke.tick02, size: 18, color: colors.success)
+                    ? Icon(
+                        HugeIconsStroke.tick02,
+                        size: 18,
+                        color: colors.success,
+                      )
                     : null,
                 onTap: () => setState(() => _account = account),
               ),

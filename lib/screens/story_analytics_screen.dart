@@ -21,6 +21,8 @@ import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // ── Stats fetch ────────────────────────────────────────────────────────────────
 
@@ -79,31 +81,18 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Story Analytics',
-          style: TextStyle(color: colors.textPrimary, fontSize: 16),
+    return AzTwoTonePage(
+      title: 'Story Analytics',
+      doodles: DoodlePage.chat,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.arrowReloadHorizontal,
+          label: 'Load again',
+          onTap: _load,
         ),
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(
-              HugeIconsSolid.arrowReloadHorizontal,
-              color: colors.accent,
-              size: 20,
-            ),
-            onPressed: _load,
-          ),
-        ],
-      ),
+      ],
       body: _loading
           ? AzLoadingRows()
           : _error != null

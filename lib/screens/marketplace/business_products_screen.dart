@@ -19,6 +19,8 @@ import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/product_card.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class BusinessProductsScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -139,23 +141,11 @@ class _BusinessProductsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        title: Text(
-          widget.businessName ?? 'Products',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: widget.businessName ?? 'Products',
+      doodles: DoodlePage.marketplace,
       body: _loading
           ? _shimmerGrid(colors)
           : _error != null

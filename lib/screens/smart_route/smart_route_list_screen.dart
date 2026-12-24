@@ -16,30 +16,30 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SmartRouteListScreen extends ConsumerWidget {
   const SmartRouteListScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final routesAsync = ref.watch(smartRoutesProvider);
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Smart Routes',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
+    return AzTwoTonePage(
+      title: 'Smart Routes',
+      doodles: DoodlePage.save,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          HapticFeedback.lightImpact();
+          pushWithVerticalTransition(context, const SmartRouteCreateScreen());
+        },
+        backgroundColor: colors.accent,
+        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        icon: const Icon(HugeIconsStroke.add01, size: 18),
+        label: const Text(
+          'New Route',
+          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
         ),
       ),
       body: AzPullToRefresh(
@@ -57,7 +57,11 @@ class SmartRouteListScreen extends ConsumerWidget {
                 ),
                 children: [
                   const SizedBox(height: 80),
-                  Icon(HugeIconsStroke.route01, size: 56, color: colors.textTertiary),
+                  Icon(
+                    HugeIconsStroke.route01,
+                    size: 56,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 16),
                   Center(
                     child: Text(
@@ -101,19 +105,6 @@ class SmartRouteListScreen extends ConsumerWidget {
               ),
             );
           },
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          pushWithVerticalTransition(context, const SmartRouteCreateScreen());
-        },
-        backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(HugeIconsStroke.add01, size: 18),
-        label: const Text(
-          'New Route',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
         ),
       ),
     );

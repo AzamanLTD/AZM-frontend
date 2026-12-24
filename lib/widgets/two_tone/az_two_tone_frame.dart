@@ -440,6 +440,170 @@ class AzTwoToneFrame extends ConsumerWidget {
       HomePanelScope(colors: tone.lower, child: child);
 }
 
+/// The same two tones for a page whose body scrolls by itself: a lazy list,
+/// tabs, a form with a button under it, a code in the middle of the page.
+///
+/// [AzTwoToneFrame] is one scroll and builds its whole list at once. This one
+/// keeps the title, and [upper] when there is one, on the panel colour and
+/// gives everything below the blend to [body]. Text, lists and buttons in the
+/// body that read [Theme] get the lower tone's colours. A page that hands its
+/// own colours down takes them from `AzTwoTone.of(theme).lower`.
+class AzTwoTonePage extends ConsumerWidget {
+  const AzTwoTonePage({
+    super.key,
+    required this.title,
+    required this.body,
+    this.upper,
+    this.titleKey,
+    this.actions = const <Widget>[],
+    this.showBack,
+    this.onBack,
+    this.doodles,
+    this.floatingActionButton,
+    this.bottomNavigationBar,
+    this.resizeToAvoidBottomInset,
+  });
+
+  final String title;
+  final Key? titleKey;
+
+  /// Header buttons after the title: [AzFrameIconButton].
+  final List<Widget> actions;
+
+  /// Whether a back button leads the header. Null: shown when the route can
+  /// pop.
+  final bool? showBack;
+  final VoidCallback? onBack;
+
+  /// Controls that stay with the title: a search field, tabs.
+  final Widget? upper;
+
+  /// The rest of the page, on the lower tone.
+  final Widget body;
+
+  /// See [AzTwoToneFrame.doodles].
+  final DoodlePage? doodles;
+  final Widget? floatingActionButton;
+  final Widget? bottomNavigationBar;
+  final bool? resizeToAvoidBottomInset;
+
+  /// [Theme] for widgets that sit on [colors].
+  static ThemeData themeOn(ThemeData theme, AzamanColors colors) =>
+      theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: colors.accent,
+          surface: colors.surface,
+          onSurface: colors.textPrimary,
+          onSurfaceVariant: colors.textSecondary,
+          outlineVariant: colors.divider,
+        ),
+        textTheme: theme.textTheme.apply(
+          bodyColor: colors.textPrimary,
+          displayColor: colors.textPrimary,
+        ),
+        dividerColor: colors.divider,
+        iconTheme: theme.iconTheme.copyWith(color: colors.textPrimary),
+        listTileTheme: theme.listTileTheme.copyWith(
+          textColor: colors.textPrimary,
+          iconColor: colors.textPrimary,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final theme = Theme.of(context);
+    final overlay = tone.upper.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    final canBack = showBack ?? (ModalRoute.of(context)?.canPop ?? false);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay.copyWith(statusBarColor: Colors.transparent),
+      child: AzTwoToneScope(
+        tone: tone,
+        child: Scaffold(
+          backgroundColor: tone.lowerFill,
+          resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+          floatingActionButton: floatingActionButton,
+          bottomNavigationBar: bottomNavigationBar,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ColoredBox(
+                key: const ValueKey('two_tone_upper'),
+                color: tone.upperFill,
+                child: Stack(
+                  children: [
+                    if (doodles != null)
+                      Positioned.fill(
+                        child: AzDoodleWallpaper(
+                          page: doodles!,
+                          ink: tone.upper.textPrimary,
+                        ),
+                      ),
+                    SafeArea(
+                      bottom: false,
+                      child: Theme(
+                        data: themeOn(theme, tone.upper),
+                        child: HomePanelScope(
+                          colors: tone.upper,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _Header(
+                                title: title,
+                                titleKey: titleKey,
+                                actions: actions,
+                                showBack: canBack,
+                                onBack: onBack,
+                              ),
+                              if (upper != null) upper!,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                key: const ValueKey('two_tone_blend'),
+                height: AzTwoToneFrame.blendHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [tone.upperFill, tone.lowerFill],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                key: const ValueKey('two_tone_lower'),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: PrintField(
+                    child: Theme(
+                      data: themeOn(theme, tone.lower),
+                      child: DefaultTextStyle.merge(
+                        style: TextStyle(color: tone.lower.textPrimary),
+                        child: HomePanelScope(colors: tone.lower, child: body),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({
     required this.title,
