@@ -11,7 +11,6 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -99,26 +98,6 @@ const _money = <_Answer>[
 class SupportScreen extends ConsumerWidget {
   const SupportScreen({super.key});
 
-  static Future<void> _write(
-    BuildContext context, {
-    String? subject,
-    String? body,
-  }) async {
-    if (await writeToSupport(subject: subject, body: body) ||
-        !context.mounted) {
-      return;
-    }
-    await _copy(context, 'No mail app on this phone. Address copied.');
-  }
-
-  static Future<void> _copy(BuildContext context, String said) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(const ClipboardData(text: kSupportEmail));
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(said)));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final version = ref.watch(appVersionProvider).valueOrNull;
@@ -137,7 +116,7 @@ class SupportScreen extends ConsumerWidget {
           label: 'Write to us',
           icon: HugeIconsStroke.mail01,
           solid: true,
-          onTap: () => _write(context),
+          onTap: () => writeToSupportOrCopy(context),
         );
         final copy = Tooltip(
           message: 'Copy the address',
@@ -147,7 +126,7 @@ class SupportScreen extends ConsumerWidget {
             icon: HugeIconsStroke.copy01,
             fill: tone.chipFill,
             ink: tone.upper.textPrimary,
-            onTap: () => _copy(context, 'Address copied.'),
+            onTap: () => copySupportAddress(context, 'Address copied.'),
           ),
         );
         return Column(
@@ -211,7 +190,7 @@ class SupportScreen extends ConsumerWidget {
                   icon: SettingsDestination.reportProblem.icon,
                   title: SettingsDestination.reportProblem.title,
                   subtitle: SettingsDestination.reportProblem.subtitle,
-                  onTap: () => _write(
+                  onTap: () => writeToSupportOrCopy(
                     context,
                     subject: 'A problem in the Azaman app',
                     body:

@@ -615,7 +615,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   ),
   _r(
     'dispute',
-    'A P2P dispute',
+    'A dispute',
     DemoGroups.market,
     '/dispute/:disputeId',
     '/dispute/dispute-1',
