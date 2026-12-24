@@ -53,15 +53,19 @@ class HomeDeckSeparator extends StatelessWidget {
               Expanded(child: _FadingRule(colors: c, mirror: true)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    // Deliberately quiet: small gray text, never a heading.
-                    color: c.textTertiary,
-                    letterSpacing: 0.4,
-                    decoration: TextDecoration.none,
+                // The band keeps its height, so large text steps down to fit.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      // Deliberately quiet: small gray text, never a heading.
+                      color: c.textTertiary,
+                      letterSpacing: 0.4,
+                      decoration: TextDecoration.none,
+                    ),
                   ),
                 ),
               ),

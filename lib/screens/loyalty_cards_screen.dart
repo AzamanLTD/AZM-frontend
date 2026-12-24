@@ -25,6 +25,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -200,6 +201,7 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'No loyalty cards yet',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         color: tone.lowerInk,
                         fontSize: 18,
@@ -328,20 +330,17 @@ class _LoyaltyCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            AzFitText(
                               bizName,
                               maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
+                            AzFitText(
                               program['name']?.toString() ?? 'Loyalty Program',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.8),
                                 fontSize: 12,
