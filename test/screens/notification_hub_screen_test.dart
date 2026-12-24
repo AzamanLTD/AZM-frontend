@@ -156,20 +156,30 @@ void main() {
 
   testWidgets('category chips carry counts and filter the list', (tester) async {
     await _pump(tester, sample());
-    expect(find.text('Money 2'), findsOneWidget);
-    expect(find.text('Security 1'), findsOneWidget);
-    await tester.tap(find.text('Money 2'));
+    String? count(String chip) => tester
+        .widget<Text>(find.byKey(ValueKey('notification-chip-count-$chip')))
+        .data;
+    expect(count('money'), '1');
+    expect(count('orders'), '1');
+    expect(count('security'), '1');
+    await tester.tap(find.byKey(const ValueKey('notification-chip-money')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Susu due'), findsOneWidget);
-    expect(find.text('Order moving'), findsOneWidget);
+    // The server filed the order's notification under money; it opens an
+    // order, so it is found under Orders and nowhere twice.
+    expect(find.text('Order moving'), findsNothing);
     expect(find.text('New sign-in'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('notification-chip-orders')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Order moving'), findsOneWidget);
+    expect(find.text('Susu due'), findsNothing);
   });
 
   testWidgets('an empty category says so, never an invented row', (tester) async {
     await _pump(tester, sample());
-    await tester.tap(find.text('Chat'));
+    await tester.tap(find.text('People'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Nothing in Chat'), findsOneWidget);
+    expect(find.text('Nothing in People'), findsOneWidget);
   });
 
   testWidgets('only rows that open something carry an action word', (tester) async {
@@ -201,7 +211,7 @@ void main() {
     expect(find.text('All caught up'), findsOneWidget);
   });
 
-  testWidgets('swiping left offers Dismiss, which removes the row on the server', (
+  testWidgets('swiping left offers Clear, which removes the row on the server', (
     tester,
   ) async {
     final fake = await _pump(tester, sample());
@@ -211,7 +221,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.deleted, ['a']);
     expect(find.text('Susu due'), findsNothing);
-    expect(find.text('Notification dismissed'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
   });
 
   testWidgets('a refused dismissal is reported as refused, not as done', (
@@ -223,7 +233,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notification-swipe-dismiss-a')));
     await tester.pumpAndSettle();
-    expect(find.text('Notification dismissed'), findsNothing);
+    expect(find.text('Cleared'), findsNothing);
     expect(find.textContaining("Couldn't remove that"), findsOneWidget);
     expect(find.text('Susu due'), findsOneWidget);
   });
