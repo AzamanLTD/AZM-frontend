@@ -34,6 +34,7 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/services/picture_cache.dart';
 
 /// An auth session whose logout finishes when the test says so.
 class _SlowLogoutAuth extends AuthProvider {
@@ -74,9 +75,17 @@ void main() {
     kycStatus: KycStatus.verified,
   );
 
-  Widget harness(ThemeProvider tp, {User? user}) => UncontrolledProviderScope(
+  Widget harness(
+    ThemeProvider tp, {
+    User? user,
+    Future<int> Function()? clearPictures,
+  }) => UncontrolledProviderScope(
     container: ProviderContainer(
       overrides: [
+        // The real one needs the phone's storage: test/services/picture_cache.
+        clearSavedPicturesProvider.overrideWithValue(
+          clearPictures ?? () async => 0,
+        ),
         launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         // The redesign reads identity (AZM ID + KYC chip) from the
@@ -295,6 +304,35 @@ void main() {
     // neutral truth). The fabricated '42 MB freed' must never render.
     expect(find.text('Cache is already empty.'), findsOneWidget);
     expect(find.textContaining('MB freed'), findsNothing);
+  });
+
+  testWidgets('Clear Cache says how much storage it freed', (tester) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    await tester.pumpWidget(
+      harness(p, user: testUser(), clearPictures: () async => 3 * 1024 * 1024),
+    );
+    await tester.pump();
+    await reveal(tester, find.text('Clear Cache'));
+    await tester.tap(find.text('Clear Cache'));
+    await tester.pump();
+    expect(find.text('Freed 3.0 MB of storage.'), findsOneWidget);
+  });
+
+  testWidgets('a Clear Cache that fails never says it cleared', (tester) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    await tester.pumpWidget(
+      harness(
+        p,
+        user: testUser(),
+        clearPictures: () async => throw StateError('no storage'),
+      ),
+    );
+    await tester.pump();
+    await reveal(tester, find.text('Clear Cache'));
+    await tester.tap(find.text('Clear Cache'));
+    await tester.pump();
+    expect(find.text('Could not clear the saved pictures.'), findsOneWidget);
+    expect(find.textContaining('Freed'), findsNothing);
   });
 
   testWidgets('the Edit Profile row opens the GENUINE editor', (tester) async {
