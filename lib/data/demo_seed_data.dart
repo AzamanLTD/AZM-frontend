@@ -102,6 +102,7 @@ class DemoSeedData {
     'user': {
       'id': 1,
       'username': demoUsername,
+      'inviteCode': demoUsername,
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
       'profilePictureUrl': demoAvatar,
@@ -1899,6 +1900,7 @@ class DemoSeedData {
     'data': {
       'id': 1,
       'username': demoUsername,
+      'inviteCode': demoUsername,
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
       'profilePictureUrl': 'art:person:man:11',

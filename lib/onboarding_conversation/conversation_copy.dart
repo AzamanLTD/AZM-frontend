@@ -145,7 +145,8 @@ abstract final class ConversationCopy {
   static const String referralCannotUse =
       "This code can't be used on your account.";
   static const String referralTooMany = 'Too many tries. Try again later.';
-  static const String referralFormat = 'Codes are 4 to 16 letters or numbers.';
+  static const String referralFormat =
+      'A code or username has 3 to 30 letters, numbers or underscores.';
 }
 
 /// The password rule as the server has it today: 8 or more characters, an

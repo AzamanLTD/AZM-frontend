@@ -19,8 +19,14 @@ class FakeRepo implements OnboardingRepository {
     token: 'tok',
   );
   Future<void> Function(HeardAbout s) onSource = (_) async {};
+  // Like the server: any letter case matches, and the answer carries the code
+  // as its owner spells it.
   Future<ReferralResult> Function(String c) onReferral = (c) async =>
-      const ReferralResult(ReferralOutcome.accepted, referrerHandle: 'ama');
+      ReferralResult(
+        ReferralOutcome.accepted,
+        code: c.toUpperCase(),
+        referrerHandle: 'ama',
+      );
   Future<void> Function(List<Vertical>) onInterests = (_) async {};
   Future<void> Function(String) onCity = (_) async {};
   Future<void> Function() onKycLater = () async {};

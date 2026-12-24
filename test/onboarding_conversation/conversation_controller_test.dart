@@ -319,7 +319,7 @@ void main() {
       await r.toSource();
       r.c.selectSource(HeardAbout.creator);
       await r.c.submitSource();
-      await r.c.submitReferral(' ama 10 ');
+      await r.c.submitReferral(' AMA 10 ');
       expect(r.repo.calls, contains('referral:AMA10'));
       expect(r.s.step, ConvStep.interests);
       expect(
@@ -339,6 +339,15 @@ void main() {
         r2.s.thread.map((t) => t.text),
         contains('Code accepted. You were invited by @—.'),
       );
+    });
+
+    test("a friend's username is a code, as they spell it", () async {
+      await r.toSource();
+      r.c.selectSource(HeardAbout.friend);
+      await r.c.submitSource();
+      await r.c.submitReferral('@Esi_Mensah_Accra2026 ');
+      expect(r.repo.calls, contains('referral:Esi_Mensah_Accra2026'));
+      expect(r.s.step, ConvStep.interests);
     });
 
     test('referral refusals stay on the question without a bubble', () async {

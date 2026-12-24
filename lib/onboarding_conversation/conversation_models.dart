@@ -239,8 +239,11 @@ enum ReferralOutcome { accepted, unknown, cannotUse, tooManyTries }
 
 @immutable
 class ReferralResult {
-  const ReferralResult(this.outcome, {this.referrerHandle});
+  const ReferralResult(this.outcome, {this.code, this.referrerHandle});
   final ReferralOutcome outcome;
+
+  /// The accepted code as its owner spells it.
+  final String? code;
 
   /// Shown only after the code is accepted; null shows as "—".
   final String? referrerHandle;

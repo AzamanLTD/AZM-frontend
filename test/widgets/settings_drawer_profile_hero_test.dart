@@ -239,9 +239,7 @@ void main() {
       // deliberately reintroduces it as a quick action.
     });
 
-    testWidgets('redesigned rows and real status chips render', (
-      tester,
-    ) async {
+    testWidgets('redesigned rows and real status chips render', (tester) async {
       // The Security chip reads the REAL biometric pref — turn it on so
       // the chip renders; the drawer loads it asynchronously after mount.
       SharedPreferences.setMockInitialValues({'biometric_lock_enabled': true});
@@ -261,10 +259,10 @@ void main() {
       // WORKSTREAM G1: the quick-action ROW is gone AND the duplicate
       // Withdraw/Deposit Money rows are gone too. Their canonical home
       // is the Home + launcher (pinned by workstream_g_convert_test);
-      // Refer & Earn lives in the profile area, QR in the pinned hero.
+      // Invite friends lives in the profile area, QR in the pinned hero.
       expect(find.text('Withdraw'), findsNothing);
       expect(find.text('Deposit'), findsNothing);
-      expect(find.text('Refer & Earn'), findsOneWidget);
+      expect(find.text('Invite friends'), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_hero_qr')), findsOneWidget);
       // And the removed row leaves no orphan labels behind.
       expect(find.text('QR'), findsNothing);

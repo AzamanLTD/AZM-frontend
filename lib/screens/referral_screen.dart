@@ -1,320 +1,243 @@
 // =============================================================================
-// REFERRAL SCREEN — Share Code & Track Earnings
+// AZAMAN — INVITE FRIENDS
 //
-// Shows the user's unique referral/influencer code with:
-//   - Large shareable code display
-//   - Copy + Share buttons
-//   - Earnings summary (1% of referrals' exit fees)
-//   - How-it-works explainer
+// The member's own invite link: a code to scan, and buttons to share or copy
+// it. The code is the server's (`inviteCode`: an issued code, else the
+// member's username). Nothing here promises a reward: none is paid today.
+// Reference: Telegram's and Revolut's invite pages (one link, one big Share).
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/api_client.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/animated_qr_dust.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+enum _Invite { loading, failed, noName, ready }
 
 class ReferralScreen extends ConsumerStatefulWidget {
-  const ReferralScreen({super.key});
+  const ReferralScreen({super.key, this.share});
+
+  /// Opens the phone's share sheet. Replaced in tests.
+  final Future<void> Function(String text)? share;
 
   @override
   ConsumerState<ReferralScreen> createState() => _ReferralScreenState();
 }
 
 class _ReferralScreenState extends ConsumerState<ReferralScreen> {
-  String? _referralCode;
-  bool _isLoading = true;
+  _Invite _state = _Invite.loading;
+  String _link = '';
 
   @override
   void initState() {
     super.initState();
-    _loadCode();
+    _load();
   }
 
-  Future<void> _loadCode() async {
-    setState(() => _isLoading = true);
+  Future<void> _load() async {
+    if (_state != _Invite.loading) setState(() => _state = _Invite.loading);
+    var next = _Invite.failed;
     try {
-      final response = await apiClient.get('/users/profile');
+      final response = await ref.read(apiClientProvider).get('/users/profile');
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final code =
-            data["data"]?["influencerCode"] ??
-            data["user"]?["influencerCode"] ??
-            data["influencerCode"];
-        if (mounted) {
-          setState(() {
-            _referralCode = (code?.toString() ?? "").isNotEmpty
-                ? code.toString()
-                : null;
-            _isLoading = false;
-          });
+        final body = jsonDecode(response.body);
+        final person = body is Map
+            ? body['data'] ?? body['user'] ?? body
+            : null;
+        if (person is Map) {
+          // An older server sends only an issued code.
+          final code = (person['inviteCode'] ?? person['influencerCode'] ?? '')
+              .toString()
+              .trim();
+          _link = '$kAzamanLinkBase/invite/${Uri.encodeComponent(code)}';
+          next = code.isEmpty ? _Invite.noName : _Invite.ready;
         }
-      } else {
-        if (mounted) setState(() => _isLoading = false);
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      // Shown as "could not load", with a way to try again.
     }
+    if (mounted) setState(() => _state = next);
+  }
+
+  void _shareLink() {
+    AzamanHaptics.nav();
+    final text = 'Join me on Azaman: $_link';
+    final share = widget.share;
+    share == null ? Share.share(text) : share(text);
+  }
+
+  Future<void> _copyLink() async {
+    await Clipboard.setData(ClipboardData(text: _link));
+    AzamanHaptics.nav();
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Link copied')));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    final referralCode = _referralCode ?? '—';
-    final hasCode = _referralCode != null;
+  Widget build(BuildContext context) => AzTwoToneFrame(
+    title: 'Invite friends',
+    showBack: true,
+    onBack: () => Navigator.maybePop(context),
+    onRefresh: _load,
+    doodles: DoodlePage.home,
+    upper: (context, tone) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      child: Center(child: _upper(tone)),
+    ),
+    lower: (context, tone) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+      child: _lower(tone),
+    ),
+  );
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Referral Program',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        elevation: 0,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            // Earnings card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    colors.accent.withValues(alpha: 0.15),
-                    colors.accentSecondary.withValues(alpha: 0.05),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: colors.accent.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.card_giftcard_outlined,
-                    color: colors.accent,
-                    size: 40,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Earn 1% on Every Trade',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'When someone you refer makes a fiat withdrawal, you earn 1% of their exit fee automatically.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // Referral code display
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colors.divider),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    'Your Referral Code',
-                    style: TextStyle(color: colors.textTertiary, fontSize: 12),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 16,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: colors.accent.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      hasCode ? referralCode : 'No code yet',
-                      style: TextStyle(
-                        color: hasCode ? colors.accent : colors.textTertiary,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: hasCode
-                              ? () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: referralCode),
-                                  );
-                                  HapticFeedback.mediumImpact();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: const Text('Code copied!'),
-                                      backgroundColor: colors.success,
-                                    ),
-                                  );
-                                }
-                              : null,
-                          icon: Icon(
-                            Icons.copy_outlined,
-                            size: 16,
-                            color: colors.accent,
-                          ),
-                          label: Text(
-                            'Copy',
-                            style: TextStyle(color: colors.accent),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(
-                              color: colors.accent.withValues(alpha: 0.4),
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: hasCode
-                              ? () {
-                                  final shareText = hasCode
-                                      ? "Join me on Azaman!\n"
-                                            "Use my code: $referralCode\n"
-                                            "$kAzamanLinkBase/invite/$referralCode"
-                                      : "Join Azaman!";
-                                  Share.share(shareText);
-                                }
-                              : null,
-                          icon: const Icon(Icons.share_outlined, size: 16),
-                          label: const Text('Share'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: colors.accent,
-                            foregroundColor: colors.isDark
-                                ? Colors.black
-                                : Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // How it works
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colors.divider),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'How It Works',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _howItWorksStep(colors, '1', 'Share your code with friends'),
-                  _howItWorksStep(
-                    colors,
-                    '2',
-                    'They sign up and enter your code',
-                  ),
-                  _howItWorksStep(
-                    colors,
-                    '3',
-                    'Every time they withdraw, you earn 1%',
-                  ),
-                  _howItWorksStep(
-                    colors,
-                    '4',
-                    'Earnings are credited instantly to your balance',
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+  Widget _upper(AzTwoTone tone) {
+    final body = AzText.body.copyWith(
+      color: tone.upper.textSecondary,
+      height: 1.35,
     );
-  }
-
-  Widget _howItWorksStep(AzamanColors colors, String num, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
+    return switch (_state) {
+      _Invite.loading => SizedBox(
+        height: 252,
+        child: Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: tone.upper.textPrimary,
+            semanticsLabel: 'Loading your invite link',
+          ),
+        ),
+      ),
+      _Invite.failed => Text(
+        'Your invite link could not be loaded. Check your connection and try '
+        'again.',
+        style: body,
+      ),
+      _Invite.noName => Text(
+        'Pick a username first. It becomes your invite link.',
+        style: body,
+      ),
+      _Invite.ready => Column(
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Center(
-              child: Text(
-                num,
-                style: TextStyle(
-                  color: colors.accent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+          Semantics(
+            image: true,
+            label: 'A code of your invite link for a friend to scan',
+            excludeSemantics: true,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: const ShapeDecoration(
+                color: Colors.white,
+                shape: ContinuousRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(56)),
                 ),
+              ),
+              child: AnimatedQrDust(
+                data: _link,
+                size: 188,
+                inkColor: const Color(0xFF15181C),
+                backgroundColor: Colors.white,
+                errorCorrectLevel: 0,
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+          const SizedBox(height: 16),
+          Text(
+            _link.replaceFirst('https://', ''),
+            textAlign: TextAlign.center,
+            style: AzText.body.copyWith(
+              color: tone.upper.textPrimary,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
       ),
-    );
+    };
   }
+
+  Widget _lower(AzTwoTone tone) => switch (_state) {
+    _Invite.loading => const SizedBox.shrink(),
+    _Invite.failed => _InviteButton(
+      tone: tone,
+      icon: HugeIconsStroke.refresh,
+      label: 'Try again',
+      onPressed: _load,
+    ),
+    _Invite.noName => _InviteButton(
+      tone: tone,
+      icon: HugeIconsStroke.userCircle,
+      label: 'Open my profile',
+      onPressed: () => context.push(AzRoutes.profile),
+    ),
+    _Invite.ready => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _InviteButton(
+          tone: tone,
+          icon: HugeIconsStroke.share01,
+          label: 'Share link',
+          onPressed: _shareLink,
+        ),
+        const SizedBox(height: 12),
+        _InviteButton(
+          tone: tone,
+          icon: HugeIconsStroke.copy01,
+          label: 'Copy link',
+          quiet: true,
+          onPressed: _copyLink,
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Your friend joins with your code already filled in.',
+          textAlign: TextAlign.center,
+          style: AzText.caption.copyWith(color: tone.lowerSecondaryInk),
+        ),
+      ],
+    ),
+  };
+}
+
+class _InviteButton extends StatelessWidget {
+  const _InviteButton({
+    required this.tone,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.quiet = false,
+  });
+
+  final AzTwoTone tone;
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: onPressed,
+    icon: Icon(icon, size: 20),
+    label: Text(label),
+    style: FilledButton.styleFrom(
+      minimumSize: const Size.fromHeight(56),
+      elevation: 0,
+      backgroundColor: quiet ? tone.lowerCard : tone.lowerInk,
+      foregroundColor: quiet ? tone.lowerInk : tone.lowerFill,
+      textStyle: AzText.body.copyWith(fontWeight: FontWeight.w700),
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(36)),
+      ),
+    ),
+  );
 }

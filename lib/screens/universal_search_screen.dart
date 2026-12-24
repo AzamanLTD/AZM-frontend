@@ -128,7 +128,7 @@ final _quickActions = <_QuickAction>[
     keywords: ['profile', 'settings', 'account'],
   ),
   _QuickAction(
-    title: 'Referrals',
+    title: 'Invite friends',
     icon: HugeIconsSolid.gift,
     route: '/referral',
     keywords: ['refer', 'invite', 'friend', 'reward'],

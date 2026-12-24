@@ -1077,8 +1077,10 @@ class ConversationController extends AutoDisposeNotifier<ConversationState> {
 
   Future<void> submitReferral(String raw) async {
     if (state.step != ConvStep.referral || state.busy) return;
-    final code = raw.replaceAll(RegExp(r'\s'), '').toUpperCase();
-    if (!RegExp(r'^[A-Z0-9]{4,16}$').hasMatch(code)) {
+    // An issued code or a friend's username, often typed with its "@". The
+    // server matches either in any letter case.
+    final code = raw.replaceAll(RegExp(r'\s'), '').replaceFirst('@', '');
+    if (!RegExp(r'^[A-Za-z0-9_]{3,30}$').hasMatch(code)) {
       state = state.copyWith(referralPhase: ReferralPhase.badFormat);
       return;
     }
@@ -1107,7 +1109,7 @@ class ConversationController extends AutoDisposeNotifier<ConversationState> {
           referralApplied: true,
           referrerHandle: result!.referrerHandle,
           thread: _with([
-            _item(ConvStep.referral, ThreadKind.answer, code),
+            _item(ConvStep.referral, ThreadKind.answer, result!.code ?? code),
             _item(
               ConvStep.referral,
               ThreadKind.say,

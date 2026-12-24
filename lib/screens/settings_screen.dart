@@ -91,8 +91,8 @@ enum SettingsDestination {
     'kyc verify identity id verified',
   ),
   refer(
-    'Refer & Earn',
-    'Invite friends, earn rewards',
+    'Invite friends',
+    'Share your own link',
     'invite referral friends rewards',
   ),
   rewards(
