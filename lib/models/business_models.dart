@@ -636,7 +636,8 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String?
+  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -1587,8 +1588,9 @@ class BusinessInvoice {
 /// A cedi column as exact text. The server's decimals may drop trailing
 /// zeros ("120", "45.5"), so they are put back; anything else is unknown.
 String? _ghs2dp(Object? raw) {
-  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$')
-      .firstMatch('${raw ?? ''}'.trim());
+  final m = RegExp(
+    r'^(\d+)(?:\.(\d{1,2}))?$',
+  ).firstMatch('${raw ?? ''}'.trim());
   return m == null ? null : '${m[1]}.${(m[2] ?? '').padRight(2, '0')}';
 }
 

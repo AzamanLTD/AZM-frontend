@@ -631,6 +631,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     );
   }
 
+  /// Large text: names and figures no longer fit side by side.
+  bool get _large => MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
   static Widget _faded(bool on, Widget child) =>
       on ? Opacity(opacity: 0.55, child: child) : child;
 
@@ -662,8 +665,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       1,
       (n, i) => '${i.quantity}'.length > n ? '${i.quantity}'.length : n,
     );
-    final qty = MediaQuery.textScalerOf(context)
-        .scale(longest > 2 ? 9.0 * longest : 26.0);
+    final qty = MediaQuery.textScalerOf(
+      context,
+    ).scale(longest > 2 ? 9.0 * longest : 26.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -768,11 +772,18 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                     ),
                   ),
                   if (several) Text('${_column(inv, unit)} each', style: small),
+                  if (_large)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(_column(inv, total), style: figure),
+                    ),
                 ],
               ),
             ),
-            const SizedBox(width: 10),
-            Text(_column(inv, total), style: figure),
+            if (!_large) ...[
+              const SizedBox(width: 10),
+              Text(_column(inv, total), style: figure),
+            ],
           ],
         ),
       ),
@@ -830,7 +841,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       _ => null,
     };
     // Large text needs the whole width, so the stamp goes under the sums.
-    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+    if (_large) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Column(
@@ -897,6 +908,29 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
   Widget _grandTotal(AzPaperTone tone, BusinessInvoice inv) {
     final money = ref.watch(editionMoneyProvider);
+    final name = Text(
+      inv.status == InvoiceStatus.sent ? 'Total to pay' : 'Total',
+      style: AzText.body.copyWith(color: tone.ink, fontWeight: FontWeight.w600),
+    );
+    final figure = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        money.billTotal(inv),
+        style: TextStyle(
+          color: tone.ink,
+          fontSize: 25,
+          height: 1.1,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.4,
+          fontFeatures: AzText.tabular,
+          decoration: inv.status == InvoiceStatus.voided
+              ? TextDecoration.lineThrough
+              : null,
+          decorationColor: tone.ink,
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -907,39 +941,18 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: tone.ink)),
             ),
-            child: Row(
-              children: [
-                Text(
-                  inv.status == InvoiceStatus.sent ? 'Total to pay' : 'Total',
-                  style: AzText.body.copyWith(
-                    color: tone.ink,
-                    fontWeight: FontWeight.w600,
+            child: _large
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [name, figure],
+                  )
+                : Row(
+                    children: [
+                      name,
+                      const SizedBox(width: 12),
+                      Expanded(child: figure),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      money.billTotal(inv),
-                      style: TextStyle(
-                        color: tone.ink,
-                        fontSize: 25,
-                        height: 1.1,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                        fontFeatures: AzText.tabular,
-                        decoration: inv.status == InvoiceStatus.voided
-                            ? TextDecoration.lineThrough
-                            : null,
-                        decorationColor: tone.ink,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
         // The double rule under a finished sum.
