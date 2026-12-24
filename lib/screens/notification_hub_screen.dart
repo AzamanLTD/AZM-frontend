@@ -3,8 +3,8 @@
 //
 // Upper tone: what needs the member, as tickets whose buttons really work,
 // and the filters. Lower tone: what is happening now, then the list by day.
-// Everything on it is the shared [NotificationCenter]; this file is only the
-// page's frame and how it opens things.
+// Everything on it is the shared [NotificationCenter], the same one the bell
+// panel shows; this file is only the page's frame and how it opens things.
 // =============================================================================
 
 import 'package:flutter/material.dart';
