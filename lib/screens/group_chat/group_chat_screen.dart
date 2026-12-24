@@ -32,6 +32,7 @@ import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
+import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
@@ -58,7 +59,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   // Reply States
   ChatMessage? _replyToMessage;
 
-  // Plus menu & typing
+  StreamSubscription<String>? _notices;
 
   // Read mark: the message list, the end of the newest stored message in it,
   // and that message's id.
@@ -74,6 +75,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _myUserId = ref.read(authProvider).user?.id;
     _scrollController.addListener(_queueReadCheck);
     _input.addListener(_onInputChanged);
     _input.addListener(() {
@@ -97,7 +99,22 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _myUserId = ref.read(authProvider).user?.id.toString();
+      _notices = ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.group,
+                contextId: widget.groupId,
+              ),
+            ).notifier,
+          )
+          .notices
+          .listen((notice) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(notice)));
+          });
     });
   }
 
@@ -159,6 +176,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
             ).notifier,
           )
           .markGroupReadUpTo(_newestId!);
+      if (ref.exists(groupListProvider)) {
+        ref.read(groupListProvider.notifier).seen(widget.groupId);
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -193,6 +213,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     OpenConversations.left(OpenConversations.group(widget.groupId), _route);
+    _notices?.cancel();
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
     _input.removeListener(_onInputChanged);
@@ -289,6 +310,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     return person != null && !ref.read(isBlockedProvider(person.id));
   }
 
+  /// "ama is typing…", or null when nobody is.
+  String? _typingLine(GroupSummary group, Set<String> typing) {
+    final names = [
+      for (final m in group.members)
+        if (typing.contains('${m.userId}') && (m.username ?? '').isNotEmpty)
+          m.username!,
+    ];
+    return switch (names) {
+      [] => null,
+      [final one] => '$one is typing…',
+      [final one, final two] => '$one and $two are typing…',
+      _ => '${names.length} people are typing…',
+    };
+  }
+
   // Legacy _send() and _sendMessage() have been removed. Sending is handled exclusively by PremiumChatInput via premiumChatProvider.
 
   @override
@@ -356,9 +392,12 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            activeMembers == 1
-                                ? '1 member'
-                                : '$activeMembers members',
+                            _typingLine(group, headerState.typingUserIds) ??
+                                (activeMembers == 1
+                                    ? '1 member'
+                                    : '$activeMembers members'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: tone.header.textSecondary,
                               fontSize: 11.5,
@@ -426,6 +465,20 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             );
                           }
 
+                          if (chatState.messages.isEmpty &&
+                              chatState.errorMessage != null) {
+                            return chatState.noLongerMember
+                                ? const SizedBox.shrink()
+                                : _LoadFailed(
+                                    tone: tone,
+                                    onRetry: () => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .loadMessages(),
+                                  );
+                          }
+
                           if (chatState.messages.isEmpty) {
                             return Center(
                               child: Text(
@@ -475,7 +528,25 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               final showDateHeader =
                                   prevMsg == null ||
                                   msgDate.day != prevMsg.timestamp.day ||
-                                  msgDate.month != prevMsg.timestamp.month;
+                                  msgDate.month != prevMsg.timestamp.month ||
+                                  msgDate.year != prevMsg.timestamp.year;
+
+                              if (msg.kind == MessageKind.system) {
+                                return Column(
+                                  children: [
+                                    if (showDateHeader)
+                                      ChatDateHeader(date: msgDate),
+                                    GroupNoteLine(
+                                      text: groupNoteText(
+                                        msg,
+                                        group: group,
+                                        myUserId: _myUserId,
+                                      ),
+                                    ),
+                                    end,
+                                  ],
+                                );
+                              }
 
                               return Column(
                                 children: [
@@ -583,7 +654,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                 },
               ),
 
-              if (_showMentionPicker)
+              if (_showMentionPicker && !headerState.noLongerMember)
                 groupAsync.when(
                   loading: () => const SizedBox(),
                   error: (_, __) => const SizedBox(),
@@ -591,9 +662,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                     if (g == null) return const SizedBox();
                     final filtered = g.members
                         .where(
-                          (m) => (m.username ?? '').toLowerCase().contains(
-                            _mentionFilter,
-                          ),
+                          (m) =>
+                              m.removedAt == null &&
+                              '${m.userId}' != _myUserId &&
+                              (m.username ?? '').isNotEmpty &&
+                              m.username!.toLowerCase().contains(
+                                _mentionFilter,
+                              ),
                         )
                         .take(5)
                         .toList();
@@ -613,7 +688,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                         children: filtered
                             .map(
                               (m) => InkWell(
-                                onTap: () => _insertMention(m.username ?? ''),
+                                onTap: () => _insertMention(m.username!),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 14,
@@ -626,8 +701,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                         backgroundColor: colors.accent
                                             .withValues(alpha: 0.15),
                                         child: Text(
-                                          (m.username ?? '?')
-                                              .substring(0, 1)
+                                          m.username!.characters.first
                                               .toUpperCase(),
                                           style: TextStyle(
                                             color: colors.accent,
@@ -643,7 +717,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           ink: tone.incomingInk,
                                           paper: tone.incomingFill,
                                           name: Text(
-                                            '@${m.username ?? 'unknown'}',
+                                            '@${m.username}',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -679,6 +753,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                     context: ChatContext.group,
                     contextId: widget.groupId,
                   );
+                  if (headerState.noLongerMember) {
+                    return _NotAMember(tone: tone);
+                  }
                   return PremiumChatInput(
                     controller: _input,
                     focusNode: _focusNode,
@@ -725,6 +802,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           width,
                           height,
                         }) {
+                          final replyTo = _replyToMessage;
                           ref
                               .read(premiumChatProvider(params).notifier)
                               .sendMediaMessage(
@@ -739,7 +817,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                 caption: caption,
                                 width: width,
                                 height: height,
+                                replyToId: replyTo?.id,
+                                replyToText: replyTo?.quoteText,
+                                replyToSenderName: replyTo?.senderUsername,
                               );
+                          if (replyTo != null) {
+                            setState(() => _replyToMessage = null);
+                          }
                         },
                     onTypingChanged: (isTyping) => ref
                         .read(premiumChatProvider(params).notifier)
@@ -799,6 +883,53 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       ),
     );
   }
+}
+
+/// The messages could not be read: said as that, never as an empty chat.
+class _LoadFailed extends StatelessWidget {
+  final ChatTone tone;
+  final VoidCallback onRetry;
+  const _LoadFailed({required this.tone, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          "Couldn't load this chat.",
+          style: TextStyle(color: tone.groundInk, fontSize: 15),
+        ),
+        TextButton(
+          onPressed: onRetry,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(88, 44),
+            foregroundColor: tone.groundInk,
+          ),
+          child: const Text('Try again'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// In place of the composer for someone who left or was removed.
+class _NotAMember extends StatelessWidget {
+  final ChatTone tone;
+  const _NotAMember({required this.tone});
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      child: Text(
+        kNoLongerInGroup,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: tone.groundInk, fontSize: 14),
+      ),
+    ),
+  );
 }
 
 class _SusuEventCard extends StatelessWidget {

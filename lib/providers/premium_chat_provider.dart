@@ -16,6 +16,9 @@ import 'package:azaman/widgets/sticker_sheet.dart'
     show chatStickers, animatedSticker;
 import 'dart:convert';
 
+/// Said when the server no longer counts this member in the group.
+const String kNoLongerInGroup = 'You are no longer in this group.';
+
 // ── Context descriptor ────────────────────────────────────────────────────
 enum ChatContext { friend, trade, group, ticket }
 
@@ -44,6 +47,16 @@ class ChatContextParams {
           data['groupId']?.toString() == contextId,
     _ => true,
   };
+
+  /// Whether a "typing" event is about this chat. A member is in the room of
+  /// every chat that is open on the screen stack, and hears them all.
+  bool acceptsTyping(Map data) {
+    final kind = data['context']?.toString();
+    if (kind != null && kind != context.name) return false;
+    final id = data['contextId'] ?? data['groupId'] ?? data['friendshipId'];
+    return id == null || id.toString() == contextId;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is ChatContextParams &&
@@ -69,6 +82,9 @@ class PremiumChatState {
   /// sets expiresAt and the sweep worker eventually deletes them.
   final int? disappearAfterSeconds;
 
+  /// Group chats: the server says this member is not in the group any more.
+  final bool noLongerMember;
+
   const PremiumChatState({
     this.messages = const [],
     this.isLoading = false,
@@ -78,6 +94,7 @@ class PremiumChatState {
     this.typingUserIds = const {},
     this.groupMemberNames = const {},
     this.disappearAfterSeconds,
+    this.noLongerMember = false,
   });
 
   /// Human-readable label for the current timer setting.
@@ -100,17 +117,22 @@ class PremiumChatState {
     Map<int, String>? groupMemberNames,
     int? disappearAfterSeconds,
     bool clearDisappear = false,
+    bool? noLongerMember,
+    bool clearError = false,
   }) => PremiumChatState(
     messages: messages ?? this.messages,
     isLoading: isLoading ?? this.isLoading,
     hasMore: hasMore ?? this.hasMore,
     isSending: isSending ?? this.isSending,
-    errorMessage: errorMessage,
+    // Kept until the next read: an event in the meantime does not turn a
+    // failed load into an empty chat.
+    errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     typingUserIds: typingUserIds ?? this.typingUserIds,
     groupMemberNames: groupMemberNames ?? this.groupMemberNames,
     disappearAfterSeconds: clearDisappear
         ? null
         : (disappearAfterSeconds ?? this.disappearAfterSeconds),
+    noLongerMember: noLongerMember ?? this.noLongerMember,
   );
 }
 
@@ -210,6 +232,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // socket.off(event) would also strip FriendProvider's friend_message
   // listener and any chat screen's own handlers on the same events.
   final List<Function> _socketUnsubscribers = [];
+
+  /// Things to tell the member once, in plain words.
+  Stream<String> get notices => _notices.stream;
+  final _notices = StreamController<String>.broadcast();
 
   void _onSocket(String event, Function(dynamic) handler) {
     final socket = SocketService.instance.rawSocket;
@@ -312,6 +338,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     _leaveRoom();
     _unsubscribeFromSocket();
+    _notices.close();
     super.dispose();
   }
 
@@ -319,7 +346,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   Future<void> loadMessages({bool loadMore = false}) async {
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
-    state = state.copyWith(isLoading: true);
+    state = state.copyWith(isLoading: true, clearError: true);
     final epoch = _historyEpoch;
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;
@@ -364,6 +391,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         hasMore: false,
         errorMessage: e.toString(),
       );
+      if (_refused(e)) unawaited(_checkMembership());
     } finally {
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
@@ -432,10 +460,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
       _olderUnread = false;
       unawaited(resumeSending());
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       _syncedTo = from;
       _gap = true;
+      if (_refused(e)) unawaited(_checkMembership());
       // The network often answers a moment after the app comes back.
       if (_catchUpTries < 3) {
         _catchUpTimer = Timer(Duration(seconds: 3 << _catchUpTries++), catchUp);
@@ -443,6 +472,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     } finally {
       _catchingUp = false;
       if (mounted && _catchUpAgain) unawaited(catchUp());
+    }
+  }
+
+  /// Asks the server whether this member is still in the group. Some refusals
+  /// do not say which group they are about, so they are only a reason to ask.
+  Future<void> _checkMembership() async {
+    if (_params.context != ChatContext.group) return;
+    try {
+      await apiClient.get('/group-chats/${_params.contextId}');
+    } on ApiException catch (e) {
+      if (mounted && (e.statusCode == 404 || e.statusCode == 403)) {
+        state = state.copyWith(noLongerMember: true);
+      }
+    } catch (_) {
+      // Unknown: nothing to say.
     }
   }
 
@@ -677,6 +721,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final optimistic = ChatMessage.optimistic(
       localId: localId,
       senderId: _myUserId,
+      senderUsername: _ref.read(authProvider).user?.username,
       text: caption ?? '',
       kind: kind,
       replyToId: replyToId,
@@ -694,6 +739,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
               'media': {'width': width, 'height': height},
             }
           : null,
+      disappearAfterSeconds: state.disappearAfterSeconds,
     );
     _sendNew(optimistic);
   }
@@ -1346,6 +1392,46 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
     });
 
+    // An edit the server did not make: nothing on screen changed, so say why.
+    _onSocket('edit_error', (data) {
+      if (data is! Map) return;
+      final id = data['messageId']?.toString() ?? '';
+      if (!state.messages.any((m) => m.id.isNotEmpty && m.id == id)) return;
+      _notices.add(switch (data['reason']) {
+        'too_old' => 'You can only edit a message for 15 minutes.',
+        'not_member' => kNoLongerInGroup,
+        kCannotContactCode => kCannotContactMessage,
+        _ => "Couldn't edit that message. Try again.",
+      });
+    });
+
+    if (_params.context == ChatContext.group) {
+      _onSocket('group_error', (data) {
+        if (data is! Map || data['reason'] != 'not_member') return;
+        final localId = data['localId']?.toString() ?? '';
+        if (localId.isNotEmpty) {
+          if (!_unsent.containsKey(localId)) return;
+          _cancelAckTimer(localId);
+          _markFailed(localId, reason: kNoLongerInGroup);
+        }
+        unawaited(_checkMembership());
+      });
+      _onSocket('group_changed', (data) {
+        if (data is! Map || data['groupId']?.toString() != _params.contextId) {
+          return;
+        }
+        final member = data['member'] != false;
+        if (member != state.noLongerMember) return;
+        state = state.copyWith(noLongerMember: !member);
+        // Added back: the room was left, and messages were missed.
+        if (member) {
+          _leaveRoom();
+          _joinRoom();
+          unawaited(catchUp());
+        }
+      });
+    }
+
     // new incoming messages
     final incomingEvents = _incomingEventNames();
     for (final ev in incomingEvents) {
@@ -1393,7 +1479,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (_params.context == ChatContext.group) {
       _onSocket('connect', (_) {
         _groupReadUpTo = null;
-        state = state.copyWith(errorMessage: state.errorMessage);
+        state = state.copyWith();
       });
     }
     _onSocket('connect', (_) => _onReconnected());
@@ -1431,34 +1517,41 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     // typing_started / typing_stopped
     _onSocket('typing_started', (data) {
-      if (data is! Map) return;
+      if (data is! Map || !_params.acceptsTyping(data)) return;
       final uid = data['userId']?.toString() ?? '';
       if (uid.isEmpty || uid == _myUserId) return;
       final updated = Set<String>.from(state.typingUserIds)..add(uid);
       state = state.copyWith(typingUserIds: updated);
     });
     _onSocket('typing_stopped', (data) {
-      if (data is! Map) return;
+      if (data is! Map || !_params.acceptsTyping(data)) return;
       final uid = data['userId']?.toString() ?? '';
       final updated = Set<String>.from(state.typingUserIds)..remove(uid);
       state = state.copyWith(typingUserIds: updated);
     });
     // backward-compat typing aliases
-    _onSocket('user_typing_personal', (d) => _handleLegacyTyping(d));
-    _onSocket('user_typing_trade', (d) => _handleLegacyTyping(d));
-    _onSocket('friend_typing', (d) => _handleLegacyTyping(d));
-    _onSocket(
-      'group_typing_started',
-      (d) => _handleLegacyTyping(d, isTyping: true),
-    );
-    _onSocket(
-      'group_typing_stopped',
-      (d) => _handleLegacyTyping(d, isTyping: false),
-    );
+    switch (_params.context) {
+      case ChatContext.friend:
+        _onSocket('user_typing_personal', (d) => _handleLegacyTyping(d));
+        _onSocket('friend_typing', (d) => _handleLegacyTyping(d));
+      case ChatContext.trade:
+        _onSocket('user_typing_trade', (d) => _handleLegacyTyping(d));
+      case ChatContext.group:
+        _onSocket(
+          'group_typing_started',
+          (d) => _handleLegacyTyping(d, isTyping: true),
+        );
+        _onSocket(
+          'group_typing_stopped',
+          (d) => _handleLegacyTyping(d, isTyping: false),
+        );
+      case ChatContext.ticket:
+        break;
+    }
   }
 
   void _handleLegacyTyping(dynamic d, {bool? isTyping}) {
-    if (d is! Map) return;
+    if (d is! Map || !_params.acceptsTyping(d)) return;
     final uid = (d['userId'] ?? d['friendId'])?.toString() ?? '';
     if (uid.isEmpty || uid == _myUserId) return;
     final typing = isTyping ?? (d['isTyping'] == true);
