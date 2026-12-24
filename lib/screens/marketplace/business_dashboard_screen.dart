@@ -7,6 +7,9 @@ import 'package:azaman/work/ride/ride_live_data.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/business_payments/receiving_account.dart';
+import 'package:azaman/business_payments/receiving_account_page.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 // =============================================================================
 // BUSINESS DASHBOARD SCREEN — Flutter V3 Marketplace Sprint (2026-06-21)
 //
@@ -17,6 +20,7 @@ import 'package:azaman/work/work_ui.dart';
 // business is not yet verified.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -209,6 +213,7 @@ class _BusinessDashboardScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!profile.isKybVerified) _kybBanner(colors, profile),
+                    _unpaidBanner(colors, profile),
                     if (ride || shop) ...[
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -427,6 +432,55 @@ class _BusinessDashboardScreenState
           ),
         ),
       ],
+    );
+  }
+
+  void _openPaymentDetails(BusinessProfile profile) => unawaited(
+    pushWithHorizontalTransition<void>(
+      context,
+      ReceivingAccountPage(
+        businessId: profile.id,
+        name: profile.businessName,
+        logoUrl: profile.logoUrl,
+        accent: profile.brandAccentColor ?? profile.adAccentColor,
+      ),
+    ),
+  );
+
+  /// Shown only once the server said that nothing is saved: customers cannot
+  /// pay this shop directly until there is.
+  Widget _unpaidBanner(AzamanColors colors, BusinessProfile profile) {
+    final saved = ref.watch(receivingStateProvider(profile.id)).valueOrNull;
+    if (saved == null || !saved.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: colors.accentSurface,
+        borderRadius: BorderRadius.circular(20),
+        child: ListTile(
+          key: const ValueKey('dashboard-no-account'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          leading: Icon(HugeIconsStroke.moneyReceive01, color: colors.accent),
+          title: Text(
+            'Say where customers pay you',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            'Add your mobile money or bank account.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+          trailing: Icon(
+            HugeIconsStroke.arrowRight01,
+            color: colors.textPrimary,
+          ),
+          onTap: () => _openPaymentDetails(profile),
+        ),
+      ),
     );
   }
 
@@ -708,6 +762,11 @@ class _BusinessDashboardScreenState
         ),
       if (!serviceDesk)
         ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
+      (
+        'Payment details',
+        HugeIconsStroke.moneyReceive01,
+        () => _openPaymentDetails(profile),
+      ),
       (
         'View Reviews',
         HugeIconsStroke.star,

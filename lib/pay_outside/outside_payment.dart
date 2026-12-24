@@ -35,12 +35,15 @@ class ShopAccount {
   final bool checked;
 
   /// `0245550142` as `024 555 0142`.
-  String get printed {
-    final n = number.replaceAll(' ', '');
-    return !isBank && RegExp(r'^0\d{9}$').hasMatch(n)
-        ? '${n.substring(0, 3)} ${n.substring(3, 6)} ${n.substring(6)}'
-        : number;
-  }
+  String get printed => printedAccount(number, isBank: isBank);
+}
+
+/// `024 555 0142` for a mobile number. A bank number is left as it is.
+String printedAccount(String number, {required bool isBank}) {
+  final n = number.replaceAll(' ', '');
+  return !isBank && RegExp(r'^0\d{9}$').hasMatch(n)
+      ? '${n.substring(0, 3)} ${n.substring(3, 6)} ${n.substring(6)}'
+      : number;
 }
 
 /// One thing to pay for: an invoice, a table, an order, a room or a seat.
