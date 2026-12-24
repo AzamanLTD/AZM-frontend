@@ -14,6 +14,8 @@
 //   RideFareBreakdown     the fare and the Azaman fee in cedis, exactly as the
 //                         server stored them, and where the money is now. A
 //                         figure the server has not sent shows "—", never 0.
+//                         A fare paid to the operator directly has no Azaman
+//                         fee: it shows what is owed, or what they recorded.
 //
 // The only motion is the step track easing between steps, on Full. Lite and
 // Still (and reduced motion) jump straight to the new step.
@@ -229,6 +231,7 @@ class RideFareBreakdown extends StatelessWidget {
     'REFUNDED' => 'Refunded to you',
     'REPORTED' => 'Held while we look into your report',
     'UNPAID' => 'Not paid yet',
+    'PAID_DIRECT' => 'The operator recorded your payment to them',
     _ => null,
   };
 
@@ -247,7 +250,11 @@ class RideFareBreakdown extends StatelessWidget {
     final fee = cedi ? AzMoney.ghsExact(trip.feeGhs) : null;
     final totalRaw = cedi ? totalOf(trip.amountGhs, trip.feeGhs) : null;
     final total = totalRaw == null ? null : AzMoney.ghsExact(totalRaw);
-    final where = paymentLine(trip.payment);
+    // Azaman takes no fee and holds nothing when the operator is paid directly.
+    final direct = cedi && (trip.isPaidToOperator || trip.owesOperator);
+    final where = direct && trip.owesOperator
+        ? 'Not paid yet. Pay the operator directly.'
+        : paymentLine(trip.payment);
 
     Widget row(String label, String? value, {bool bold = false, Key? k}) =>
         Padding(
@@ -311,9 +318,25 @@ class RideFareBreakdown extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           row('Seat fare', fare, k: const ValueKey('ride-fare-seat')),
-          row('Azaman fee', fee, k: const ValueKey('ride-fare-fee')),
+          if (!direct)
+            row('Azaman fee', fee, k: const ValueKey('ride-fare-fee')),
           Divider(height: 14, thickness: 0.6, color: colors.divider),
-          row('Total', total, bold: true, k: const ValueKey('ride-fare-total')),
+          if (direct)
+            row(
+              trip.isPaidToOperator
+                  ? 'Paid to the operator'
+                  : 'Still to pay the operator',
+              fare,
+              bold: true,
+              k: const ValueKey('ride-fare-direct'),
+            )
+          else
+            row(
+              'Total',
+              total,
+              bold: true,
+              k: const ValueKey('ride-fare-total'),
+            ),
           if (!cedi)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -324,7 +347,7 @@ class RideFareBreakdown extends StatelessWidget {
                 style: TextStyle(color: colors.textTertiary, fontSize: 12),
               ),
             )
-          else if (fee == null)
+          else if (fee == null && !direct)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(

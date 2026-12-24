@@ -10,6 +10,7 @@
 //   5. Clearing the selection, and leaving the screen, let the hold go.
 //   6. The cedi wallet short: Add money, with the shortfall in cedis.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,8 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
@@ -32,7 +35,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/second_factor_gate.dart'
-    show SecondFactorCancelled;
+    show SecondFactorCancelled, SecondFactorGate;
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
 import '../../support/money_access_test_support.dart';
@@ -322,6 +326,110 @@ class _Operators extends BusinessService {
 
 void main() {
   group('reserving at launch', () {
+    setUp(() => orderExpiryNow = () => DateTime(2026, 12, 24, 1));
+    tearDown(() => orderExpiryNow = DateTime.now);
+
+    testWidgets('asks for no password or code, and names another day', (
+      tester,
+    ) async {
+      var asked = 0;
+      SecondFactorGate.install((ask) async {
+        asked++;
+        return null;
+      });
+      addTearDown(SecondFactorGate.uninstall);
+      const storage = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(storage, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+      final sent = <String>[];
+      final service = MarketplaceBookingService(
+        apiClient: ApiClient(
+          client: MockClient((request) async {
+            sent.add(request.body);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'booking': {
+                  'id': 'bk-1',
+                  'bookingRef': 'TRN-1',
+                  'status': 'PENDING',
+                },
+                'seatIds': ['1A'],
+                'totalFare': 0,
+                'currency': 'GHS',
+                'totalFareGhs': '150.00',
+                'paid': false,
+                'heldUntil': DateTime(2026, 12, 25, 5, 38).toIso8601String(),
+              }),
+              201,
+            );
+          }),
+        ),
+      );
+      final (fake, _) = await _pump(tester, launch: true);
+      final reserved = await tester.runAsync(
+        () => service.bookSeats(tripId: 'trip-6am', seatIds: ['1A']),
+      );
+      fake.reserve = (_) async => reserved!;
+      await _pick(tester, '1A');
+      await tester.tap(find.byKey(const ValueKey('ride-reserve')));
+      await _settle(tester);
+      expect(asked, 0);
+      expect(fake.calls.single.wallet, isFalse);
+      expect(sent.single, isNot(contains('password')));
+      expect(sent.single, isNot(contains('totpToken')));
+      expect(sent.single, isNot(contains('payWith')));
+      expect(
+        find.textContaining('Held until Fri, Dec 25, 5:38 AM'),
+        findsOneWidget,
+      );
+      await _unmount(tester);
+    });
+
+    testWidgets('a refusal is shown in the server\'s own words and keeps the '
+        'chosen seat', (tester) async {
+      for (final (code, words) in [
+        (
+          'TOO_LATE_TO_RESERVE',
+          'This coach leaves too soon to reserve a seat. Buy your ticket '
+              'from the operator.',
+        ),
+        (
+          'RESERVATION_SEAT_LIMIT',
+          'You can reserve up to 4 seats on one trip before paying. You '
+              'already have 4.',
+        ),
+        (
+          'RESERVATION_LIMIT',
+          'You have unpaid seats on 3 trips. Pay the operator or cancel one, '
+              'then reserve again.',
+        ),
+        (
+          'RESERVED_TOO_OFTEN',
+          'You have reserved on this trip 3 times without keeping the seats. '
+              'Buy your ticket from the operator.',
+        ),
+        (
+          'OWN_TRIP',
+          'This is your own trip. Hold or sell its seats at the counter.',
+        ),
+      ]) {
+        final (service, _) = await _pump(tester, launch: true);
+        service.reserve = (_) async =>
+            throw ApiException(message: words, statusCode: 409, code: code);
+        await _pick(tester, '1A');
+        await tester.tap(find.byKey(const ValueKey('ride-reserve')));
+        await _settle(tester);
+        expect(find.text(words), findsOneWidget, reason: code);
+        expect(find.text('Seats reserved'), findsNothing);
+        expect(find.byKey(const ValueKey('ride-reserve')), findsOneWidget);
+        await _unmount(tester);
+      }
+    });
+
     testWidgets('sends no payment, and says reserved only when the server '
         'confirms', (tester) async {
       final (service, gateway) = await _pump(tester, launch: true);
@@ -357,6 +465,7 @@ void main() {
       expect(find.text('Seats reserved'), findsOneWidget);
       expect(find.textContaining('Pay the operator directly'), findsOneWidget);
       expect(find.textContaining('Held until 5:38'), findsOneWidget);
+      expect(find.textContaining('Not paid yet'), findsOneWidget);
       expect(find.text('Pay the operator'), findsOneWidget);
       expect(find.text('GH₵${_nb}150.00'), findsWidgets);
       expect(find.textContaining('USDC'), findsNothing);

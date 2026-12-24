@@ -17,6 +17,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/held_until.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
@@ -165,6 +166,17 @@ class RideTicketSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 RideFareBreakdown(trip: trip, colors: colors),
+                if (trip.status.toUpperCase() == 'PENDING' &&
+                    trip.expiresAt != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${heldUntilText(context, trip.expiresAt!)}. If the '
+                    'operator has not confirmed by then, the seats go back '
+                    'on sale.',
+                    key: const ValueKey('ride-ticket-held'),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                  ),
+                ],
                 if (trip.canShowBoardingQr && onBoardingQr != null) ...[
                   const SizedBox(height: 16),
                   SizedBox(

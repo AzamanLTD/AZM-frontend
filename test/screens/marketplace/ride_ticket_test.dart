@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
+import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -182,7 +185,7 @@ void main() {
       expect(find.textContaining('USDC'), findsNothing);
     });
 
-    testWidgets('an unpaid booking has no fee or total yet: "—"', (
+    testWidgets('an unpaid booking is still to pay the operator', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -195,10 +198,56 @@ void main() {
           ),
         ),
       );
-      expect(find.text('GH₵ 120.00'), findsOneWidget);
+      expect(find.text('Still to pay the operator'), findsOneWidget);
+      expect(find.text('GH₵ 120.00'), findsNWidgets(2));
+      expect(
+        find.text('Not paid yet. Pay the operator directly.'),
+        findsOneWidget,
+      );
+      // Azaman takes no fee on it, so none is announced or promised.
+      expect(find.text('Azaman fee'), findsNothing);
+      expect(find.byKey(const ValueKey('ride-fare-pending')), findsNothing);
+      expect(find.textContaining('Paid to'), findsNothing);
+    });
+
+    testWidgets('a fare the operator recorded reads paid to the operator', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RideFareBreakdown(
+              trip: _t(_booking(feeGhs: null, payment: 'PAID_DIRECT')),
+              colors: _colors(),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Paid to the operator'), findsOneWidget);
+      expect(find.text('GH₵ 120.00'), findsNWidgets(2));
+      expect(find.text('—'), findsNothing);
+      expect(find.textContaining('Held safely'), findsNothing);
+    });
+
+    testWidgets('released seats owe nothing: the fee and total stay "—"', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RideFareBreakdown(
+              trip: _t(
+                _booking(feeGhs: null, payment: 'UNPAID', status: 'CANCELLED'),
+              ),
+              colors: _colors(),
+            ),
+          ),
+        ),
+      );
       expect(find.text('—'), findsNWidgets(2));
       expect(find.byKey(const ValueKey('ride-fare-pending')), findsOneWidget);
       expect(find.text('Not paid yet'), findsOneWidget);
+      expect(find.text('Still to pay the operator'), findsNothing);
     });
 
     testWidgets('a booking from before cedi fares converts nothing', (
@@ -219,6 +268,127 @@ void main() {
       expect(find.textContaining('USDC'), findsNothing);
       expect(find.textContaining(r'$'), findsNothing);
     });
+  });
+
+  group('seats reserved and paid to the operator', () {
+    setUp(() => orderExpiryNow = () => DateTime(2026, 12, 24, 9));
+    tearDown(() => orderExpiryNow = DateTime.now);
+
+    Map<String, dynamic> reserved(DateTime until) => {
+      ..._booking(feeGhs: null, payment: 'UNPAID', status: 'PENDING'),
+      'expiresAt': until.toUtc().toIso8601String(),
+    };
+
+    testWidgets('a reservation says what is owed and until when', (
+      tester,
+    ) async {
+      await _pump(tester, _t(reserved(DateTime(2026, 12, 24, 13))));
+      expect(find.textContaining('Reserved · not paid'), findsOneWidget);
+      expect(
+        find.text('Still to pay the operator: GH₵ 120.00'),
+        findsOneWidget,
+      );
+      expect(find.text('Held until 1:00 PM'), findsOneWidget);
+      expect(find.text('Boarding QR'), findsNothing);
+    });
+
+    testWidgets('another day is named', (tester) async {
+      await _pump(tester, _t(reserved(DateTime(2026, 12, 25, 13))));
+      expect(find.text('Held until Fri, Dec 25, 1:00 PM'), findsOneWidget);
+    });
+
+    testWidgets('confirmed without payment is never called paid', (
+      tester,
+    ) async {
+      await _pump(tester, _t(_booking(feeGhs: null, payment: 'UNPAID')));
+      expect(find.text('Confirmed · pay the operator · TRN-1'), findsOneWidget);
+      expect(
+        find.text('Still to pay the operator: GH₵ 120.00'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Paid'), findsNothing);
+      expect(find.text('Boarding QR'), findsOneWidget);
+    });
+
+    testWidgets('released seats never say the passenger did not pay', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _t({
+          ..._booking(payment: 'UNPAID', status: 'CANCELLED'),
+          'cancelReason': 'UNPAID_TIMEOUT',
+        }),
+      );
+      expect(
+        find.textContaining('the operator did not confirm in time'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Still to pay'), findsNothing);
+    });
+
+    testWidgets('an unknown fare is a dash', (tester) async {
+      await _pump(tester, _t(_booking(amountGhs: null, payment: 'UNPAID')));
+      expect(find.text('Still to pay the operator: —'), findsOneWidget);
+    });
+
+    testWidgets('a payment the operator recorded', (tester) async {
+      await _pump(tester, _t(_booking(feeGhs: null, payment: 'PAID_DIRECT')));
+      expect(
+        find.text('Paid to the operator · ready to board · TRN-1'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Still to pay'), findsNothing);
+    });
+
+    for (final (payment, words) in [
+      ('PAID_DIRECT', 'Scanning it boards you. Paid to the operator.'),
+      (
+        'UNPAID',
+        'Scanning it boards you. Still to pay the operator: GH₵ 120.00.',
+      ),
+      (
+        'HELD',
+        'Scanning it boards you. Your fare goes to the operator when the '
+            'trip ends.',
+      ),
+    ]) {
+      testWidgets('the boarding pass of a $payment seat', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              azTierControllerProvider.overrideWith(_StillTier.new),
+              marketplaceBookingServiceProvider.overrideWithValue(
+                _FakeService([_t(_booking(payment: payment))]),
+              ),
+              transitBoardingCodeProvider('b1').overrideWith(
+                (ref) async => TransitBoardingCode(
+                  qrPayload: '{"token":"t","type":"AZAMAN_TRANSIT_CHECKIN"}',
+                  expiresAt: DateTime(2026, 12, 24, 10),
+                ),
+              ),
+            ],
+            child: const MaterialApp(
+              home: TransitBoardingQrScreen(bookingId: 'b1'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text(words), findsOneWidget);
+      });
+    }
+  });
+
+  test('staff see a fare paid to the operator as paid', () {
+    TransitPassengerBooking b(String payment) =>
+        TransitPassengerBooking.fromJson({'id': 'b', 'payment': payment});
+    expect(b('PAID_DIRECT').isPaid, isTrue);
+    expect(b('PAID_DIRECT').isPaidToOperator, isTrue);
+    expect(b('CASH').isPaidToOperator, isTrue);
+    expect(b('HELD').isPaidToOperator, isFalse);
+    expect(b('UNPAID').isPaid, isFalse);
   });
 
   group('Your trips', () {

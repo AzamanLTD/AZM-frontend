@@ -18,6 +18,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
 class TransitBoardingQrScreen extends ConsumerWidget {
@@ -110,7 +111,13 @@ class TransitBoardingQrScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Scanning it boards you. Your fare goes to the operator when the trip ends.',
+                  booking?.isPaidToOperator ?? false
+                      ? 'Scanning it boards you. Paid to the operator.'
+                      : booking?.owesOperator ?? false
+                      ? 'Scanning it boards you. Still to pay the operator: '
+                            '${AzMoney.ghsExact(booking?.amountGhs) ?? '—'}.'
+                      : 'Scanning it boards you. Your fare goes to the operator when the trip ends.',
+                  key: const ValueKey('boarding-qr-payment'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),

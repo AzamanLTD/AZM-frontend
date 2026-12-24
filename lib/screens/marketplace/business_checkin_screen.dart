@@ -952,6 +952,8 @@ class _TripBoardingCard extends StatelessWidget {
           Text(
             b.payment == 'REPORTED'
                 ? 'Payment under review'
+                : b.isPaidToOperator
+                ? 'Paid to you'
                 : b.isPaid
                 ? 'Payment recorded'
                 : 'No payment recorded',
