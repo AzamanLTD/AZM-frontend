@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/intro_store.dart';
+import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/services/version_gate_service.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -166,6 +167,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       await _exitTo(AzRoutes.shell);
       return;
     }
+
+    // Read while the server is asked, so the sign-in page opens on it.
+    unawaited(ref.read(knownPhonesProvider).load());
 
     // Version gate (only for non-demo mode)
     final versionResult = await versionGateService.check().timeout(
