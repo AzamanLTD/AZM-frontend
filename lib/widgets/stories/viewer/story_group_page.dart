@@ -28,7 +28,6 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/story_ring.dart';
-import 'package:azaman/widgets/stories/viewer/story_business_tray.dart';
 import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
@@ -37,6 +36,7 @@ import 'package:azaman/widgets/stories/viewer/story_own_controls.dart';
 import 'package:azaman/widgets/stories/viewer/story_playback_controller.dart';
 import 'package:azaman/widgets/stories/viewer/story_product_tray.dart';
 import 'package:azaman/widgets/stories/viewer/story_progress_bar.dart';
+import 'package:azaman/widgets/stories/viewer/story_shop_action.dart';
 
 /// Gesture outcomes the shell forwards to the ACTIVE page. Implemented by
 /// the page state; registered through [StoryGroupPage.onHandleReady].
@@ -632,7 +632,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                         padding: const EdgeInsets.symmetric(
                           horizontal: AzSpace.lg,
                         ),
-                        child: StoryBusinessTray(
+                        child: StoryShopAction(
+                          key: ValueKey('story-shop-${item.id}'),
+                          storyId: item.id,
                           bizId: item.linkedBizId!,
                           onPause: () => _playback.hold(PauseReason.sheet),
                           onResume: () => _playback.release(PauseReason.sheet),

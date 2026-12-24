@@ -4,6 +4,7 @@
 //   DELETE /api/stories/:id           delete my own
 //   GET    /api/stories/:id/viewers   who has seen my own
 //   POST   /api/stories/:id/reply     answer a person's, in words or a reaction
+//   GET    /api/stories/:id/action    what a shop's story leads to
 //
 // Nothing here answers "done" before the server has. A server that does not
 // have a route yet is told apart from a refusal, so the screen can leave the
@@ -15,6 +16,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// A step that did not happen, in words for the person.
@@ -135,6 +137,39 @@ class StoryActions {
     );
   }
 
+  /// What a shop's story leads to, or null when this server cannot say or the
+  /// story has gone meanwhile.
+  Future<StoryShop?> shop(String storyId) async {
+    try {
+      final res = await _api.get('/stories/$storyId/action');
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      return StoryShop.fromJson(body is Map ? body['action'] : null);
+    } on ApiException catch (e) {
+      if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 429) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// Follows a business, or stops. Completes only when the server confirmed.
+  Future<void> follow(String businessId, {required bool follow}) async {
+    try {
+      final res = follow
+          ? await _api.post('/follows', {'businessProfileId': businessId})
+          : await _api.delete('/follows/$businessId');
+      final body = jsonDecode(res.body);
+      if (body is Map && body['success'] == true) return;
+    } catch (_) {
+      // Said below: nothing changed that we know of.
+    }
+    throw StoryActionFailure(
+      follow
+          ? 'We could not follow this business. Try again.'
+          : 'We could not change that. Try again.',
+    );
+  }
+
   /// Who has seen the member's own story, or null when this server cannot say.
   Future<StoryViewers?> viewers(String storyId) async {
     try {
@@ -158,6 +193,12 @@ class StoryActions {
 
 final storyActionsProvider = Provider<StoryActions>(
   (ref) => StoryActions(ref.watch(apiClientProvider)),
+);
+
+/// What a shop's story leads to; null when the server cannot say. Asked again
+/// each time the story is opened, because stock and hours move.
+final storyShopProvider = FutureProvider.autoDispose.family<StoryShop?, String>(
+  (ref, storyId) => ref.watch(storyActionsProvider).shop(storyId),
 );
 
 /// Who has seen one of the member's own stories; null when the server cannot
