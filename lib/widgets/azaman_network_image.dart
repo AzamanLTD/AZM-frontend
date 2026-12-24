@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/picture_size.dart';
@@ -64,9 +65,10 @@ class AzamanNetworkImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final less = ref.watch(fetchLessProvider);
     // "As wide as you can" is not a size to decode at: the parent knows it.
     if ((width?.isFinite ?? false) && (height?.isFinite ?? false)) {
-      return _buildImage(context, colors, width!, height!);
+      return _buildImage(context, colors, less, width!, height!);
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -78,7 +80,7 @@ class AzamanNetworkImage extends ConsumerWidget {
             : 400.0;
         final resolvedW = settle(width, constraints.maxWidth);
         final resolvedH = settle(height, constraints.maxHeight);
-        return _buildImage(context, colors, resolvedW, resolvedH);
+        return _buildImage(context, colors, less, resolvedW, resolvedH);
       },
     );
   }
@@ -86,6 +88,7 @@ class AzamanNetworkImage extends ConsumerWidget {
   Widget _buildImage(
     BuildContext context,
     AzamanColors colors,
+    bool less,
     double w,
     double h,
   ) {
@@ -110,7 +113,11 @@ class AzamanNetworkImage extends ConsumerWidget {
       final waiting = placeholder ?? (_, __) => _shimmerBlock(colors, w, h);
       // A height-only decode still needs a width to ask for; the height with
       // room for a wide photo covers it.
-      final sized = sizedPictureUrl(url, decode.width ?? decode.height! * 1.5);
+      final sized = sizedPictureUrl(
+        url,
+        decode.width ?? decode.height! * 1.5,
+        less: less,
+      );
       CachedNetworkImage draw(
         String from, {
         required Widget Function(BuildContext, String, Object) onError,
@@ -130,7 +137,8 @@ class AzamanNetworkImage extends ConsumerWidget {
       Widget light() => sized == url
           ? draw(url, onError: missing)
           : draw(sized, onError: (_, __, ___) => draw(url, onError: missing));
-      image = fullSize
+      // Saving data, the original is not fetched even to look closer.
+      image = fullSize && !(less && sized != url)
           ? CachedNetworkImage(
               cacheManager: cacheManager,
               imageUrl: url,
