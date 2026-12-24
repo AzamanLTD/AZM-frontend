@@ -28,6 +28,7 @@ class WaitingPage extends StatefulWidget {
     this.onRemind,
     this.onAskAzaman,
     this.onSendAgain,
+    this.onPayRest,
     this.onSeeBill,
   });
 
@@ -38,6 +39,9 @@ class WaitingPage extends StatefulWidget {
   final Future<void> Function()? onRemind;
   final VoidCallback? onAskAzaman;
   final VoidCallback? onSendAgain;
+
+  /// Shows how to pay what is left, when the shop received less.
+  final VoidCallback? onPayRest;
   final VoidCallback? onSeeBill;
 
   @override
@@ -139,13 +143,25 @@ class _WaitingPageState extends State<WaitingPage>
         onTap: widget.onSeeBill,
       ),
     if (widget.answer.state == OutsideState.problem &&
+        widget.answer.rest != null &&
+        widget.onPayRest != null)
+      AzPaperButton(
+        key: const ValueKey('waiting-rest'),
+        label: 'Pay the ${AzMoney.ghsExact(widget.answer.rest!)} that is left',
+        icon: HugeIconsStroke.wallet01,
+        colour: look.onGround,
+        solid: true,
+        height: 54,
+        onTap: widget.onPayRest,
+      ),
+    if (widget.answer.state == OutsideState.problem &&
         widget.onSendAgain != null)
       AzPaperButton(
         key: const ValueKey('waiting-again'),
         label: 'Send another receipt',
         icon: HugeIconsStroke.sent,
         colour: look.onGround,
-        solid: true,
+        solid: widget.answer.rest == null || widget.onPayRest == null,
         height: 54,
         onTap: widget.onSendAgain,
       ),
@@ -181,9 +197,8 @@ class _WaitingPageState extends State<WaitingPage>
     final shop = widget.bill.shopName;
     final state = widget.answer.state;
     final amount = AzMoney.ghsExact(widget.bill.amount) ?? '—';
-    final sent = TimeOfDay.fromDateTime(
-      widget.answer.sentAt.toLocal(),
-    ).format(context);
+    final sentAt = widget.answer.sentAt;
+    final rest = widget.answer.rest;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -239,13 +254,21 @@ class _WaitingPageState extends State<WaitingPage>
           ),
           const SizedBox(height: 10),
           Text(
-            'Do not pay again until you and the shop agree.',
+            rest != null
+                ? 'Pay only what is left, then send the new receipt.'
+                : 'Do not pay again until you and the shop agree.',
             textAlign: TextAlign.center,
             style: AzText.body.copyWith(color: tone.soft, height: 1.4),
           ),
         ],
         const SizedBox(height: 20),
-        _step(look, _Step.done, 'Receipt sent', sent),
+        if (sentAt != null)
+          _step(
+            look,
+            _Step.done,
+            'Receipt sent',
+            TimeOfDay.fromDateTime(sentAt.toLocal()).format(context),
+          ),
         _step(
           look,
           switch (state) {

@@ -266,7 +266,7 @@ PaymentMessage _together(PaymentMessage a, PaymentMessage b) => PaymentMessage(
 /// then the last one, which is the newest in a thread.
 PaymentMessage? messageForBill(
   List<PaymentMessage> messages, {
-  required int expectedPesewas,
+  required int? expectedPesewas,
   String? receiverName,
   String? receiverNumber,
   String? reference,
@@ -278,7 +278,8 @@ PaymentMessage? messageForBill(
     if (message.kind == PaymentMessageKind.sent) score += 16;
     if (message.kind == PaymentMessageKind.unclear) score += 8;
     if (referenceAgrees(message, reference) == true) score += 4;
-    if (message.amountPesewas == expectedPesewas) score += 2;
+    if (expectedPesewas != null && message.amountPesewas == expectedPesewas)
+      score += 2;
     final agrees = receiverAgrees(
       message,
       name: receiverName,
@@ -306,10 +307,16 @@ bool? referenceAgrees(PaymentMessage message, String? expected) {
   final theirs = plain(written), ours = plain(expected);
   if (theirs.isEmpty || ours.isEmpty) return false;
   if (theirs.contains(ours)) return true;
-  // On number keys people leave the letters out.
+  // On number keys people leave the letters out, and the date.
   final figures = RegExp(r'\d+$').firstMatch(ours)?.group(0) ?? '';
-  return figures.length >= 8 && theirs.contains(figures);
+  final short = shortReference(expected) ?? figures;
+  return short.length >= 8 && theirs.contains(short);
 }
+
+/// The end of a long bill number, which is enough to tell it by:
+/// `AZM-20261224-481073922` is `481073922`. Null for a number without one.
+String? shortReference(String reference) =>
+    RegExp(r'^[A-Z]+-\d{8}-(\d{8,})$').firstMatch(reference)?.group(1);
 
 /// Whether the message names the shop's own account. Null when the message or
 /// the shop does not say enough to tell.

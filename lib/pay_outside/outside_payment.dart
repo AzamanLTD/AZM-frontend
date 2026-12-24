@@ -61,8 +61,9 @@ class OutsideBill {
   final String? shopLogoUrl;
   final String? shopAccent;
 
-  /// Exact cedis with two decimals: `1788.00`.
-  final String amount;
+  /// What is owed, in exact cedis with two decimals: `1788.00`. Null while
+  /// the shop has not said.
+  final String? amount;
 
   /// What to write on the payment, so the shop can tell who paid.
   final String reference;
@@ -76,7 +77,8 @@ class OutsideBill {
   /// One of Azaman's own testing shops, which must never be paid.
   final bool isTest;
 
-  int get pesewas => int.parse(amount.replaceAll('.', ''));
+  int? get pesewas =>
+      amount == null ? null : int.parse(amount!.replaceAll('.', ''));
 }
 
 /// How the details in a [DetailsProof] were found.
@@ -166,15 +168,22 @@ class OutsideAnswer {
     required this.state,
     required this.sentAt,
     this.problem,
+    this.rest,
     this.canRemind = false,
     this.canAskAzaman = false,
   });
 
   final OutsideState state;
-  final DateTime sentAt;
+
+  /// When the customer sent their receipt. Null when the shop confirmed the
+  /// payment without one.
+  final DateTime? sentAt;
 
   /// What the shop says is wrong, in words for the customer.
   final String? problem;
+
+  /// What is left to pay after the shop received less, else null.
+  final String? rest;
 
   /// The server allows one more reminder now.
   final bool canRemind;

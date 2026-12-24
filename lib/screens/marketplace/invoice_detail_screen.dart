@@ -32,6 +32,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
 import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/biometric_gate.dart';
@@ -61,6 +63,7 @@ class InvoiceDetailScreen extends ConsumerStatefulWidget {
 class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   late final _service = widget.service ?? BusinessService();
   final _slideKey = GlobalKey<SlideToConfirmState>();
+  final _howKey = GlobalKey<SlideToConfirmState>();
   final _tipCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
@@ -215,13 +218,21 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       }
     });
 
-    return AzPaperPage(
-      title: 'Your bill',
+    return OutsidePaymentFlow(
+      kind: BillKind.invoice,
+      id: widget.invoiceId,
       accent: inv?.businessAccent,
+      active: inv != null && inv.isGhs && inv.status == InvoiceStatus.sent,
       onRefresh: _load,
+      onPaid: () => unawaited(_load()),
       backKey: const ValueKey('invoice-back'),
-      builder: (context, _) =>
-          inv == null ? _empty(theme.colors) : _document(theme.colors, inv),
+      bill: (door) => AzPaperPage(
+        title: 'Your bill',
+        accent: inv?.businessAccent,
+        builder: (context, _) => inv == null
+            ? _empty(theme.colors)
+            : _document(theme.colors, inv, door),
+      ),
     );
   }
 
@@ -273,7 +284,11 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
   // ── The sheet, and what hangs under it ────────────────────────────────────
 
-  Widget _document(AzamanColors colors, BusinessInvoice inv) {
+  Widget _document(
+    AzamanColors colors,
+    BusinessInvoice inv,
+    OutsidePaymentDoor door,
+  ) {
     final tone = AzPaperTone.of(dark: colors.isDark);
     final print = tone.print(
       AzPaperLook.shopColour(inv.businessAccent, dark: colors.isDark),
@@ -303,7 +318,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         top: AzPaperEdge.tearLine,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
         child: direct
-            ? _directSlip(tone, print, inv)
+            ? _directSlip(tone, print, inv, door)
             : _paySlip(tone, print, inv),
       ),
       InvoiceStatus.paid => _afterPaid(colors, inv),
@@ -837,27 +852,93 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     ),
   );
 
-  Widget _directSlip(AzPaperTone tone, Color print, BusinessInvoice inv) =>
-      Column(
-        key: const ValueKey('invoice-pay-direct'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _slipHead(
-            tone,
-            print,
-            'Pay the business',
-            ref.watch(editionMoneyProvider).billTotal(inv),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Pay ${inv.businessName ?? 'them'} directly, in cash or by MoMo. '
-            'Azaman does not take this payment.',
-            style: AzText.body.copyWith(color: tone.soft, height: 1.4),
-          ),
-          const SizedBox(height: 12),
+  /// The shop is paid directly. Where it can be done here the slip slides on
+  /// to the shop's account; until the server has said so it only says how.
+  Widget _directSlip(
+    AzPaperTone tone,
+    Color print,
+    BusinessInvoice inv,
+    OutsidePaymentDoor door,
+  ) {
+    final shop = inv.businessName ?? 'the business';
+    final state = door.payment?.state;
+    final answer = switch (state) {
+      BillState.waiting => (
+        'Waiting for the shop',
+        '$shop is checking its account for your payment.',
+        'See your payment',
+      ),
+      BillState.problem => (
+        'Not confirmed',
+        '$shop could not confirm your payment yet.',
+        'See what they say',
+      ),
+      BillState.paid => (
+        'Confirmed',
+        '$shop has your payment.',
+        'See your payment',
+      ),
+      _ => null,
+    };
+    final here = door.payment?.canSend ?? false;
+    return Column(
+      key: const ValueKey('invoice-pay-direct'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _slipHead(
+          tone,
+          print,
+          answer?.$1 ?? 'Pay the business',
+          ref.watch(editionMoneyProvider).billTotal(inv),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          answer?.$2 ??
+              (here
+                  ? 'Pay $shop with your own MoMo or bank, then show them that '
+                        'you did.'
+                  : 'Pay $shop directly, in cash or by MoMo. '
+                        'Azaman does not take this payment.'),
+          style: AzText.body.copyWith(color: tone.soft, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        if (answer != null)
+          AzPaperButton(
+            key: const ValueKey('invoice-see-payment'),
+            label: answer.$3,
+            icon: HugeIconsStroke.arrowRight01,
+            colour: print,
+            solid: state == BillState.problem,
+            height: 54,
+            onTap: door.open,
+          )
+        else if (here)
+          Semantics(
+            button: true,
+            label: 'See how to pay',
+            onTap: door.open,
+            excludeSemantics: true,
+            // It only turns to the next step, so a tap does as well.
+            child: GestureDetector(
+              key: const ValueKey('invoice-how-to-pay'),
+              onTap: door.open,
+              child: SlideToConfirm(
+                key: _howKey,
+                text: 'Swipe to see how to pay',
+                backgroundColor: print.withValues(alpha: 0.10),
+                thumbColor: print,
+                onConfirmed: () {
+                  door.open();
+                  _howKey.currentState?.reset();
+                },
+              ),
+            ),
+          )
+        else
           _reference(tone, print, inv),
-        ],
-      );
+      ],
+    );
+  }
 
   /// What to write on the MoMo, so the shop can tell who paid.
   Widget _reference(AzPaperTone tone, Color print, BusinessInvoice inv) =>

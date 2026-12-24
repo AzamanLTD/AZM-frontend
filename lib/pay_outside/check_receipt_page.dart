@@ -482,7 +482,7 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
                 '${parts.length == 1 ? 'it' : 'them'}.',
           ),
         ],
-        if (paid != billed) ...[
+        if (billed != null && paid != billed) ...[
           const SizedBox(height: 14),
           PaperNote(
             look: look,
@@ -532,9 +532,9 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
           const SizedBox(width: 12),
           Expanded(
             flex: 3,
-            child: Text(
+            child: AzPaperValue(
               value.isEmpty ? '—' : value,
-              textAlign: TextAlign.right,
+              align: TextAlign.right,
               style: AzText.body.copyWith(
                 color: tone.ink,
                 fontWeight: FontWeight.w600,

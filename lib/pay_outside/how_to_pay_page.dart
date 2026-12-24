@@ -15,6 +15,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/pay_outside/outside_payment.dart';
+import 'package:azaman/pay_outside/payment_message.dart' show shortReference;
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -239,7 +240,7 @@ class _HowToPayPageState extends State<HowToPayPage> {
         AzPaperCopyLine(
           label: 'Amount',
           value: AzMoney.ghsExact(_bill.amount) ?? '—',
-          copies: _bill.amount,
+          copies: _bill.amount ?? '',
           look: look,
         ),
         AzPaperCopyLine(
@@ -248,6 +249,11 @@ class _HowToPayPageState extends State<HowToPayPage> {
           look: look,
           rule: false,
         ),
+        if (shortReference(_bill.reference) case final short?)
+          Text(
+            'Typing it on number keys? $short is enough.',
+            style: AzText.bodyS.copyWith(color: tone.soft),
+          ),
         if (account != null) ...[
           const SizedBox(height: 8),
           Text(

@@ -22,7 +22,6 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'package:azaman/pay_outside/check_receipt_page.dart';
 import 'package:azaman/pay_outside/outside_payment.dart';
 import 'package:azaman/pay_outside/payment_message.dart';
 import 'package:azaman/pay_outside/picture_text.dart';
@@ -71,11 +70,21 @@ Future<List<XFile>> _pickFromPhone({
   return many.take(most).toList();
 }
 
+/// What the phone read, for the customer to look over. [read] is null when
+/// they type it all; [more] reads another picture and answers with all of them
+/// together, or null when none was chosen.
+typedef ReceiptToCheck = ({
+  PaymentMessage? read,
+  ReadFrom from,
+  Future<PaymentMessage?> Function({required bool camera})? more,
+});
+
 class ShowProofPage extends StatefulWidget {
   const ShowProofPage({
     super.key,
     required this.bill,
     required this.onSend,
+    required this.onCheck,
     this.reader = const PictureTextReader(),
     this.pick = _pickFromPhone,
   });
@@ -84,6 +93,9 @@ class ShowProofPage extends StatefulWidget {
 
   /// Sends what the customer chose. On success the caller moves them on.
   final Future<void> Function(OutsideProof proof) onSend;
+
+  /// Goes on to the receipt the phone made from what it read.
+  final void Function(ReceiptToCheck receipt) onCheck;
   final PictureTextReader reader;
   final PickPictures pick;
 
@@ -238,24 +250,16 @@ class _ShowProofPageState extends State<ShowProofPage> {
     _check(found, from);
   }
 
-  void _check(PaymentMessage? read, ReadFrom from) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CheckReceiptPage(
-          bill: widget.bill,
-          read: read,
-          readFrom: from,
-          onSend: widget.onSend,
-          onMore: read == null
-              ? null
-              : ({required camera}) async =>
-                    await _readMore(camera: camera) && mounted
-                    ? _find(joinPictures(_words))
-                    : null,
-        ),
-      ),
-    );
-  }
+  void _check(PaymentMessage? read, ReadFrom from) => widget.onCheck((
+    read: read,
+    from: from,
+    more: read == null
+        ? null
+        : ({required camera}) async =>
+              await _readMore(camera: camera) && mounted
+              ? _find(joinPictures(_words))
+              : null,
+  ));
 
   Future<void> _paste() async {
     final held = await Clipboard.getData(Clipboard.kTextPlain);

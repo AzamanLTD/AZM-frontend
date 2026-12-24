@@ -14,9 +14,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -114,8 +116,222 @@ class AzPaperPage extends ConsumerWidget {
       accent,
       dark: ref.watch(themeProvider).colors.isDark,
     );
+    final onStage = _OnStage.of(context);
+    final face = Column(
+      children: [
+        _PaperBar(
+          ink: look.onShop,
+          title: title,
+          backKey: backKey,
+          buttons: !onStage,
+        ),
+        if (above case final above?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+            child: Align(alignment: Alignment.centerLeft, child: above(look)),
+          )
+        else
+          const SizedBox(height: 26),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: builder(context, look),
+        ),
+      ],
+    );
+    return onStage
+        ? face
+        : _PaperGround(look: look, onRefresh: onRefresh, child: face);
+  }
+}
+
+/// Several [AzPaperPage]s in one place. The ground, the back button and the
+/// logo stay where they are, and only the paper slides on to the next step, or
+/// back to the one before.
+///
+/// The last of [faces] is shown. The ones under it are kept as they were left,
+/// so going back finds them so. Each needs a key of its own.
+///
+/// Full slides, Lite fades, Still changes at once.
+class AzPaperStage extends ConsumerStatefulWidget {
+  const AzPaperStage({
+    super.key,
+    required this.accent,
+    required this.faces,
+    required this.onBack,
+    this.onRefresh,
+    this.backKey,
+  });
+
+  final String? accent;
+  final List<Widget> faces;
+
+  /// Back, while there is more than one face. The first one leaves the page.
+  final VoidCallback onBack;
+  final Future<void> Function()? onRefresh;
+  final Key? backKey;
+
+  @override
+  ConsumerState<AzPaperStage> createState() => _AzPaperStageState();
+}
+
+class _AzPaperStageState extends ConsumerState<AzPaperStage>
+    with SingleTickerProviderStateMixin {
+  static const _time = Duration(milliseconds: 340);
+  late final _move = AnimationController(vsync: this, duration: _time, value: 1)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && _leaving != null) {
+        setState(() => _leaving = null);
+      }
+    });
+  final _scroll = ScrollController();
+  AzTier _tier = AzTier.still;
+
+  /// The face on its way out, and whether the step was a step on.
+  Widget? _leaving;
+  bool _on = true;
+
+  @override
+  void didUpdateWidget(AzPaperStage old) {
+    super.didUpdateWidget(old);
+    final was = old.faces.last, now = widget.faces.last;
+    if (was.key == now.key) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _on = !old.faces.any((face) => face.key == now.key);
+    if (_scroll.hasClients && _scroll.offset != 0) {
+      _tier == AzTier.full
+          ? _scroll.animateTo(0, duration: _time, curve: Curves.easeOutCubic)
+          : _scroll.jumpTo(0);
+    }
+    if (_tier == AzTier.still) {
+      _leaving = null;
+      _move.value = 1;
+    } else {
+      _leaving = was;
+      _move.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _tier = azTierOf(context, ref);
+    final look = AzPaperLook.of(
+      widget.accent,
+      dark: ref.watch(themeProvider).colors.isDark,
+    );
+    final top = widget.faces.last;
+    final leaving = _leaving;
+    return AzBackLayer(
+      active: widget.faces.length > 1,
+      // A page that is sending answers a back before this does.
+      priority: AzBackPriority.page,
+      onBack: widget.onBack,
+      child: _PaperGround(
+        look: look,
+        onRefresh: widget.onRefresh,
+        scroll: _scroll,
+        child: _OnStage(
+          child: Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              for (final face in [
+                ...widget.faces,
+                if (leaving != null &&
+                    !widget.faces.any((face) => face.key == leaving.key))
+                  leaving,
+              ])
+                _face(
+                  face,
+                  shown: face.key == top.key,
+                  leaving: face.key == leaving?.key,
+                ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _PaperBar(ink: look.onShop, backKey: widget.backKey),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _face(Widget face, {required bool shown, required bool leaving}) =>
+      Offstage(
+        key: ValueKey(('paper-face', face.key)),
+        offstage: !shown && !leaving,
+        child: TickerMode(
+          enabled: shown,
+          child: IgnorePointer(
+            ignoring: !shown,
+            child: ExcludeSemantics(
+              excluding: !shown,
+              child: ExcludeFocus(
+                excluding: !shown,
+                child: AnimatedBuilder(
+                  animation: _move,
+                  child: face,
+                  builder: (_, child) {
+                    final t = Curves.easeOutCubic.transform(_move.value);
+                    final far = (shown ? 1 - t : -t) * (_on ? 1 : -1);
+                    final slides = _tier == AzTier.full;
+                    // Paper is solid, so a sheet that travels does not fade.
+                    return Transform.translate(
+                      offset: Offset(
+                        slides ? far * MediaQuery.sizeOf(context).width : 0,
+                        0,
+                      ),
+                      child: Opacity(
+                        opacity: slides ? 1 : (shown ? t : 1 - t),
+                        child: child,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Tells a page that the ground and the buttons are already there.
+class _OnStage extends InheritedWidget {
+  const _OnStage({required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_OnStage>() != null;
+
+  @override
+  bool updateShouldNotify(_OnStage old) => false;
+}
+
+class _PaperGround extends StatelessWidget {
+  const _PaperGround({
+    required this.look,
+    required this.child,
+    this.onRefresh,
+    this.scroll,
+  });
+
+  final AzPaperLook look;
+  final Widget child;
+  final Future<void> Function()? onRefresh;
+  final ScrollController? scroll;
+
+  @override
+  Widget build(BuildContext context) {
     final page = LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
+        controller: scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
@@ -133,7 +349,7 @@ class AzPaperPage extends ConsumerWidget {
                     clear: MediaQuery.paddingOf(context).top + 80,
                   ),
                 ),
-                _content(context, look),
+                _content(context),
               ],
             ),
           ),
@@ -169,7 +385,7 @@ class AzPaperPage extends ConsumerWidget {
     );
   }
 
-  Widget _content(BuildContext context, AzPaperLook look) => SafeArea(
+  Widget _content(BuildContext context) => SafeArea(
     bottom: false,
     child: Align(
       alignment: Alignment.topCenter,
@@ -180,25 +396,7 @@ class AzPaperPage extends ConsumerWidget {
           padding: EdgeInsets.only(
             bottom: navBandClearance(context) + kNavBandGap,
           ),
-          child: Column(
-            children: [
-              _bar(context, look.onShop),
-              if (above case final above?)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: above(look),
-                  ),
-                )
-              else
-                const SizedBox(height: 26),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: builder(context, look),
-              ),
-            ],
-          ),
+          child: child,
         ),
       ),
     ),
@@ -246,68 +444,93 @@ class AzPaperPage extends ConsumerWidget {
       ),
     ],
   );
+}
 
-  Widget _bar(BuildContext context, Color ink) => Padding(
+/// Back, the title and the logo. On a stage the title slides with its page and
+/// the buttons stay, so the two are drawn apart.
+class _PaperBar extends StatelessWidget {
+  const _PaperBar({
+    required this.ink,
+    this.title,
+    this.backKey,
+    this.buttons = true,
+  });
+
+  final Color ink;
+  final String? title;
+  final Key? backKey;
+  final bool buttons;
+
+  @override
+  Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 6, 20, 0),
     child: Row(
       children: [
-        Tooltip(
-          message: 'Back',
-          child: Semantics(
-            button: true,
-            label: 'Back',
-            excludeSemantics: true,
-            child: ScaleTap(
-              key: backKey,
-              onTap: () {
-                AzamanHaptics.nav();
-                Navigator.of(context).maybePop();
-              },
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: Center(
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: ink.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      HugeIconsStroke.arrowLeft01,
-                      color: ink,
-                      size: 19,
+        if (!buttons)
+          const SizedBox(width: 48, height: 48)
+        else
+          Tooltip(
+            message: 'Back',
+            child: Semantics(
+              button: true,
+              label: 'Back',
+              excludeSemantics: true,
+              child: ScaleTap(
+                key: backKey,
+                onTap: () {
+                  AzamanHaptics.nav();
+                  Navigator.of(context).maybePop();
+                },
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ink.withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        HugeIconsStroke.arrowLeft01,
+                        color: ink,
+                        size: 19,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
         const SizedBox(width: 6),
         Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AzText.display.copyWith(color: ink, fontSize: 26),
+          child: title == null
+              ? const SizedBox.shrink()
+              : Semantics(
+                  header: true,
+                  child: Text(
+                    title!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzText.display.copyWith(color: ink, fontSize: 26),
+                  ),
+                ),
+        ),
+        if (!buttons)
+          const SizedBox(width: 23, height: 22)
+        else
+          ExcludeSemantics(
+            child: AzLogoMark(
+              outlineColor: ink,
+              fillColor: ink,
+              fill1: 1,
+              fill2: 1,
+              fill3: 1,
+              size: const Size(23, 22),
             ),
           ),
-        ),
-        ExcludeSemantics(
-          child: AzLogoMark(
-            outlineColor: ink,
-            fillColor: ink,
-            fill1: 1,
-            fill2: 1,
-            fill3: 1,
-            size: const Size(23, 22),
-          ),
-        ),
       ],
     ),
   );
@@ -481,6 +704,30 @@ class AzPaperButton extends StatelessWidget {
   }
 }
 
+/// A number or a name. One without a space, such as a bill number, stays on
+/// one line and gets smaller, so its last digit is never left on its own.
+class AzPaperValue extends StatelessWidget {
+  const AzPaperValue(this.text, {super.key, required this.style, this.align});
+
+  final String text;
+  final TextStyle style;
+  final TextAlign? align;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = Text(text, textAlign: align, style: style);
+    return text.contains(RegExp(r'\s'))
+        ? words
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: align == TextAlign.right
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: words,
+          );
+  }
+}
+
 /// One fact on the paper with a button that copies it.
 class AzPaperCopyLine extends StatefulWidget {
   const AzPaperCopyLine({
@@ -543,7 +790,7 @@ class _AzPaperCopyLineState extends State<AzPaperCopyLine> {
                     style: AzText.bodyS.copyWith(color: tone.soft),
                   ),
                   const SizedBox(height: 1),
-                  Text(
+                  AzPaperValue(
                     widget.value,
                     style: AzText.bodyL.copyWith(
                       color: tone.ink,

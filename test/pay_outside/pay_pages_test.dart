@@ -9,6 +9,7 @@ import 'package:azaman/pay_outside/picture_text.dart';
 import 'package:azaman/pay_outside/show_proof_page.dart';
 import 'package:azaman/pay_outside/waiting_page.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/paper/az_paper_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,6 +65,46 @@ class _Album extends PictureTextReader {
   final List<String> pages;
   @override
   Future<String> read(String path) async => pages.removeAt(0);
+}
+
+/// The proof page with the receipt sliding in after it, as in the flow.
+class _Desk extends StatefulWidget {
+  const _Desk(this.proof, {required this.onSend});
+  final Widget Function(
+    void Function(ReceiptToCheck),
+    Future<void> Function(OutsideProof),
+  )
+  proof;
+  final Future<void> Function(OutsideProof) onSend;
+  @override
+  State<_Desk> createState() => _DeskState();
+}
+
+class _DeskState extends State<_Desk> {
+  ReceiptToCheck? _receipt;
+  @override
+  Widget build(BuildContext context) => AzPaperStage(
+    accent: null,
+    onBack: () => setState(() => _receipt = null),
+    faces: [
+      KeyedSubtree(
+        key: const ValueKey('proof'),
+        child: widget.proof(
+          (receipt) => setState(() => _receipt = receipt),
+          widget.onSend,
+        ),
+      ),
+      if (_receipt case final receipt?)
+        CheckReceiptPage(
+          key: const ValueKey('check'),
+          bill: _bill(),
+          read: receipt.read,
+          readFrom: receipt.from,
+          onMore: receipt.more,
+          onSend: widget.onSend,
+        ),
+    ],
+  );
 }
 
 Future<void> _pump(
@@ -243,16 +284,20 @@ void main() {
       Uint8List? picture,
       int chosen = 1,
       List<(bool, bool, int)>? asked,
-    }) => ShowProofPage(
-      bill: _bill(),
-      reader: reader ?? _Reader(words),
-      pick: ({required small, required camera, required most}) async {
-        asked?.add((small, camera, most));
-        return [
-          for (var i = 0; i < chosen; i++)
-            XFile.fromData(picture ?? Uint8List(0), path: '/none/a.png'),
-        ];
-      },
+    }) => _Desk(
+      (onCheck, onSend) => ShowProofPage(
+        bill: _bill(),
+        reader: reader ?? _Reader(words),
+        pick: ({required small, required camera, required most}) async {
+          asked?.add((small, camera, most));
+          return [
+            for (var i = 0; i < chosen; i++)
+              XFile.fromData(picture ?? Uint8List(0), path: '/none/a.png'),
+          ];
+        },
+        onSend: onSend,
+        onCheck: onCheck,
+      ),
       onSend: (proof) async => sent.add(proof),
     );
 
@@ -625,7 +670,7 @@ void main() {
         bill: _bill(heldUntil: DateTime.now(), isTest: true),
         onPaid: () {},
       ),
-      ShowProofPage(bill: _bill(), onSend: (_) async {}),
+      ShowProofPage(bill: _bill(), onSend: (_) async {}, onCheck: (_) {}),
       CheckReceiptPage(
         bill: _bill(),
         read: readPaymentMessages('Payment made for GHS 1,788.00 to X').single,
