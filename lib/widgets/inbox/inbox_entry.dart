@@ -5,6 +5,7 @@
 library;
 
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 enum InboxKind { friend, group }
 
@@ -44,6 +45,7 @@ class InboxEntry {
   final int? friendId;
   final bool isOnline;
   final bool isVerifiedVendor;
+  final TeamBadge? badge;
 
   // Group rows only.
   final GroupSummary? group;
@@ -64,6 +66,7 @@ class InboxEntry {
     this.friendId,
     this.isOnline = false,
     this.isVerifiedVendor = false,
+    this.badge,
     this.group,
   });
 
@@ -144,6 +147,7 @@ class InboxEntry {
       archived: friend['archived'] == true,
       isOnline: !blocked && f['isOnline'] == true,
       isVerifiedVendor: f['isVerifiedVendor'] == true,
+      badge: TeamBadge.parse(f['teamBadge']),
     );
   }
 

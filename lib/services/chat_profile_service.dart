@@ -15,6 +15,7 @@
 import 'dart:convert';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 class ChatProfileFriend {
   final int id;
@@ -28,6 +29,9 @@ class ChatProfileFriend {
 
   /// 0..1, or null when the server did not say (shown as "—", never 0%).
   final double? completionRate;
+
+  /// Someone from the Azaman team.
+  final TeamBadge? badge;
   final int positiveReviews;
   final int negativeReviews;
   final String? loyaltyTier;
@@ -57,6 +61,7 @@ class ChatProfileFriend {
     this.rating,
     this.tradesCompleted,
     this.completionRate,
+    this.badge,
   });
 
   factory ChatProfileFriend.fromJson(Map<String, dynamic> json) {
@@ -69,6 +74,7 @@ class ChatProfileFriend {
       profilePictureUrl: json['profilePictureUrl']?.toString(),
       kycStatus: (json['kycStatus'] ?? 'UNVERIFIED').toString(),
       role: json['role']?.toString(),
+      badge: TeamBadge.parse(json['teamBadge']),
       // A missing or unreadable figure is unknown (null), not zero.
       tradesCompleted: json['tradesCompleted'] is num
           ? (json['tradesCompleted'] as num).toInt()

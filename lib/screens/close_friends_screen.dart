@@ -20,6 +20,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -236,6 +237,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
         return _FriendTile(
           name: friend['username']?.toString() ?? 'Unknown',
           avatarUrl: friend['profilePictureUrl']?.toString(),
+          badge: TeamBadge.parse(friend['teamBadge']),
           colors: colors,
           onRemove: () => ref
               .read(closeFriendsProvider.notifier)
@@ -270,6 +272,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
         return _SearchResultTile(
           name: contact['username']?.toString() ?? 'Unknown',
           avatarUrl: contact['profilePictureUrl']?.toString(),
+          badge: TeamBadge.parse(contact['teamBadge']),
           colors: colors,
           onAdd: () {
             AzamanHaptics.nav();
@@ -286,12 +289,14 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
 class _FriendTile extends StatelessWidget {
   final String name;
   final String? avatarUrl;
+  final TeamBadge? badge;
   final AzamanColors colors;
   final VoidCallback onRemove;
 
   const _FriendTile({
     required this.name,
     this.avatarUrl,
+    this.badge,
     required this.colors,
     required this.onRemove,
   });
@@ -300,11 +305,16 @@ class _FriendTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
-      title: Text(
-        name,
-        style: TextStyle(
-          color: colors.textPrimary,
-          fontWeight: FontWeight.w500,
+      title: NameWithTeamBadge(
+        badge: badge,
+        ink: colors.textPrimary,
+        paper: colors.background,
+        name: Text(
+          name,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
       trailing: IconButton(
@@ -318,12 +328,14 @@ class _FriendTile extends StatelessWidget {
 class _SearchResultTile extends StatelessWidget {
   final String name;
   final String? avatarUrl;
+  final TeamBadge? badge;
   final AzamanColors colors;
   final VoidCallback onAdd;
 
   const _SearchResultTile({
     required this.name,
     this.avatarUrl,
+    this.badge,
     required this.colors,
     required this.onAdd,
   });
@@ -332,11 +344,16 @@ class _SearchResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
-      title: Text(
-        name,
-        style: TextStyle(
-          color: colors.textPrimary,
-          fontWeight: FontWeight.w500,
+      title: NameWithTeamBadge(
+        badge: badge,
+        ink: colors.textPrimary,
+        paper: colors.background,
+        name: Text(
+          name,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
       trailing: Container(

@@ -23,6 +23,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 @immutable
 class AzProfileChip {
@@ -87,6 +88,7 @@ class AzProfileHeader extends ConsumerWidget {
     this.avatarUrl,
     this.verified = false,
     this.verifiedTooltip = 'Verified',
+    this.badge,
     this.subtitle,
     this.chips = const [],
     this.stats = const [],
@@ -105,6 +107,9 @@ class AzProfileHeader extends ConsumerWidget {
   final String? avatarUrl;
   final bool verified;
   final String verifiedTooltip;
+
+  /// Someone from the Azaman team.
+  final TeamBadge? badge;
   final String? subtitle;
   final List<AzProfileChip> chips;
   final List<AzProfileStat> stats;
@@ -231,6 +236,10 @@ class AzProfileHeader extends ConsumerWidget {
                   message: verifiedTooltip,
                   child: Icon(Icons.verified_rounded, size: 20, color: colors.accent),
                 ),
+              ],
+              if (badge case final badge?) ...[
+                const SizedBox(width: 8),
+                TeamBadgePill(badge, ink: colors.textPrimary, paper: colors.background),
               ],
             ],
           ),

@@ -250,6 +250,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       avatarUrl: f.profilePictureUrl,
       verified: f.isVerifiedVendor || kycVerified,
       verifiedTooltip: f.isVerifiedVendor ? 'Verified vendor' : 'Verified',
+      badge: f.badge,
       onBack: () => Navigator.of(context).maybePop(),
       trailing: AzStageRoundButton(
         key: const ValueKey('profile-more'),
