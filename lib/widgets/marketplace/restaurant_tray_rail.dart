@@ -397,14 +397,18 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
               AzamanHaptics.toggle();
               setState(() => _expanded = false);
             },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AzSpace.sm),
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.textTertiary.withValues(alpha: 0.4),
-                  borderRadius: AzRadius.brPill,
+            child: Semantics(
+              button: true,
+              label: 'Make the basket small',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AzSpace.sm),
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.textTertiary.withValues(alpha: 0.4),
+                    borderRadius: AzRadius.brPill,
+                  ),
                 ),
               ),
             ),

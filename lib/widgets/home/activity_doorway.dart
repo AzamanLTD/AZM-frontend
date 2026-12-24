@@ -891,6 +891,7 @@ class _CuedHeading extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
       child: Center(
         child: ScaleTap(
+          semanticLabel: 'Close recent activity',
           onTap: () {
             AzamanHaptics.nav();
             onClose();

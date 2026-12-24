@@ -55,6 +55,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
         title: const Text('Calls'),
         actions: [
           IconButton(
+            tooltip: 'New call',
             icon: const Icon(HugeIconsStroke.call),
             onPressed: () => _showNewCallDialog(context),
           ),
@@ -93,7 +94,11 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(HugeIconsStroke.alertCircle, size: 48, color: Colors.grey),
+              const Icon(
+                HugeIconsStroke.alertCircle,
+                size: 48,
+                color: Colors.grey,
+              ),
               const SizedBox(height: 12),
               Text(
                 'Failed to load calls',
@@ -308,6 +313,7 @@ class _CallHistoryItem extends StatelessWidget {
         ],
       ),
       trailing: IconButton(
+        tooltip: isVideo ? 'Video call $name' : 'Call $name',
         icon: Icon(
           isVideo ? HugeIconsStroke.video01 : HugeIconsStroke.call,
           color: Theme.of(context).colorScheme.primary,

@@ -41,7 +41,12 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -195,7 +200,11 @@ class _MomoTile extends ConsumerWidget {
                     ),
                     if (account.isPrimary) ...[
                       const SizedBox(width: 6),
-                      Icon(HugeIconsStroke.star, color: colors.warning, size: 12),
+                      Icon(
+                        HugeIconsStroke.star,
+                        color: colors.warning,
+                        size: 12,
+                      ),
                     ],
                   ],
                 ),
@@ -219,6 +228,7 @@ class _MomoTile extends ConsumerWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${account.provider} ${account.phoneNumber}',
             icon: Icon(
               HugeIconsStroke.delete02,
               color: colors.danger.withValues(alpha: 0.8),

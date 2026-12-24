@@ -29,6 +29,7 @@ import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -171,7 +172,12 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -185,7 +191,11 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         ),
         actions: [
           IconButton(
-            icon: Icon(HugeIconsStroke.userAdd01, color: colors.textPrimary, size: 20),
+            icon: Icon(
+              HugeIconsStroke.userAdd01,
+              color: colors.textPrimary,
+              size: 20,
+            ),
             onPressed: () => _showCreateSheet(colors),
             tooltip: 'Create Shared Vault',
           ),
@@ -246,7 +256,11 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
                   shape: BoxShape.circle,
                   color: colors.accent.withValues(alpha: 0.08),
                 ),
-                child: Icon(HugeIconsStroke.userGroup, size: 36, color: colors.accent),
+                child: Icon(
+                  HugeIconsStroke.userGroup,
+                  size: 36,
+                  color: colors.accent,
+                ),
               ),
               const SizedBox(height: 20),
               Text(
@@ -809,7 +823,9 @@ class _CreateSharedVaultSheetState
                       ),
                       const Spacer(),
                       if (_maturity != null)
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Clear the date',
+                          minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
                             HugeIconsStroke.cancel01,
@@ -842,7 +858,8 @@ class _CreateSharedVaultSheetState
                       ),
                       if (_inviteControllers.length > 1) ...[
                         const SizedBox(width: 8),
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Remove this person',
                           onTap: () {
                             entry.value.dispose();
                             setState(() => _inviteControllers.removeAt(i));
@@ -863,7 +880,11 @@ class _CreateSharedVaultSheetState
                 onPressed: () => setState(
                   () => _inviteControllers.add(TextEditingController()),
                 ),
-                icon: Icon(HugeIconsStroke.add01, size: 18, color: colors.accent),
+                icon: Icon(
+                  HugeIconsStroke.add01,
+                  size: 18,
+                  color: colors.accent,
+                ),
                 label: Text(
                   'Add another',
                   style: TextStyle(
@@ -990,7 +1011,12 @@ class _SharedVaultDetailScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(

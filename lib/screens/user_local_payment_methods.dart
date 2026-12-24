@@ -126,6 +126,7 @@ class _UserLocalPaymentMethodsScreenState
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -190,11 +191,7 @@ class _UserLocalPaymentMethodsScreenState
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          HugeIconsStroke.wallet01,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(
@@ -280,6 +277,7 @@ class _UserLocalPaymentMethodsScreenState
             ),
           ),
           IconButton(
+            tooltip: 'Remove $number',
             icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
             onPressed: () => _confirmDelete(id),
           ),

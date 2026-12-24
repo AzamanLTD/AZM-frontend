@@ -1217,6 +1217,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               const Spacer(),
               if (_recentWithdrawalsExpanded)
                 IconButton(
+                  tooltip: 'Hide recent withdrawals',
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
@@ -2720,6 +2721,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           ),
         ],
         SlideToConfirm(
+          readersMayConfirm: true,
           key: _slideKey,
           text: _mode == _WithdrawMode.mobileMoney
               ? 'Slide to send mobile money'
@@ -3161,6 +3163,7 @@ class _WithdrawAccountSelectorSheetState
                     label: 'Close payout accounts',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         HugeIconsStroke.cancel01,

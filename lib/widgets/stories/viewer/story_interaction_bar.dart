@@ -22,6 +22,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class StoryInteractionBar extends ConsumerStatefulWidget {
   const StoryInteractionBar({
@@ -156,7 +157,9 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
             const SizedBox(width: AzSpace.sm),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _replyController,
-              builder: (context, value, _) => GestureDetector(
+              builder: (context, value, _) => AzIconTap(
+                label: _sending ? 'Sending' : 'Send reply',
+                minSize: null,
                 onTap: _sendReply,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),

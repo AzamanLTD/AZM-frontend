@@ -138,6 +138,7 @@ class _DineInRestaurantOrderingScreenState
           backgroundColor: colors.surface,
           title: const Text('Order at the restaurant'),
           leading: IconButton(
+            tooltip: 'Back',
             icon: const Icon(HugeIconsStroke.arrowLeft01),
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -186,6 +187,7 @@ class _DineInRestaurantOrderingScreenState
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textSecondary),
           onPressed: () => Navigator.of(context).pop(),
         ),

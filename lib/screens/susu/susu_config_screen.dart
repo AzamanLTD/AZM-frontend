@@ -87,7 +87,12 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
@@ -202,7 +207,11 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(HugeIconsStroke.informationCircle, color: colors.warning, size: 14),
+                    Icon(
+                      HugeIconsStroke.informationCircle,
+                      color: colors.warning,
+                      size: 14,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

@@ -328,6 +328,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                     children: [
                       _QtyButton(
                         icon: HugeIconsStroke.minusSign,
+                        label: 'One fewer',
                         onTap: () => setState(() {
                           if (_quantity > 1) _quantity--;
                         }),
@@ -351,6 +352,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                       ),
                       _QtyButton(
                         icon: HugeIconsStroke.add01,
+                        label: 'One more',
                         onTap: () => setState(() {
                           if (_quantity < 99) _quantity++;
                         }),
@@ -474,9 +476,14 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
     );
   }
 
-  Widget _QtyButton({required IconData icon, required VoidCallback onTap}) {
+  Widget _QtyButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     final colors = ref.read(themeProvider).colors;
     return ScaleTap(
+      semanticLabel: label,
       onTap: () {
         AzamanHaptics.nav();
         onTap();

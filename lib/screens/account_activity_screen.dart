@@ -198,6 +198,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),

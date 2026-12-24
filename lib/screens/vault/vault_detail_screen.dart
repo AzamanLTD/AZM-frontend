@@ -137,7 +137,12 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -188,7 +193,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 children: [
                   Expanded(
                     child: _ActionChip(
-                      icon: v.yieldEnabled ? HugeIconsStroke.flash : HugeIconsStroke.flashOff,
+                      icon: v.yieldEnabled
+                          ? HugeIconsStroke.flash
+                          : HugeIconsStroke.flashOff,
                       label: v.yieldEnabled
                           ? 'Yield ${v.yieldApr.toStringAsFixed(2)}%'
                           : 'DeFi Yield',
@@ -411,18 +418,8 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (
-        'Streak',
-        '${v.streakCount}',
-        HugeIconsStroke.fire,
-        colors.warning,
-      ),
-      (
-        'Best',
-        '${v.longestStreak}',
-        HugeIconsStroke.award01,
-        colors.accent,
-      ),
+      ('Streak', '${v.streakCount}', HugeIconsStroke.fire, colors.warning),
+      ('Best', '${v.longestStreak}', HugeIconsStroke.award01, colors.accent),
       (
         'AZM',
         v.totalAzmEarned.toStringAsFixed(0),

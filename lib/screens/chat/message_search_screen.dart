@@ -106,6 +106,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
         actions: [
           if (_controller.text.isNotEmpty)
             IconButton(
+              tooltip: 'Clear search',
               icon: const Icon(HugeIconsStroke.cancel01),
               onPressed: () {
                 _controller.clear();

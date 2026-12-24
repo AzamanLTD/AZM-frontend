@@ -40,6 +40,7 @@ class WorkerHubScreen extends ConsumerWidget {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -58,7 +59,11 @@ class WorkerHubScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(HugeIconsStroke.briefcase01, size: 48, color: colors.textTertiary),
+                  Icon(
+                    HugeIconsStroke.briefcase01,
+                    size: 48,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     'You are not an active employee',
@@ -218,7 +223,11 @@ class _NextShiftCard extends StatelessWidget {
               color: colors.accent.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(HugeIconsStroke.clock01, color: colors.accent, size: 22),
+            child: Icon(
+              HugeIconsStroke.clock01,
+              color: colors.accent,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -347,7 +356,11 @@ class _EwaCard extends StatelessWidget {
               color: colors.accentSecondary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(HugeIconsStroke.flash, color: colors.accentSecondary, size: 22),
+            child: Icon(
+              HugeIconsStroke.flash,
+              color: colors.accentSecondary,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -402,7 +415,11 @@ class _QuickActionsGrid extends StatelessWidget {
       ('Team', HugeIconsStroke.userGroup, '/worker/team'),
       ('Time Off', HugeIconsStroke.umbrella, '/worker/time-off'),
       ('Feedback', HugeIconsStroke.messageEdit01, '/worker/feedback'),
-      ('Open Swaps', HugeIconsStroke.arrowDataTransferHorizontal, '/worker/swaps'),
+      (
+        'Open Swaps',
+        HugeIconsStroke.arrowDataTransferHorizontal,
+        '/worker/swaps',
+      ),
     ];
 
     return GridView.builder(
@@ -799,7 +816,9 @@ class _FeedbackCard extends StatelessWidget {
                     children: List.generate(
                       5,
                       (i) => Icon(
-                        i < f.rating ? HugeIconsSolid.star : HugeIconsStroke.star,
+                        i < f.rating
+                            ? HugeIconsSolid.star
+                            : HugeIconsStroke.star,
                         size: 14,
                         color: Colors.amber,
                       ),

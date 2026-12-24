@@ -39,6 +39,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),

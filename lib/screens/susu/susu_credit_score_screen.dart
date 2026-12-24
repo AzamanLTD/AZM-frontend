@@ -95,6 +95,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -265,7 +266,11 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(HugeIconsStroke.chartIncrease, color: colors.accent, size: 18),
+                      Icon(
+                        HugeIconsStroke.chartIncrease,
+                        color: colors.accent,
+                        size: 18,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         'Score History',
@@ -339,7 +344,11 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(HugeIconsStroke.piggyBank, color: colors.textTertiary, size: 40),
+                    Icon(
+                      HugeIconsStroke.piggyBank,
+                      color: colors.textTertiary,
+                      size: 40,
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'No Susu groups yet',

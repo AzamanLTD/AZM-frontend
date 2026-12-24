@@ -386,6 +386,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
+            tooltip: 'Turn the light on or off',
             icon: const Icon(HugeIconsStroke.flash, color: Colors.white70),
             onPressed: () => _controller.toggleTorch(),
           ),

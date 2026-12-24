@@ -85,6 +85,8 @@ void showDisappearTimerSheet(BuildContext context, ChatContextParams params) {
               ..._kDisappearOptions.map((opt) {
                 final isSelected = (currentTimer ?? 0) == opt.seconds;
                 return ListTile(
+                  selected: isSelected,
+                  selectedColor: cs.onSurface,
                   leading: Icon(
                     opt.icon,
                     size: 22,

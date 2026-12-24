@@ -116,7 +116,12 @@ class _LiabilityAcceptanceScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -203,7 +208,11 @@ class _ContractBody extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(HugeIconsStroke.refresh, color: colors.warning, size: 16),
+                    Icon(
+                      HugeIconsStroke.refresh,
+                      color: colors.warning,
+                      size: 16,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -231,7 +240,11 @@ class _ContractBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.legalHammer, color: colors.danger, size: 16),
+                  Icon(
+                    HugeIconsStroke.legalHammer,
+                    color: colors.danger,
+                    size: 16,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -337,7 +350,10 @@ class _ContractBody extends StatelessWidget {
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
                           ? const AzTurning(size: 16, color: Colors.black)
-                          : const Icon(HugeIconsStroke.checkmarkCircle02, size: 16),
+                          : const Icon(
+                              HugeIconsStroke.checkmarkCircle02,
+                              size: 16,
+                            ),
                       label: Text(
                         busy ? 'Recording…' : 'Accept Contract',
                         style: const TextStyle(

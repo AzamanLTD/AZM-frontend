@@ -156,7 +156,12 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
           ),
         ),
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
       ),
@@ -498,7 +503,11 @@ class _RulesSheetState extends State<_RulesSheet> {
         children: [
           Row(
             children: [
-              Icon(HugeIconsStroke.legalHammer, color: colors.warning, size: 18),
+              Icon(
+                HugeIconsStroke.legalHammer,
+                color: colors.warning,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Rules of the Game',

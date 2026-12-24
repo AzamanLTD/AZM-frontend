@@ -30,7 +30,12 @@ class SmartRouteListScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -57,7 +62,11 @@ class SmartRouteListScreen extends ConsumerWidget {
                 ),
                 children: [
                   const SizedBox(height: 80),
-                  Icon(HugeIconsStroke.route01, size: 56, color: colors.textTertiary),
+                  Icon(
+                    HugeIconsStroke.route01,
+                    size: 56,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 16),
                   Center(
                     child: Text(

@@ -40,7 +40,12 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -169,11 +174,7 @@ class _Hero extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                HugeIconsStroke.bank,
-                color: colors.warning,
-                size: 18,
-              ),
+              Icon(HugeIconsStroke.bank, color: colors.warning, size: 18),
               const SizedBox(width: 6),
               Text(
                 'Susu · ${susu.frequency}',

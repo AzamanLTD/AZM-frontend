@@ -63,6 +63,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -201,7 +202,12 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           ),
           // Delete button
           IconButton(
-            icon: Icon(HugeIconsStroke.delete02, color: colors.danger, size: 20),
+            tooltip: 'Remove ${account.displayLabel}',
+            icon: Icon(
+              HugeIconsStroke.delete02,
+              color: colors.danger,
+              size: 20,
+            ),
             onPressed: () => _confirmDelete(account),
           ),
         ],
@@ -216,11 +222,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          HugeIconsStroke.wallet01,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(
@@ -251,7 +253,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
             ),
             child: Column(
               children: [
-                Icon(HugeIconsStroke.informationCircle, color: colors.accent, size: 20),
+                Icon(
+                  HugeIconsStroke.informationCircle,
+                  color: colors.accent,
+                  size: 20,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   'Accounts require admin approval before\nthey can be linked to your P2P ads.',
@@ -811,7 +817,11 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                         ),
                         child: Row(
                           children: [
-                            Icon(HugeIconsStroke.informationCircle, size: 16, color: c.accent),
+                            Icon(
+                              HugeIconsStroke.informationCircle,
+                              size: 16,
+                              color: c.accent,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(

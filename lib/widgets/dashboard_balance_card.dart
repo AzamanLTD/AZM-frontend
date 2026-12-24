@@ -41,6 +41,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -420,8 +421,9 @@ class _BalanceDisplay extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 6),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            AzIconTap(
+              label: isVisible ? 'Hide the amount' : 'Show the amount',
+              minSize: null,
               onTap: () {
                 HapticFeedback.selectionClick();
                 ref.read(balanceVisibleProvider.notifier).state = !isVisible;

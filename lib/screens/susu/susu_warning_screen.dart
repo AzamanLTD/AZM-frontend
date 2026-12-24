@@ -87,7 +87,12 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -114,7 +119,11 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 18),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    color: colors.danger,
+                    size: 18,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(

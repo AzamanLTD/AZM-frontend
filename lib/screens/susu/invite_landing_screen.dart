@@ -88,7 +88,12 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () {
             if (context.canPop()) {
               context.pop();
@@ -170,11 +175,7 @@ class _PreviewBody extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    HugeIconsStroke.bank,
-                    color: colors.warning,
-                    size: 18,
-                  ),
+                  Icon(HugeIconsStroke.bank, color: colors.warning, size: 18),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

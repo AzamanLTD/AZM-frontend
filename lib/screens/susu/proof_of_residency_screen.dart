@@ -131,7 +131,12 @@ class _ProofOfResidencyScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -368,7 +373,11 @@ class _Explainer extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 13),
+        Icon(
+          HugeIconsStroke.checkmarkCircle02,
+          color: colors.success,
+          size: 13,
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
