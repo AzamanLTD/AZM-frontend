@@ -187,7 +187,7 @@ class _SmartRouteCreateScreenState
             _input(
               colors,
               _amount,
-              hint: '100.00',
+              hint: 'e.g. 100.00',
               keyboard: const TextInputType.numberWithOptions(decimal: true),
             ),
             // GHS reading of the typed amount, honestly labelled. The route

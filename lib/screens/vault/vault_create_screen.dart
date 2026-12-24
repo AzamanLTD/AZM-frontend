@@ -174,7 +174,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                     _input(
                       colors,
                       _target,
-                      hint: '500.00',
+                      hint: 'e.g. 500.00',
                       keyboard: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -368,6 +368,8 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),

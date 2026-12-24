@@ -99,7 +99,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
               _input(
                 colors,
                 _amount,
-                hint: '20.00',
+                hint: 'e.g. 20.00',
                 keyboard: const TextInputType.numberWithOptions(decimal: true),
               ),
               // GHS reading of the typed amount, honestly labelled. The FIELD
@@ -278,6 +278,8 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),

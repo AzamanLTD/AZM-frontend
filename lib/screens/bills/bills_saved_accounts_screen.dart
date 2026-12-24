@@ -127,7 +127,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
           autofocus: true,
           maxLength: 40,
           decoration: const InputDecoration(
-            hintText: 'My Apartment',
+            hintText: 'e.g. My Apartment',
             counterText: '',
           ),
         ),

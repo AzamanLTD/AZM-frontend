@@ -735,7 +735,7 @@ class _CreateSharedVaultSheetState
               const SizedBox(height: 6),
               _TextField(
                 controller: _target,
-                hint: '500.00',
+                hint: 'e.g. 500.00',
                 colors: colors,
                 icon: HugeIconsStroke.dollar01,
                 keyboardType: TextInputType.number,

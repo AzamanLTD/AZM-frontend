@@ -121,7 +121,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
           _input(colors, _relationship, hint: 'cousin, co-worker, neighbour…'),
           const SizedBox(height: 12),
           _label(colors, 'How Long You\'ve Known Them'),
-          _input(colors, _duration, hint: '3 years'),
+          _input(colors, _duration, hint: 'e.g. 3 years'),
           const SizedBox(height: 12),
           _label(colors, 'Why You Trust Them'),
           _input(
@@ -210,6 +210,8 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),
