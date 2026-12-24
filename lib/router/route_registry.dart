@@ -30,6 +30,7 @@ abstract final class AzRouteNames {
   /// RESOLVER at '/', never the app itself.
   static const shell = 'shell';
   static const login = 'login';
+  static const resetPassword = 'reset-password';
   static const intro = 'intro';
   static const onboarding = 'onboarding';
   static const forceUpdate = 'force-update';
@@ -162,6 +163,9 @@ abstract final class AzRoutes {
   static const home = '/';
   static const shell = '/home';
   static const login = '/login';
+
+  /// A new password without signing in. Reset links open it too.
+  static const resetPassword = '/reset-password';
 
   /// The PUBLIC first-launch intro (local `azaman_intro_seen` flag). Runs
   /// before login; unrelated to the authenticated setup below.

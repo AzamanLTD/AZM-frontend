@@ -15,6 +15,8 @@ import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/widgets/security/backup_codes.dart'
+    show looksLikeSignInCode;
 import 'package:azaman/widgets/home/welcome_card_flight.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
@@ -720,6 +722,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           builder: (_) => _SignInProof(challenge),
         );
         if (!mounted || proof == null) return;
+        if (proof == _forgotPassword) {
+          setState(() => _isLoading = false);
+          context.push(AzRoutes.resetPassword);
+          return;
+        }
         result = await challenge.resume(proof.$1, proof.$2);
       }
 
@@ -873,6 +880,9 @@ class WelcomePrintPainter extends CustomPainter {
       old.ink != ink || old.travel != travel;
 }
 
+/// The proof dialog's answer when the person does not know the password.
+const _forgotPassword = ('', '');
+
 class _SignInProof extends StatefulWidget {
   const _SignInProof(this.challenge);
   final SsoProofRequired challenge;
@@ -927,14 +937,27 @@ class _SignInProofState extends State<_SignInProof> {
               TextFormField(
                 controller: _code,
                 autofocus: !challenge.password,
-                keyboardType: TextInputType.number,
+                // Letters too: a backup code has both.
+                textCapitalization: TextCapitalization.characters,
+                enableSuggestions: false,
+                autocorrect: false,
+                autofillHints: const [AutofillHints.oneTimeCode],
                 decoration: const InputDecoration(
                   labelText: 'Authenticator code',
+                  helperText: 'Or one of your backup codes',
                 ),
-                validator: (value) =>
-                    RegExp(r'^[0-9]{6}$').hasMatch(value?.trim() ?? '')
+                validator: (value) => looksLikeSignInCode(value ?? '')
                     ? null
-                    : 'Enter six digits',
+                    : 'Enter the six digits, or a backup code',
+              ),
+            if (challenge.password)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context, _forgotPassword),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  child: const Text('Forgot your password?'),
+                ),
               ),
           ],
         ),

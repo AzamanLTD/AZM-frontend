@@ -598,6 +598,57 @@ void main() {
     },
   );
 
+  testWidgets('a backup code answers the authenticator question', (
+    tester,
+  ) async {
+    final service = _ProofService();
+    await _pumpLogin(
+      tester,
+      overrides: [ssoServiceProvider.overrideWithValue(service)],
+    );
+    await tester.tap(find.byKey(const Key('login-continue-google')));
+    await tester.pumpAndSettle();
+    expect(find.text('Or one of your backup codes'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'local test');
+    await tester.enterText(find.byType(TextFormField).last, 'K7M2Q-9XR');
+    await tester.tap(find.text('Link and sign in'));
+    await tester.pumpAndSettle();
+    expect(service.received, isNull);
+    await tester.enterText(find.byType(TextFormField).last, 'K7M2Q-9XR4T');
+    await tester.tap(find.text('Link and sign in'));
+    await tester.pumpAndSettle();
+    expect(service.received, ('local test', 'K7M2Q-9XR4T'));
+  });
+
+  testWidgets('a forgotten password opens the reset page, not a sign-in', (
+    tester,
+  ) async {
+    final service = _ProofService();
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, __) => const LoginScreen()),
+        GoRoute(
+          path: AzRoutes.resetPassword,
+          builder: (_, __) => const Text('Reset'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [ssoServiceProvider.overrideWithValue(service)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login-continue-google')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forgot your password?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reset'), findsOneWidget);
+    expect(service.received, isNull);
+  });
+
   for (final (completed, label) in [(false, 'Setup'), (true, 'Home')]) {
     testWidgets('sign-in with setup completed=$completed opens $label', (
       tester,
