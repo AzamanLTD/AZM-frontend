@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// A small cluster of dots that orbit and pulse, signaling "AI is thinking".
 /// Inspired by the general "AI/agent status indicator" pattern — dotted orb
@@ -30,7 +31,13 @@ class _ThinkingOrbState extends State<ThinkingOrb>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.loopInMotion(context);
   }
 
   @override

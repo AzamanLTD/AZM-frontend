@@ -1245,6 +1245,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                       width: double.infinity,
                       height: 180,
                       fit: BoxFit.cover,
+                      cacheWidth: 1440,
                     ),
                   ),
                   Positioned(

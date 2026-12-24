@@ -34,7 +34,13 @@ class StoryPlaybackController extends ChangeNotifier {
     required this.group,
     required this.onGroupComplete,
     required this.onGroupRewindPast,
-  }) : _progress = AnimationController(vsync: vsync) {
+  }) : _progress = AnimationController(
+         vsync: vsync,
+         // This measures how long a story is on screen. With reduced motion
+         // Flutter shortens ordinary animations, and a five second story
+         // would be gone in a quarter of a second.
+         animationBehavior: AnimationBehavior.preserve,
+       ) {
     _progress.addStatusListener((status) {
       if (status == AnimationStatus.completed) next();
     });

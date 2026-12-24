@@ -156,7 +156,11 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
                           )
                         : ClipRRect(
                             borderRadius: BorderRadius.circular(12),
-                            child: Image.file(_imageFile!, fit: BoxFit.cover),
+                            child: Image.file(
+                              _imageFile!,
+                              fit: BoxFit.cover,
+                              cacheWidth: 1440,
+                            ),
                           ),
                   ),
                 ),

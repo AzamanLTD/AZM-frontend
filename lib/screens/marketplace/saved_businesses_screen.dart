@@ -165,6 +165,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
                                         imageUrl: b.logoUrl!,
                                         fit: BoxFit.cover,
                                         width: double.infinity,
+                                        height: double.infinity,
                                       ),
                                     )
                                   : Container(

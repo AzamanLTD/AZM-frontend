@@ -648,7 +648,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'settings':
       return AssistantPage._(
         'Settings',
-        'Use Search settings to find theme, Security & PIN, help and more. '
+        'Use Search settings to find theme, security, help and more. '
             'Never type your PIN or password into this chat.',
         [_profile, _alertSettings, _nearbySettings, _accountActivity],
       );
@@ -670,7 +670,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
           : AssistantPage._(
               'Account activity',
               'Look for sign-ins or changes you do not recognise. If you see '
-                  'one, open Security & PIN in Settings.',
+                  'one, open Security in Settings.',
               [_settings, _notifications],
             );
     case 'notifications':
