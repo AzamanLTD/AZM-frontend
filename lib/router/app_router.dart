@@ -354,7 +354,9 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: AzRoutes.verifyPhone,
       name: 'verify-phone',
-      builder: (context, state) => const PhoneVerificationScreen(),
+      builder: (context, state) => PhoneVerificationScreen(
+        opensBusiness: state.uri.queryParameters['then'] == 'business',
+      ),
     ),
     GoRoute(
       path: AzRoutes.forceUpdate,
