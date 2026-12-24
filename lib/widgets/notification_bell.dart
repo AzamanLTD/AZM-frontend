@@ -84,74 +84,83 @@ class _NotificationBellState extends ConsumerState<NotificationBell>
 
     _maybeFireAttention(unread);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        AzamanHaptics.nav();
-        NotificationOverlay.show(context);
-      },
-      child: SizedBox(
-        width: 40,
-        height: 40,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Bell icon
-            Icon(
-              Icons.notifications_none_rounded,
-              size: 22,
-              color: colors.textSecondary,
-            ),
+    void open() {
+      AzamanHaptics.nav();
+      NotificationOverlay.show(context);
+    }
 
-            // Unread badge — one-shot pop on 0 → positive, then settled.
-            if (unread > 0)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: AnimatedBuilder(
-                  animation: _attention,
-                  builder: (context, _) {
-                    // easeOutBack-style pop: overshoot then settle to 1.0.
-                    final t = MotionTokens.spring.transform(_attention.value);
-                    final scale = 1.0 + (1.35 - 1.0) * (1.0 - t);
-                    return Transform.scale(
-                      scale: scale,
-                      child: Container(
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          color: colors.danger,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: colors.background,
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: colors.danger.withValues(alpha: 0.4),
-                              blurRadius: 6,
-                              spreadRadius: 1,
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          unread > 99 ? '99+' : '$unread',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+    return Semantics(
+      container: true,
+      button: true,
+      label: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
+      onTap: open,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: open,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Bell icon
+              Icon(
+                Icons.notifications_none_rounded,
+                size: 22,
+                color: colors.textSecondary,
               ),
-          ],
+
+              // Unread badge — one-shot pop on 0 → positive, then settled.
+              if (unread > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: AnimatedBuilder(
+                    animation: _attention,
+                    builder: (context, _) {
+                      // easeOutBack-style pop: overshoot then settle to 1.0.
+                      final t = MotionTokens.spring.transform(_attention.value);
+                      final scale = 1.0 + (1.35 - 1.0) * (1.0 - t);
+                      return Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          decoration: BoxDecoration(
+                            color: colors.danger,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: colors.background,
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: colors.danger.withValues(alpha: 0.4),
+                                blurRadius: 6,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            unread > 99 ? '99+' : '$unread',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     ).animate().fadeIn(duration: 300.ms);

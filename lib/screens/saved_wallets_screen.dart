@@ -47,6 +47,7 @@ import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
   const SavedWalletsScreen({super.key});
@@ -933,25 +934,30 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
     bool selected,
     VoidCallback onTap,
   ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? colors.accent.withValues(alpha: 0.15) : colors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? colors.accent : colors.divider,
-            width: selected ? 1.4 : 1,
+    return AzChoice(
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.accent.withValues(alpha: 0.15)
+                : colors.card,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? colors.accent : colors.divider,
+              width: selected ? 1.4 : 1,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? colors.accent : colors.textSecondary,
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? colors.accent : colors.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
       ),
@@ -977,46 +983,49 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           return Expanded(
             child: Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _momoNetwork = m['id'] as String);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? c.withValues(alpha: 0.13)
-                        : colors.softSurface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selected ? c : colors.divider,
-                      width: selected ? 1.8 : 1.0,
+              child: AzChoice(
+                selected: selected,
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _momoNetwork = m['id'] as String);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? c.withValues(alpha: 0.13)
+                          : colors.softSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected ? c : colors.divider,
+                        width: selected ? 1.8 : 1.0,
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: c,
-                          shape: BoxShape.circle,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        m['name'] as String,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: selected ? c : colors.textSecondary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
+                        const SizedBox(height: 5),
+                        Text(
+                          m['name'] as String,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: selected ? c : colors.textSecondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

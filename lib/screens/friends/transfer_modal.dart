@@ -22,6 +22,7 @@ import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class TransferModal extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -475,24 +476,27 @@ class _TransferModalState extends ConsumerState<TransferModal> {
     VoidCallback onTap,
   ) {
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isActive ? colors.accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: isActive
-                  ? (colors.isDark ? Colors.black : Colors.white)
-                  : colors.textSecondary,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
+      child: AzChoice(
+        selected: isActive,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: isActive ? colors.accent : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isActive
+                    ? (colors.isDark ? Colors.black : Colors.white)
+                    : colors.textSecondary,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
             ),
           ),
         ),

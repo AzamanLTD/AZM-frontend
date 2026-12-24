@@ -200,7 +200,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     final initials = _initials(username);
 
     final avatarCore = ScaleTap(
-      semanticLabel: 'Your account and settings',
+      semanticLabel: 'Profile and settings',
       // Opens the SHELL'S settings drawer — see the AzamanHomePage docs.
       onTap: () {
         AzamanHaptics.nav();
@@ -229,8 +229,10 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     // button sits between them, beside the bell; it is a zero-size box while
     // presence is off, so the band is unchanged then.
     final controls = Padding(
+      // The bell's 44 target reaches 2 further out than its picture did, so
+      // the picture keeps its place.
       padding: EdgeInsets.fromLTRB(
-        16,
+        14,
         8 - HomePersistentHeader._squeezeTrim * HomeFit.of(context).squeeze,
         16,
         4,
@@ -240,7 +242,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
           const NotificationBell(),
           const PresenceHeaderButton(),
           const Spacer(),
-          Semantics(button: true, label: 'Profile and settings', child: avatar),
+          avatar,
         ],
       ),
     );
