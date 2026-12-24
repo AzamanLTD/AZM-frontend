@@ -20,6 +20,7 @@ import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
@@ -95,21 +96,15 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
       await file.writeAsBytes(res.bodyBytes);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved to ${file.path}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Saved to ${file.path}'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not saved. ${plainError(e)}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Not saved. ${plainError(e)}'));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -134,12 +129,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
       await Share.shareXFiles([XFile(file.path)], text: item.caption);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not shared. ${plainError(e)}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Not shared. ${plainError(e)}'));
       }
     }
   }

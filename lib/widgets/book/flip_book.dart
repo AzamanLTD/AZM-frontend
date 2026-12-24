@@ -25,6 +25,7 @@ import 'flip_book_controller.dart';
 import 'page_curl_painter.dart';
 import 'page_geometry.dart';
 import 'flip_physics.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class FlipBook extends StatefulWidget {
   const FlipBook({
@@ -218,6 +219,7 @@ class FlipBookState extends State<FlipBook>
 
   void _onIdleTick(Timer _) {
     if (!widget.idleHint || !mounted) return;
+    if (!AzMotion.of(context).travel) return;
     if (_controller.isTurning) {
       _lastInteraction = DateTime.now();
       return;

@@ -306,6 +306,7 @@ class _Segment extends StatelessWidget {
       child: AnimatedContainer(
         duration: MotionTokens.control,
         curve: MotionTokens.symmetric,
+        constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: active
@@ -319,12 +320,16 @@ class _Segment extends StatelessWidget {
             width: 0.5,
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active ? colors.accent : colors.textSecondary,
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: active ? colors.accent : colors.textSecondary,
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
       ),

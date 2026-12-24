@@ -80,9 +80,9 @@ void main() {
 
     await tester.pumpWidget(host(container, const SettingsScreen()));
     await tester.pump(const Duration(milliseconds: 300));
-    await reveal(tester, find.text('Display Currency'));
+    await reveal(tester, find.text('Display currency'));
 
-    expect(find.text('Display Currency'), findsOneWidget);
+    expect(find.text('Display currency'), findsOneWidget);
     expect(
       find.text('GHS'),
       findsOneWidget,
@@ -136,7 +136,7 @@ void main() {
 
     await tester.pumpWidget(host(container, const SettingsScreen()));
     await tester.pump(const Duration(milliseconds: 300));
-    await reveal(tester, find.text('Display Currency'));
+    await reveal(tester, find.text('Display currency'));
 
     // A deliberate user choice — made through the SAME public notifier
     // call the picker itself makes. (The sheet's ListTiles trip a

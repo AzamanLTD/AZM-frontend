@@ -307,7 +307,11 @@ class _ReceiveHeader extends StatelessWidget {
             semanticsLabel: 'Close Receive',
           ),
           const SizedBox(width: 10),
-          Expanded(child: Center(child: center)),
+          Expanded(
+            child: Center(
+              child: FittedBox(fit: BoxFit.scaleDown, child: center),
+            ),
+          ),
           const SizedBox(width: 10),
           Tooltip(
             message: 'Payment requests',

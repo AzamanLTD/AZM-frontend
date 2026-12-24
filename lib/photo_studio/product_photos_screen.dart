@@ -17,6 +17,7 @@ import '../models/business_models.dart';
 import '../providers/theme_provider.dart';
 import '../services/business_service.dart';
 import 'photo_studio.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The rights that let someone change product pictures.
 const productPhotoRights = [
@@ -246,13 +247,12 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          // Long enough to notice and reach.
-          duration: Duration(seconds: retry == null ? 4 : 20),
+        azMessage(
+          message,
           action: retry == null
               ? null
               : SnackBarAction(label: 'Try again', onPressed: retry),
+          stay: Duration(seconds: retry == null ? 4 : 20),
         ),
       );
   }

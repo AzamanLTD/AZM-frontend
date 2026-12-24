@@ -35,6 +35,7 @@ export 'seat_canvas_painter.dart'
     show CabinLighting, SeatPalette, SeatLook, SeatGlyphPainter;
 import 'seat_semantics_overlay.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// The main seat selector widget.
 ///
@@ -173,7 +174,6 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
     _pulseAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
-    _pulseController.repeat(reverse: true);
 
     // Auto-fit animation controller (reused for each zoom transition)
     _fitController = AnimationController(
@@ -193,6 +193,7 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true, rest: 1);
     // Reduced-motion reads MediaQuery, so the slice controller's duration
     // is resolved here — never from initState (corrigendum 2.2).
     final duration = MotionTokens.accessibleDuration(

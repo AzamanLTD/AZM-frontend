@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/screens/support_screen.dart';
@@ -42,7 +43,9 @@ Future<List<String>> _open(WidgetTester tester, _Launcher launcher) async {
   tester.view.physicalSize = const Size(420, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const MaterialApp(home: SupportScreen()));
+  await tester.pumpWidget(
+    const ProviderScope(child: MaterialApp(home: SupportScreen())),
+  );
   await tester.pump();
   return copied;
 }
@@ -79,6 +82,23 @@ void main() {
       );
     });
   }
+
+  testWidgets('a problem report starts an email with the app in it', (
+    tester,
+  ) async {
+    final launcher = _Launcher(() async => true);
+    await _open(tester, launcher);
+    await tester.tap(find.text('Report a problem'));
+    await tester.pumpAndSettle();
+
+    final uri = Uri.parse(launcher.opened.single);
+    expect(uri.path, 'support@azaman.me');
+    // Read the way a mail app reads it: a space is %20, never "+".
+    expect(uri.query, isNot(contains('+')));
+    final body = Uri.decodeComponent(uri.query.split('body=').last);
+    // No platform channel under test: the version is said to be unknown.
+    expect(body, contains('Azaman (version not known) on '));
+  });
 
   testWidgets('the address can be copied on its own', (tester) async {
     final launcher = _Launcher(() async => true);
