@@ -408,8 +408,13 @@ class DoodlePainter extends CustomPainter {
     }
   }
 
+  /// The few glyphs of the pack, laid out once. The wallpaper draws again on
+  /// every step of a fold (its panel changes height), and laying out forty
+  /// pieces of text each time was most of the cost.
+  final Map<String, TextPainter> _laidOut = {};
+
   void _text(Canvas canvas, String text, TextStyle style) {
-    final tp = TextPainter(
+    final tp = _laidOut['${style.fontFamily}/$text'] ??= TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: textDirection,
     )..layout();

@@ -82,7 +82,10 @@ class StoryRailSlot extends ConsumerWidget {
                   // The real row shows only at rest (or in Still); between
                   // the detents the overlay flies the same avatars, so
                   // nothing is ever drawn twice.
-                  child: Opacity(opacity: flying ? 0 : 1, child: child),
+                  child: Opacity(
+                    opacity: flying ? 0 : 1,
+                    child: RepaintBoundary(child: child),
+                  ),
                 ),
               ),
             ),
