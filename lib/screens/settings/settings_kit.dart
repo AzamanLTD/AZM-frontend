@@ -72,6 +72,7 @@ class SettingsPage extends ConsumerWidget {
       title: title,
       scrollKey: scrollKey,
       onRefresh: onRefresh,
+      plainChips: true,
       headerBackdrop: AzDoodleBand(
         page: DoodlePage.settings,
         ink: colors.textPrimary,

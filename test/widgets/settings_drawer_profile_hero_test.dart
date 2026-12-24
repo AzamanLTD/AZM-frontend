@@ -169,7 +169,7 @@ void main() {
       expect(find.text('@kofi'), findsOneWidget);
       expect(find.text('AZM-8273941'), findsOneWidget);
       // Verification reads as the verified mark beside the name.
-      expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+      expect(find.byIcon(HugeIconsSolid.checkmarkBadge02), findsOneWidget);
       expect(find.byType(QrProfileThumbnail), findsOneWidget);
     });
 

@@ -40,7 +40,7 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
         expect(theme.cardVariant, card);
-        final tone = AzTwoTone.of(theme);
+        final tone = AzTwoTone.of(theme).withPlainChips;
         final look = SettingsLook.of(tone);
         final pairs = <String, (Color, Color)>{
           'title on a card': (look.ink, tone.lowerCard),

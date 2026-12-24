@@ -135,6 +135,7 @@ class SupportScreen extends ConsumerWidget {
         final write = SettingsButton(
           look: look,
           label: 'Write to us',
+          icon: HugeIconsStroke.mail01,
           solid: true,
           onTap: () => _write(context),
         );
@@ -143,6 +144,7 @@ class SupportScreen extends ConsumerWidget {
           child: SettingsButton(
             look: look,
             label: 'Copy address',
+            icon: HugeIconsStroke.copy01,
             fill: tone.chipFill,
             ink: tone.upper.textPrimary,
             onTap: () => _copy(context, 'Address copied.'),

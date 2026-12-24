@@ -91,13 +91,14 @@ class SettingsLook {
   final Color onSolid;
   final Color onSolidQuiet;
 
-  static final Map<(int, int, int), SettingsLook> _cache = {};
+  static final Map<(int, int, int, int), SettingsLook> _cache = {};
 
   factory SettingsLook.of(AzTwoTone tone) {
     final key = (
       tone.lowerFill.toARGB32(),
       tone.lower.accent.toARGB32(),
       tone.upperFill.toARGB32(),
+      tone.chipFill.toARGB32(),
     );
     return _cache[key] ??= SettingsLook._make(tone);
   }

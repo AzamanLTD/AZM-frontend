@@ -74,6 +74,8 @@ class AzToggle extends StatelessWidget {
         // activation goes through the Semantics.onTap above; pointer
         // and semantic paths are disjoint, so a real tap cannot toggle
         // twice.
+        // One thing for a screen reader, not a second one with no name.
+        excludeFromSemantics: true,
         onTap: change == null ? null : toggle,
         child: SizedBox(
           width: _trackWidth + 4,

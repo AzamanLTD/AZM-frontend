@@ -127,6 +127,21 @@ class AzTwoTone {
     _cacheKey = key;
     return tone;
   }
+
+  /// The same page with plain grey cards and buttons on the light panel, for
+  /// pages whose upper tone is mostly cards: the card colour stays below.
+  AzTwoTone get withPlainChips => upper.isDark
+      ? this
+      : AzTwoTone._(
+          upperFill: upperFill,
+          lowerFill: lowerFill,
+          upper: upper,
+          lower: lower,
+          chipFill: const Color(0xFFE8EAEE),
+          lowerCard: lowerCard,
+          lowerSecondaryInk: lowerSecondaryInk,
+          lowerTrack: lowerTrack,
+        );
 }
 
 /// Publishes the page's [AzTwoTone] to the widgets inside the frame.
@@ -159,6 +174,7 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.pinUpper = false,
     this.doodles,
     this.headerBackdrop,
+    this.plainChips = false,
   });
 
   /// The page's doodle pack, drawn on the upper tone only (owner, 8 Dec
@@ -170,6 +186,9 @@ class AzTwoToneFrame extends ConsumerWidget {
   /// Drawn behind the header only, when the page's cards leave the header as
   /// the one open part of the upper tone. Not used together with [doodles].
   final Widget? headerBackdrop;
+
+  /// See [AzTwoTone.withPlainChips].
+  final bool plainChips;
 
   /// How far above the lower tone the doodles have thinned out to nothing.
   static const double doodleFade = 56;
@@ -211,7 +230,9 @@ class AzTwoToneFrame extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
-    final tone = AzTwoTone.of(theme);
+    final tone = plainChips
+        ? AzTwoTone.of(theme).withPlainChips
+        : AzTwoTone.of(theme);
     final overlay = tone.upper.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
