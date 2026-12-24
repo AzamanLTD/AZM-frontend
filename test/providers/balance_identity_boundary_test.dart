@@ -410,8 +410,8 @@ void main() {
   });
 
   // LEAD REVIEW FOLLOW-UP 1 — checkAuthStatus() must end the balance
-  // identity too: ApiClient.isAuthenticated() also returns false when
-  // the check request itself fails, and setSessionFromLogin sees
+  // identity too: when the server refuses the stored session,
+  // setSessionFromLogin sees
   // `_user == null` afterwards so its different-user guard cannot reset.
   test('checkAuthStatus()=false resets the balance surface; a new user '
       'whose hydration fails never sees the old figure, and a late old '
@@ -448,9 +448,10 @@ void main() {
     final staleRefresh = refreshCanonicalBalance(ref);
     await _pump();
 
-    // checkAuthStatus() -> isAuthenticated() false (storage intact but
-    // /auth/me fails here). This is a session end: the surface resets.
-    meStatus = 500;
+    // The server refuses the session. This is a session end: the surface
+    // resets. (A 500 is not a refusal and keeps the person signed in: see
+    // startup_session_test.dart.)
+    meStatus = 401;
     final ok = await auth.checkAuthStatus();
     expect(ok, false, reason: 'the mock must drive the unauthenticated path');
     expect(
@@ -467,6 +468,7 @@ void main() {
     expect(container.read(balanceDataProvider).availableBalance, 0.0);
     expect(container.read(userUsdcBalanceProvider), 0.0);
 
+    meStatus = 500;
     // New user logs in on the now-null session and hydration FAILS
     // transiently: the card must stay unresolved, never u1's 120.5.
     await auth.setSessionFromLogin(_loginUser('u2'));

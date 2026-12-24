@@ -50,12 +50,15 @@ import 'package:azaman/router/app_router.dart';
 import 'package:azaman/widgets/security/second_factor.dart'
     show installSecondFactorPrompt;
 import 'package:azaman/router/route_depth.dart';
+import 'package:azaman/router/route_registry.dart';
 
 import 'package:azaman/providers/auth_provider.dart' as auth_pkg;
 import 'package:azaman/providers/trade_provider.dart' as trade_pkg;
 import 'package:azaman/providers/theme_provider.dart' as theme_pkg;
 import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
 import 'package:azaman/services/az_sound.dart';
@@ -64,6 +67,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/client_telemetry.dart';
+import 'package:azaman/services/session_reconfirm.dart';
 import 'package:azaman/services/startup_coordinator.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -599,6 +603,25 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // State — deregistering there could drop listeners that are never reregistered.
   late final SocketService _shellSocketService;
 
+  /// Checks a session that start-up opened without the server.
+  late final SessionReconfirm _sessionReconfirm = SessionReconfirm(
+    ref: ref,
+    onConfirmed: () {
+      if (!mounted) return;
+      unawaited(ref.read(theme_pkg.themeProvider).loadFromBackend());
+      unawaited(ref.read(settingsProvider).loadFromBackend());
+      unawaited(ref.read(platformConfigProvider.notifier).refresh());
+    },
+    onRefused: () {
+      if (!mounted) return;
+      final reason = ref.read(auth_pkg.authProvider).error;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(reason ?? 'Please sign in again.')),
+      );
+      appRouter.go(AzRoutes.login);
+    },
+  );
+
   /// The arriving page's short directional glide. The tapped page is fully
   /// on screen from the first frame; this only moves it the last few pixels.
   Animation<Offset> _arrival = const AlwaysStoppedAnimation(Offset.zero);
@@ -643,6 +666,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initUnifiedSocket();
       _initPostFrameStartup();
+      _sessionReconfirm.start();
       // A shared link that arrived before sign-in (PendingDeepLink).
       final held = PendingDeepLink.take();
       if (held != null && mounted) appRouter.push(held);
@@ -800,6 +824,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     _shellSocketService.removeBizNotificationListener();
     _shellSocketService.removeBizNotificationsUpdatedListener();
     _transitionCtrl.dispose();
+    _sessionReconfirm.stop();
     _retap.dispose();
     _drawer.dispose();
     appShellBus.disengage();

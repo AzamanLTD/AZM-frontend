@@ -1,0 +1,369 @@
+// Opening the app on a stored session.
+//
+// Only the server can end a session. No network and a server fault keep the
+// person signed in, without claiming a balance; 401 and 403 sign them out.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/config.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/router/auth_guard.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/splash_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/connectivity_service.dart';
+import 'package:azaman/services/intro_store.dart';
+import 'package:azaman/services/session_reconfirm.dart';
+import 'package:azaman/widgets/azaman_connectivity_banner.dart';
+
+const _channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+
+late Map<String, String> _stored;
+
+void _useStorage(Map<String, String> values) {
+  _stored = values;
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_channel, (call) async {
+        final key = call.arguments['key'] as String?;
+        switch (call.method) {
+          case 'read':
+            return _stored[key];
+          case 'write':
+            _stored[key!] = call.arguments['value'] as String;
+          case 'delete':
+            _stored.remove(key);
+        }
+        return null;
+      });
+}
+
+Map<String, String> _signedIn() => {
+  'auth_token': 'tok-u1',
+  'refresh_token': 'refresh-u1',
+  'user_id': 'u1',
+  'user_role': 'user',
+  'session_profile': jsonEncode({
+    'id': 'u1',
+    'username': 'ama',
+    'displayName': 'Ama Mensah',
+  }),
+};
+
+http.Response _json(Object body, int status) =>
+    http.Response(jsonEncode(body), status);
+
+http.Response _profile() => _json({
+  'data': {
+    'id': 'u1',
+    'username': 'ama',
+    'displayName': 'Ama Mensah',
+    'email': 'ama@example.com',
+    'role': 'USER',
+    'availableBalance': 120.5,
+  },
+}, 200);
+
+final _storedUser = User(
+  id: 'u1',
+  username: '',
+  email: '',
+  token: 'tok-u1',
+  role: 'user',
+);
+
+final _refProbe = Provider<Ref>((ref) => ref);
+
+typedef _Reply = Future<http.Response> Function(http.Request request);
+
+(AuthProvider, ProviderContainer) _auth(_Reply reply) {
+  final container = ProviderContainer();
+  addTearDown(container.dispose);
+  final auth = AuthProvider(
+    ref: container.read(_refProbe),
+    client: ApiClient(client: MockClient(reply)),
+  );
+  return (auth, container);
+}
+
+class _SeenIntro extends IntroStore {
+  const _SeenIntro();
+  @override
+  Future<bool> hasSeenIntro() async => true;
+}
+
+/// Pumps the real start-up page and returns the address it leaves for.
+Future<(String, AuthProvider)> _boot(WidgetTester tester, _Reply reply) async {
+  final client = ApiClient(client: MockClient(reply));
+  late AuthProvider auth;
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, __) => const SplashScreen(introStore: _SeenIntro()),
+      ),
+      GoRoute(path: AzRoutes.shell, builder: (_, __) => const Text('SHELL')),
+      GoRoute(path: AzRoutes.login, builder: (_, __) => const Text('LOGIN')),
+      GoRoute(
+        path: AzRoutes.onboarding,
+        builder: (_, __) => const Text('SETUP'),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(client),
+        connectivityProvider.overrideWith((_) => Stream.value(true)),
+        authProvider.overrideWith((_) => auth = AuthProvider(client: client)),
+      ],
+      child: MaterialApp.router(
+        routerConfig: router,
+        builder: (_, child) => AzamanConnectivityBanner(child: child!),
+      ),
+    ),
+  );
+  for (var i = 0; i < 100; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return (router.routerDelegate.currentConfiguration.uri.path, auth);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    AppConfig.clearDemoModeOverrideForTest();
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    AuthGuard.isAuthenticated = false;
+    _useStorage(_signedIn());
+  });
+  tearDown(() => AuthGuard.isAuthenticated = false);
+
+  final outOfReach = <String, _Reply>{
+    'no network': (_) async => throw http.ClientException('no network'),
+    'a 500': (_) async => _json({'message': 'boom'}, 500),
+    'a 503 with no JSON': (_) async => http.Response('<html/>', 503),
+    'an expired token and no network for the refresh': (request) async =>
+        request.url.path.endsWith('/auth/refresh')
+        ? throw http.ClientException('no network')
+        : _json({'code': 'TOKEN_EXPIRED'}, 401),
+    'an expired token and a 500 from the refresh': (request) async =>
+        request.url.path.endsWith('/auth/refresh')
+        ? _json({'message': 'boom'}, 500)
+        : _json({'code': 'TOKEN_EXPIRED'}, 401),
+  };
+
+  group('the person stays signed in after', () {
+    for (final entry in outOfReach.entries) {
+      test(entry.key, () async {
+        final (auth, container) = _auth(entry.value);
+
+        expect(await auth.checkAuthStatus(), isTrue);
+        expect(auth.sessionUnconfirmed, isTrue);
+        expect(_stored['auth_token'], 'tok-u1');
+        expect(_stored['refresh_token'], 'refresh-u1');
+
+        await auth.resumeStoredSession(_storedUser);
+        expect(auth.status, AuthStatus.authenticated);
+        expect(AuthGuard.isAuthenticated, isTrue);
+        expect(auth.user?.profileName, 'Ama Mensah');
+
+        // No balance is claimed: the amount shows the waiting state.
+        expect(
+          container.read(balanceReadinessProvider),
+          isNot(BalanceReadiness.loaded),
+        );
+      });
+    }
+  });
+
+  test('a line that never answers does not hold the start-up page', () async {
+    final client = ApiClient(
+      client: MockClient((_) => Completer<http.Response>().future),
+    );
+    expect(
+      await client.checkSession(limit: const Duration(milliseconds: 20)),
+      SessionCheck.unreachable,
+    );
+  });
+
+  group('the person is signed out after', () {
+    for (final status in [401, 403]) {
+      test('a $status', () async {
+        final (auth, _) = _auth((_) async => _json({'message': 'no'}, status));
+        expect(await auth.checkAuthStatus(), isFalse);
+        expect(auth.user, isNull);
+        expect(auth.status, AuthStatus.unauthenticated);
+        expect(auth.sessionUnconfirmed, isFalse);
+        expect(AuthGuard.isAuthenticated, isFalse);
+        // Nothing is left to reopen at the next start without a network.
+        expect(_stored, isEmpty);
+      });
+    }
+
+    test('an expired token whose refresh is refused', () async {
+      final (auth, _) = _auth(
+        (request) async => request.url.path.endsWith('/auth/refresh')
+            ? _json({'code': 'REFRESH_INVALID'}, 401)
+            : _json({'code': 'TOKEN_EXPIRED'}, 401),
+      );
+      expect(await auth.checkAuthStatus(), isFalse);
+      expect(_stored, isEmpty);
+    });
+
+    test('no stored session, without asking the server', () async {
+      _useStorage({});
+      var asked = false;
+      final (auth, _) = _auth((_) async {
+        asked = true;
+        return _profile();
+      });
+      expect(await auth.checkAuthStatus(), isFalse);
+      expect(asked, isFalse);
+    });
+  });
+
+  for (final code in ['TOKEN_EXPIRED', 'TOKEN_STALE']) {
+    test('$code is answered by a refresh and the session goes on', () async {
+      final (auth, _) = _auth((request) async {
+        if (request.url.path.endsWith('/auth/refresh')) {
+          return _json({'accessToken': 'new', 'refreshToken': 'new-r'}, 200);
+        }
+        return request.headers['Authorization'] == 'Bearer new'
+            ? _profile()
+            : _json({'code': code}, 401);
+      });
+      expect(await auth.checkAuthStatus(), isTrue);
+      expect(auth.sessionUnconfirmed, isFalse);
+      expect(_stored['auth_token'], 'new');
+      expect(_stored['refresh_token'], 'new-r');
+    });
+  }
+
+  test('a stored name belongs to its own account only', () async {
+    final (auth, _) = _auth((_) async => throw http.ClientException('off'));
+    await auth.resumeStoredSession(
+      User(id: 'u2', username: '', email: '', token: 't', role: 'user'),
+    );
+    expect(auth.user?.id, 'u2');
+    expect(auth.user?.profileName, isEmpty);
+  });
+
+  test('the server answering later confirms or ends the session', () async {
+    var status = 0;
+    Future<http.Response> reply(http.Request _) async => switch (status) {
+      0 => throw http.ClientException('off'),
+      200 => _profile(),
+      _ => _json({'message': 'no'}, status),
+    };
+    final (auth, container) = _auth(reply);
+    await auth.checkAuthStatus();
+    await auth.resumeStoredSession(_storedUser);
+
+    expect(await auth.confirmSession(), isTrue);
+    expect(auth.sessionUnconfirmed, isTrue);
+
+    status = 200;
+    expect(await auth.confirmSession(), isTrue);
+    expect(auth.sessionUnconfirmed, isFalse);
+    expect(container.read(balanceDataProvider).availableBalance, 120.5);
+
+    await auth.resumeStoredSession(_storedUser);
+    status = 401;
+    expect(await auth.confirmSession(), isFalse);
+    expect(auth.user, isNull);
+    expect(_stored, isEmpty);
+  });
+
+  group('the start-up page', () {
+    testWidgets('opens the app with the offline strip when there is no '
+        'network', (tester) async {
+      final (path, auth) = await _boot(
+        tester,
+        (_) async => throw http.ClientException('no network'),
+      );
+      expect(path, AzRoutes.shell);
+      expect(auth.user?.profileName, 'Ama Mensah');
+      expect(find.text('Offline — showing your last update'), findsOneWidget);
+    });
+
+    testWidgets('opens the app after a 500', (tester) async {
+      final (path, _) = await _boot(
+        tester,
+        (_) async => _json({'message': 'boom'}, 500),
+      );
+      expect(path, AzRoutes.shell);
+    });
+
+    for (final status in [401, 403]) {
+      testWidgets('goes to sign-in after a $status', (tester) async {
+        final (path, _) = await _boot(
+          tester,
+          (_) async => _json({'message': 'no'}, status),
+        );
+        expect(path, AzRoutes.login);
+      });
+    }
+  });
+
+  testWidgets('a session opened offline is checked again on its own', (
+    tester,
+  ) async {
+    var status = 0;
+    final client = ApiClient(
+      client: MockClient(
+        (_) async => status == 0
+            ? throw http.ClientException('off')
+            : _json({'message': 'no'}, status),
+      ),
+    );
+    final auth = AuthProvider(client: client);
+    await auth.resumeStoredSession(_storedUser);
+    var refused = 0;
+    late SessionReconfirm check;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectivityProvider.overrideWith((_) => Stream.value(false)),
+          authProvider.overrideWith((_) => auth),
+        ],
+        child: Consumer(
+          builder: (_, ref, __) {
+            check = SessionReconfirm(
+              ref: ref,
+              onConfirmed: () {},
+              onRefused: () => refused++,
+            );
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    check.start();
+    await tester.pump(SessionReconfirm.retryEvery);
+    await tester.pump();
+    expect(refused, 0);
+    expect(auth.sessionUnconfirmed, isTrue);
+
+    status = 401;
+    await tester.pump(SessionReconfirm.retryEvery);
+    await tester.pump();
+    await tester.pump();
+    expect(refused, 1);
+    await tester.pump(SessionReconfirm.retryEvery * 2);
+    expect(refused, 1);
+  });
+}

@@ -23,6 +23,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/widgets/offline_hairline.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -96,6 +97,13 @@ class _AzamanConnectivityBannerState
       });
     });
 
+    // The network can be up while the server is not. A session opened without
+    // the server's answer shows the same strip until it answers.
+    final unconfirmed = ref.watch(
+      authProvider.select((auth) => auth.sessionUnconfirmed),
+    );
+    final offline = _state == _BannerState.offline || unconfirmed;
+
     return Stack(
       children: [
         widget.child,
@@ -108,8 +116,8 @@ class _AzamanConnectivityBannerState
           child: SafeArea(
             bottom: false,
             child: OfflineHairline(
-              offline: _state == _BannerState.offline,
-              justReconnected: _state == _BannerState.reconnected,
+              offline: offline,
+              justReconnected: !offline && _state == _BannerState.reconnected,
             ),
           ),
         ),

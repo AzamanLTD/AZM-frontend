@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -11,6 +12,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/router/pending_deep_link.dart';
@@ -393,11 +395,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
               const SizedBox(height: 40),
 
-              Text(
-                'By creating an account, you agree to our Terms of Service and Privacy Policy.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: colors.textTertiary),
-              ),
+              const LegalLinksLine(),
             ],
           ),
         ),
@@ -424,8 +422,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           : await svc.signInWithApple(ref, referredByCode: referredByCode);
 
       if (!mounted) return;
+      final needsSetup = await accountNeedsSetup(ref.read(apiClientProvider));
+      if (!mounted) return;
       final colors = ref.read(themeProvider).colors;
-      context.go(AzRoutes.shell);
+      context.go(needsSetup ? AzRoutes.onboarding : AzRoutes.shell);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(result.fullMessage),
