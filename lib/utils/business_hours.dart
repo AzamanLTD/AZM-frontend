@@ -68,3 +68,14 @@ abstract final class BusinessHours {
 extension BusinessOpenState on BusinessProfile {
   OpenState openStateAt(DateTime now) => BusinessHours.stateAt(locations, now);
 }
+
+extension LocationOpenState on BusinessLocation {
+  /// The server's answer (it knows holidays and special hours), else this
+  /// branch's own weekly hours on Ghana's clock, which is UTC all year.
+  OpenState openStateNow([DateTime? now]) => switch (openStateWire) {
+    'open' => OpenState.open,
+    'closed' => OpenState.closed,
+    'unknown' => OpenState.unknown,
+    _ => BusinessHours.stateAt([this], (now ?? DateTime.now()).toUtc()),
+  };
+}
