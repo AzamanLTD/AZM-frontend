@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
@@ -61,6 +62,7 @@ void main() {
   Future<void> pumpHistory(
     WidgetTester tester, {
     DisplayCurrency? preference,
+    bool fullEdition = false,
   }) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       if (preference != null) 'display_currency': preference.name,
@@ -78,6 +80,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         themeProvider.overrideWith((ref) => theme),
+        // The full edition, where a member can choose to see USDC.
+        if (fullEdition)
+          launchEditionServerProvider.overrideWith((ref) => false),
         transactionHistoryProvider.overrideWith((ref) => _PinnedHistory()),
         // The row hierarchy is the subject here, not the privacy gate (which
         // has its own suite), so the member is unlocked for the whole run.
@@ -125,7 +130,11 @@ void main() {
   testWidgets('USDC preference (deliberate): the hierarchy flips honestly', (
     tester,
   ) async {
-    await pumpHistory(tester, preference: DisplayCurrency.usdc);
+    await pumpHistory(
+      tester,
+      preference: DisplayCurrency.usdc,
+      fullEdition: true,
+    );
 
     expect(
       find.text('+10.00 USDC'),
