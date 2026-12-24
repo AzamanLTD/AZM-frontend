@@ -636,8 +636,7 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String?
-  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -1470,6 +1469,12 @@ class BusinessInvoice {
   final String? locationAddress;
   final String? tableLabel;
 
+  /// The shop's own colour ("#14513F"), or null when it has none.
+  final String? businessAccent;
+
+  /// Who is billed: the customer's @name.
+  final String? customerName;
+
   /// 'GHS' on a bill in cedis: then the *Ghs figures carry the money and the
   /// *Usdc ones are zero. Null or 'USDC' on an older bill.
   final String? currency;
@@ -1509,6 +1514,8 @@ class BusinessInvoice {
     this.locationLabel,
     this.locationAddress,
     this.tableLabel,
+    this.businessAccent,
+    this.customerName,
     this.currency,
     this.subtotalGhs,
     this.tipGhs,
@@ -1519,6 +1526,9 @@ class BusinessInvoice {
   factory BusinessInvoice.fromJson(Map<String, dynamic> json) {
     final biz = json['businessProfile'] is Map<String, dynamic>
         ? json['businessProfile'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final customer = json['customer'] is Map<String, dynamic>
+        ? json['customer'] as Map<String, dynamic>
         : const <String, dynamic>{};
     final loc = json['location'] is Map<String, dynamic>
         ? json['location'] as Map<String, dynamic>
@@ -1563,6 +1573,8 @@ class BusinessInvoice {
       locationLabel: loc['label']?.toString(),
       locationAddress: loc['address']?.toString(),
       tableLabel: table['label']?.toString(),
+      businessAccent: biz['accentColor']?.toString(),
+      customerName: customer['username']?.toString(),
       currency: json['currency']?.toString().toUpperCase(),
       subtotalGhs: _ghs2dp(json['subtotalGhs']),
       tipGhs: _ghs2dp(json['tipGhs']),
@@ -1575,9 +1587,8 @@ class BusinessInvoice {
 /// A cedi column as exact text. The server's decimals may drop trailing
 /// zeros ("120", "45.5"), so they are put back; anything else is unknown.
 String? _ghs2dp(Object? raw) {
-  final m = RegExp(
-    r'^(\d+)(?:\.(\d{1,2}))?$',
-  ).firstMatch('${raw ?? ''}'.trim());
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$')
+      .firstMatch('${raw ?? ''}'.trim());
   return m == null ? null : '${m[1]}.${(m[2] ?? '').padRight(2, '0')}';
 }
 
