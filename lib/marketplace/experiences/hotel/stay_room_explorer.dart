@@ -2259,17 +2259,14 @@ class _RoomPhotosState extends State<_RoomPhotos> {
               controller: _page,
               itemCount: n,
               onPageChanged: (i) => setState(() => _i = i),
-              itemBuilder: (_, i) => Semantics(
-                image: true,
-                label:
+              itemBuilder: (_, i) => AzamanNetworkImage(
+                imageUrl: photos[i],
+                fit: BoxFit.cover,
+                semanticLabel:
                     '${isArtUrl(photos[i]) ? 'Illustration' : 'Photo'} '
                     '${i + 1} of $n of ${widget.named}',
-                child: AzamanNetworkImage(
-                  imageUrl: photos[i],
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) =>
-                      _PhotoFailed(room: widget.room, colors: colors),
-                ),
+                errorWidget: (_, __, ___) =>
+                    _PhotoFailed(room: widget.room, colors: colors),
               ),
             ),
           ),

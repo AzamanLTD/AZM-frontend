@@ -408,7 +408,7 @@ class _VolumeChart extends ConsumerWidget {
                           label,
                           style: TextStyle(
                             color: colors.textTertiary,
-                            fontSize: 10,
+                            fontSize: 11,
                           ),
                         );
                       },
@@ -432,7 +432,7 @@ class _VolumeChart extends ConsumerWidget {
                             '${int.parse(parts[2])}/${int.parse(parts[1])}',
                             style: TextStyle(
                               color: colors.textTertiary,
-                              fontSize: 9,
+                              fontSize: 11,
                             ),
                           );
                         }

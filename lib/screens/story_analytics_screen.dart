@@ -242,7 +242,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
                       s['label'] as String,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 10,
+                        fontSize: 11,
                       ),
                       textAlign: TextAlign.center,
                       maxLines: 1,

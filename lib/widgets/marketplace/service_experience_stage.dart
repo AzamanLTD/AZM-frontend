@@ -85,7 +85,7 @@ class _ServiceExperienceStageState extends State<ServiceExperienceStage> {
                   '${_page + 1} / ${offerings.length}',
                   style: TextStyle(
                     color: widget.colors.textTertiary,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

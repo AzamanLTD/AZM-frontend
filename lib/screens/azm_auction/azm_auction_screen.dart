@@ -239,7 +239,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
               'Place / Update Bid',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -260,7 +260,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
               'Currently Boosted',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -357,7 +357,7 @@ class _Hero extends StatelessWidget {
                         status,
                         style: TextStyle(
                           color: colors.success,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.0,
                         ),

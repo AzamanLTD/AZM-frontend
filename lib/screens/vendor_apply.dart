@@ -711,7 +711,11 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           ),
           child: Row(
             children: [
-              Icon(HugeIconsStroke.informationCircle, color: colors.warning, size: 18),
+              Icon(
+                HugeIconsStroke.informationCircle,
+                color: colors.warning,
+                size: 18,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -761,11 +765,21 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'City'),
-        _textField(colors, _cityCtrl, 'City or town', HugeIconsStroke.building03),
+        _textField(
+          colors,
+          _cityCtrl,
+          'City or town',
+          HugeIconsStroke.building03,
+        ),
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'Region / State'),
-        _textField(colors, _regionCtrl, 'Region or state', HugeIconsStroke.maps),
+        _textField(
+          colors,
+          _regionCtrl,
+          'Region or state',
+          HugeIconsStroke.maps,
+        ),
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'Postal Code (Optional)'),
@@ -968,7 +982,11 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                     });
                     HapticFeedback.lightImpact();
                   },
-                  icon: Icon(HugeIconsStroke.add01, color: colors.accent, size: 18),
+                  icon: Icon(
+                    HugeIconsStroke.add01,
+                    color: colors.accent,
+                    size: 18,
+                  ),
                   label: Text('Add', style: TextStyle(color: colors.accent)),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(
@@ -1004,7 +1022,11 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
             children: [
               Row(
                 children: [
-                  Icon(HugeIconsStroke.shield01, color: colors.accent, size: 24),
+                  Icon(
+                    HugeIconsStroke.shield01,
+                    color: colors.accent,
+                    size: 24,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1242,6 +1264,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                       height: 180,
                       fit: BoxFit.cover,
                       cacheWidth: 1440,
+                      semanticLabel: 'The picture you chose',
                     ),
                   ),
                   Positioned(
@@ -1277,7 +1300,11 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(HugeIconsStroke.refresh, color: Colors.white, size: 14),
+                            Icon(
+                              HugeIconsStroke.refresh,
+                              color: Colors.white,
+                              size: 14,
+                            ),
                             SizedBox(width: 4),
                             Text(
                               'Change',

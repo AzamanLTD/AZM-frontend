@@ -675,7 +675,7 @@ class _Header extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: tone.onUpperMuted,
-                                      fontSize: 10.5,
+                                      fontSize: 11,
                                       letterSpacing: 1.2,
                                       fontWeight: FontWeight.w700,
                                     ),

@@ -84,7 +84,7 @@ class _RateLockDisclaimerState extends ConsumerState<RateLockDisclaimer> {
                     "Rate locked at GH₵${widget.lockedRate!.toStringAsFixed(2)}",
                     style: TextStyle(
                       color: colors.accent,
-                      fontSize: widget.compact ? 10 : 12,
+                      fontSize: widget.compact ? 11 : 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -92,7 +92,7 @@ class _RateLockDisclaimerState extends ConsumerState<RateLockDisclaimer> {
                   "Rate frozen for this trade.",
                   style: TextStyle(
                     color: colors.accent.withValues(alpha: 0.75),
-                    fontSize: 10,
+                    fontSize: 11,
                     height: 1.4,
                   ),
                 ),

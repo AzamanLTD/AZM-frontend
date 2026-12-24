@@ -302,7 +302,10 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
         actions: [
           if (state.ticket != null)
             PopupMenuButton<TicketStatus>(
-              icon: Icon(HugeIconsStroke.moreVertical, color: colors.textPrimary),
+              icon: Icon(
+                HugeIconsStroke.moreVertical,
+                color: colors.textPrimary,
+              ),
               color: colors.surface,
               onSelected: _confirmAndChange,
               itemBuilder: (_) {
@@ -334,7 +337,11 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                   items.add(
                     PopupMenuItem(
                       value: TicketStatus.open,
-                      child: _menuRow(HugeIconsStroke.refresh, 'Reopen ticket', colors),
+                      child: _menuRow(
+                        HugeIconsStroke.refresh,
+                        'Reopen ticket',
+                        colors,
+                      ),
                     ),
                   );
                 }
@@ -608,7 +615,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                         t.type.label.toUpperCase(),
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.80),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.8,
                         ),
@@ -632,7 +639,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                           _statusLabel,
                           style: TextStyle(
                             color: _statusColor,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.4,
                           ),
@@ -701,7 +708,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                             'Has memo',
                             style: TextStyle(
                               color: _gold.withValues(alpha: 0.80),
-                              fontSize: 9,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -891,7 +898,7 @@ class _Bubble extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               _formatTime(msg.createdAt),
-              style: TextStyle(color: colors.textTertiary, fontSize: 10),
+              style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),
           ],
         ),

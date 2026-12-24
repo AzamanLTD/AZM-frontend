@@ -2613,7 +2613,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                         color: isSelected
                             ? colors.textSecondary
                             : colors.textTertiary,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

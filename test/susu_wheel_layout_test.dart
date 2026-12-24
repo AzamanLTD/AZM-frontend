@@ -149,4 +149,18 @@ void main() {
       'Member2',
     );
   });
+
+  testWidgets('each seat says whose turn it is and where it stands', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _pump(tester, 3, 360);
+    expect(find.bySemanticsLabel('Turn 1, you'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Turn 2, Member2, next to be paid'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Turn 3, Member3'), findsOneWidget);
+    handle.dispose();
+  });
 }

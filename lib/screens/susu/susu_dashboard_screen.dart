@@ -416,7 +416,11 @@ class _UpcomingCycleCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 16),
+            Icon(
+              HugeIconsStroke.checkmarkCircle02,
+              color: colors.success,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -539,10 +543,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
                   final memo = Uri.encodeComponent('susu:${susu.id}');
                   context.push('/deposit?amount=$amount&memo=$memo');
                 },
-                icon: const Icon(
-                  HugeIconsStroke.wallet01,
-                  size: 16,
-                ),
+                icon: const Icon(HugeIconsStroke.wallet01, size: 16),
                 label: Text(
                   'Fund ${money(shortfall)} to cover cycle',
                   style: const TextStyle(
@@ -598,7 +599,7 @@ class _BalanceLine extends StatelessWidget {
             label.toUpperCase(),
             style: TextStyle(
               color: colors.textTertiary,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.8,
             ),
@@ -710,7 +711,7 @@ class _MembersRoster extends StatelessWidget {
                                 'YOU',
                                 style: TextStyle(
                                   color: colors.accent,
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.5,
                                 ),
@@ -727,7 +728,7 @@ class _MembersRoster extends StatelessWidget {
                             'Slot #${m.cycleSlot ?? '—'}',
                             style: TextStyle(
                               color: colors.textTertiary,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                           if (m.role.toUpperCase() == 'ADMIN')
@@ -754,7 +755,7 @@ class _MembersRoster extends StatelessWidget {
                     statusLabel,
                     style: TextStyle(
                       color: statusColor,
-                      fontSize: 9,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.5,
                     ),
@@ -866,7 +867,7 @@ class _CycleSchedule extends ConsumerWidget {
                             friendlyDateTime(c.scheduledRunAt),
                             style: TextStyle(
                               color: colors.textTertiary,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                         ],
@@ -889,7 +890,7 @@ class _CycleSchedule extends ConsumerWidget {
                         label,
                         style: TextStyle(
                           color: color,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.0,
                         ),
@@ -918,7 +919,7 @@ class _SectionTitle extends StatelessWidget {
     _title.toUpperCase(),
     style: TextStyle(
       color: colors.textTertiary,
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: FontWeight.w800,
       letterSpacing: 0.8,
     ),

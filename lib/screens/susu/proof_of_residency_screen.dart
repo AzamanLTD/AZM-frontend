@@ -285,10 +285,7 @@ class _StatusCard extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'Submitted ${_fmt(state.submittedAt!)}',
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 10.5,
-                    ),
+                    style: TextStyle(color: colors.textTertiary, fontSize: 11),
                   ),
                 ],
                 if (state.verifiedAt != null &&
@@ -296,10 +293,7 @@ class _StatusCard extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'Verified ${_fmt(state.verifiedAt!)}',
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 10.5,
-                    ),
+                    style: TextStyle(color: colors.textTertiary, fontSize: 11),
                   ),
                 ],
               ],

@@ -251,7 +251,7 @@ class _ContractBody extends StatelessWidget {
                     'Version ${contract.version}',
                     style: TextStyle(
                       color: colors.textTertiary,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.8,
                     ),
@@ -263,7 +263,7 @@ class _ContractBody extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontFamily: 'monospace',
                       ),
                     ),

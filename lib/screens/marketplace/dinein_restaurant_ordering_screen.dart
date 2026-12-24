@@ -218,7 +218,7 @@ class _DineInRestaurantOrderingScreenState
                 ),
                 Text(
                   'Open tab',
-                  style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
+                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
               ],
             ),

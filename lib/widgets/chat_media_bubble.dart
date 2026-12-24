@@ -374,6 +374,9 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       requestWidth: kChatPhotoMaxWidth,
       width: box.width,
       height: box.height,
+      semanticLabel: payload.caption == null
+          ? 'Photo'
+          : 'Photo: ${payload.caption}',
       errorWidget: (_, __, ___) => _ErrorTile(
         colors: widget.colors,
         icon: HugeIconsStroke.image01,
@@ -383,8 +386,6 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
           _LoadingTile(colors: widget.colors, height: box.height),
     );
     return Semantics(
-      image: true,
-      label: payload.caption == null ? 'Photo' : 'Photo: ${payload.caption}',
       button: true,
       child: GestureDetector(
         key: const ValueKey('chat_photo'),
@@ -471,7 +472,7 @@ class _VideoBubble extends StatelessWidget {
                   ),
                   child: Text(
                     _formatDuration(payload.duration),
-                    style: const TextStyle(color: Colors.white, fontSize: 10),
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
                   ),
                 ),
               ),
@@ -737,7 +738,7 @@ class _AudioBubbleState extends State<_AudioBubble>
                 child: Text(
                   '${_speed}x',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     color: accent,
                     fontWeight: FontWeight.w700,
                   ),
@@ -907,7 +908,11 @@ class _DocumentBubble extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(HugeIconsStroke.download04, color: colors.textTertiary, size: 18),
+            Icon(
+              HugeIconsStroke.download04,
+              color: colors.textTertiary,
+              size: 18,
+            ),
           ],
         ),
       ),

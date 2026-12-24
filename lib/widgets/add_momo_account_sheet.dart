@@ -291,7 +291,11 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.lockKey, color: colors.warning, size: 14),
+                  Icon(
+                    HugeIconsStroke.lockKey,
+                    color: colors.warning,
+                    size: 14,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -365,7 +369,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       text.toUpperCase(),
       style: TextStyle(
         color: colors.textTertiary,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
       ),

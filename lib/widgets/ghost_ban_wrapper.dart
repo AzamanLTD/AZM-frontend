@@ -182,7 +182,7 @@ class _GhostBanWrapperState extends ConsumerState<GhostBanWrapper> {
                                   : 'Lift time unavailable',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.75),
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],

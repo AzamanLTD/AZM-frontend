@@ -268,7 +268,7 @@ class _InvoiceCard extends ConsumerWidget {
                     invoice.status.label,
                     style: TextStyle(
                       color: tint,
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

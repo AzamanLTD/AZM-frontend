@@ -71,6 +71,7 @@ class _AmbientStage extends StatelessWidget {
         ),
         child: Image.asset(
           'assets/images/food/restaurant_interior.jpg',
+          excludeFromSemantics: true,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
@@ -372,6 +373,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
               borderRadius: BorderRadius.circular(20),
               child: Image.asset(
                 'assets/images/food/restaurant_cover.jpg',
+                excludeFromSemantics: true,
                 width: 120,
                 height: 120,
                 fit: BoxFit.cover,
@@ -418,7 +420,11 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(HugeIconsStroke.touchInteraction01, size: 16, color: _inkSoft),
+                Icon(
+                  HugeIconsStroke.touchInteraction01,
+                  size: 16,
+                  color: _inkSoft,
+                ),
                 SizedBox(width: 6),
                 Flexible(
                   child: Text(
@@ -489,7 +495,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
               '$pageIndex',
               style: const TextStyle(
                 color: Color(0xFFB8A88A),
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 1.2,
               ),
@@ -577,7 +583,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                           'Popular',
                           style: TextStyle(
                             color: colors.accent,
-                            fontSize: 8,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -592,7 +598,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                       product.description!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _inkSoft, fontSize: 10.5),
+                      style: const TextStyle(color: _inkSoft, fontSize: 11),
                     ),
                   ),
                 const SizedBox(height: 3),
@@ -737,7 +743,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                                           tag,
                                           style: TextStyle(
                                             color: colors.textSecondary,
-                                            fontSize: 10,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),

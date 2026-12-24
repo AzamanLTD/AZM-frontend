@@ -139,7 +139,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
           'AI SUMMARY',
           style: TextStyle(
             color: colors.accent,
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
           ),
@@ -155,7 +155,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
             'BETA',
             style: TextStyle(
               color: colors.accent,
-              fontSize: 7,
+              fontSize: 11,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.8,
             ),
@@ -238,7 +238,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
             'Recommended: $action',
             style: TextStyle(
               color: colors.success,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -260,7 +260,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
               'HISTORICAL RESOLUTIONS',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 9,
+                fontSize: 11,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1,
               ),
@@ -310,7 +310,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
           if (detail.isNotEmpty)
             Text(
               detail,
-              style: TextStyle(color: colors.textTertiary, fontSize: 10),
+              style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),
         ],
       ),

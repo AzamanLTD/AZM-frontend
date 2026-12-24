@@ -77,11 +77,7 @@ class TransitSeatPreview extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            HugeIconsStroke.bus01,
-            size: 38,
-            color: colors.textTertiary,
-          ),
+          Icon(HugeIconsStroke.bus01, size: 38, color: colors.textTertiary),
           const SizedBox(height: 10),
           Text(
             'No upcoming trips yet',
@@ -405,7 +401,7 @@ class _MetaPill extends StatelessWidget {
             label,
             style: TextStyle(
               color: accent ? colors.accent : colors.textSecondary,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

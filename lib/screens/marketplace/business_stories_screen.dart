@@ -97,6 +97,8 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
             AzamanNetworkImage(
               imageUrl: widget.storyUrls[_currentIndex],
               fit: BoxFit.cover,
+              semanticLabel:
+                  'Story ${_currentIndex + 1} of ${widget.storyUrls.length}',
               placeholder: (_, __) => Container(
                 color: Colors.black,
                 child: const AzLoadingRows(ink: Colors.white54),

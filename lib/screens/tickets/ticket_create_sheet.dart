@@ -335,7 +335,7 @@ class _TicketCreateSheetState extends ConsumerState<TicketCreateSheet>
         hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         filled: true,
         fillColor: colors.card,
-        counterStyle: TextStyle(color: colors.textTertiary, fontSize: 10),
+        counterStyle: TextStyle(color: colors.textTertiary, fontSize: 11),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,

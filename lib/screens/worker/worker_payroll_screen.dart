@@ -110,7 +110,7 @@ class _PayrollTile extends StatelessWidget {
                   record.status.name.toUpperCase(),
                   style: TextStyle(
                     color: statusColor,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

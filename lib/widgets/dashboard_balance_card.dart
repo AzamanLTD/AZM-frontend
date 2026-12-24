@@ -325,7 +325,7 @@ class _CardIdentityHeader extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.white.withValues(alpha: 0.45),
-            fontSize: 9.5,
+            fontSize: 11,
             fontWeight: FontWeight.w500,
             letterSpacing: 1.0,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -377,7 +377,7 @@ class _UsdcPill extends StatelessWidget {
             'USDC',
             style: TextStyle(
               color: Colors.white,
-              fontSize: 9.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2,
             ),
@@ -415,7 +415,7 @@ class _BalanceDisplay extends ConsumerWidget {
               (label ?? 'Total Portfolio Value').toUpperCase(),
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.50),
-                fontSize: 9.5,
+                fontSize: 11,
                 letterSpacing: 1.6,
                 fontWeight: FontWeight.w600,
               ),
@@ -431,9 +431,7 @@ class _BalanceDisplay extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: Icon(
-                  isVisible
-                      ? HugeIconsStroke.view
-                      : HugeIconsStroke.viewOff,
+                  isVisible ? HugeIconsStroke.view : HugeIconsStroke.viewOff,
                   color: Colors.white.withValues(alpha: 0.50),
                   size: 13,
                 ),
@@ -581,7 +579,7 @@ class _OracleRefreshPillState extends ConsumerState<_OracleRefreshPill> {
             'GH₵ ${rate.toStringAsFixed(2)}',
             style: TextStyle(
               color: c.success,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.4,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -604,7 +602,7 @@ class _OracleRefreshPillState extends ConsumerState<_OracleRefreshPill> {
             _fmt(_secondsRemaining),
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.78),
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.4,
               fontFeatures: const [FontFeature.tabularFigures()],

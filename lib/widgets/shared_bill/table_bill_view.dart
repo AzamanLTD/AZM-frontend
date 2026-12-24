@@ -249,7 +249,7 @@ class _PeopleStrip extends StatelessWidget {
                           p.isHost ? 'Host' : 'Guest',
                           style: TextStyle(
                             color: colors.textTertiary,
-                            fontSize: 10.5,
+                            fontSize: 11,
                           ),
                         ),
                       ],

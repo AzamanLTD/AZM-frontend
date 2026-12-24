@@ -378,7 +378,10 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           children: [
             const SizedBox(height: 8),
             ListTile(
-              leading: Icon(HugeIconsStroke.pencilEdit02, color: colors.textPrimary),
+              leading: Icon(
+                HugeIconsStroke.pencilEdit02,
+                color: colors.textPrimary,
+              ),
               title: Text(
                 'Set nickname',
                 style: TextStyle(color: colors.textPrimary),
@@ -386,7 +389,10 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               onTap: () => Navigator.pop(sheet, 'nickname'),
             ),
             ListTile(
-              leading: Icon(HugeIconsStroke.checkmarkCircle02, color: colors.textPrimary),
+              leading: Icon(
+                HugeIconsStroke.checkmarkCircle02,
+                color: colors.textPrimary,
+              ),
               title: Text(
                 'How trust is counted',
                 style: TextStyle(color: colors.textPrimary),
@@ -688,86 +694,94 @@ class _MediaTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = item.mediaUrl;
-    return GestureDetector(
-      onTap: () async {
-        if (url == null) return;
-        HapticFeedback.lightImpact();
-        await launchUrl(
-          Uri.parse(_resolve(url)),
-          mode: LaunchMode.externalApplication,
-        );
+    return Semantics(
+      button: true,
+      label: switch (item.type) {
+        'IMAGE' => 'Open photo',
+        'VIDEO' => 'Open video',
+        _ => 'Open file',
       },
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (item.type == 'IMAGE' && url != null)
-              AzamanNetworkImage(
-                imageUrl: _resolve(url),
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(
+      child: GestureDetector(
+        onTap: () async {
+          if (url == null) return;
+          HapticFeedback.lightImpact();
+          await launchUrl(
+            Uri.parse(_resolve(url)),
+            mode: LaunchMode.externalApplication,
+          );
+        },
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (item.type == 'IMAGE' && url != null)
+                AzamanNetworkImage(
+                  imageUrl: _resolve(url),
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => Container(
+                    color: colors.card,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      HugeIconsStroke.image01,
+                      color: colors.textTertiary,
+                      size: 22,
+                    ),
+                  ),
+                )
+              else
+                Container(
                   color: colors.card,
                   alignment: Alignment.center,
                   child: Icon(
-                    HugeIconsStroke.image01,
+                    item.type == 'VIDEO'
+                        ? HugeIconsStroke.playCircle
+                        : HugeIconsStroke.image01,
                     color: colors.textTertiary,
-                    size: 22,
+                    size: 28,
                   ),
                 ),
-              )
-            else
-              Container(
-                color: colors.card,
-                alignment: Alignment.center,
-                child: Icon(
-                  item.type == 'VIDEO'
-                      ? HugeIconsStroke.playCircle
-                      : HugeIconsStroke.image01,
-                  color: colors.textTertiary,
-                  size: 28,
-                ),
-              ),
-            if (item.type == 'VIDEO')
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    HugeIconsStroke.playCircle,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                ),
-              ),
-            if (item.source == 'TICKET')
-              Positioned(
-                top: 4,
-                left: 4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.9),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'TICKET',
-                    style: TextStyle(
-                      color: colors.isDark ? Colors.black : Colors.white,
-                      fontSize: 8,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
+              if (item.type == 'VIDEO')
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      HugeIconsStroke.playCircle,
+                      color: Colors.white,
+                      size: 18,
                     ),
                   ),
                 ),
-              ),
-          ],
+              if (item.source == 'TICKET')
+                Positioned(
+                  top: 4,
+                  left: 4,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.accent.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'TICKET',
+                      style: TextStyle(
+                        color: colors.isDark ? Colors.black : Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -851,7 +865,11 @@ class _DocLinkRow extends StatelessWidget {
                   color: colors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(HugeIconsStroke.link01, color: colors.accent, size: 18),
+                child: Icon(
+                  HugeIconsStroke.link01,
+                  color: colors.accent,
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -885,7 +903,11 @@ class _DocLinkRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(HugeIconsStroke.share01, color: colors.textTertiary, size: 16),
+              Icon(
+                HugeIconsStroke.share01,
+                color: colors.textTertiary,
+                size: 16,
+              ),
             ],
           ),
         ),
@@ -949,7 +971,11 @@ class _DocLinkRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(HugeIconsStroke.download04, color: colors.textTertiary, size: 16),
+            Icon(
+              HugeIconsStroke.download04,
+              color: colors.textTertiary,
+              size: 16,
+            ),
           ],
         ),
       ),
@@ -1153,7 +1179,7 @@ class _TicketRow extends StatelessWidget {
                           ticket.status.label.toUpperCase(),
                           style: TextStyle(
                             color: _statusColor,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.5,
                           ),
@@ -1169,7 +1195,11 @@ class _TicketRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(HugeIconsStroke.arrowRight02, color: colors.textTertiary, size: 18),
+            Icon(
+              HugeIconsStroke.arrowRight02,
+              color: colors.textTertiary,
+              size: 18,
+            ),
           ],
         ),
       ),
@@ -1359,7 +1389,7 @@ class _ReceiptRow extends StatelessWidget {
                         receipt.status,
                         style: TextStyle(
                           color: _statusColor,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.5,
                         ),
@@ -1384,7 +1414,7 @@ class _ReceiptRow extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3),
                   child: Text(
                     _relativeTime(receipt.createdAt),
-                    style: TextStyle(color: colors.textTertiary, fontSize: 10),
+                    style: TextStyle(color: colors.textTertiary, fontSize: 11),
                   ),
                 ),
               ],
@@ -1567,7 +1597,7 @@ class _CountedTab extends StatelessWidget {
               child: Text(
                 count > 99 ? '99+' : '$count',
                 style: const TextStyle(
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.4,
                 ),

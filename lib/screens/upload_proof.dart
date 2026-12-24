@@ -161,6 +161,7 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
                               _imageFile!,
                               fit: BoxFit.cover,
                               cacheWidth: 1440,
+                              semanticLabel: 'The proof you chose',
                             ),
                           ),
                   ),

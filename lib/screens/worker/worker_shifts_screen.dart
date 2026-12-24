@@ -308,7 +308,7 @@ class _ShiftTile extends StatelessWidget {
                   shift.status.name.toUpperCase(),
                   style: TextStyle(
                     color: statusColor,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

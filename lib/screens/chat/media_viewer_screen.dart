@@ -195,6 +195,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                 child: Row(
                   children: [
                     IconButton(
+                      tooltip: 'Close',
                       icon: const Icon(
                         HugeIconsStroke.cancel01,
                         color: Colors.white,
@@ -215,6 +216,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                     ],
                     const Spacer(),
                     IconButton(
+                      tooltip: _isSaving ? 'Saving' : 'Save to this phone',
                       icon: _isSaving
                           ? const AzTurning(color: Colors.white)
                           : const Icon(
@@ -225,6 +227,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                       onPressed: _saveMedia,
                     ),
                     IconButton(
+                      tooltip: 'Share',
                       icon: const Icon(
                         HugeIconsStroke.share01,
                         color: Colors.white,
@@ -296,6 +299,7 @@ class _ImageViewer extends StatelessWidget {
       imageUrl: url,
       fit: BoxFit.contain,
       fullSize: true,
+      semanticLabel: 'Photo',
       // The copy the thread already holds shows while the original loads.
       requestWidth: kChatPhotoMaxWidth,
       placeholder: (_, __) => const AzLoadingRows(ink: Colors.white54),
