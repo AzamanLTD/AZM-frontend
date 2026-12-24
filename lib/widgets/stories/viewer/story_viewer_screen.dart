@@ -233,6 +233,10 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
   }
 
   int _firstUnseen(StoryGroup group) {
+    final unposted = group.stories.indexWhere(
+      (s) => s.pending != null && s.pending == group.unposted,
+    );
+    if (unposted >= 0) return unposted;
     final i = group.stories.indexWhere((s) => !s.seen);
     return i < 0 ? 0 : i;
   }

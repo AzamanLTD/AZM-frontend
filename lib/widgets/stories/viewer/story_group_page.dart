@@ -18,7 +18,9 @@ import 'package:video_player/video_player.dart';
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/models/pending_story.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/theme/az_motion.dart';
@@ -29,6 +31,7 @@ import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/viewer/story_business_tray.dart';
 import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
+import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
 import 'package:azaman/widgets/stories/viewer/story_media_controller.dart';
 import 'package:azaman/widgets/stories/viewer/story_playback_controller.dart';
 import 'package:azaman/widgets/stories/viewer/story_product_tray.dart';
@@ -107,6 +110,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   /// The story index whose caption reveal holds playback, if any.
   int? _revealHeldForStory;
 
+  /// True while an unposted story of the member's own holds playback.
+  bool _waitingForDecision = false;
+
   bool get _isActive => widget.activeIndex.value == widget.myIndex;
 
   @override
@@ -127,6 +133,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     // actually becomes visible.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (widget.group.stories.any((s) => s.pending != null)) {
+        ref.listenManual(storyOutboxProvider, (_, __) => _holdIfUnposted());
+      }
       _playback.start(initialIndex: widget.initialItem);
       _onActiveChanged();
     });
@@ -165,6 +174,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       _revealHeldForStory = null;
       _playback.release(PauseReason.captionReveal);
     }
+    _holdIfUnposted();
     final i = _playback.index;
     _ensureMedia(i);
     _ensureMedia(i + 1);
@@ -182,7 +192,23 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     setState(() {}); // page-local rebuild: media/caption/header swap only
   }
 
+  /// A story that needs the member's decision does not run past them.
+  void _holdIfUnposted() {
+    final id = _playback.item.pending?.id;
+    final waiting =
+        id != null &&
+        ref.read(storyOutboxProvider).find(id)?.stage ==
+            PendingStoryStage.notPosted;
+    if (waiting == _waitingForDecision) return;
+    _waitingForDecision = waiting;
+    waiting
+        ? _playback.hold(PauseReason.unposted)
+        : _playback.release(PauseReason.unposted);
+  }
+
   void _markViewed() {
+    // The server does not know a story that is still on its way.
+    if (_playback.item.pending != null) return;
     // Deduped inside the gateway; the POST is fire-and-forget (existing
     // notifier swallows errors) and never blocks playback.
     ref.read(storyGatewayProvider).markViewed(_playback.item.id);
@@ -213,6 +239,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
         if (_isActive) controller.play();
       }
     });
+    // A picture on this phone needs no fetching ahead.
+    if (widget.group.stories[i].pending != null) return;
     if (!controller.isVideo && mounted) {
       // Neighbour prefetch without a context-dependent controller API.
       precacheImage(
@@ -334,6 +362,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                               aspectRatio: media.video!.value.aspectRatio,
                               child: VideoPlayer(media.video!),
                             )
+                          : item.pending != null
+                          ? _PendingPicture(story: item.pending!)
                           : AzamanNetworkImage(
                               imageUrl: item.mediaUrl,
                               fit: BoxFit.contain,
@@ -559,6 +589,15 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                           onResume: () => _playback.release(PauseReason.sheet),
                         ),
                       ),
+                    if (item.pending != null)
+                      StoryPendingNote(
+                        key: ValueKey('story-pending-${item.id}'),
+                        story: item.pending!,
+                        onAsking: (asking) => asking
+                            ? _playback.hold(PauseReason.sheet)
+                            : _playback.release(PauseReason.sheet),
+                        onDiscarded: () => Navigator.of(context).maybePop(),
+                      ),
                     StoryInteractionBar(
                       story: item,
                       authorId: widget.group.authorId,
@@ -585,6 +624,25 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     isBoosted: false,
     size: 36,
   );
+}
+
+/// The member's own picture, straight from this phone.
+class _PendingPicture extends StatelessWidget {
+  const _PendingPicture({required this.story});
+
+  final PendingStory story;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = story.picture;
+    if (picture == null) return const _MediaErrorState();
+    return Image(
+      image: picture,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      errorBuilder: (_, __, ___) => const _MediaErrorState(),
+    );
+  }
 }
 
 class _MediaLoadingState extends StatelessWidget {
