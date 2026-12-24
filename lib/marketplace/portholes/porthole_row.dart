@@ -381,7 +381,9 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
         final hitWidth = math.max(kPortholeSize, 48.0);
 
         return PortholeGlassScope(
-          tier: tier,
+          // Pictures have no glass over them, so no light to move: the sensor
+          // stays off.
+          tier: widget.illustrated && tier == AzTier.full ? AzTier.lite : tier,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
