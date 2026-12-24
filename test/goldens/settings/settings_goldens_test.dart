@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/settings/chats_screen.dart';
+import 'package:azaman/screens/settings/kept_chats_screen.dart';
+import 'package:azaman/screens/settings/notifications_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
 import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
 import 'package:azaman/screens/settings/security/two_step_screen.dart';
@@ -12,13 +15,14 @@ import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
+import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/widgets/security/app_lock_page.dart';
 
 import 'settings_golden_support.dart';
 
 void main() {
   final pages = <String, (Widget, double, String)>{
-    'settings': (const SettingsScreen(), 1040, 'Sign out'),
+    'settings': (const SettingsScreen(), 1180, 'Sign out'),
     'your_account': (const YourAccountScreen(), 860, '+233 •• ••• 4210'),
     'security': (const SecuritySettingsScreen(), 1240, 'Recent activity'),
     'two_step': (const TwoStepScreen(), 520, 'Google Authenticator'),
@@ -28,7 +32,10 @@ void main() {
       620,
       'Show it is you, @efua',
     ),
-    'privacy': (const PrivacyScreen(), 620, 'Blocked people'),
+    'privacy': (const PrivacyScreen(), 1080, 'My stories'),
+    'notifications': (const NotificationsScreen(), 1080, 'Muted chats'),
+    'chats': (const ChatsScreen(), 860, 'Space used by chats'),
+    'muted_chats': (const KeptChatsScreen.muted(), 480, 'Osu football'),
     'appearance': (const AppearanceScreen(), 1240, 'Vibration'),
     'storage': (const StorageScreen(), 660, 'Pictures in chats'),
     'help': (const SupportScreen(), 1040, '1.0.0'),
@@ -47,5 +54,25 @@ void main() {
         );
       });
     }
+  }
+
+  for (final dark in [false, true]) {
+    final mode = dark ? 'dark' : 'light';
+    testWidgets('notifications blocked and offline $mode', (tester) async {
+      await pumpSettingsGolden(
+        tester,
+        const NotificationsScreen(),
+        dark: dark,
+        height: 1240,
+        phone: PhoneNotices.blocked,
+        online: false,
+      );
+      expect(find.text('Open phone settings').hitTestable(), findsOneWidget);
+      expect(find.text('You are offline').hitTestable(), findsOneWidget);
+      await expectLater(
+        find.byKey(settingsGoldenRoot),
+        matchesGoldenFile('notifications_blocked_$mode.png'),
+      );
+    });
   }
 }

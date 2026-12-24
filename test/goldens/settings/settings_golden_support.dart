@@ -22,16 +22,21 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
+import 'package:azaman/screens/settings/kept_chats.dart';
+import 'package:azaman/screens/settings/privacy_preview.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
+import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/security/app_lock_page.dart';
 
 import '../golden_harness.dart';
@@ -112,6 +117,71 @@ ApiClient _securityApi() => ApiClient(
   }),
 );
 
+/// The choices the server keeps, as in the design.
+ApiClient _choicesApi() => ApiClient(
+  client: MockClient((request) async {
+    final path = request.url.path;
+    final Object? data = path.endsWith('/notification-choices')
+        ? {
+            'pushEnabled': true,
+            'kinds': {
+              'messages': true,
+              'friends': true,
+              'orders': true,
+              'payments': true,
+              'work': true,
+              'news': false,
+            },
+            'alwaysOn': ['security'],
+            'quietHours': {
+              'enabled': true,
+              'start': '22:00',
+              'end': '07:00',
+              'timeZone': 'Africa/Accra',
+              'allow': <String, bool>{},
+            },
+          }
+        : path.endsWith('/privacy-choices')
+        ? {
+            'lastSeen': 'FRIENDS',
+            'readMarks': true,
+            'friendRequests': 'EVERYONE',
+            'groupAdds': 'FRIENDS',
+            'stories': 'FRIENDS',
+          }
+        : null;
+    return http.Response(
+      jsonEncode({'success': data != null, 'data': data}),
+      data == null ? 404 : 200,
+    );
+  }),
+);
+
+/// Three muted chats and four put away.
+const _kept = KeptChats(
+  chats: [
+    InboxEntry(kind: InboxKind.friend, id: '1', title: 'kofi', muted: true),
+    InboxEntry(kind: InboxKind.friend, id: '2', title: 'ama', muted: true),
+    InboxEntry(
+      kind: InboxKind.group,
+      id: '3',
+      title: 'Osu football',
+      muted: true,
+      archived: true,
+    ),
+    InboxEntry(kind: InboxKind.friend, id: '4', title: 'esi', archived: true),
+    InboxEntry(kind: InboxKind.friend, id: '5', title: 'yaw', archived: true),
+    InboxEntry(kind: InboxKind.friend, id: '6', title: 'abena', archived: true),
+  ],
+);
+
+class GoldenDoor extends PhoneNoticesDoor {
+  const GoldenDoor(this.says);
+  final PhoneNotices says;
+  @override
+  Future<PhoneNotices?> look() async => says;
+}
+
 class _GoldenUnlock implements AppUnlockGateway {
   @override
   Future<AppUnlockCapabilities> capabilities() async =>
@@ -143,6 +213,8 @@ Future<void> pumpSettingsGolden(
   Widget page, {
   required bool dark,
   required double height,
+  PhoneNotices phone = PhoneNotices.allowed,
+  bool online = true,
   Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
 }) async {
@@ -150,6 +222,8 @@ Future<void> pumpSettingsGolden(
   addTearDown(() => doodleNow = DateTime.now);
   securityNow = () => DateTime(2026, 5, 12, 9, 12);
   addTearDown(() => securityNow = DateTime.now);
+  previewNow = () => DateTime(2026, 5, 12, 9, 12);
+  addTearDown(() => previewNow = DateTime.now);
   FlutterSecureStorage.setMockInitialValues({});
   SharedPreferences.setMockInitialValues({
     'azaman_theme': dark ? 1 : 0,
@@ -202,6 +276,11 @@ Future<void> pumpSettingsGolden(
           ),
         ),
         securityApiClientProvider.overrideWithValue(securityApi),
+        apiClientProvider.overrideWithValue(_choicesApi()),
+        phoneNoticesDoorProvider.overrideWithValue(GoldenDoor(phone)),
+        phoneTimeZoneProvider.overrideWith((ref) async => 'Africa/Accra'),
+        isOnlineProvider.overrideWithValue(online),
+        keptChatsProvider.overrideWithValue(_kept),
         accountDeletionServiceProvider.overrideWithValue(
           AccountDeletionService(securityApi),
         ),

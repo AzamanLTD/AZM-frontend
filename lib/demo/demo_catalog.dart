@@ -1114,11 +1114,11 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   ),
   _r(
     'notification-preferences',
-    'Notification preferences',
+    'Notifications in Settings',
     DemoGroups.account,
     AzRoutes.notificationPreferences,
     AzRoutes.notificationPreferences,
-    files: ['notification_preferences_screen.dart'],
+    files: ['notifications_screen.dart'],
   ),
   _r(
     'account-delete',

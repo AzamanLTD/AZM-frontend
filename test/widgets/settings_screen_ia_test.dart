@@ -120,6 +120,8 @@ void main() {
     'Your account',
     'Security',
     'Privacy',
+    'Notifications',
+    'Chats',
     'Appearance and motion',
     'Storage and data',
     'Help and about',

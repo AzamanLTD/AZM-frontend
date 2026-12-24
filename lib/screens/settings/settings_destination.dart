@@ -20,7 +20,12 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/chats_screen.dart';
+import 'package:azaman/screens/settings/choices/notification_choices.dart';
+import 'package:azaman/screens/settings/choices/privacy_choices.dart';
 import 'package:azaman/screens/settings/data_copy_screen.dart';
+import 'package:azaman/screens/settings/kept_chats_screen.dart';
+import 'package:azaman/screens/settings/notifications_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
 import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
 import 'package:azaman/screens/settings/security/set_password_screen.dart';
@@ -29,6 +34,7 @@ import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/share_profile_screen.dart';
+import 'package:azaman/screens/close_friends_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/legal_links.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -148,7 +154,7 @@ enum SettingsDestination {
   ),
   privacy(
     'Privacy',
-    'Who can find you',
+    'Who can find you and what they see',
     'private hide visible see find people',
   ),
   findByPhone(
@@ -168,6 +174,66 @@ enum SettingsDestination {
     'See who you have blocked and unblock them',
     'block blocked unblock report privacy people',
     page: 'Privacy',
+  ),
+  friendRequests(
+    'Friend requests',
+    'Who can ask to be your friend',
+    'add friend request strangers',
+    page: 'Privacy',
+  ),
+  groupAdds(
+    'Add me to groups',
+    'Who can put you in a group chat',
+    'group chats invite add',
+    page: 'Privacy',
+  ),
+  lastSeen(
+    'Last seen and online',
+    'Who sees when you were here',
+    'online status active hidden',
+    page: 'Privacy',
+  ),
+  readMarks(
+    'Read marks',
+    'If off, you will not see theirs either',
+    'read receipts blue ticks seen messages',
+    page: 'Privacy',
+  ),
+  storyViewers(
+    'My stories',
+    'Who sees your stories',
+    'story audience close friends hide',
+    page: 'Privacy',
+  ),
+  closeFriends(
+    'Close friends',
+    'Choose who they are',
+    'story audience list',
+    page: 'Privacy',
+  ),
+  notifications(
+    'Notifications',
+    null,
+    'alerts push messages orders payments news work sounds tell me',
+  ),
+  quietHours(
+    'Quiet hours',
+    'Hold notifications back while you sleep',
+    'do not disturb night silent mute sleep',
+    page: 'Notifications',
+  ),
+  chats('Chats', null, 'messages conversations archived muted'),
+  mutedChats(
+    'Muted chats',
+    'Chats that send no notifications',
+    'silent unmute quiet conversation',
+    page: 'Chats',
+  ),
+  archivedChats(
+    'Archived chats',
+    'Chats you put away',
+    'archive hidden conversation',
+    page: 'Chats',
   ),
   theme(
     'Appearance and motion',
@@ -321,6 +387,17 @@ enum SettingsDestination {
     findByPhone => HugeIconsStroke.userSearch01,
     nearby => HugeIconsStroke.store01,
     blocked => HugeIconsStroke.userBlock01,
+    friendRequests => HugeIconsStroke.userAdd01,
+    groupAdds => HugeIconsStroke.userGroup,
+    lastSeen => HugeIconsStroke.clock01,
+    readMarks => HugeIconsStroke.tickDouble02,
+    storyViewers => HugeIconsStroke.image01,
+    closeFriends => HugeIconsStroke.userMultiple,
+    notifications => HugeIconsStroke.notification01,
+    quietHours => HugeIconsStroke.moon02,
+    chats => HugeIconsStroke.bubbleChat,
+    mutedChats => HugeIconsStroke.notificationOff01,
+    archivedChats => HugeIconsStroke.archive02,
     theme || cardColour => HugeIconsStroke.paintBoard,
     textSize => HugeIconsStroke.textFont,
     vibration => HugeIconsStroke.touch01,
@@ -389,8 +466,24 @@ enum SettingsDestination {
         page = const DataCopyScreen();
       case security || appLock || biometrics || devices:
         page = SecuritySettingsScreen(openAt: this);
-      case privacy || findByPhone:
+      case privacy ||
+          findByPhone ||
+          friendRequests ||
+          groupAdds ||
+          lastSeen ||
+          readMarks ||
+          storyViewers:
         page = const PrivacyScreen();
+      case closeFriends:
+        page = const CloseFriendsScreen();
+      case notifications || quietHours:
+        page = const NotificationsScreen();
+      case chats:
+        page = const ChatsScreen();
+      case mutedChats:
+        page = const KeptChatsScreen.muted();
+      case archivedChats:
+        page = const KeptChatsScreen.archived();
       case nearby:
         page = const NearbyPreferencesScreen();
       case blocked:
@@ -430,21 +523,29 @@ final nearbyShopsOfferedProvider = Provider<bool>(
 
 /// The destinations that exist for this person now. The rows and the search
 /// ask the same question.
-final settingsOfferedProvider = Provider.family<bool, SettingsDestination>((
-  ref,
-  d,
-) {
-  switch (d) {
-    // Launch edition: Accounts holds only waiting features.
-    case SettingsDestination.accounts:
-      return !ref.watch(accountsPageWaitsProvider);
-    case SettingsDestination.rewards:
-      return ref.watch(labEnabledProvider(LabIds.storeRewards));
-    case SettingsDestination.nearby:
-      return ref.watch(nearbyShopsOfferedProvider);
-    case SettingsDestination.workplace:
-      return ref.watch(workEntriesProvider).any((p) => !p.owner);
-    default:
-      return true;
-  }
-});
+final settingsOfferedProvider = Provider.autoDispose
+    .family<bool, SettingsDestination>((ref, d) {
+      switch (d) {
+        // Launch edition: Accounts holds only waiting features.
+        case SettingsDestination.accounts:
+          return !ref.watch(accountsPageWaitsProvider);
+        case SettingsDestination.rewards:
+          return ref.watch(labEnabledProvider(LabIds.storeRewards));
+        case SettingsDestination.nearby:
+          return ref.watch(nearbyShopsOfferedProvider);
+        // Choices of the server: offered once it said it has them.
+        case SettingsDestination.friendRequests ||
+            SettingsDestination.groupAdds ||
+            SettingsDestination.lastSeen ||
+            SettingsDestination.readMarks ||
+            SettingsDestination.storyViewers ||
+            SettingsDestination.closeFriends:
+          return ref.watch(privacyChoicesProvider).value != null;
+        case SettingsDestination.quietHours:
+          return ref.watch(notificationChoicesProvider).value != null;
+        case SettingsDestination.workplace:
+          return ref.watch(workEntriesProvider).any((p) => !p.owner);
+        default:
+          return true;
+      }
+    });

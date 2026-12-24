@@ -124,7 +124,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.storyAnalytics: 'Story Analytics',
     AzRouteNames.storyCreation: 'New Story',
     AzRouteNames.loyaltyCards: 'Loyalty Cards',
-    AzRouteNames.notificationPreferences: 'Notification Preferences',
+    AzRouteNames.notificationPreferences: 'Notifications',
     AzRouteNames.messageSearch: 'Search Messages',
     AzRouteNames.walletPass: 'Wallet',
     AzRouteNames.orderTracking: 'Track Order',

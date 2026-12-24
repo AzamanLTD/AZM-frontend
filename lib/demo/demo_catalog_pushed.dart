@@ -78,6 +78,8 @@ import 'package:azaman/screens/susu/legacy_susu_dashboard_screen.dart';
 import 'package:azaman/screens/susu/susu_config_screen.dart';
 import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/chats_screen.dart';
+import 'package:azaman/screens/settings/kept_chats_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
 import 'package:azaman/screens/settings/data_copy_screen.dart';
 import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
@@ -335,6 +337,20 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'privacy_screen.dart',
     (_) => const PrivacyScreen(),
+  ),
+  _p(
+    'settings-chats',
+    'Chats in Settings',
+    DemoGroups.account,
+    'chats_screen.dart',
+    (_) => const ChatsScreen(),
+  ),
+  _p(
+    'settings-muted-chats',
+    'Muted chats',
+    DemoGroups.account,
+    'kept_chats_screen.dart',
+    (_) => const KeptChatsScreen.muted(),
   ),
   _p(
     'settings-appearance',
