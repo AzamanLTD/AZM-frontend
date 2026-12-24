@@ -230,7 +230,7 @@ enum SettingsDestination {
       case activity:
         pushWithVerticalTransition(context, const AccountActivityScreen());
       case help:
-        pushWithVerticalTransition(context, const SupportScreen());
+        pushWithVerticalTransition(context, const SupportScreen(inApp: true));
       case workplace:
         openWorkMode(context);
       case blocked:

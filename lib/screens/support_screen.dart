@@ -6,15 +6,23 @@
 //   • real answers only — every FAQ below documents behaviour that exists
 //     in the codebase (STK-push MoMo deposits, payout destinations, KYC
 //     tiers, AZM ID, biometric lock);
-//   • one real contact channel: the support address (utils/support_contact).
+//   • two real ways to reach us: a message in the app, where the server has
+//     the support desk, and the support address (utils/support_contact).
 //     No answer time is promised, because none is set.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/support/support_parts.dart';
+import 'package:azaman/services/support_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/support_contact.dart';
 
@@ -65,7 +73,11 @@ const _faq = <_FaqItem>[
 ];
 
 class SupportScreen extends StatelessWidget {
-  const SupportScreen({super.key});
+  const SupportScreen({super.key, this.inApp = false});
+
+  /// Asks the server whether people can write to Azaman in the app. Until it
+  /// says yes, only the email address is offered.
+  final bool inApp;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +120,9 @@ class SupportScreen extends StatelessWidget {
               ),
             );
           }
-          if (index == _faq.length + 1) return _WriteToUs(colors: colors);
+          if (index == _faq.length + 1) {
+            return inApp ? _Reach(colors: colors) : _WriteToUs(colors: colors);
+          }
           final item = _faq[index - 1];
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
@@ -162,11 +176,86 @@ class SupportScreen extends StatelessWidget {
   }
 }
 
+/// The ways to reach Azaman: a message in the app where the server takes one,
+/// and the email address always.
+class _Reach extends ConsumerStatefulWidget {
+  const _Reach({required this.colors});
+
+  final AzamanColors colors;
+
+  @override
+  ConsumerState<_Reach> createState() => _ReachState();
+}
+
+class _ReachState extends ConsumerState<_Reach> {
+  SupportList? _list;
+  StreamSubscription<String>? _news;
+
+  @override
+  void initState() {
+    super.initState();
+    _news = ref.read(supportNewsProvider).listen((_) => _ask());
+    _ask();
+  }
+
+  @override
+  void dispose() {
+    _news?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    try {
+      final list = await ref.read(supportServiceProvider).list();
+      if (mounted) setState(() => _list = list);
+    } catch (e) {
+      // The address is still there, and so is what was already shown.
+      debugPrint('[Support] could not be asked: ${e.runtimeType}');
+    }
+  }
+
+  Future<void> _go(Future<void> Function() page) async {
+    AzamanHaptics.nav();
+    await page();
+    if (mounted) await _ask();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    final list = _list;
+    if (list == null) return _WriteToUs(colors: colors);
+    return Column(
+      children: [
+        _ContactRow(
+          colors: colors,
+          icon: HugeIconsStroke.bubbleChat,
+          title: 'Write to us',
+          subtitle: list.hours.line,
+          onTap: () => _go(() => writeToAzaman(context)),
+        ),
+        if (list.conversations.isNotEmpty)
+          _ContactRow(
+            colors: colors,
+            icon: HugeIconsStroke.inbox,
+            title: 'Your messages',
+            subtitle: list.conversations.any((c) => c.unread)
+                ? 'You have a new answer'
+                : 'What you wrote and our answers',
+            onTap: () => _go(() => context.push<void>(AzRoutes.support)),
+          ),
+        _WriteToUs(colors: colors, title: 'Send an email'),
+      ],
+    );
+  }
+}
+
 /// Opens a message to support, or copies the address when the phone has no
 /// mail app. The address itself is always readable.
 class _WriteToUs extends StatelessWidget {
   final AzamanColors colors;
-  const _WriteToUs({required this.colors});
+  final String title;
+  const _WriteToUs({required this.colors, this.title = 'Write to us'});
 
   Future<void> _write(BuildContext context) async {
     AzamanHaptics.nav();
@@ -183,45 +272,66 @@ class _WriteToUs extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: colors.divider),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Material(
-        color: colors.card,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          contentPadding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-          leading: Icon(HugeIconsStroke.mail01, color: colors.accent, size: 21),
-          minLeadingWidth: 19,
-          title: Text(
-            'Write to us',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 14.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            kSupportEmail,
-            style: TextStyle(color: colors.textSecondary, fontSize: 13),
-          ),
-          trailing: IconButton(
-            tooltip: 'Copy the address',
-            icon: Icon(
-              HugeIconsStroke.copy01,
-              color: colors.textTertiary,
-              size: 19,
-            ),
-            onPressed: () => _copy(context, 'Address copied.'),
-          ),
-          onTap: () => _write(context),
-        ),
+  Widget build(BuildContext context) => _ContactRow(
+    colors: colors,
+    icon: HugeIconsStroke.mail01,
+    title: title,
+    subtitle: kSupportEmail,
+    onTap: () => _write(context),
+    trailing: IconButton(
+      tooltip: 'Copy the address',
+      icon: Icon(HugeIconsStroke.copy01, color: colors.textTertiary, size: 19),
+      onPressed: () => _copy(context, 'Address copied.'),
+    ),
+  );
+}
+
+class _ContactRow extends StatelessWidget {
+  const _ContactRow({
+    required this.colors,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final AzamanColors colors;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Material(
+      color: colors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.divider),
       ),
-    );
-  }
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+        leading: Icon(icon, color: colors.accent, size: 21),
+        minLeadingWidth: 19,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
+        ),
+        trailing: trailing,
+        onTap: onTap,
+      ),
+    ),
+  );
 }
