@@ -546,7 +546,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       });
       if (response.statusCode == 200 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          azMessage('✓ Granted +$minutes min', kind: const Color(0xFF02C076)),
+          azMessage('Granted +$minutes min', kind: AzMessageKind.done),
         );
       } else if (response.statusCode == 409) {
         // Already responded — keep optimistic state, that's fine.
@@ -587,7 +587,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       if (response.statusCode == 200 && mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(azMessage('Request declined', kind: Color(0xFFEF4444)));
+        ).showSnackBar(azMessage('Request declined'));
       } else if (response.statusCode == 409) {
         // Already responded — keep optimistic state.
       } else {
