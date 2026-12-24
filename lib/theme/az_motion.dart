@@ -12,11 +12,8 @@ class AzMotion {
     // The static sink supplies the answer; the optional scope subscribes mounted
     // consumers to the existing notifier, including persisted preference loads.
     context.dependOnInheritedWidgetOfExactType<AzMotionScope>();
-    final osOff = MediaQuery.of(context).disableAnimations;
-    final reduce = AzSensory.reduceMotionOverrideIsSet
-        ? AzSensory.reduceMotionOverride
-        : osOff;
-    return reduce
+    final osOff = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return AzSensory.reducesMotion(osOff)
         ? const AzMotion._travel(false)
         : const AzMotion._travel(true);
   }
@@ -46,6 +43,29 @@ class AzMotion {
     required T moving,
     required T still,
   }) => of(context).travel ? moving : still;
+}
+
+/// A loop that holds still when less motion is asked for.
+///
+/// Every endless loop in the app starts here (or checks its [AzMotion] or
+/// tier itself). Call it from `didChangeDependencies`, so the loop stops and
+/// starts again when the setting changes while the page is open.
+extension AzLoop on AnimationController {
+  /// Loops while [when] is true and motion is welcome. Otherwise the loop
+  /// stops, and rests at [rest], the value that makes the best still picture.
+  void loopInMotion(
+    BuildContext context, {
+    bool reverse = false,
+    double rest = 0,
+    bool when = true,
+  }) {
+    if (when && AzMotion.of(context).travel) {
+      if (!isAnimating) repeat(reverse: reverse);
+    } else {
+      if (isAnimating) stop();
+      if (value != rest) value = rest;
+    }
+  }
 }
 
 /// Notification bridge only. It owns no preferences and performs no resolution.
