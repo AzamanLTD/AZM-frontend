@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class AiDisputeSummary extends ConsumerStatefulWidget {
   final String similarType;
@@ -36,10 +37,16 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
     _glowController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
     _glowAnimation = Tween<double>(begin: 0.3, end: 0.9).animate(
       CurvedAnimation(parent: _glowController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _glowController.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override

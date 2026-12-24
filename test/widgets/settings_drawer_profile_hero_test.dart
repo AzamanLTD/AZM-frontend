@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -168,7 +169,7 @@ void main() {
       expect(find.text('@kofi'), findsOneWidget);
       expect(find.text('AZM-8273941'), findsOneWidget);
       // Verification reads as the verified mark beside the name.
-      expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+      expect(find.byIcon(HugeIconsSolid.checkmarkBadge02), findsOneWidget);
       expect(find.byType(QrProfileThumbnail), findsOneWidget);
     });
 
@@ -239,54 +240,52 @@ void main() {
       // deliberately reintroduces it as a quick action.
     });
 
-    testWidgets('redesigned rows and real status chips render', (tester) async {
-      // The Security chip reads the REAL biometric pref — turn it on so
-      // the chip renders; the drawer loads it asynchronously after mount.
-      SharedPreferences.setMockInitialValues({'biometric_lock_enabled': true});
-      await _pumpDrawer(tester, user: _verifiedUser());
-      await tester.pump(const Duration(milliseconds: 120));
+    testWidgets(
+      'the menu holds its own rows and repeats nothing from Settings',
+      (tester) async {
+        await _pumpDrawer(tester, user: _verifiedUser());
+        await tester.pump(const Duration(milliseconds: 120));
 
-      // The X-style drawer has no section labels at all (and the ALL-CAPS
-      // enterprise labels stay gone).
-      expect(find.text('Account'), findsNothing);
-      expect(find.text('Money'), findsNothing);
-      expect(find.text('PROFILE & IDENTITY'), findsNothing);
-      expect(find.text('MONEY & PAYMENT METHODS'), findsNothing);
-      expect(find.text('SECURITY & PRIVACY'), findsNothing);
-      expect(find.text('APPEARANCE & PREFERENCES'), findsNothing);
-      expect(find.text('AZMAN PROTOCOL V3.0 — THEMED'), findsNothing);
+        // The X-style drawer has no section labels at all (and the ALL-CAPS
+        // enterprise labels stay gone).
+        expect(find.text('Account'), findsNothing);
+        expect(find.text('Money'), findsNothing);
+        expect(find.text('PROFILE & IDENTITY'), findsNothing);
+        expect(find.text('MONEY & PAYMENT METHODS'), findsNothing);
+        expect(find.text('SECURITY & PRIVACY'), findsNothing);
+        expect(find.text('APPEARANCE & PREFERENCES'), findsNothing);
+        expect(find.text('AZMAN PROTOCOL V3.0 — THEMED'), findsNothing);
 
-      // WORKSTREAM G1: the quick-action ROW is gone AND the duplicate
-      // Withdraw/Deposit Money rows are gone too. Their canonical home
-      // is the Home + launcher (pinned by workstream_g_convert_test);
-      // Invite friends lives in the profile area, QR in the pinned hero.
-      expect(find.text('Withdraw'), findsNothing);
-      expect(find.text('Deposit'), findsNothing);
-      expect(find.text('Invite friends'), findsOneWidget);
-      expect(find.byKey(const ValueKey('profile_hero_qr')), findsOneWidget);
-      // And the removed row leaves no orphan labels behind.
-      expect(find.text('QR'), findsNothing);
+        // WORKSTREAM G1: the quick-action ROW is gone AND the duplicate
+        // Withdraw/Deposit Money rows are gone too. Their canonical home
+        // is the Home + launcher (pinned by workstream_g_convert_test);
+        // Invite friends is a row in Settings, QR is in the hero.
+        expect(find.text('Withdraw'), findsNothing);
+        expect(find.text('Deposit'), findsNothing);
+        expect(find.text('Invite friends'), findsNothing);
+        expect(find.byKey(const ValueKey('profile_hero_qr')), findsOneWidget);
+        // And the removed row leaves no orphan labels behind.
+        expect(find.text('QR'), findsNothing);
 
-      // Account group: identity + verification with the REAL KYC state.
-      expect(find.text('Profile'), findsOneWidget);
-      expect(find.text('Verification'), findsOneWidget);
-      expect(find.text('Verified'), findsOneWidget);
+        expect(find.text('Profile'), findsOneWidget);
+        // Rows of Settings.
+        expect(find.text('Verification'), findsNothing);
+        expect(find.text('Security & PIN'), findsNothing);
 
-      // Money group: the ONE Accounts row (deposits + payouts are a
-      // single concept — the mockup contract), currency, store.
-      expect(find.text('Accounts'), findsOneWidget);
-      expect(find.text('Currency'), findsOneWidget);
-      expect(find.text('Azaman Store'), findsOneWidget);
+        // Money group: the ONE Accounts row (deposits + payouts are a
+        // single concept — the mockup contract), currency, store.
+        expect(find.text('Accounts'), findsOneWidget);
+        expect(find.text('Currency'), findsOneWidget);
+        expect(find.text('Azaman Store'), findsOneWidget);
 
-      // Security row with the real biometric state chip.
-      expect(find.text('Security & PIN'), findsOneWidget);
-      expect(find.text('Biometrics on'), findsOneWidget);
-
-      // The gear is gone; the canonical Settings entry is a labelled row.
-      expect(find.byIcon(Icons.settings_outlined), findsNothing);
-      expect(find.text('All settings'), findsOneWidget);
-      expect(find.text('Azaman 3.1'), findsOneWidget);
-    });
+        // The gear is gone; the canonical Settings entry is a labelled row.
+        expect(find.byIcon(Icons.settings_outlined), findsNothing);
+        expect(find.text('Settings'), findsOneWidget);
+        // The version is the app's own; unknown under test, so none is claimed.
+        expect(find.text('Azaman 3.1'), findsNothing);
+        expect(find.text('Azaman'), findsOneWidget);
+      },
+    );
 
     testWidgets('G1: no duplicate Deposit row — deposits stay canonical on the '
         'Home + launcher', (tester) async {
@@ -300,28 +299,18 @@ void main() {
       expect(find.byType(DepositScreen), findsNothing);
     });
 
-    testWidgets('unverified user renders no KYC chip (no decoration)', (
+    testWidgets('the verified mark follows the REAL identity check', (
       tester,
     ) async {
-      final unverified = _verifiedUser().copyWith(
-        kycStatus: KycStatus.unverified,
-      );
-      await _pumpDrawer(tester, user: unverified);
-
-      expect(find.text('Verification'), findsOneWidget);
-      expect(find.text('Verified'), findsNothing);
-      expect(find.text('Pending'), findsNothing);
-    });
-
-    testWidgets('biometrics disabled renders no chip on Security row', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
+      final mark = find.byIcon(HugeIconsSolid.checkmarkBadge02);
       await _pumpDrawer(tester, user: _verifiedUser());
-      await tester.pump(const Duration(milliseconds: 120));
-
-      expect(find.text('Security & PIN'), findsOneWidget);
-      expect(find.text('Biometrics on'), findsNothing);
+      expect(mark, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpDrawer(
+        tester,
+        user: _verifiedUser().copyWith(kycStatus: KycStatus.unverified),
+      );
+      expect(mark, findsNothing);
     });
   });
 

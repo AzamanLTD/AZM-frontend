@@ -23,6 +23,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:azaman/widgets/premium_card_rim.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// Permanent brand palette (identical values to the P2P card's).
 abstract final class PremiumCardPalette {
@@ -170,7 +171,13 @@ class _PremiumCardSheenState extends State<_PremiumCardSheen>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3600),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.loopInMotion(context);
   }
 
   @override

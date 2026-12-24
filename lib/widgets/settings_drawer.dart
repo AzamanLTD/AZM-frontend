@@ -13,18 +13,18 @@
 //   @kofi   ·   AZM-8273941 ⧉
 //
 //   ○  Profile
-//   ○  Accounts
-//   ○  Verification            Verified
-//   ○  Security & PIN      Biometrics on
+//   ○  Accounts                (hidden while its features wait)
 //   ○  Azaman Store
-//   ○  Invite friends
 //   ○  Workplace               (employees only)
+//   ○  Settings
 //   ─────────────────────────────
-//   Currency                        GHS
-//   All settings
+//   Currency                   (full edition only)      GHS
 //   Developer options          (demo builds only)
 //
-//   ☾                          Azaman 3.1
+//   ☾                          Azaman 1.0.0
+//
+// Verification, security and inviting friends are rows in Settings and are
+// not repeated here.
 //
 // It works in two homes: inside AzRevealDrawer (the app shell) it is a bare
 // panel and closes through AzRevealDrawerScope; mounted as a plain Scaffold
@@ -44,6 +44,7 @@ import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/app_version_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -51,11 +52,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/azaman_store_screen.dart';
-import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
-import 'package:azaman/screens/referral_screen.dart';
-import 'package:azaman/screens/security_settings.dart';
-import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/qr_profile_popup.dart';
@@ -71,14 +68,9 @@ class SettingsDrawer extends ConsumerStatefulWidget {
 }
 
 class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
-  // Real state for the Security chip — the same store the Security Center
-  // reads. No fake badges: biometrics off renders no chip.
-  bool _biometricsOn = false;
-
   @override
   void initState() {
     super.initState();
-    _loadBiometricState();
     // The business profile is prefetched here (consumed by the
     // Marketplace), once, not on every build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -88,11 +80,6 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
         ref.read(myBusinessProvider.notifier).load();
       }
     });
-  }
-
-  Future<void> _loadBiometricState() async {
-    final enabled = await BiometricService().isEnabled;
-    if (mounted) setState(() => _biometricsOn = enabled);
   }
 
   // ── closing and navigating ────────────────────────────────────────────
@@ -174,7 +161,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     const SizedBox(height: 22),
                     _Row(
                       colors: colors,
-                      icon: Icons.person_outline_rounded,
+                      icon: HugeIconsStroke.user,
                       label: 'Profile',
                       onTap: () => _go(destination: const ProfileScreen()),
                     ),
@@ -182,57 +169,41 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     if (!ref.watch(accountsPageWaitsProvider))
                       _Row(
                         colors: colors,
-                        icon: Icons.account_balance_wallet_outlined,
+                        icon: HugeIconsStroke.wallet01,
                         label: 'Accounts',
                         // Deposits and payout destinations: one concept.
                         onTap: () => _go(destination: const AccountsScreen()),
                       ),
                     _Row(
                       colors: colors,
-                      icon: Icons.verified_outlined,
-                      label: 'Verification',
-                      status: _kycStatus(user?.kycStatus, colors),
-                      onTap: () =>
-                          _go(destination: const KycVerificationScreen()),
-                    ),
-                    _Row(
-                      colors: colors,
-                      icon: Icons.lock_outline_rounded,
-                      label: 'Security & PIN',
-                      status: _biometricsOn
-                          ? _Status('Biometrics on', colors.textSecondary)
-                          : null,
-                      onTap: () =>
-                          _go(destination: const SecuritySettingsScreen()),
-                    ),
-                    _Row(
-                      colors: colors,
-                      icon: Icons.storefront_outlined,
+                      icon: HugeIconsStroke.store01,
                       label: 'Azaman Store',
                       onTap: () => _go(destination: const AzamanStoreScreen()),
                     ),
-                    _Row(
-                      colors: colors,
-                      icon: Icons.card_giftcard_outlined,
-                      label: 'Invite friends',
-                      onTap: () => _go(destination: const ReferralScreen()),
-                    ),
                     // Employees only; renders nothing otherwise.
                     _WorkplaceRow(colors: colors, onOpen: _openWork),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
-                      child: Divider(
-                        height: 1,
-                        thickness: 0.6,
-                        color: colors.divider,
-                      ),
+                    _Row(
+                      colors: colors,
+                      icon: HugeIconsStroke.settings02,
+                      label: 'Settings',
+                      onTap: () => _go(route: AzRoutes.settings),
                     ),
+                    // Only when something follows it.
+                    if (!ref.watch(launchEditionProvider) || AppConfig.demoMode)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.6,
+                          color: colors.divider,
+                        ),
+                      ),
                     // Cedi is the only currency at launch: nothing to choose.
                     if (!ref.watch(launchEditionProvider))
                       _Row(
                         colors: colors,
                         secondary: true,
-                        icon: Icons.payments_outlined,
+                        icon: HugeIconsStroke.coins01,
                         label: 'Currency',
                         status: _Status(
                           ref.watch(currencyProvider).name.toUpperCase(),
@@ -240,13 +211,6 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                         ),
                         onTap: () => _pickCurrency(colors),
                       ),
-                    _Row(
-                      colors: colors,
-                      secondary: true,
-                      icon: Icons.tune_rounded,
-                      label: 'All settings',
-                      onTap: () => _go(route: AzRoutes.settings),
-                    ),
                     // Demo builds only: the switches that used to sit behind
                     // the floating DEMO pill.
                     if (AppConfig.demoMode)
@@ -278,19 +242,6 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
       ),
       child: panel,
     );
-  }
-
-  _Status? _kycStatus(KycStatus? status, AzamanColors colors) {
-    switch (status) {
-      case KycStatus.verified:
-        return _Status('Verified', colors.success);
-      case KycStatus.pending:
-        return _Status('Pending', colors.warning);
-      case KycStatus.rejected:
-        return _Status('Action needed', colors.danger);
-      default:
-        return null;
-    }
   }
 
   Future<void> _pickCurrency(AzamanColors colors) async {
@@ -402,7 +353,11 @@ class _Header extends StatelessWidget {
             ),
             if (verified) ...[
               const SizedBox(width: 6),
-              Icon(Icons.verified_rounded, size: 18, color: colors.accent),
+              Icon(
+                HugeIconsSolid.checkmarkBadge02,
+                size: 18,
+                color: colors.accent,
+              ),
             ],
           ],
         ),
@@ -449,7 +404,7 @@ class _Header extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Icon(
-                      Icons.copy_rounded,
+                      HugeIconsStroke.copy01,
                       size: 13,
                       color: colors.textTertiary,
                     ),
@@ -496,8 +451,10 @@ class _Avatar extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(size * 0.36),
+        ),
         color: colors.softSurface,
       ),
       clipBehavior: Clip.antiAlias,
@@ -610,7 +567,7 @@ class _WorkplaceRow extends ConsumerWidget {
               ? const SizedBox.shrink()
               : _Row(
                   colors: colors,
-                  icon: Icons.badge_outlined,
+                  icon: HugeIconsStroke.briefcase01,
                   label: ref.watch(currentWorkplaceProvider) == null
                       ? 'Workplace'
                       : 'Workplace · ${ref.watch(currentWorkplaceProvider)!.businessName}',
@@ -632,6 +589,7 @@ class _Footer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final dark = theme.currentTheme == AzamanTheme.dark;
+    final version = ref.watch(appVersionProvider).valueOrNull;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 24, 16),
       child: Row(
@@ -647,7 +605,7 @@ class _Footer extends ConsumerWidget {
                 theme.setTheme(dark ? AzamanTheme.light : AzamanTheme.dark);
               },
               icon: Icon(
-                dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                dark ? HugeIconsStroke.sun01 : HugeIconsStroke.moon02,
                 color: colors.textPrimary,
                 size: 24,
               ),
@@ -655,7 +613,7 @@ class _Footer extends ConsumerWidget {
           ),
           const Spacer(),
           Text(
-            'Azaman 3.1',
+            version == null ? 'Azaman' : 'Azaman $version',
             style: TextStyle(
               color: colors.textTertiary,
               fontSize: 11,

@@ -2456,6 +2456,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _listShimmer(AzamanColors colors) {
     return Shimmer.fromColors(
+      enabled: AzMotion.of(context).travel,
       baseColor: colors.card,
       highlightColor: colors.softSurface,
       child: ListView.builder(
