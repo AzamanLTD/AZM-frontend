@@ -625,6 +625,7 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
           Row(
             children: [
               IconButton(
+                tooltip: 'One night fewer',
                 key: const Key('stay-extend-less'),
                 onPressed: _nights > 1 && !_busy
                     ? () {
@@ -643,6 +644,7 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
                 ),
               ),
               IconButton(
+                tooltip: 'One night more',
                 key: const Key('stay-extend-more'),
                 onPressed: _nights < widget.maxNights && !_busy
                     ? () {
@@ -887,6 +889,7 @@ class _FrontDeskSheetState extends ConsumerState<_FrontDeskSheet> {
                 ),
               ),
               IconButton(
+                tooltip: 'Send to the front desk',
                 key: const Key('stay-front-desk-send'),
                 onPressed: _sending ? null : _send,
                 icon: const Icon(HugeIconsStroke.sent),

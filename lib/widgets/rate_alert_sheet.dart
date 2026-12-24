@@ -7,6 +7,7 @@ import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 // =============================================================================
 // AZAMAN — RATE ALERT SHEET (Phase Q12-FE)
@@ -388,39 +389,42 @@ class _DirectionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? colors.accent.withValues(alpha: 0.12)
-                : colors.background,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? colors.accent : colors.divider,
-              width: isSelected ? 1.5 : 1,
+      child: AzChoice(
+        selected: isSelected,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? colors.accent.withValues(alpha: 0.12)
+                  : colors.background,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? colors.accent : colors.divider,
+                width: isSelected ? 1.5 : 1,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isSelected ? colors.accent : colors.textTertiary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? colors.accent : colors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: isSelected ? colors.accent : colors.textTertiary,
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isSelected ? colors.accent : colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -535,6 +539,7 @@ class _AlertTile extends StatelessWidget {
           ),
           if (!isTriggered)
             IconButton(
+              tooltip: 'Delete this alert',
               icon: Icon(
                 Icons.cancel_outlined,
                 size: 18,

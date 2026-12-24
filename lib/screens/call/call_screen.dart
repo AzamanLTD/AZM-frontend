@@ -542,6 +542,7 @@ class _ControlButton extends StatelessWidget {
             border: Border.all(color: Colors.white24, width: 1),
           ),
           child: IconButton(
+            tooltip: label,
             icon: Icon(
               icon,
               color: active ? Colors.black : color,

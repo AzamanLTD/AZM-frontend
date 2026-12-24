@@ -95,11 +95,13 @@ class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
         backgroundColor: colors.surface,
         title: Text('Highlights', style: TextStyle(color: colors.textPrimary)),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           IconButton(
+            tooltip: 'New highlight',
             icon: Icon(HugeIconsSolid.plusSign, color: colors.accent),
             onPressed: () => _showCreateDialog(context, ref),
           ),

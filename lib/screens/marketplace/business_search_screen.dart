@@ -29,6 +29,7 @@ import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/business_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 enum _Sort { topRated, mostPopular, newest }
 
@@ -211,6 +212,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Back',
             icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 22),
             onPressed: () => Navigator.maybePop(context),
           ),
@@ -237,7 +239,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                     color: colors.textTertiary,
                   ),
                   suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? GestureDetector(
+                      ? AzIconTap(
+                          label: 'Clear search',
                           onTap: () {
                             _searchCtrl.clear();
                             setState(() => _hasSearched = false);

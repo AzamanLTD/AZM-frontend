@@ -57,6 +57,7 @@ import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart'
     show OpenStatus, currentOpenStatus;
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 /// Sheet extents as a fraction of the available height. Design-tunable;
 /// the contract is that these are DELIBERATE locked states, not free float.
@@ -462,6 +463,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                         _circleButton(
                           colors,
                           Icons.arrow_back_rounded,
+                          'Back',
                           widget.onBack ?? () => Navigator.maybePop(context),
                         ),
                         const Spacer(),
@@ -470,6 +472,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                           widget.isFollowing
                               ? Icons.check_circle_outline_rounded
                               : Icons.person_add_outlined,
+                          widget.isFollowing ? 'Stop following' : 'Follow',
                           widget.onToggleFollow,
                           tint: widget.isFollowing ? colors.success : null,
                         ),
@@ -477,6 +480,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                         _circleButton(
                           colors,
                           Icons.ios_share_rounded,
+                          'Share this store',
                           widget.onShare,
                         ),
                       ],
@@ -1506,11 +1510,12 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
   Widget _circleButton(
     AzamanColors colors,
     IconData icon,
+    String label,
     VoidCallback? onTap, {
     Color? tint,
   }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return AzIconTap(
+      label: label,
       onTap: () {
         AzamanHaptics.nav();
         onTap?.call();
