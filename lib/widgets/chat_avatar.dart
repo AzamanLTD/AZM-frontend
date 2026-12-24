@@ -89,7 +89,9 @@ class ChatAvatar extends StatelessWidget {
             decoration: ShapeDecoration(
               shape: shape,
               color: !hasImage && calm ? fallbackFill : null,
-              gradient: hasImage || calm ? null : gradient,
+              // Kept behind a picture too: the initials that stand in for one
+              // that is loading or missing are white and need it.
+              gradient: calm ? null : gradient,
             ),
             child: ClipPath(
               clipper: ShapeBorderClipper(shape: shape),

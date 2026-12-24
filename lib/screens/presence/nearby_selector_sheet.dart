@@ -16,6 +16,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 
 import 'package:azaman/services/presence/presence_gateway.dart';
 
@@ -118,19 +119,14 @@ class _CandidateTile extends StatelessWidget {
     return ListTile(
       onTap: onTap,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      leading: CircleAvatar(
+      leading: AzamanRoundPicture(
         radius: 22,
         backgroundColor: theme.colorScheme.surfaceContainerHighest,
-        backgroundImage:
-            (candidate.logoUrl != null && candidate.logoUrl!.isNotEmpty)
-            ? NetworkImage(candidate.logoUrl!)
-            : null,
-        child: (candidate.logoUrl == null || candidate.logoUrl!.isEmpty)
-            ? Text(
-                _initials(candidate.businessName),
-                style: theme.textTheme.labelMedium,
-              )
-            : null,
+        imageUrl: candidate.logoUrl,
+        fallback: Text(
+          _initials(candidate.businessName),
+          style: theme.textTheme.labelMedium,
+        ),
       ),
       title: Text(
         candidate.businessName.isEmpty

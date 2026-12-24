@@ -13,6 +13,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/utils/picture_size.dart';
 
 import '../../theme/nav_band_clearance.dart';
 
@@ -393,7 +394,15 @@ class _BusinessRegisterScreenState
           shape: BoxShape.circle,
           border: Border.all(color: colors.divider),
           image: _logoFile != null
-              ? DecorationImage(image: FileImage(_logoFile!), fit: BoxFit.cover)
+              ? DecorationImage(
+                  image: ResizeImage(
+                    FileImage(_logoFile!),
+                    width: pictureStep(
+                      144 * MediaQuery.devicePixelRatioOf(context),
+                    ),
+                  ),
+                  fit: BoxFit.cover,
+                )
               : null,
         ),
         alignment: Alignment.center,

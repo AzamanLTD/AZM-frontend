@@ -1,5 +1,4 @@
 // lib/screens/marketplace/business_stories_screen.dart
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -162,23 +161,16 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
               right: 16,
               child: Row(
                 children: [
-                  if (widget.logoUrl != null)
-                    CircleAvatar(
-                      backgroundImage: CachedNetworkImageProvider(
-                        widget.logoUrl!,
-                      ),
-                      radius: 16,
-                    )
-                  else
-                    CircleAvatar(
-                      backgroundColor: colors.accent,
-                      radius: 16,
-                      child: Icon(
-                        Icons.storefront_outlined,
-                        size: 16,
-                        color: colors.background,
-                      ),
+                  AzamanRoundPicture(
+                    imageUrl: widget.logoUrl,
+                    backgroundColor: colors.accent,
+                    radius: 16,
+                    fallback: Icon(
+                      Icons.storefront_outlined,
+                      size: 16,
+                      color: colors.background,
                     ),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(

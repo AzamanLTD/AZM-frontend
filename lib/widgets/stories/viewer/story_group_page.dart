@@ -8,9 +8,9 @@
 // [StoryPageHandle]; no GlobalKeys, no cross-page state.
 // =============================================================================
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:video_player/video_player.dart';
@@ -100,6 +100,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   late final StoryPlaybackController _playback;
   final Map<int, StoryMediaController> _media = {};
   double _zoom = 1;
+
+  /// A story can be pinched larger, so it is asked for at twice the screen.
+  double get _pictureWidth => MediaQuery.sizeOf(context).width * 2;
 
   /// The story index whose caption reveal holds playback, if any.
   int? _revealHeldForStory;
@@ -212,7 +215,12 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     });
     if (!controller.isVideo && mounted) {
       // Neighbour prefetch without a context-dependent controller API.
-      precacheImage(controller.imageProvider, context).catchError((_) {});
+      precacheImage(
+        controller.imageProvider(
+          _pictureWidth * MediaQuery.devicePixelRatioOf(context),
+        ),
+        context,
+      ).catchError((_) {});
     }
   }
 
@@ -326,9 +334,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                               aspectRatio: media.video!.value.aspectRatio,
                               child: VideoPlayer(media.video!),
                             )
-                          : CachedNetworkImage(
+                          : AzamanNetworkImage(
                               imageUrl: item.mediaUrl,
                               fit: BoxFit.contain,
+                              requestWidth: _pictureWidth,
                               placeholder: (_, __) =>
                                   Container(color: Colors.black),
                               errorWidget: (_, __, ___) =>

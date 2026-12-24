@@ -10,6 +10,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/business_models.dart';
@@ -424,10 +425,9 @@ class _ProductPhotoCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     if (image != null)
-                      Image.network(
-                        image,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _empty(
+                      AzamanNetworkImage(
+                        imageUrl: image,
+                        errorWidget: (_, _, _) => _empty(
                           Icons.broken_image_outlined,
                           'Photo missing',
                         ),

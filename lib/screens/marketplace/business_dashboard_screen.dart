@@ -21,6 +21,7 @@ import 'dart:io';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1441,12 +1442,6 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                               color: colors.card,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(color: colors.border),
-                              image: _imageUrl != null
-                                  ? DecorationImage(
-                                      image: NetworkImage(_imageUrl!),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : null,
                             ),
                             alignment: Alignment.center,
                             child: _imageUrl == null
@@ -1455,7 +1450,12 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                                     color: colors.accent,
                                     size: 28,
                                   )
-                                : null,
+                                : AzamanNetworkImage(
+                                    imageUrl: _imageUrl,
+                                    width: 102,
+                                    height: 102,
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
                           ),
                           const SizedBox(height: 6),
                           Text(

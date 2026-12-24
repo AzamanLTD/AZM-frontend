@@ -33,7 +33,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +48,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/utils/chat_links.dart';
+import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
@@ -302,7 +302,16 @@ class _ImageBubbleState extends State<_ImageBubble> {
     final url = widget.payload.url;
     if (_w != null && _h != null || url == null || isArtUrl(url)) return;
     _probe = ChatPhotoSizeProbe(
-      CachedNetworkImageProvider(_resolveMediaUrl(url)),
+      sizedPictureProvider(
+        _resolveMediaUrl(url),
+        kChatPhotoMaxWidth *
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .views
+                .first
+                .devicePixelRatio,
+      ),
       (w, h) {
         if (!mounted) return;
         setState(() {
@@ -334,6 +343,9 @@ class _ImageBubbleState extends State<_ImageBubble> {
     final image = AzamanNetworkImage(
       imageUrl: _resolveMediaUrl(payload.url!),
       fit: BoxFit.cover,
+      // One width whatever shape the box settles at, so measuring the photo
+      // and drawing it share one download.
+      requestWidth: kChatPhotoMaxWidth,
       width: box.width,
       height: box.height,
       errorWidget: (_, __, ___) => _ErrorTile(

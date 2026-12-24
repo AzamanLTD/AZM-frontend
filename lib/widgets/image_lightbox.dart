@@ -47,7 +47,8 @@ class ImageLightbox extends StatefulWidget {
   State<ImageLightbox> createState() => _ImageLightboxState();
 }
 
-class _ImageLightboxState extends State<ImageLightbox> with HideAssistant<ImageLightbox> {
+class _ImageLightboxState extends State<ImageLightbox>
+    with HideAssistant<ImageLightbox> {
   late final PageController _ctrl;
   late int _current;
 
@@ -102,6 +103,7 @@ class _ImageLightboxState extends State<ImageLightbox> with HideAssistant<ImageL
                     child: AzamanNetworkImage(
                       imageUrl: widget.urls[i],
                       fit: BoxFit.contain,
+                      fullSize: true,
                       placeholder: (_, __) => const Center(
                         child: CircularProgressIndicator(color: Colors.white54),
                       ),
