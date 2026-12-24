@@ -76,14 +76,14 @@ void main() {
       tester,
       () => _person({'inviteCode': 'Kofi_99', 'influencerCode': null}),
     );
-    expect(find.text('azaman.me/invite/Kofi_99'), findsOneWidget);
+    expect(find.text('azaman.tech/invite/Kofi_99'), findsOneWidget);
 
     await tester.tap(find.text('Share link'));
-    expect(shared, ['Join me on Azaman: https://azaman.me/invite/Kofi_99']);
+    expect(shared, ['Join me on Azaman: https://azaman.tech/invite/Kofi_99']);
 
     await tester.tap(find.text('Copy link'));
     await tester.pump();
-    expect(copied, 'https://azaman.me/invite/Kofi_99');
+    expect(copied, 'https://azaman.tech/invite/Kofi_99');
     expect(find.text('Link copied'), findsOneWidget);
   });
 
@@ -99,7 +99,7 @@ void main() {
 
   testWidgets('an older server still gives an issued code', (tester) async {
     await open(tester, () => _person({'influencerCode': 'AMA10'}));
-    expect(find.text('azaman.me/invite/AMA10'), findsOneWidget);
+    expect(find.text('azaman.tech/invite/AMA10'), findsOneWidget);
   });
 
   testWidgets('without a username there is no link to share', (tester) async {

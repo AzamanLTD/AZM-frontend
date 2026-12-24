@@ -10,9 +10,11 @@
 	<!-- Push notifications. Xcode writes "production" here when it exports for TestFlight or the App Store. -->
 	<key>aps-environment</key>
 	<string>development</string>
-	<!-- Universal links on azaman.me (verified by https://azaman.me/.well-known/apple-app-site-association). -->
+	<!-- Universal links on azaman.tech (verified by https://azaman.tech/.well-known/apple-app-site-association). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>applinks:azaman.tech</string>
+		<string>applinks:www.azaman.tech</string>
 		<string>applinks:azaman.me</string>
 		<string>applinks:www.azaman.me</string>
 	</array>

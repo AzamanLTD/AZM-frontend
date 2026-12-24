@@ -2,7 +2,7 @@
 // =============================================================================
 // A link that arrived before the user was signed in.
 //
-// azaman.me links (a business, a trip, a table, a person, a referral) can
+// Shared links (a business, a trip, a table, a person, a referral) can
 // open the app while nobody is signed in. The router sends the user to the
 // splash/sign-in first; without this, the link was simply lost. The router
 // holds the link here, and the app shell opens it once the user lands on it
@@ -12,16 +12,25 @@
 // for the sign-up screen's referral field.
 // =============================================================================
 
-/// The web domain the app's links live on (owner: azaman.me, 28 Nov 2026).
+/// The web domain the app's links live on (owner: azaman.tech, 24 Dec 2026).
 /// Every shared link is built from it; the Android intent filters and the
 /// iOS associated domains point at the same host.
-const String kAzamanLinkHost = 'azaman.me';
+const String kAzamanLinkHost = 'azaman.tech';
 const String kAzamanLinkBase = 'https://$kAzamanLinkHost';
+
+/// Every address that is ours. Links made before the move are on azaman.me and
+/// keep working.
+const Set<String> kAzamanWebHosts = {
+  kAzamanLinkHost,
+  'www.$kAzamanLinkHost',
+  'azaman.me',
+  'www.azaman.me',
+};
 
 /// True for a link on our website, with or without www.
 bool isAzamanWebLink(Uri uri) =>
     uri.scheme == 'https' &&
-    (uri.host == kAzamanLinkHost || uri.host == 'www.$kAzamanLinkHost') &&
+    kAzamanWebHosts.contains(uri.host) &&
     uri.userInfo.isEmpty &&
     uri.port == 443;
 

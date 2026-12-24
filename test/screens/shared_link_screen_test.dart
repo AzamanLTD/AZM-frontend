@@ -194,10 +194,16 @@ void main() {
 
   test('store links work with and without www, and only on our site', () {
     const path = '/business/BIZ-1?product=p1';
-    for (final host in ['azaman.me', 'www.azaman.me']) {
+    for (final host in kAzamanWebHosts) {
       expect(marketplaceLocation(Uri.parse('https://$host$path')), path);
     }
-    for (final host in ['azaman.app', 'azaman.me.evil.com', 'x@azaman.me']) {
+    for (final host in [
+      'azaman.app',
+      'azaman.me.evil.com',
+      'x@azaman.me',
+      'azaman.tech.evil.com',
+      'x@azaman.tech',
+    ]) {
       expect(marketplaceLocation(Uri.parse('https://$host$path')), isNull);
     }
   });

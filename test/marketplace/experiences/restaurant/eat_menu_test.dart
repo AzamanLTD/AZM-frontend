@@ -223,6 +223,7 @@ void main() {
   group('table codes', () {
     const token = 'k3Jd9_xQ-7pLm2Rt8vWy4ZaB';
     test('reads the printed link and the app link', () {
+      expect(eatTableToken('https://azaman.tech/t/$token'), token);
       expect(eatTableToken('https://azaman.me/t/$token'), token);
       expect(eatTableToken('https://www.azaman.me/t/$token'), token);
       // Codes printed before 24 Dec 2026.

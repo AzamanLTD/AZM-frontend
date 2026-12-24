@@ -155,7 +155,7 @@ void main() {
       expect(share.text, contains('03:00 GMT'));
       expect(share.text, contains('95.00'));
       expect(share.text, isNot(contains('USDC')));
-      expect(share.link, 'https://azaman.me/ride/trip-1');
+      expect(share.link, 'https://azaman.tech/ride/trip-1');
       expect(
         marketplaceLocation(Uri.parse('${share.link}?seat=3&passenger=Sam')),
         '/ride/trip-1',

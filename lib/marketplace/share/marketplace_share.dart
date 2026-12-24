@@ -3,7 +3,7 @@
 // is sent to an Azaman chat.
 //
 // Only public listing facts go in: the name, the store, the shop's own cedi
-// price, a public photo and the store's azaman.me link. No basket, chosen
+// price, a public photo and the store's azaman.tech link. No basket, chosen
 // options, order, address, account or payment detail is ever part of a share.
 //
 // It is sent as a chat LINK message, which every chat already draws as a card

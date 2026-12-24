@@ -435,7 +435,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
         actions: [
           TextButton(
             onPressed: () async {
-              final uri = Uri.parse('https://azaman.me/vendors');
+              final uri = Uri.parse('https://azaman.tech/terms');
               if (await canLaunchUrl(uri)) {
                 await launchUrl(uri, mode: LaunchMode.externalApplication);
               }
@@ -1097,7 +1097,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
         // Website link reminder
         GestureDetector(
           onTap: () async {
-            final uri = Uri.parse('https://azaman.me/vendors');
+            final uri = Uri.parse('https://azaman.tech/terms');
             if (await canLaunchUrl(uri)) {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             }
@@ -1107,7 +1107,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
               Icon(Icons.share_outlined, color: colors.accent, size: 16),
               const SizedBox(width: 8),
               Text(
-                'Read full vendor agreement on azaman.me/vendors',
+                'Read the terms on azaman.tech/terms',
                 style: TextStyle(
                   color: colors.accent,
                   fontSize: 12,

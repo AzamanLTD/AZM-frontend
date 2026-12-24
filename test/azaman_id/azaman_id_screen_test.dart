@@ -309,7 +309,7 @@ void main() {
   });
 
   group('sharing', () {
-    testWidgets('the share sheet offers the azaman.me link and shares it', (
+    testWidgets('the share sheet offers the azaman.tech link and shares it', (
       tester,
     ) async {
       final shared = <String>[];
@@ -320,11 +320,11 @@ void main() {
         tester
             .widget<Text>(find.byKey(const ValueKey('azaman-id-share-link')))
             .data,
-        'https://azaman.me/id/$_number',
+        'https://azaman.tech/id/$_number',
       );
       await tester.tap(find.byKey(const ValueKey('azaman-id-sheet-share')));
       await tester.pumpAndSettle();
-      expect(shared, ['https://azaman.me/id/$_number']);
+      expect(shared, ['https://azaman.tech/id/$_number']);
     });
   });
 

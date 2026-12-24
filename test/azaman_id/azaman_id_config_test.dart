@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 
 void main() {
   group('the Azaman number', () {
@@ -43,18 +44,20 @@ void main() {
       expect(azamanNumberFromPayload('azaman://user/kofi'), isNull);
       expect(azamanNumberFromPayload('@kofi'), isNull);
       expect(azamanNumberFromPayload('https://azaman.app/t/abc'), isNull);
-      expect(azamanNumberFromPayload('https://evil.example/id/AZM-123456789'),
-          isNull);
+      expect(
+        azamanNumberFromPayload('https://evil.example/id/AZM-123456789'),
+        isNull,
+      );
       expect(azamanNumberFromPayload('azaman://id/not-a-number'), isNull);
     });
   });
 
   group('the share link', () {
     test('is built from one domain constant', () {
-      expect(kAzamanShareDomain, 'azaman.me');
+      expect(kAzamanLinkHost, 'azaman.tech');
       expect(
         azamanIdShareLink('AZM-123456789'),
-        'https://$kAzamanShareDomain/id/AZM-123456789',
+        'https://$kAzamanLinkHost/id/AZM-123456789',
       );
     });
   });

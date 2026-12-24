@@ -121,23 +121,16 @@ Uri? azamanLink(Uri uri) {
   if (!const {'http', 'https'}.contains(uri.scheme) ||
       uri.userInfo.isNotEmpty ||
       uri.hasPort ||
-      !_linkHosts.contains(uri.host)) {
+      !kAzamanWebHosts.contains(uri.host)) {
     return null;
   }
   return uri.replace(scheme: 'https', host: kAzamanLinkHost);
 }
 
-const _linkHosts = {
-  kAzamanLinkHost,
-  'www.$kAzamanLinkHost',
-  'azaman.tech',
-  'www.azaman.tech',
-};
-
 bool _isAzamanHost(String host) =>
-    _linkHosts.contains(host) ||
-    host.endsWith('.$kAzamanLinkHost') ||
-    host.endsWith('.azaman.tech');
+    kAzamanWebHosts.contains(host) ||
+    host.endsWith('.azaman.tech') ||
+    host.endsWith('.azaman.me');
 
 // ── Patterns ───────────────────────────────────────────────────────────────
 
@@ -187,7 +180,7 @@ bool _isLikelyDomain(RegExpMatch m) {
   if (!_wordEnding.hasMatch(m[2]!)) return true;
   return '.'.allMatches(name).length > 1 ||
       (m[4]?.length ?? 0) > 1 ||
-      _linkHosts.contains('$name${m[2]}'.toLowerCase());
+      kAzamanWebHosts.contains('$name${m[2]}'.toLowerCase());
 }
 
 /// A number written with its country code, or a ten-digit local one. Dates,

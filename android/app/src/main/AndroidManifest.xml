@@ -71,15 +71,34 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="azaman"/>
             </intent-filter>
-            <!-- App links on azaman.me (verified by https://azaman.me/.well-known/assetlinks.json):
-                 a business, a trip, a storefront, an invite, a person, a table, a payment
-                 request. azaman.app is not Azaman's domain, so links there could never
-                 verify. -->
+            <!-- App links on azaman.tech (verified by
+                 https://azaman.tech/.well-known/assetlinks.json): a business, a trip, a
+                 storefront, an invite, a person, a table, a payment request. It is the only
+                 address in this filter on purpose: up to Android 11, one address that cannot
+                 be verified stops all of them, and the others send visitors on. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https"/>
+                <data android:host="azaman.tech"/>
+                <data android:pathPrefix="/business/"/>
+                <data android:pathPrefix="/ride/"/>
+                <data android:pathPrefix="/storefront/"/>
+                <data android:pathPrefix="/susu/invite/"/>
+                <data android:pathPrefix="/invite/"/>
+                <data android:pathPrefix="/id/"/>
+                <data android:pathPrefix="/t/"/>
+                <data android:pathPrefix="/request/"/>
+            </intent-filter>
+            <!-- Our other addresses, for links made before 24 Dec 2026. The app is offered
+                 for them, but they are not verified. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="www.azaman.tech"/>
                 <data android:host="azaman.me"/>
                 <data android:host="www.azaman.me"/>
                 <data android:pathPrefix="/business/"/>

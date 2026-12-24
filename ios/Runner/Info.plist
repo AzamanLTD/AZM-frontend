@@ -86,7 +86,7 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
-		<!-- go_router receives universal links (azaman.me) and azaman:// links. -->
+		<!-- go_router receives universal links (azaman.tech) and azaman:// links. -->
 		<key>FlutterDeepLinkingEnabled</key>
 		<true/>
 		<key>CFBundleURLTypes</key>
