@@ -954,12 +954,12 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
 
     if (_resolvedName != null && mounted) {
       final confirmed = await AzamanConfirmSheet.show(
-context,
-title: 'Confirm account',
-message: 'Taking cash from: $_resolvedName\nIs this correct?',
-confirmLabel: 'Confirm',
-cancelLabel: 'Cancel',
-);
+        context,
+        title: 'Confirm account',
+        message: 'Taking cash from: $_resolvedName\nIs this correct?',
+        confirmLabel: 'Confirm',
+        cancelLabel: 'Cancel',
+      );
       if (confirmed != true) return;
     }
 
@@ -1555,6 +1555,9 @@ cancelLabel: 'Cancel',
       // page-coloured barrier, 28dp top radius.
       backgroundColor: colors.card,
       barrierColor: colors.background.withValues(alpha: 0.6),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
       builder: (sheetCtx) => _PaymentSelectorSheet(
         colors: colors,
         accounts: accounts,

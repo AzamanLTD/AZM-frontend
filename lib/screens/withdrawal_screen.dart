@@ -1012,6 +1012,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       isScrollControlled: true,
       backgroundColor: colors.card,
       barrierColor: colors.background.withValues(alpha: 0.6),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
       builder: (sheetCtx) => _WithdrawAccountSelectorSheet(
         colors: colors,
         accounts: accounts,
@@ -1906,7 +1909,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         accountsAsync.when(
           loading: () => Padding(
             padding: const EdgeInsets.all(12),
-            child: AzLoadingRows(rows: 3),
+            child: AzLoadingRows(rows: 1),
           ),
           error: (_, __) => Text(
             'Could not load saved accounts.',
