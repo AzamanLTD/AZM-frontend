@@ -165,6 +165,16 @@ class CompactStoryRail extends ConsumerWidget {
   }
 }
 
+/// The words beside the collapsed stories. A story of the member's own that is
+/// not posted yet comes first: it is the one thing here that may need them.
+String storyStackCaption(List<StoryGroup> groups) {
+  final unseen = groups.where((g) => g.hasUnseen).length;
+  return _unpostedStatus(groups) ?? (unseen > 0 ? '$unseen new' : 'Stories');
+}
+
+String? _unpostedStatus(List<StoryGroup> groups) =>
+    groups.map((g) => g.unposted?.status).nonNulls.firstOrNull;
+
 class StoryRailCompact extends ConsumerWidget {
   final VoidCallback onTap;
 
@@ -195,10 +205,9 @@ class StoryRailCompact extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final groups = ref.watch(
-      storyFeedProvider.select((f) => f.valueOrNull ?? const <StoryGroup>[]),
-    );
+    final groups = ref.watch(storyGroupsProvider);
     final unseen = groups.where((g) => g.hasUnseen).length;
+    final status = _unpostedStatus(groups);
     final avatars = groups.take(3).toList(growable: false);
 
     // Workstream A (2026-10-21): the strip body is the SHARED collapsed
@@ -216,7 +225,7 @@ class StoryRailCompact extends ConsumerWidget {
             isBoosted: false,
           ),
       ],
-      label: unseen > 0 ? '$unseen new' : 'Stories',
+      label: storyStackCaption(groups),
       onTap: onTap,
       chevronAtEnd: !inTitle,
     );
@@ -261,9 +270,10 @@ class StoryRailCompact extends ConsumerWidget {
             ),
     );
 
-    final hint = unseen > 0
+    final stories = unseen > 0
         ? '$unseen new stories. Pull down or tap to open stories'
         : 'Stories. Pull down or tap to open';
+    final hint = status == null ? stories : 'Your story: $status. $stories';
     final open = railOpen;
     if (open == null) {
       return Semantics(button: true, label: hint, child: strip);

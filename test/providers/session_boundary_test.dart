@@ -14,14 +14,18 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/router/auth_guard.dart';
+import 'package:azaman/screens/story_publish.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/services/story_outbox.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -297,6 +301,30 @@ void main() {
       await auth.logout();
       expect(outbox.items, isEmpty);
       expect(_stored, isNot(contains(ChatOutbox.storageKey)));
+    });
+
+    test('signing out drops the stories that were never posted', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      _onListRequest = (request) async => _json({'success': true});
+      final auth = container.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      _stored[StoryOutbox.storageKey] = '{"user":"u1","stories":[]}';
+      final outbox = container.read(storyOutboxProvider);
+      final post = outbox.post(
+        StoryUpload(
+          bytes: Uint8List(0),
+          name: 'story.png',
+          type: MediaType('image', 'png'),
+        ),
+        video: false,
+      );
+      expect(outbox.items, hasLength(1));
+      await auth.logout();
+      expect(outbox.items, isEmpty);
+      expect(_stored, isNot(contains(StoryOutbox.storageKey)));
+      await post.outcome;
+      expect(outbox.items, isEmpty);
     });
 
     test('a slow server revoke neither holds up the logout nor deletes the '

@@ -15,6 +15,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -739,15 +740,13 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = card.profilePictureUrl;
     final name = card.shownName;
-    return CircleAvatar(
+    return AzamanRoundPicture(
       radius: radius,
-      backgroundImage: url != null && url.isNotEmpty ? NetworkImage(url) : null,
-      child: url == null || url.isEmpty
-          ? Text(
-              name.isNotEmpty ? name[0].toUpperCase() : '?',
-              style: TextStyle(fontSize: radius * 0.7),
-            )
-          : null,
+      imageUrl: url,
+      fallback: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : '?',
+        style: TextStyle(fontSize: radius * 0.7),
+      ),
     );
   }
 }

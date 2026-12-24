@@ -21,8 +21,11 @@ enum PauseReason {
   buffering(16),
   captionReveal(32),
 
+  /// The member's own story was not posted: it waits for their decision.
+  unposted(64),
+
   /// A video that waits for a tap, to save mobile data.
-  waitingForTap(64);
+  waitingForTap(128);
 
   const PauseReason(this.bit);
   final int bit;

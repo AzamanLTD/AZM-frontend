@@ -9,6 +9,7 @@
 
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -387,18 +388,14 @@ class _MemberPayoutRow extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: Stack(
         children: [
-          CircleAvatar(
+          AzamanRoundPicture(
             radius: 20,
             backgroundColor: colors.softSurface,
-            backgroundImage: avatarUrl != null
-                ? NetworkImage(avatarUrl!)
-                : null,
-            child: avatarUrl == null
-                ? Text(
-                    username[0].toUpperCase(),
-                    style: TextStyle(color: colors.accent),
-                  )
-                : null,
+            imageUrl: avatarUrl,
+            fallback: Text(
+              username.isEmpty ? '?' : username[0].toUpperCase(),
+              style: TextStyle(color: colors.accent),
+            ),
           ),
           Positioned(
             bottom: -2,

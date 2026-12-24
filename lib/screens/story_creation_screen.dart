@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/theme_provider.dart';
 import '../providers/story_provider.dart';
-import '../services/api_client.dart';
 import '../widgets/azaman_confirm_sheet.dart';
 import '../widgets/captured_media.dart';
 import 'package:image_picker/image_picker.dart';
@@ -32,7 +31,6 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
   bool _ready = false;
   bool _isUploading = false;
   bool _posted = false;
-  bool _mayBePosted = false;
   bool _asking = false;
   String? _notice;
 
@@ -44,14 +42,12 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
 
   Future<void> _leave() async {
     if (_isUploading || _asking) return;
-    if (_mayBePosted || _captionController.text.trim().isNotEmpty) {
+    if (_captionController.text.trim().isNotEmpty) {
       _asking = true;
       final leave = await AzamanConfirmSheet.show(
         context,
         title: 'Discard this story?',
-        message: _mayBePosted
-            ? 'The last attempt was not confirmed, so it may already be posted. This copy will be lost.'
-            : 'Your caption will be lost.',
+        message: 'Your caption will be lost.',
         confirmLabel: 'Discard',
         cancelLabel: 'Keep editing',
         destructive: true,
@@ -66,19 +62,6 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
 
   Future<void> _uploadStory() async {
     if (!_ready || _isUploading || _asking) return;
-    if (_mayBePosted) {
-      _asking = true;
-      final again = await AzamanConfirmSheet.show(
-        context,
-        title: 'Post again?',
-        message:
-            'The last attempt was not confirmed. If it went through, this story will appear twice.',
-        confirmLabel: 'Post again',
-        cancelLabel: 'Not now',
-      );
-      _asking = false;
-      if (again != true || !mounted) return;
-    }
     setState(() {
       _isUploading = true;
       _notice = null;
@@ -86,17 +69,20 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
     try {
       final upload = await readStoryMedia(_media, video: widget.isVideo);
       if (!mounted) return;
-      await publishStory(
-        ref.read(apiClientProvider),
-        upload,
-        caption: _captionController.text,
-      );
+      // The outbox owns the story from here, shows it in the member's own ring
+      // and says there what became of it.
+      ref
+          .read(storyOutboxProvider)
+          .post(
+            upload,
+            video: widget.isVideo,
+            caption: _captionController.text,
+            path: widget.isVideo ? _media.path : null,
+          );
     } on StoryPublishFailure catch (failure) {
       _uploadFailed(failure);
       return;
     } catch (_) {
-      // Only reading the file can end up here; publishStory names its own
-      // failures.
       _uploadFailed(
         const StoryPublishFailure(
           'This file could not be read, so nothing was sent.',
@@ -104,8 +90,6 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
       );
       return;
     }
-    if (!mounted) return;
-    ref.invalidate(storyFeedProvider);
     setState(() => _posted = true);
     Navigator.of(context).pop();
   }
@@ -114,7 +98,6 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
     if (!mounted) return;
     setState(() {
       _isUploading = false;
-      _mayBePosted = _mayBePosted || failure.mayBePosted;
       _notice = '${failure.message} Your work is still here.';
     });
   }
@@ -211,7 +194,7 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
                               ? _uploadStory
                               : null,
                           child: Text(
-                            _isUploading ? 'Posting...' : 'Post Story',
+                            _isUploading ? 'Getting ready...' : 'Post Story',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),

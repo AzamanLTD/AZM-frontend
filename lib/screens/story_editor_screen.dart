@@ -28,11 +28,11 @@ import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
 import 'package:azaman/screens/story_publish.dart';
-import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/captured_media.dart';
+import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
 
 /// The editing canvas. Exported at three times this size: 1080 x 1920.
 const Size _canvasSize = Size(360, 640);
@@ -149,7 +149,13 @@ class StoryEditorScreen extends ConsumerStatefulWidget {
   final XFile mediaFile;
   final bool isVideo;
   final StoryFilter initialFilter;
+
+  /// The server confirmed the story. Not called when [onSending] is set.
   final VoidCallback onPublish;
+
+  /// The story is ready and on its way, but not confirmed. A host that sets
+  /// this closes the editor here and leaves the rest to the member's own ring.
+  final VoidCallback? onSending;
 
   const StoryEditorScreen({
     super.key,
@@ -157,6 +163,7 @@ class StoryEditorScreen extends ConsumerStatefulWidget {
     this.isVideo = false,
     this.initialFilter = StoryFilter.none,
     required this.onPublish,
+    this.onSending,
   });
 
   @override
@@ -187,6 +194,9 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   bool _mayBePosted = false;
   bool _asking = false;
   String? _notice;
+
+  /// The story as the outbox knows it, once handed over.
+  String? _pendingId;
 
   bool get _dirty =>
       _history.isNotEmpty ||
@@ -345,9 +355,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
 
   Future<void> _onBack() async {
     if (_posting) {
-      setState(
-        () => _notice = 'Still posting. Keep this open until it is confirmed.',
-      );
+      setState(() => _notice = 'Your story is being made ready. One moment.');
       return;
     }
     if (_mode != EditMode.none) {
@@ -385,16 +393,9 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     if (!_ready || _posting || _asking) return;
     if (_mayBePosted) {
       _asking = true;
-      final again = await AzamanConfirmSheet.show(
-        context,
-        title: 'Post again?',
-        message:
-            'The last attempt was not confirmed. If it went through, this story will appear twice.',
-        confirmLabel: 'Post again',
-        cancelLabel: 'Not now',
-      );
+      final again = await confirmPostStoryAgain(context);
       _asking = false;
-      if (again != true || !mounted) return;
+      if (!again || !mounted) return;
     }
     setState(() {
       _settle();
@@ -403,18 +404,28 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       _selectedId = null;
       _mode = EditMode.none;
     });
+    final Future<StoryPublishFailure?> outcome;
     try {
       final upload = widget.isVideo
           ? await readStoryMedia(widget.mediaFile, video: true)
           : await _exportPhoto();
       if (!mounted) return;
-      await publishStory(ref.read(apiClientProvider), upload);
+      final sent = ref
+          .read(storyOutboxProvider)
+          .post(
+            upload,
+            video: widget.isVideo,
+            path: widget.isVideo ? widget.mediaFile.path : null,
+            replacing: _pendingId,
+          );
+      _pendingId = sent.id;
+      outcome = sent.outcome;
     } on StoryPublishFailure catch (failure) {
       _publishFailed(failure);
       return;
     } catch (_) {
-      // Only preparing the file can end up here; publishStory names its own
-      // failures.
+      // Only preparing the file can end up here; the outbox reports what
+      // became of the upload.
       _publishFailed(
         const StoryPublishFailure(
           'Your story could not be prepared, so nothing was sent.',
@@ -422,11 +433,15 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       );
       return;
     }
+    // The outbox owns the story now, shows it in the member's own ring and
+    // says there what became of it. _posting stays true: Publish must not come
+    // back to life while the screen is closing.
+    final leave = widget.onSending;
+    if (leave != null) return leave();
+    final failure = await outcome;
+    if (failure != null) return _publishFailed(failure);
     if (!mounted) return;
-    ref.invalidate(storyFeedProvider);
     AzamanHaptics.confirm();
-    // _posting stays true: Publish must not come back to life while the
-    // screen is closing.
     setState(() => _posted = true);
     widget.onPublish();
   }

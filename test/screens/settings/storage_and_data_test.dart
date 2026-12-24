@@ -17,7 +17,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/services/picture_cache.dart';
-import 'package:azaman/utils/lighter_picture.dart';
+import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
@@ -148,23 +148,20 @@ void main() {
     expect(sizeWords(1536 * _mb), '1.5 GB');
   });
 
-  test('a smaller copy is asked for only where the store can make one', () {
+  test('saving data asks for half the width and a stronger squeeze', () {
     const base = 'https://res.cloudinary.com/x/image/upload/';
     expect(
-      lighterPictureUrl('${base}v17/azaman/chat/images/1.jpg', 700),
-      '${base}c_limit,w_720,q_auto:eco/v17/azaman/chat/images/1.jpg',
+      sizedPictureUrl('${base}v17/azaman/chat/images/1.jpg', 900, less: true),
+      '${base}c_limit,f_auto,q_auto:eco,w_480/v17/azaman/chat/images/1.jpg',
     );
-    expect(
-      lighterPictureUrl('${base}v17/a.jpg', 5000),
-      '${base}c_limit,w_1080,q_auto:eco/v17/a.jpg',
-    );
-    expect(lighterPictureUrl('${base}w_100,h_100/v17/a.jpg', 700), isNull);
-    expect(lighterPictureUrl('${base}s--abc--/v17/a.jpg', 700), isNull);
-    expect(lighterPictureUrl('https://elsewhere.example/a.jpg', 700), isNull);
-    expect(
-      lighterPictureUrl('https://res.cloudinary.com/x/video/upload/a.mp4', 700),
-      isNull,
-    );
+    for (final whole in [
+      '${base}w_100,h_100/v17/a.jpg',
+      '${base}s--abc--/v17/a.jpg',
+      'https://elsewhere.example/a.jpg',
+      'https://res.cloudinary.com/x/video/upload/a.mp4',
+    ]) {
+      expect(sizedPictureUrl(whole, 700, less: true), whole);
+    }
   });
 
   test('only a phone on its own network counts as mobile data', () {
@@ -202,8 +199,8 @@ void main() {
       expect(await asked(tester, _mobile), contains('q_auto:eco'));
     });
 
-    testWidgets('and the picture itself on Wi-Fi', (tester) async {
-      expect(await asked(tester, _wifi), url);
+    testWidgets('and the usual one on Wi-Fi', (tester) async {
+      expect(await asked(tester, _wifi), isNot(contains('q_auto:eco')));
     });
 
     testWidgets('a story video waits for a tap and the story stands still', (
