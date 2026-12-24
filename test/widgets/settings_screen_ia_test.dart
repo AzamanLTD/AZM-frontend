@@ -39,6 +39,7 @@ import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/widgets/security/app_lock_page.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// An auth session whose logout finishes when the test says so.
@@ -51,6 +52,13 @@ class _SlowLogoutAuth extends AuthProvider {
     logouts++;
     return gate.future;
   }
+}
+
+/// The sensor needs a real phone; the stored choice does not.
+class _PhoneWithFinger extends PhoneLock {
+  const _PhoneWithFinger();
+  @override
+  Future<bool> get hasFinger async => true;
 }
 
 void main() {
@@ -312,7 +320,12 @@ void main() {
       });
       final p = (await tester.runAsync(loadedProvider))!;
       await tester.pumpWidget(
-        harness(p, user: testUser(), home: const SecuritySettingsScreen()),
+        harness(
+          p,
+          user: testUser(),
+          home: const SecuritySettingsScreen(),
+          more: [phoneLockProvider.overrideWithValue(const _PhoneWithFinger())],
+        ),
       );
       await tester.pump(const Duration(milliseconds: 300));
       final row = tester.widget<SettingsSwitchRow>(

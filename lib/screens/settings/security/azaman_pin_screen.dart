@@ -86,7 +86,11 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     try {
       final caps = await ref.read(appUnlockGatewayProvider).capabilities();
       if (!mounted || generation != _unlockCapsGeneration) return;
-      if (ref.read(currentUserProvider).value?.id != userId) return;
+      // An answer for someone else is not shown; it is asked again for whoever
+      // is signed in now.
+      if (ref.read(currentUserProvider).value?.id != userId) {
+        return _loadUnlockCapabilities();
+      }
       setState(() {
         _unlockCaps = caps;
         _unlockCapsPhase = _UnlockCapsPhase.known;

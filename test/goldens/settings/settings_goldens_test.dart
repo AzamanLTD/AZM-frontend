@@ -21,7 +21,7 @@ void main() {
     'settings': (const SettingsScreen(), 1040, 'Sign out'),
     'your_account': (const YourAccountScreen(), 860, '+233 •• ••• 4210'),
     'security': (const SecuritySettingsScreen(), 1240, 'Recent activity'),
-    'two_step': (const TwoStepScreen(), 420, 'Google Authenticator'),
+    'two_step': (const TwoStepScreen(), 520, 'Google Authenticator'),
     'pin': (const AzamanPinScreen(), 1240, 'Azaman PIN active'),
     'lock': (
       AppLockPage(onProved: () {}, onSignOut: () async {}),

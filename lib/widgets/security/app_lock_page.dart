@@ -188,12 +188,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
     } catch (_) {
       // Refused or cancelled: the page is still here.
     } finally {
-      // The app comes back to the front just after the sheet closes; that is
-      // not a return from somewhere else.
-      Future<void>.delayed(
-        const Duration(milliseconds: 400),
-        () => lock.proving = false,
-      );
+      lock.proving = false;
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -261,15 +256,18 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
       upper: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 28, 16, 44),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ExcludeSemantics(
-              child: AzLogoMark(
-                size: const Size(72, 70),
-                outlineColor: tone.upper.textPrimary,
-                fillColor: tone.upper.textPrimary,
-                fill1: 1,
-                fill2: 1,
-                fill3: 1,
+              child: Center(
+                child: AzLogoMark(
+                  size: const Size(72, 70),
+                  outlineColor: tone.upper.textPrimary,
+                  fillColor: tone.upper.textPrimary,
+                  fill1: 1,
+                  fill2: 1,
+                  fill3: 1,
+                ),
               ),
             ),
             const SizedBox(height: 16),
