@@ -35,6 +35,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
@@ -429,6 +430,8 @@ class AuthProvider with ChangeNotifier {
       if (deposits != null) clears.add(deposits.clearForLogout());
       final outbox = ref?.read(chatOutboxProvider);
       if (outbox != null) clears.add(outbox.clear());
+      final stories = ref?.read(storyOutboxProvider);
+      if (stories != null) clears.add(stories.clear());
     } catch (_) {
       // Draft clearing must never block the logout itself.
     }

@@ -28,7 +28,6 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -220,13 +219,10 @@ class StoryMorphOverlay extends ConsumerWidget {
     final tier = azTierOf(context, ref);
     if (tier == AzTier.still) return const SizedBox.shrink();
     final stagger = tier == AzTier.full;
-    final groups = ref.watch(
-      storyFeedProvider.select((f) => f.valueOrNull ?? const <StoryGroup>[]),
-    );
+    final groups = ref.watch(storyGroupsProvider);
     final myAvatar = ref.watch(
       authProvider.select((a) => a.user?.profilePictureUrl),
     );
-    final unseen = groups.where((g) => g.hasUnseen).length;
     final morphItems =
         items ??
         <StoryMorphItem>[
@@ -249,8 +245,7 @@ class StoryMorphOverlay extends ConsumerWidget {
             ),
         ];
     final stackCount = math.min(3, morphItems.where((e) => !e.isMe).length);
-    final stackCaption =
-        collapsedLabel ?? (unseen > 0 ? '$unseen new' : 'Stories');
+    final stackCaption = collapsedLabel ?? storyStackCaption(groups);
     final listenables = <Listenable>[
       if (scroll != null) scroll!,
       if (railScroll != null) railScroll!,

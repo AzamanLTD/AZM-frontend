@@ -9,6 +9,8 @@
 // onBuffering.
 // =============================================================================
 
+import 'dart:io' show File;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
@@ -65,9 +67,14 @@ class StoryMediaController extends ChangeNotifier {
     if (ready || _error || _disposed) return;
     try {
       if (isVideo) {
-        final controller = VideoPlayerController.networkUrl(
-          Uri.parse(item.mediaUrl),
-        );
+        // A story still on its way is played from this phone. In a browser
+        // that copy is an address too.
+        final local = item.pending?.path;
+        final controller = item.pending != null && !kIsWeb
+            ? VideoPlayerController.file(File(local!))
+            : VideoPlayerController.networkUrl(
+                Uri.parse(local ?? item.mediaUrl),
+              );
         video = controller;
         await controller.initialize();
         // The viewer can be dismissed while initialize() is in flight; the

@@ -60,9 +60,9 @@ Future<StoryUpload> readStoryMedia(XFile file, {required bool video}) async {
   );
 }
 
-/// Returns only when the server confirmed the story; otherwise throws a
-/// [StoryPublishFailure].
-Future<void> publishStory(
+/// Returns the server's id for the story, and only when the server confirmed
+/// it; otherwise throws a [StoryPublishFailure].
+Future<String> publishStory(
   ApiClient api,
   StoryUpload upload, {
   String? caption,
@@ -110,6 +110,7 @@ Future<void> publishStory(
         body['story']['id'] == null) {
       throw const FormatException('Story not confirmed');
     }
+    return '${body['story']['id']}';
   } catch (error) {
     throw storyFailureFor(error);
   }

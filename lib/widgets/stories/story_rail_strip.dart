@@ -85,12 +85,12 @@ class StoryRailStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final feed = ref.watch(storyFeedProvider);
     final myAvatar = ref.watch(
       authProvider.select((a) => a.user?.profilePictureUrl),
     );
-    // A failed feed shows only "My story" — same as the old body.
-    final groups = feed.valueOrNull ?? const <StoryGroup>[];
+    // A failed feed shows only "My story" — same as the old body — and the
+    // member's own stories that are still on their way.
+    final groups = ref.watch(storyGroupsProvider);
 
     return SizedBox(
       height: StoryRailMetrics.height,
@@ -119,7 +119,7 @@ class StoryRailStrip extends ConsumerWidget {
           final reach = personActions != null && personActions!.canReach(g);
           return _RailItem(
             label: g.authorUsername,
-
+            status: g.unposted?.status,
             onTap: () => onOpenGroup(groups, i - 1),
             // Hold → lean → release: new up, seen down, profile left,
             // message right. Unavailable directions are dimmed.
@@ -162,6 +162,9 @@ class StoryRailStrip extends ConsumerWidget {
 class _RailItem extends StatelessWidget {
   final String label;
 
+  /// How far the member's own newest story got, when it is not posted.
+  final String? status;
+
   final VoidCallback onTap;
   final Widget child;
 
@@ -170,6 +173,7 @@ class _RailItem extends StatelessWidget {
 
   const _RailItem({
     required this.label,
+    this.status,
 
     required this.onTap,
     required this.child,
@@ -181,7 +185,7 @@ class _RailItem extends StatelessWidget {
     final body = child;
     return Semantics(
       button: true,
-      label: '$label story',
+      label: status == null ? '$label story' : 'Your story. $status',
       child: dial == null
           ? GestureDetector(onTap: onTap, child: body)
           : AzHoldDial(onTap: onTap, actions: dial!, child: body),
@@ -253,6 +257,8 @@ class StoryPreviewCard extends ConsumerWidget {
         ? poster
         : g?.authorAvatarUrl ?? (merchant == null ? null : myAvatar);
     final image = url != null && url.isNotEmpty;
+    final unposted = g?.unposted;
+    final local = unposted?.picture;
     final reveal = Curves.easeOutCubic.transform(
       ((progress - .28) / .72).clamp(0.0, 1.0),
     );
@@ -278,14 +284,25 @@ class StoryPreviewCard extends ConsumerWidget {
                           colors.surface,
                         ),
                       ),
-                      if (image)
+                      if (local != null)
+                        Image(
+                          image: ResizeImage(
+                            local,
+                            width: (84 * MediaQuery.devicePixelRatioOf(context))
+                                .round(),
+                          ),
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        )
+                      else if (image)
                         AzamanNetworkImage(
                           imageUrl: url,
                           fit: BoxFit.cover,
                           width: 84,
                           height: 84,
                         ),
-                      if (!image)
+                      if (local == null && !image)
                         Center(
                           child: Icon(
                             g == null && merchant == null
@@ -311,14 +328,18 @@ class StoryPreviewCard extends ConsumerWidget {
                         child: MediaQuery.withClampedTextScaling(
                           maxScaleFactor: 1,
                           child: Text(
-                            merchant ?? g?.authorUsername ?? 'My story',
+                            merchant ??
+                                unposted?.status ??
+                                g?.authorUsername ??
+                                'My story',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: AzText.caption.copyWith(
                               color: Colors.white,
                               fontWeight:
-                                  merchantCounts?.hasUnviewed == true ||
+                                  unposted != null ||
+                                      merchantCounts?.hasUnviewed == true ||
                                       g?.hasUnseen == true
                                   ? FontWeight.w700
                                   : FontWeight.w400,
