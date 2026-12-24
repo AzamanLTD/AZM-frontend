@@ -10,6 +10,7 @@ import '../services/contact_service.dart';
 import '../widgets/inbox/search_friendship.dart';
 import '../widgets/nav_transitions.dart';
 import '../widgets/story_ring.dart';
+import '../widgets/team_badge.dart';
 import 'friends/friend_chat_screen.dart';
 
 /// Opens an accepted friend's existing chat.
@@ -253,12 +254,27 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                     isBoosted: false,
                     size: 46,
                   ),
-                  title: Text(
-                    m.displayName,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  // The action takes much of this row, so the badge drops
+                  // under a longer name instead of cutting it.
+                  title: Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        m.displayName,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (m.badge case final badge?)
+                        TeamBadgePill(
+                          badge,
+                          ink: colors.textPrimary,
+                          paper: colors.surface,
+                        ),
+                    ],
                   ),
                   subtitle: _savedName(m, colors),
                   // Large text wraps here instead of pushing the name out.
@@ -306,7 +322,9 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
               padding: const EdgeInsets.only(right: 14),
               child: Semantics(
                 button: open != null,
-                label: open == null ? c.username : 'Chat with ${c.username}',
+                label:
+                    '${open == null ? c.username : 'Chat with ${c.username}'}'
+                    '${c.badge == null ? '' : ', ${c.badge!.spoken}'}',
                 onTap: open,
                 excludeSemantics: true,
                 child: GestureDetector(
@@ -314,11 +332,32 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                   onTap: open,
                   child: Column(
                     children: [
-                      StoryRing(
-                        avatarUrl: c.profilePictureUrl,
-                        counts: const StoryRingCounts.empty(),
-                        isBoosted: false,
-                        size: 56,
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          StoryRing(
+                            avatarUrl: c.profilePictureUrl,
+                            counts: const StoryRingCounts.empty(),
+                            isBoosted: false,
+                            size: 56,
+                          ),
+                          // The name below has 56 to itself; the badge sits
+                          // on the picture's lower edge.
+                          if (c.badge case final badge?)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: -4,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: TeamBadgePill(
+                                  badge,
+                                  ink: colors.textPrimary,
+                                  paper: colors.surface,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       SizedBox(

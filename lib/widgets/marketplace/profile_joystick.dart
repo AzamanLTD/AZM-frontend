@@ -83,6 +83,7 @@ import 'package:azaman/widgets/liquid/radial_fan.dart'
 import 'package:azaman/widgets/liquid/dial_goo_painter.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/liquid/liquid_placement.dart';
+import 'package:azaman/router/back_layers.dart';
 
 /// The four cardinal shortcuts, in the spec's fixed mapping.
 enum ProfileJoystickDirection { menu, story, bookmark, showLess }
@@ -682,6 +683,15 @@ class _ProfileJoystickState extends ConsumerState<ProfileJoystick>
 
   @override
   Widget build(BuildContext context) {
+    return AzBackLayer(
+      active: _dialOpen,
+      priority: AzBackPriority.menu,
+      onBack: _closePersistentDial,
+      child: _avatar(context),
+    );
+  }
+
+  Widget _avatar(BuildContext context) {
     final active = _session != null;
     return Semantics(
       // The tap action toggles the persistent dial open/closed.

@@ -6,6 +6,7 @@ import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:http/http.dart' as http;
 
 import '../widgets/inbox/search_friendship.dart';
+import '../widgets/team_badge.dart';
 import 'api_client.dart';
 
 // =============================================================================
@@ -155,6 +156,7 @@ class MatchedContact {
     this.friendshipId,
     this.friendId,
     this.username,
+    this.badge,
   });
 
   /// The public handle (`AZM-000000123`).
@@ -170,6 +172,9 @@ class MatchedContact {
   /// design.
   final int? friendId;
   final String? username;
+
+  /// Someone from the Azaman team.
+  final TeamBadge? badge;
 
   /// A chat opens only on an accepted friendship the server named.
   bool get canChat =>
@@ -190,6 +195,7 @@ class MatchedContact {
     friendshipId: friendshipId,
     friendId: friendId ?? this.friendId,
     username: username ?? this.username,
+    badge: badge,
   );
 
   factory MatchedContact.fromDiscoverJson(Map<String, dynamic> json) {
@@ -204,6 +210,7 @@ class MatchedContact {
           : json['displayName'].toString(),
       avatar: json['avatar']?.toString(),
       standing: searchFriendshipState(json),
+      badge: TeamBadge.parse(json['teamBadge']),
       friendshipId: json['friendshipId']?.toString(),
       friendId: friend is Map ? int.tryParse('${friend['id']}') : null,
       username: friend is Map ? friend['username']?.toString() : null,
@@ -219,7 +226,8 @@ class MatchedContact {
       other.standing == standing &&
       other.friendshipId == friendshipId &&
       other.friendId == friendId &&
-      other.username == username;
+      other.username == username &&
+      other.badge == badge;
 
   @override
   int get hashCode => Object.hash(
@@ -230,6 +238,7 @@ class MatchedContact {
     friendshipId,
     friendId,
     username,
+    badge,
   );
 }
 
@@ -611,6 +620,7 @@ class RecentContact {
     required this.username,
     required this.updatedAt,
     this.profilePictureUrl,
+    this.badge,
   });
 
   final String friendshipId;
@@ -618,6 +628,7 @@ class RecentContact {
   final String username;
   final String? profilePictureUrl;
   final DateTime updatedAt;
+  final TeamBadge? badge;
 
   factory RecentContact.fromJson(Map<String, dynamic> json) => RecentContact(
     friendshipId: json['friendshipId'].toString(),
@@ -627,6 +638,7 @@ class RecentContact {
     updatedAt:
         DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
         DateTime.now(),
+    badge: TeamBadge.parse(json['teamBadge']),
   );
 }
 

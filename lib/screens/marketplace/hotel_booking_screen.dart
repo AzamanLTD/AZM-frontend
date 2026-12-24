@@ -52,6 +52,7 @@ import 'package:azaman/widgets/marketplace/stay_step_indicator.dart';
 import 'package:azaman/widgets/marketplace/stay_summary_bar.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 /// The booked stay's price from the reservation the server answered: cedis
 /// for a cedi stay, else USDC; null when it has none (never 0).
@@ -475,7 +476,13 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    sending: ref.watch(hotelMarketplaceProvider.select((s) => s.isBooking)),
+    sendingMessage: 'Still booking. Wait a moment for the answer.',
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final state = ref.watch(hotelMarketplaceProvider);
 

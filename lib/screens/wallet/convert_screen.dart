@@ -16,6 +16,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
+import 'package:azaman/router/back_layers.dart';
 
 /// ============================================================================
 /// CONVERT — an honest shell, not a fake converter.
@@ -128,7 +129,8 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
         surface: LauncherSurface.convert,
         hasMeaningfulInput: _hasMeaningfulDraftInput,
         capture: _captureDraft,
-        doClose: () => Navigator.of(context).maybePop(),
+        // pop, not maybePop: the back layer would ask again.
+        doClose: () => Navigator.of(context).pop(),
       );
       return;
     }
@@ -183,7 +185,18 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _amountCtrl,
+    builder: (context, child) => AzBackLayer(
+      active: _hasMeaningfulDraftInput,
+      priority: AzBackPriority.form,
+      onBack: _attemptClose,
+      child: child!,
+    ),
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     // The Convert stage (citrus over teal). Every panel here reads the
     // theme's colour scheme, so the subtree gets a stage scheme: a glass
     // surface, the sky's ink as text and primary, hairline outlines.

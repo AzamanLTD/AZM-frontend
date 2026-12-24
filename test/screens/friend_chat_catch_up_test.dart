@@ -10,6 +10,8 @@ import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 import '../support/chat_server_fake.dart';
 
@@ -20,7 +22,9 @@ void main() {
 
   setUpAll(() => FakeChatServer.install(() => server));
   setUp(() {
-    server = FakeChatServer()..add(1, 40);
+    server = FakeChatServer()
+      ..add(1, 40)
+      ..person = {'id': friend, 'username': 'ama', 'teamBadge': 'ADMIN'};
     socket = prepareChat();
   });
   tearDown(() => SocketService.instance.rawSocketForTesting = null);
@@ -89,6 +93,16 @@ void main() {
     server.add(n, n);
     socket.receive('friend_message', row(n));
   }
+
+  chatTest('the header marks someone from the Azaman team', (tester) async {
+    expect(
+      find.descendant(
+        of: find.byType(ChatConversationHeader),
+        matching: find.byType(TeamBadgePill),
+      ),
+      findsOneWidget,
+    );
+  });
 
   chatTest('opening the chat reports it read once', (tester) async {
     expect(server.readMarks, 1);

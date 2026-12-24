@@ -1,9 +1,9 @@
 // =============================================================================
 // NOTIFICATION CENTER — phone-size screenshots.
 //
-// Not a golden comparison: these render the real page with a realistic set of
-// answers so a pull request can show what it looks like. They only run when
-// AZ_CAPTURE is set:
+// Not a golden comparison: these render the real page and the bell's panel
+// with a realistic set of answers so a pull request can show what they look
+// like. They only run when AZ_CAPTURE is set:
 //
 //   $env:AZ_CAPTURE=1; flutter test test/captures/notification_center_capture_test.dart --update-goldens
 //
@@ -24,6 +24,7 @@ import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/notification_hub_screen.dart';
 import 'package:azaman/screens/notifications/notification_feed.dart';
+import 'package:azaman/widgets/notification_overlay.dart';
 
 import '../goldens/golden_harness.dart';
 
@@ -56,6 +57,8 @@ Future<void> _fonts() async {
 class _Notes extends StateNotifier<List<AppNotification>>
     implements NotificationNotifier {
   _Notes() : super(_rows);
+  @override
+  Future<void> refresh() async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -209,6 +212,7 @@ Future<void> _shoot(WidgetTester tester, String shot, bool dark) async {
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 50)),
   );
+  BuildContext? page;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -226,12 +230,26 @@ Future<void> _shoot(WidgetTester tester, String shot, bool dark) async {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
-          home: const NotificationHubScreen(),
+          home: shot == 'page'
+              ? const NotificationHubScreen()
+              : Builder(
+                  builder: (context) {
+                    page = context;
+                    // Home's own upper tone, which the glass lies over.
+                    return Scaffold(
+                      backgroundColor: dark ? Colors.black : Colors.white,
+                    );
+                  },
+                ),
         ),
       ),
     ),
   );
   await tester.pump(const Duration(milliseconds: 50));
+  if (shot == 'panel') {
+    NotificationOverlay.show(page!);
+    await tester.pump();
+  }
   // Pictures are decoded outside the test's own clock.
   await tester.runAsync(() async {
     for (final image in find.byType(Image).evaluate()) {
@@ -251,11 +269,13 @@ Future<void> _shoot(WidgetTester tester, String shot, bool dark) async {
 }
 
 void main() {
-  for (final dark in [false, true]) {
-    testWidgets(
-      'Notification Center, page, ${dark ? 'dark' : 'light'}',
-      (tester) => _shoot(tester, 'page', dark),
-      skip: !_capture,
-    );
+  for (final shot in ['page', 'panel']) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'Notification Center, $shot, ${dark ? 'dark' : 'light'}',
+        (tester) => _shoot(tester, shot, dark),
+        skip: !_capture,
+      );
+    }
   }
 }

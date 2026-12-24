@@ -4,6 +4,7 @@ import 'package:azaman/utils/azaman_haptics.dart'; // AzamanHaptics
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'liquid_engine.dart';
 import 'liquid_placement.dart';
+import 'package:azaman/router/back_layers.dart';
 
 class LiquidDropdownItem {
   final IconData icon;
@@ -136,6 +137,15 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
         ? kLiquidMinTapTarget
         : widget.size;
 
+    return AzBackLayer(
+      active: _isOpen,
+      priority: AzBackPriority.menu,
+      onBack: _close,
+      child: _trigger(c, side),
+    );
+  }
+
+  Widget _trigger(AzamanColors c, double side) {
     return CompositedTransformTarget(
       link: _link,
       child: Semantics(

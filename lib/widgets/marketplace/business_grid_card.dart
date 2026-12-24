@@ -1,3 +1,4 @@
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
@@ -328,7 +329,7 @@ void openBusinessShop(
       shopBuilder ??
       (BusinessProfile b) => BusinessProfileScreen(bizId: b.bizId);
   Navigator.of(context, rootNavigator: true).push(
-    PageRouteBuilder<void>(
+    AzPageRoute<void>(
       transitionDuration: const Duration(milliseconds: 380),
       reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (_, __, ___) => build(business),

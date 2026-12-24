@@ -13,6 +13,7 @@ import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
@@ -161,9 +162,14 @@ class _StarredItem extends StatelessWidget {
       title: Row(
         children: [
           Expanded(
-            child: Text(
-              senderName,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+            child: NameWithTeamBadge(
+              badge: TeamBadge.parse(message['senderTeamBadge']),
+              ink: Theme.of(context).colorScheme.onSurface,
+              paper: Theme.of(context).colorScheme.surface,
+              name: Text(
+                senderName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
           Icon(

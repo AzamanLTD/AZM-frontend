@@ -24,6 +24,7 @@ import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/inbox/group_identity_avatar.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 class InboxRow extends ConsumerWidget {
   final InboxEntry entry;
@@ -88,7 +89,7 @@ class InboxRow extends ConsumerWidget {
 
     return Semantics(
       label:
-          '${entry.title}. ${strong ? '${entry.unread} unread. ' : ''}${entry.preview}',
+          '${entry.title}${entry.badge == null ? '' : ', ${entry.badge!.spoken}'}. ${strong ? '${entry.unread} unread. ' : ''}${entry.preview}',
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -160,6 +161,15 @@ class InboxRow extends ConsumerWidget {
                                 HugeIconsSolid.checkmarkBadge01,
                                 size: 14,
                                 color: tone.unreadInk,
+                              ),
+                            ),
+                          if (entry.badge case final badge?)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: TeamBadgePill(
+                                badge,
+                                ink: colors.textPrimary,
+                                paper: tone.lowerFill,
                               ),
                             ),
                         ],

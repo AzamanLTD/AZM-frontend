@@ -24,7 +24,6 @@ import '../storefront/providers/storefront_provider.dart';
 import 'marketplace/business_profile_screen.dart';
 import '../storefront/core/storefront_renderer.dart';
 import '../storefront/services/storefront_tracking_service.dart';
-import 'storefront_order_sheet.dart';
 import '../storefront/core/collection_products.dart';
 import '../storefront/core/scroll_to_products_notification.dart';
 import '../storefront/widgets/storefront_skeleton.dart';
@@ -101,51 +100,6 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
         subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
       ),
     );
-  }
-
-  Future<void> _openOrderSheet(Map<String, dynamic> product) async {
-    StorefrontTrackingService.instance.trackEvent(
-      widget.businessProfileId,
-      'cta_click',
-      {'ctaType': 'order', 'productId': product['id']},
-    );
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => StorefrontOrderSheet(
-        external: widget.external,
-        businessProfileId: widget.businessProfileId,
-        businessName: widget.businessName ?? 'Business',
-        product: product,
-      ),
-    );
-    if (result != null && mounted) {
-      final order = result['order'] as Map<String, dynamic>?;
-      final orderRef = order?['orderRef'] as String? ?? '\u2014';
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.check_circle, color: Colors.green),
-              SizedBox(width: 8),
-              Text('Order Placed!'),
-            ],
-          ),
-          content: Text(
-            'Your order has been placed successfully.\n\nOrder Ref: $orderRef\n\nThe business will be notified and your order is now awaiting payment.',
-            style: const TextStyle(fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      );
-    }
   }
 
   void _addToCart(Map<String, dynamic> product) {

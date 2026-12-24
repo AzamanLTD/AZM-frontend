@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/kyc/kyc_repository.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 /// Where the person's identity check stands, as the server said it.
 enum AzamanIdSeal { unverified, pending, verified, rejected }
@@ -77,10 +78,16 @@ class AzamanIdData {
 
 /// What a scan of someone's code found.
 class AzamanIdScanned {
-  const AzamanIdScanned({required this.number, this.name, this.avatarUrl});
+  const AzamanIdScanned({
+    required this.number,
+    this.name,
+    this.avatarUrl,
+    this.badge,
+  });
   final String number;
   final String? name;
   final String? avatarUrl;
+  final TeamBadge? badge;
 }
 
 enum AzamanIdScanFailure { notFound, self, malformed, offline }
@@ -137,7 +144,7 @@ AzamanIdData parseAzamanIdProfile(Object? body, {AzamanIdSeal? seal}) {
 }
 
 /// Parses a `/users/lookup/:id` body (`{success, data: {user}}`, or `{user}`).
-/// Reads the public projection only: number, display name and photo.
+/// Reads the public projection only: number, display name, photo and badge.
 AzamanIdScanned parseAzamanIdLookup(Object? body) {
   final u = _unwrap(body, key: 'user');
   final got = normalizeAzamanNumber(_text(u['azamanId']));
@@ -148,6 +155,7 @@ AzamanIdScanned parseAzamanIdLookup(Object? body) {
     number: got,
     name: _text(u['displayName']),
     avatarUrl: _text(u['avatar'] ?? u['profilePictureUrl']),
+    badge: TeamBadge.parse(u['teamBadge']),
   );
 }
 

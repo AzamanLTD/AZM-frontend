@@ -68,13 +68,13 @@ abstract final class AzBackNavigation {
       return;
     }
     final router = RouteDepthTrackerHost.of(context).router;
-    // 2. A router page is topmost: the router pops its own page.
-    if (router.canPop()) {
-      router.pop();
-      return;
-    }
-    // 3. Honest root fallback (deep link with nothing under it): the
-    //    canonical root — never a fabricated previous route.
-    router.go(AzRoutes.home);
+    // 2. A router page is topmost: the router pops its own page, through the
+    //    same call the phone's back button makes, so a page that must ask
+    //    first (an unsent form, a payment on its way) is asked here too.
+    router.routerDelegate.popRoute().then((handled) {
+      // 3. Honest root fallback (deep link with nothing under it): the
+      //    canonical root — never a fabricated previous route.
+      if (!handled) router.go(AzRoutes.home);
+    });
   }
 }

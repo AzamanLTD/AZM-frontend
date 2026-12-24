@@ -22,6 +22,7 @@ import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart' show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 /// The public fields of a person, as the backend serves them.
 @immutable
@@ -37,6 +38,7 @@ class PublicProfile {
     this.isVerified = false,
     this.loyaltyTier,
     this.memberSince,
+    this.badge,
   });
 
   final int id;
@@ -49,6 +51,7 @@ class PublicProfile {
   final bool isVerified;
   final String? loyaltyTier;
   final DateTime? memberSince;
+  final TeamBadge? badge;
 
   factory PublicProfile.fromJson(Map<String, dynamic> j) {
     num n(Object? v) => v is num ? v : num.tryParse('$v') ?? 0;
@@ -63,6 +66,7 @@ class PublicProfile {
       isVerified: j['isVerified'] == true,
       loyaltyTier: j['loyaltyTier']?.toString(),
       memberSince: DateTime.tryParse('${j['memberSince'] ?? ''}'),
+      badge: TeamBadge.parse(j['teamBadge']),
     );
   }
 
@@ -181,6 +185,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
               handle: '@${p?.username ?? widget.username}',
               avatarUrl: p?.profilePictureUrl,
               verified: p?.isVerified ?? false,
+              badge: p?.badge,
               onBack: () => Navigator.of(context).maybePop(),
               trailing: AzStageRoundButton(
                 key: const ValueKey('person-more'),

@@ -14,13 +14,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 class GroupMember {
   final String id;
   final int userId;
   final String? username;
   final String? profilePictureUrl;
-  final String role; // ADMIN | MEMBER
+
+  /// Their place in this group: ADMIN | MEMBER. Not the Azaman [badge].
+  final String role;
+  final TeamBadge? badge;
   final DateTime joinedAt;
   final DateTime? removedAt;
 
@@ -30,6 +34,7 @@ class GroupMember {
     this.username,
     this.profilePictureUrl,
     required this.role,
+    this.badge,
     required this.joinedAt,
     this.removedAt,
   });
@@ -40,6 +45,7 @@ class GroupMember {
     username: j['user']?['username']?.toString(),
     profilePictureUrl: j['user']?['profilePictureUrl']?.toString(),
     role: j['role']?.toString() ?? 'MEMBER',
+    badge: TeamBadge.parse(j['user']?['teamBadge']),
     joinedAt: j['joinedAt'] != null
         ? DateTime.tryParse(j['joinedAt'].toString()) ?? DateTime.now()
         : DateTime.now(),
