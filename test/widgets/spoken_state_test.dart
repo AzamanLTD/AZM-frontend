@@ -125,6 +125,7 @@ void main() {
         ],
       ),
     );
+    await tester.pump(const Duration(seconds: 2));
     expect(find.bySemanticsLabel('Rated 4.5 out of 5'), findsOneWidget);
     expect(find.bySemanticsLabel('Rated 3.0 out of 5'), findsOneWidget);
     expect(find.bySemanticsLabel('No ratings yet'), findsOneWidget);
@@ -149,7 +150,7 @@ void main() {
       final handle = tester.ensureSemantics();
       var confirmed = 0;
       await _pump(tester, slider(onConfirmed: () => confirmed++));
-      final finder = find.byType(SlideToConfirm);
+      final finder = find.text('Slide to send');
       expect(
         tester.getSemantics(finder),
         isSemantics(
@@ -185,8 +186,12 @@ void main() {
       ]) {
         await _pump(tester, s);
         expect(
-          tester.getSemantics(find.byType(SlideToConfirm)),
-          isSemantics(isEnabled: false, hasTapAction: false),
+          tester.getSemantics(find.text('Slide to send')),
+          isSemantics(
+            label: 'Slide to send',
+            isEnabled: false,
+            hasTapAction: false,
+          ),
         );
       }
       handle.dispose();
