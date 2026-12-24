@@ -27,6 +27,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/trade_account_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -144,9 +145,9 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       child: Row(
         children: [
           // Method icon
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: colors.accent.withValues(alpha: 0.12),
+          AzSquircle(
+            side: 44,
+            color: colors.accent.withValues(alpha: 0.12),
             child: Icon(
               _iconForMethod(account.methodType),
               color: colors.accent,

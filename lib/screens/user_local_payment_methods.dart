@@ -22,6 +22,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -233,9 +234,9 @@ class _UserLocalPaymentMethodsScreenState
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: _typeColor(type, colors).withValues(alpha: 0.15),
+          AzSquircle(
+            side: 44,
+            color: _typeColor(type, colors).withValues(alpha: 0.15),
             child: Icon(
               _typeIcon(type),
               color: _typeColor(type, colors),

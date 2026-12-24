@@ -193,7 +193,7 @@ class _SearchResultItem extends StatelessWidget {
     final isMedia = messageType != 'TEXT' || mediaUrl != null;
 
     return ListTile(
-      leading: AzAvatar(circular: true, name: senderName, size: 40),
+      leading: AzAvatar(name: senderName, size: 40),
       title: Row(
         children: [
           Expanded(

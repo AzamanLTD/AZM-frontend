@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class ChatAvatar extends StatelessWidget {
   final String? imageUrl;
@@ -192,19 +193,21 @@ class _OnlineDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = isOnline ? const Color(0xFF02C076) : Colors.grey;
-    return Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              width: 2,
-            ),
-          ),
-        )
-        .animate(onComplete: (c) => isOnline ? c.repeat() : c.stop())
+    final dot = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          width: 2,
+        ),
+      ),
+    );
+    if (!isOnline || !AzMotion.of(context).travel) return dot;
+    return dot
+        .animate(onComplete: (c) => c.repeat())
         .then()
         .scale(
           begin: const Offset(1.0, 1.0),

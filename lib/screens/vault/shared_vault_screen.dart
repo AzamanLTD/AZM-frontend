@@ -25,6 +25,7 @@ import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -475,9 +476,9 @@ class _SharedVaultCard extends ConsumerWidget {
                 if (vault.members.length > 4)
                   Transform.translate(
                     offset: const Offset(-4 * 14.0, 0),
-                    child: CircleAvatar(
-                      radius: 13,
-                      backgroundColor: colors.divider,
+                    child: AzSquircle(
+                      side: 26,
+                      color: colors.divider,
                       child: Text(
                         '+${vault.members.length - 4}',
                         style: TextStyle(

@@ -21,6 +21,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -304,24 +305,25 @@ class _HighlightTile extends StatelessWidget {
           Container(
             width: 80,
             height: 80,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
+            clipBehavior: Clip.antiAlias,
+            decoration: ShapeDecoration(
+              shape: azSquircle(
+                80,
+                border: BorderSide(color: colors.border, width: 2),
+              ),
               gradient: LinearGradient(
                 colors: [colors.accent, colors.accent.withValues(alpha: 0.6)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              border: Border.all(color: colors.border, width: 2),
             ),
-            child: ClipOval(
-              child: coverUrl != null && coverUrl.isNotEmpty
-                  ? AzamanNetworkImage(
-                      imageUrl: coverUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => _placeholder(),
-                    )
-                  : _placeholder(),
-            ),
+            child: coverUrl != null && coverUrl.isNotEmpty
+                ? AzamanNetworkImage(
+                    imageUrl: coverUrl,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => _placeholder(),
+                  )
+                : _placeholder(),
           ),
           const SizedBox(height: 6),
           Text(

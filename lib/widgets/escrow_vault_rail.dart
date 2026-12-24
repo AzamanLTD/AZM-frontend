@@ -37,6 +37,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 /// Where the money ends up when this escrow completes.
 enum EscrowSealDestination { buyer, vendor }
@@ -675,10 +676,12 @@ class _PartyNode extends StatelessWidget {
         Container(
           width: _kNodeDot,
           height: _kNodeDot,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
+          decoration: ShapeDecoration(
+            shape: azSquircle(
+              _kNodeDot,
+              border: BorderSide(color: dot.withValues(alpha: 0.8), width: 1.5),
+            ),
             color: dot.withValues(alpha: isYou ? 0.18 : 0.12),
-            border: Border.all(color: dot.withValues(alpha: 0.8), width: 1.5),
           ),
           child: Icon(Icons.person_outline, size: 13, color: dot),
         ),

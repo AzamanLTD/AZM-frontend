@@ -15,6 +15,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class VendorSettingsScreen extends ConsumerStatefulWidget {
   final int pendingTradeCount;
@@ -1154,9 +1155,9 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: isCrypto
+          AzSquircle(
+            side: 44,
+            color: isCrypto
                 ? colors.accent.withValues(alpha: 0.15)
                 : colors.success.withValues(alpha: 0.15),
             child: Icon(
