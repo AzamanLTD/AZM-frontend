@@ -14,7 +14,9 @@
 //      or received, and iOS background updates stay disabled.
 //   2. SIGNIFICANT MOVES ONLY. 100 m distanceFilter + 30 s interval cap:
 //      each event means the user actually moved, so each event can honestly
-//      re-fire the nearby search.
+//      re-fire the nearby search. The map asks for `precise` updates while
+//      it is on screen (10 m, 5 s), because it draws where the user is; the
+//      screen still re-fires the search only after 100 m.
 //   3. STALE-EVENT GUARD. [stop] bumps the generation, so a position that
 //      lands after the tracker stopped (or after a restart created a newer
 //      subscription) is DROPPED — a position from an exited surface can
@@ -53,6 +55,7 @@ class NearbyLocationTracker {
   /// still the current one.
   int _generation = 0;
   bool _active = false;
+  bool _precise = false;
 
   /// Whether the tracker currently owns a live (started, not stopped)
   /// position stream.
@@ -61,13 +64,16 @@ class NearbyLocationTracker {
   /// Starts the foreground-only stream.
   ///
   /// Idempotent: calling [start] while running is a no-op — no duplicate
-  /// subscriptions, no notification churn, no duplicate nearby fires.
-  void start() {
-    if (_active) return;
+  /// subscriptions, no notification churn, no duplicate nearby fires. Asking
+  /// for the other precision replaces the stream.
+  void start({bool precise = false}) {
+    if (_active && precise == _precise) return;
+    stop();
+    _precise = precise;
     _active = true;
     final generation = ++_generation;
     try {
-      _subscription = _streamFactory(_settingsForPlatform).listen(
+      _subscription = _streamFactory(_settingsFor(precise: precise)).listen(
         (position) {
           if (!_active || generation != _generation) return; // stale — drop
           _onPosition?.call(position);
@@ -112,12 +118,14 @@ class NearbyLocationTracker {
   /// • iOS — background location updates stay explicitly disabled and the
   ///   background indicator is not shown.
   /// • Other platforms — the plain distance/accuracy settings.
-  static LocationSettings get _settingsForPlatform {
+  static LocationSettings _settingsFor({required bool precise}) {
+    final accuracy = precise ? LocationAccuracy.high : LocationAccuracy.medium;
+    final distanceFilter = precise ? 10 : 100;
     if (Platform.isAndroid) {
       return AndroidSettings(
-        accuracy: LocationAccuracy.medium,
-        distanceFilter: 100,
-        intervalDuration: const Duration(seconds: 30),
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
+        intervalDuration: Duration(seconds: precise ? 5 : 30),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Azaman — finding businesses near you',
           notificationText:
@@ -131,17 +139,14 @@ class NearbyLocationTracker {
     }
     if (Platform.isIOS) {
       return AppleSettings(
-        accuracy: LocationAccuracy.medium,
-        distanceFilter: 100,
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
         pauseLocationUpdatesAutomatically: true,
         showBackgroundLocationIndicator: false,
         allowBackgroundLocationUpdates: false,
       );
     }
-    return const LocationSettings(
-      accuracy: LocationAccuracy.medium,
-      distanceFilter: 100,
-    );
+    return LocationSettings(accuracy: accuracy, distanceFilter: distanceFilter);
   }
 
   static Stream<Position> _platformPositionStream(LocationSettings settings) =>

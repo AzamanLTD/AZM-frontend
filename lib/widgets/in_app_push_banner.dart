@@ -29,7 +29,14 @@ class InAppPushBanner extends StatefulWidget {
     required String body,
     VoidCallback? onTap,
   }) {
-    final overlay = Overlay.of(context);
+    // The app shows banners from its root navigator. That navigator's overlay
+    // is below its own context, so a look upwards finds none.
+    final overlay =
+        Overlay.maybeOf(context) ??
+        (context is StatefulElement && context.state is NavigatorState
+            ? (context.state as NavigatorState).overlay
+            : null);
+    if (overlay == null) return;
     late OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => InAppPushBanner(

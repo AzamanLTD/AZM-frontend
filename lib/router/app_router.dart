@@ -27,9 +27,8 @@
 // navigator.dart _pushReplacementEntry). '/' stays the boot resolver;
 // every destination that means "the app itself" is '/home'.
 //
-// Action → route mapping for `handleNotificationTap` mirrors the
-// `actionPayload.action` strings the BE emits in
-// notificationService.sendNotification calls.
+// Where a notification goes is decided in notification_action_dispatcher.dart;
+// `openNotification` below only goes there.
 // =============================================================================
 
 import 'dart:io';
@@ -83,7 +82,11 @@ import 'package:azaman/screens/payment_requests_screen.dart';
 import 'package:azaman/screens/payment_request_landing_screen.dart';
 import 'package:azaman/screens/receive_screen.dart';
 import 'package:azaman/screens/azm_auction/azm_auction_screen.dart';
-import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
+import 'package:azaman/services/open_conversations.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/savings_screen.dart';
@@ -454,7 +457,10 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => traversePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const FriendsHubScreen(),
+        // ?show=requests (a friend-request notice) opens the requests at once.
+        child: FriendsHubScreen(
+          showRequests: state.uri.queryParameters['show'] == 'requests',
+        ),
       ),
     ),
     GoRoute(
@@ -1453,148 +1459,91 @@ class _DisputeScreen extends ConsumerWidget {
 }
 
 // =============================================================================
-// FCM action → route resolver
+// Opening a notification
 //
-// Phase M expanded the action vocabulary. The full set of `actionPayload.action`
-// strings the BE currently emits (per `notificationService.sendNotification`
-// callsites grepped in 2026-05) is:
+// NotificationActionDispatcher reads the payload and names the place; this
+// goes there. A push, a banner and the bell all end here, so the same
+// notification always opens the same place. Pushing (not going) keeps back
+// returning to wherever the member was, and the router's own redirect stays
+// in charge of sign-in and of features that wait.
 //
-//   OPEN_DISPUTE           disputeId         → /dispute/:id
-//   OPEN_FRIEND_REQUEST    friendshipId      → /friends
-//   OPEN_FRIEND_CHAT       friendshipId      → /friends  (FriendsHub picks the chat)
-//   VIEW_SAVINGS           goalId            → /savings
-//
-// Unknown actions silently no-op so a future BE-only rollout doesn't crash
-// older clients in the wild.
+// Chats are pushed on the navigator like every other chat in the app: as a
+// router page one would get the bottom navigation band over its composer.
 // =============================================================================
 
+/// Opens what [data] (a push's data, or a notification's action payload) is
+/// about. Something this app does not know, or that names no place, opens the
+/// notifications screen, where its text is; a tap never does nothing.
+void openNotification(Map<String, dynamic> data) {
+  final action = NotificationActionDispatcher.resolve(data);
+  switch (action.resolution) {
+    case NotificationActionResolution.delegated:
+      _openConversation(action.actionName!, action.payload ?? const {});
+    case NotificationActionResolution.navigable when action.route != '/':
+      _pushOnce(action.route!);
+    case NotificationActionResolution.navigable:
+    case NotificationActionResolution.unsupportedAction:
+    case NotificationActionResolution.informational:
+      _pushOnce(AzRoutes.notifications);
+  }
+}
+
+/// The bell's twin of [openNotification], for callers that hold the action
+/// name apart from the rest of the payload.
 void handleNotificationTap({
   required String action,
   Map<String, dynamic>? actionPayload,
-}) {
-  // NEW-A (Step 3, category 4): notification navigation now resolves every
-  // action through the GoRouter table (AzRoutes) and pushes the route —
-  // warm and cold paths share one destination source. Pushing (not going)
-  // preserves the original contract: back returns the user to wherever
-  // they were, and the router's auth redirect stays authoritative.
-  switch (action) {
-    case 'OPEN_DISPUTE':
-      {
-        final disputeId = actionPayload?['disputeId']?.toString();
-        if (disputeId != null) {
-          appRouter.push(AzRoutes.dispute(disputeId));
-        }
-        break;
-      }
-    case 'OPEN_FRIEND_REQUEST':
-    case 'OPEN_FRIEND_CHAT':
-      appRouter.push(AzRoutes.friends);
-      break;
-    case 'VIEW_SAVINGS':
-      appRouter.push(AzRoutes.savings);
-      break;
-    // Phase 4 (Susu Sprint, 2026-05-31) — susu deep-link actions.
-    case 'OPEN_SUSU':
-      {
-        final susuId = actionPayload?['susuId']?.toString();
-        appRouter.push(
-          susuId == null ? AzRoutes.susuHub : AzRoutes.susuDetail(susuId),
-        );
-        break;
-      }
-    case 'OPEN_SUSU_INVITE':
-      {
-        // The BE may emit either a SusuInvite id (FRIEND/PHONE channels)
-        // or a token (LINK channel). We prefer the token — the public-route
-        // redemption flow.
-        final token = actionPayload?['token']?.toString();
-        final susuId = actionPayload?['susuId']?.toString();
-        if (token != null && token.isNotEmpty) {
-          appRouter.push(AzRoutes.susuInvite(token));
-        } else if (susuId != null) {
-          appRouter.push(AzRoutes.susuDetail(susuId));
-        } else {
-          appRouter.push(AzRoutes.susuHub);
-        }
-        break;
-      }
-    case 'OPEN_DEPOSIT_FOR_SUSU':
-      {
-        final amount = actionPayload?['amount']?.toString();
-        final susuId = actionPayload?['susuId']?.toString();
-        appRouter.push(
-          AzRoutes.deposit(
-            amount: amount,
-            memo: susuId == null ? null : 'susu:$susuId',
-          ),
-        );
-        break;
-      }
-    case 'OPEN_CHAT':
-      {
-        final conversationId =
-            actionPayload?['conversationId']?.toString() ??
-            actionPayload?['roomId']?.toString();
-        if (conversationId != null) {
-          // RETAINED (documented in the NEW-A migration inventory): chat has
-          // no canonical route yet — FriendChatScreen needs friendship state
-          // (friendUsername/friendId) that has no URL representation. The
-          // push stays on the router-owned root navigator; the fallback path
-          // below keeps the old cold-start behaviour (hub, not nothing).
-          final navigator = rootNavigatorKey.currentState;
-          if (navigator != null) {
-            navigator.push(
-              MaterialPageRoute(
-                builder: (_) => FriendChatScreen(
-                  friendshipId: conversationId,
-                  friendUsername:
-                      actionPayload?['friendName']?.toString() ?? 'Friend',
-                  friendId:
-                      int.tryParse(
-                        actionPayload?['friendId']?.toString() ?? '',
-                      ) ??
-                      0,
-                ),
-              ),
-            );
-          } else {
-            appRouter.push(AzRoutes.messages);
-          }
-        } else {
-          appRouter.push(AzRoutes.messages);
-        }
-        break;
-      }
-    case 'OPEN_ORDER':
-      {
-        final orderId = actionPayload?['orderId']?.toString();
-        if (orderId != null) {
-          appRouter.push(
-            AzRoutes.orderTracking(
-              orderId,
-              orderRef: actionPayload?['orderRef']?.toString() ?? orderId,
-            ),
-          );
-        }
-        break;
-      }
-    case 'OPEN_PROOF_OF_RESIDENCY':
-      appRouter.push(AzRoutes.proofOfResidency);
-      break;
-    default:
-      {
-        // An action this switch has no case for may still be one the bell
-        // already knows (a payment request, a bill, a store order, a transit
-        // notice), so a tap on the push opens the same place the bell would.
-        // One it does not know stays a no-op, so a future BE-only rollout
-        // doesn't crash older clients in the wild.
-        final route = NotificationActionDispatcher.routeForAction(
-          action,
-          actionPayload,
-        );
-        if (route != null) appRouter.push(route);
-        break;
-      }
+}) => openNotification({...?actionPayload, 'action': action});
+
+/// Pushes [location] unless that very page is already in front.
+void _pushOnce(String location) {
+  final stack = appRouter.routerDelegate.currentConfiguration;
+  if (stack.matches.isNotEmpty && topRouteObserver.topRouteIsRouterPage) {
+    // A pushed page keeps its own address; the stack's is the page below it.
+    final top = stack.matches.last;
+    final uri = top is ImperativeRouteMatch ? top.matches.uri : stack.uri;
+    if (uri.toString() == location) return;
+  }
+  appRouter.push(location);
+}
+
+void _openConversation(String actionName, Map<String, dynamic> payload) {
+  final context = rootNavigatorKey.currentContext;
+  String? id(String field) {
+    final value = payload[field]?.toString() ?? '';
+    return value.isEmpty ? null : value;
+  }
+
+  void open(String key, Widget screen) {
+    if (OpenConversations.isInFront(key)) return;
+    pushWithVerticalTransition(context!, screen);
+  }
+
+  final friendshipId = switch (actionName) {
+    'OPEN_FRIEND_CHAT' => id('friendshipId'),
+    'OPEN_CHAT' => id('conversationId') ?? id('roomId'),
+    _ => null,
+  };
+  final groupId = actionName == 'OPEN_GROUP' ? id('groupId') : null;
+  final ticketId = actionName == 'OPEN_TICKET' ? id('ticketId') : null;
+
+  if (context != null && friendshipId != null) {
+    open(
+      OpenConversations.friend(friendshipId),
+      FriendChatGate(friendshipId: friendshipId),
+    );
+  } else if (context != null && groupId != null) {
+    open(OpenConversations.group(groupId), GroupChatScreen(groupId: groupId));
+  } else if (context != null && ticketId != null) {
+    open(
+      OpenConversations.ticket(ticketId),
+      TicketWorkspaceScreen(
+        ticketId: ticketId,
+        friendUsername: id('friendName') ?? 'your friend',
+      ),
+    );
+  } else {
+    _pushOnce(AzRoutes.messages);
   }
 }
 

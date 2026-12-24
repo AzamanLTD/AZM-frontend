@@ -14,6 +14,7 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/router/push_taps.dart';
 
 import 'dart:convert';
 import 'dart:isolate';
@@ -392,7 +393,7 @@ class AzamanApp extends ConsumerWidget {
 /// The Marketplace tab's index in the shell (Home 0 · Chat 1 · Marketplace 2)
 /// — NEW-HOME §15: P2P left the primary nav; it is reachable via the Home
 /// P2P module and its canonical routes.
-const int kMarketTabIndex = 2;
+const int kMarketTabIndex = AppShellBus.marketplaceTab;
 
 /// The launcher's five targets — exactly the wires TASK-011's launch allowlist
 /// guards (`MarketplaceHomeScreen._launchableCategoryWires`), so a launcher
@@ -807,42 +808,23 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
   void _initPostFrameStartup() {
     StartupCoordinator.instance.start(
-      onNotificationTap: (data) {
-        final action = data['action']?.toString() ?? '';
-        if (action.isEmpty) return;
-        final actionPayload = <String, dynamic>{};
-        data.forEach((k, v) {
-          if (k != 'action') actionPayload[k] = v;
-        });
-        Future.delayed(const Duration(milliseconds: 1500), () {
-          if (!mounted) return;
-          handleNotificationTap(action: action, actionPayload: actionPayload);
-        });
-      },
+      onNotificationTap: PushTaps.tapped,
+      // The push service keeps these for the life of the app, so they must
+      // not depend on this State: the shell is rebuilt at every sign-in.
       onForegroundMessage: (message) {
         final notification = message.notification;
-        if (notification == null || !mounted) return;
         final ctx = rootNavigatorKey.currentContext;
-        if (ctx == null) return;
+        if (notification == null || ctx == null) return;
         InAppPushBanner.show(
           ctx,
           title: notification.title ?? '',
           body: notification.body ?? '',
-          onTap: () {
-            final data = <String, dynamic>{};
-            message.data.forEach((k, v) => data[k] = v);
-            final action = data['action']?.toString() ?? '';
-            if (action.isNotEmpty) {
-              final payload = <String, dynamic>{};
-              data.forEach((k, v) {
-                if (k != 'action') payload[k] = v;
-              });
-              handleNotificationTap(action: action, actionPayload: payload);
-            }
-          },
+          onTap: () => PushTaps.tapped(Map<String, dynamic>.of(message.data)),
         );
       },
     );
+    // A notification tapped before the shell was up (PushTaps).
+    PushTaps.shellReady();
 
     StartupCoordinator.instance.hydrateBusinessState(
       loadBusiness: () => ref.read(myBusinessProvider.notifier).load(),
@@ -871,22 +853,16 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     final ctx = rootNavigatorKey.currentContext ?? context;
     if (!ctx.mounted) return;
 
-    final action = data['action']?.toString() ?? '';
-    final actionPayload = <String, dynamic>{};
-    data.forEach((key, value) {
-      if (key != 'action') actionPayload[key] = value;
-    });
-
+    // The socket sends the notification itself: what it opens is inside its
+    // actionPayload.
+    final payload = data['actionPayload'];
     InAppPushBanner.show(
       ctx,
       title: title,
       body: body,
-      onTap: action.isEmpty
-          ? null
-          : () => handleNotificationTap(
-              action: action,
-              actionPayload: actionPayload,
-            ),
+      onTap: () => PushTaps.tapped(
+        payload is Map ? Map<String, dynamic>.from(payload) : data,
+      ),
     );
   }
 

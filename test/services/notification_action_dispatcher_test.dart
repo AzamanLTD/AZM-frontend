@@ -12,8 +12,10 @@
 //      never to a navigation the payload never named.
 // =============================================================================
 
+import 'package:azaman/router/app_router.dart' show createAppRouter;
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   group('no payload', () {
@@ -446,6 +448,296 @@ void main() {
         payload['action'],
         'OPEN_CHAT',
         reason: 'resolution never mutates the payload map',
+      );
+    });
+  });
+
+  // Every payload below is written as the server sends it (backend services,
+  // controllers and workers, 23 Dec 2026). Push data is all strings.
+  group('what the server really sends', () {
+    const routes = <String, (Map<String, dynamic>, String)>{
+      'friend request': (
+        {
+          'route': '/friends/requests',
+          'action': 'OPEN_FRIEND_REQUEST',
+          'friendshipId': 'f1',
+          'requesterId': '7',
+        },
+        '/friends?show=requests',
+      ),
+      'order handed over': (
+        {'route': '/my-orders', 'orderId': 'o1'},
+        '/my-orders',
+      ),
+      'order expired, customer': (
+        {'type': 'ORDER_EXPIRED', 'orderId': 'o1', 'route': '/my-orders'},
+        '/my-orders',
+      ),
+      'order expired, store': (
+        {'type': 'ORDER_EXPIRED', 'orderId': 'o1', 'route': '/business/orders'},
+        '/business/notifications',
+      ),
+      'order tracking': (
+        {'type': 'ORDER_TRACKING', 'orderId': 'o1', 'status': 'OUT'},
+        '/orders/o1/tracking',
+      ),
+      'booking released, customer': (
+        {
+          'type': 'BOOKING_RELEASED',
+          'bookingId': 'b1',
+          'reason': 'UNPAID_TIMEOUT',
+          'route': '/my-bookings',
+        },
+        '/bookings',
+      ),
+      'booking released, hotel': (
+        {'type': 'BOOKING_RELEASED', 'route': '/business/reservations'},
+        '/business/notifications',
+      ),
+      'seat released, operator': (
+        {'type': 'BOOKING_RELEASED', 'route': '/business/bookings'},
+        '/business/notifications',
+      ),
+      'reservation answered': (
+        {'route': '/bookings?tab=reservations', 'reservationId': 'r1'},
+        '/bookings?tab=reservations',
+      ),
+      'store offers another time': (
+        {
+          'action': 'COUNTER_PROPOSAL',
+          'type': 'COUNTER_PROPOSAL',
+          'reservationId': 'r1',
+        },
+        '/bookings?tab=reservations',
+      ),
+      'other time accepted': (
+        {'action': 'COUNTER_PROPOSAL_ACCEPTED', 'reservationId': 'r1'},
+        '/business/notifications',
+      ),
+      'table booked': (
+        {'type': 'TABLE_BOOKED', 'bookingId': 'b1', 'businessProfileId': 'p1'},
+        '/business/notifications',
+      ),
+      'paid stay': (
+        {'route': '/marketplace/business/checkin', 'reservationId': 'r1'},
+        '/marketplace/business/checkin',
+      ),
+      'coach boarding': (
+        {
+          'route': '/marketplace/transit/my-trips',
+          'action': 'TRANSIT_TRIP_BOARDING',
+          'type': 'TRANSIT_TRIP_BOARDING',
+          'bookingId': 'b1',
+          'tripId': 't1',
+        },
+        '/bookings?tab=trips',
+      ),
+      'coach changed': (
+        {'action': 'TRANSIT_TRIP_REASSIGNED', 'bookingId': 'b1'},
+        '/bookings?tab=trips',
+      ),
+      'seat held at the counter': (
+        {'route': '/marketplace/transit', 'action': 'TRANSIT_COUNTER_HOLD'},
+        '/marketplace/transit',
+      ),
+      'bill from a store': (
+        {'action': 'OPEN_INVOICE', 'invoiceId': 'i1', 'route': '/bills/i1'},
+        '/business-market/invoices/i1',
+      ),
+      'bill paid, store': (
+        {
+          'action': 'OPEN_INVOICE',
+          'invoiceId': 'i1',
+          'route': '/business/invoices/i1',
+        },
+        '/business/notifications',
+      ),
+      'shared table bill': (
+        {
+          'route': '/business-market/dine-in/t1',
+          'action': 'OPEN_SHARED_BILL',
+          'tabId': 't1',
+          'paymentId': 'p1',
+        },
+        '/business-market/dine-in/t1',
+      ),
+      "waiter's buzz": (
+        {'type': 'WAITER_PASS_READY', 'tabId': 't1', 'orderId': 'o1'},
+        '/worker',
+      ),
+      'waiter must confirm': (
+        {'type': 'WAITER_CONFIRM_NEEDED', 'tabId': 't1', 'orderId': 'o1'},
+        '/worker',
+      ),
+      'payment record': ({'route': '/payment-requests'}, '/payment-requests'),
+      'deposit confirmed': (
+        {'action': 'OPEN_WALLET', 'reference': 'dep-1'},
+        '/transactions',
+      ),
+      'withdrawal': (
+        {'action': 'WITHDRAWAL_STATUS', 'withdrawalId': '4'},
+        '/transactions',
+      ),
+      'identity check': (
+        {'route': '/profile', 'action': 'OPEN_KYC'},
+        '/profile',
+      ),
+      'new sign-in': (
+        {'action': 'SECURITY_ALERT', 'ip': '10.0.0.1'},
+        '/account/activity',
+      ),
+      'account deletion': (
+        {
+          'route': '/settings/delete-account',
+          'action': 'ACCOUNT_DELETION_BLOCKED',
+        },
+        '/account/delete',
+      ),
+      'susu contract': (
+        {'action': 'OPEN_SUSU_CONTRACT', 'susuGroupId': 's1'},
+        '/susu/s1/contract',
+      ),
+      'susu by its group id': (
+        {'action': 'OPEN_SUSU', 'susuGroupId': 's1'},
+        '/susu/s1',
+      ),
+      'transfer in an older conversation': (
+        {'type': 'PAYMENT_TRANSFER', 'conversationId': '9', 'route': '/chat/9'},
+        '/messages',
+      ),
+    };
+    routes.forEach((name, row) {
+      test('$name opens ${row.$2}', () {
+        final a = NotificationActionDispatcher.resolve(row.$1);
+        expect(a.resolution, NotificationActionResolution.navigable);
+        expect(a.route, row.$2);
+      });
+    });
+
+    const chats = <String, (Map<String, dynamic>, String, String, String)>{
+      'friend message': (
+        {
+          'type': 'FRIEND_CHAT',
+          'friendshipId': 'f1',
+          'route': '/friends/chat/f1',
+          'click_action': 'FLUTTER_NOTIFICATION_CLICK',
+        },
+        'OPEN_FRIEND_CHAT',
+        'friendshipId',
+        'f1',
+      ),
+      'friend message, only the route names the chat': (
+        {'type': 'FRIEND_CHAT', 'route': '/friends/f2'},
+        'OPEN_FRIEND_CHAT',
+        'friendshipId',
+        'f2',
+      ),
+      'request accepted': (
+        {
+          'route': '/friends/chat/f1',
+          'action': 'OPEN_FRIEND_CHAT',
+          'friendshipId': 'f1',
+        },
+        'OPEN_FRIEND_CHAT',
+        'friendshipId',
+        'f1',
+      ),
+      'asked to pay a shared bill': (
+        {
+          'route': '/friends/chat/f3',
+          'action': 'OPEN_SHARED_BILL_REQUEST',
+          'payRequestId': 'x',
+        },
+        'OPEN_FRIEND_CHAT',
+        'friendshipId',
+        'f3',
+      ),
+      'group message': (
+        {'type': 'GROUP_CHAT', 'groupId': 'g1', 'route': '/group/g1'},
+        'OPEN_GROUP',
+        'groupId',
+        'g1',
+      ),
+      'added to a group': (
+        {'action': 'OPEN_GROUP', 'groupId': 'g1'},
+        'OPEN_GROUP',
+        'groupId',
+        'g1',
+      ),
+      'ticket message': (
+        {'type': 'TICKET_CHAT', 'ticketId': 't1'},
+        'OPEN_TICKET',
+        'ticketId',
+        't1',
+      ),
+    };
+    chats.forEach((name, row) {
+      test('$name opens that chat', () {
+        final a = NotificationActionDispatcher.resolve(row.$1);
+        expect(a.resolution, NotificationActionResolution.delegated);
+        expect(a.actionName, row.$2);
+        expect(a.payload![row.$3], row.$4);
+      });
+    });
+
+    test('a chat id that is not an id opens no chat', () {
+      for (final bad in ['../admin', 'a b', 'x/y', 'https://evil.example']) {
+        expect(
+          NotificationActionDispatcher.resolve({
+            'type': 'FRIEND_CHAT',
+            'friendshipId': bad,
+          }).resolution,
+          NotificationActionResolution.unsupportedAction,
+          reason: bad,
+        );
+      }
+    });
+
+    test('an id that is not an id never becomes a route', () {
+      for (final bad in ['../../send', 'a/b', 'a#b', 'a%2Fb']) {
+        final a = NotificationActionDispatcher.resolve({
+          'action': 'OPEN_DISPUTE',
+          'disputeId': bad,
+        });
+        expect(a.route, isNull, reason: bad);
+      }
+    });
+
+    test('a path under a known word is refused when no page is there', () {
+      for (final bad in [
+        '/chat/9',
+        '/friends/x/y',
+        '/bills/abc',
+        '/storefront',
+        '/settings/secret',
+        '/savings#x',
+        'https://azaman.me/savings',
+      ]) {
+        final a = NotificationActionDispatcher.resolve({'route': bad});
+        expect(a.route, isNull, reason: bad);
+      }
+    });
+
+    test('every location on the list is a page the router mounts', () {
+      final router = createAppRouter();
+      addTearDown(router.dispose);
+      final mounted = <String>{};
+      void collect(List<RouteBase> routes, String parent) {
+        for (final route in routes.whereType<GoRoute>()) {
+          final path = route.path.startsWith('/')
+              ? route.path
+              : '$parent/${route.path}';
+          mounted.add(path.replaceAll(RegExp(r':\w+'), ':id'));
+          collect(route.routes, path);
+        }
+      }
+
+      collect(router.configuration.routes, '');
+      expect(
+        NotificationActionDispatcher.mountedPatterns.where(
+          (p) => !mounted.contains(p),
+        ),
+        isEmpty,
       );
     });
   });

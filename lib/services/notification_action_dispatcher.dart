@@ -72,10 +72,97 @@ abstract final class NotificationActionDispatcher {
   ///
   /// Pure: no context, no navigation, no side effects — safe to unit test
   /// exhaustively and safe for both the overlay and the hub to call.
+  ///
+  /// Every route it answers with is one the router mounts: a location built
+  /// from an id the app would not accept is unsupported, never pushed.
   static NotificationAction resolve(Map<String, dynamic>? payload) {
+    final resolved = _resolve(payload);
+    final route = resolved.route;
+    if (route != null && route != '/' && !isMountedLocation(route)) {
+      return const NotificationAction.unsupportedAction();
+    }
+    return resolved;
+  }
+
+  /// A push sent straight to the phone (a chat message, the waiter's buzz)
+  /// names what it is about in `type`; every other notification uses
+  /// `action`. A type counts as an action only when this app knows it, so an
+  /// unknown one still falls back to the payload's allow-listed route.
+  static String? _actionOf(Map<String, dynamic> payload) {
+    final action = _text(payload['action']);
+    if (action != null) return action;
+    final type = _text(payload['type']);
+    if (type == null) return null;
+    return _pushTypes.contains(type) || type.startsWith('TRANSIT_')
+        ? type
+        : null;
+  }
+
+  static const Set<String> _pushTypes = {
+    'FRIEND_CHAT',
+    'GROUP_CHAT',
+    'TICKET_CHAT',
+    'TICKET_MESSAGE',
+    'PAYMENT_TRANSFER',
+    'MONEY_REQUEST',
+    'ORDER_TRACKING',
+    'WAITER_PASS_READY',
+    'WAITER_CONFIRM_NEEDED',
+    'COUNTER_PROPOSAL',
+    'COUNTER_PROPOSAL_ACCEPTED',
+    'TABLE_BOOKED',
+    'REVIEW_RECEIVED',
+  };
+
+  static String? _text(Object? value) {
+    final text = value?.toString().trim();
+    // Push data is all strings, so a missing server field arrives as a word.
+    return text == null || text.isEmpty || text == 'null' || text == 'undefined'
+        ? null
+        : text;
+  }
+
+  /// The friendship a chat notice names: its own field, else the chat route
+  /// the server puts beside it (`/friends/chat/<id>`, or `/friends/<id>` from
+  /// older senders).
+  static String? _friendshipOf(Map<String, dynamic> payload) {
+    final id = _text(payload['friendshipId']);
+    if (id != null) return id;
+    final match = RegExp(
+      r'^/friends/(?:chat/)?([^/?#]+)$',
+    ).firstMatch(_text(payload['route']) ?? '');
+    final fromRoute = match?.group(1);
+    return fromRoute == 'requests' || fromRoute == 'chat' ? null : fromRoute;
+  }
+
+  static NotificationAction _conversation(
+    String actionName,
+    String idField,
+    String? id,
+    Map<String, dynamic> payload, {
+    required String fallback,
+  }) {
+    if (id == null) return NotificationAction.navigable(fallback);
+    if (!_idPattern.hasMatch(id)) {
+      return const NotificationAction.unsupportedAction();
+    }
+    return NotificationAction.delegated(actionName, {...payload, idField: id});
+  }
+
+  static NotificationAction _resolve(Map<String, dynamic>? payload) {
     if (payload == null) return const NotificationAction.informational();
 
-    final action = payload['action']?.toString();
+    final action = _actionOf(payload);
+
+    if (action != null && action.startsWith('TRANSIT_')) {
+      // A seat held at the station counter is paid from the departures; every
+      // other trip notice is about a trip the passenger already has.
+      return NotificationAction.navigable(
+        action == 'TRANSIT_COUNTER_HOLD'
+            ? '/marketplace/transit'
+            : '/bookings?tab=trips',
+      );
+    }
 
     switch (action) {
       // ── Disputes ─────────────────────────────────────────────────────
@@ -88,9 +175,54 @@ abstract final class NotificationActionDispatcher {
 
       // ── Friends & DMs ────────────────────────────────────────────────
       case 'OPEN_FRIEND_REQUEST':
+        return NotificationAction.navigable(
+          _text(payload['friendshipId']) == null
+              ? '/friends'
+              : '/friends?show=requests',
+        );
+
+      // A direct chat opens itself when the payload says which one, else the
+      // chat list. A chat screen needs the friend's name, which no payload
+      // carries, so the caller opens it (see [delegated]).
+      case 'FRIEND_CHAT':
       case 'OPEN_FRIEND_CHAT':
       case 'OPEN_FRIEND_TRANSFER_REQUEST':
-        return const NotificationAction.navigable('/friends');
+      case 'OPEN_SHARED_BILL_REQUEST':
+        return _conversation(
+          'OPEN_FRIEND_CHAT',
+          'friendshipId',
+          _friendshipOf(payload),
+          payload,
+          fallback: '/friends',
+        );
+
+      case 'GROUP_CHAT':
+      case 'OPEN_GROUP':
+      case 'OPEN_GROUP_PROFILE':
+        return _conversation(
+          'OPEN_GROUP',
+          'groupId',
+          _text(payload['groupId']),
+          payload,
+          fallback: '/messages',
+        );
+
+      case 'TICKET_CHAT':
+      case 'TICKET_MESSAGE':
+      case 'OPEN_TICKET':
+        return _conversation(
+          'OPEN_TICKET',
+          'ticketId',
+          _text(payload['ticketId']),
+          payload,
+          fallback: '/messages',
+        );
+
+      // These name a server conversation, which is not a friendship id, so
+      // the chat list is the closest true place.
+      case 'PAYMENT_TRANSFER':
+      case 'MONEY_REQUEST':
+        return const NotificationAction.navigable('/messages');
 
       // The server's payment-request notice names this action and the
       // standalone requests screen, where the member pays or leaves it.
@@ -100,16 +232,35 @@ abstract final class NotificationActionDispatcher {
       // ── Wallet / balance-related ──────────────────────────────────────
       // No dedicated wallet route — the destination is the surface the
       // user is already on (MainWrapper/Home). There is nothing to push.
+      // One that names a transaction opens the list that holds it.
       case 'OPEN_WALLET':
-        return const NotificationAction.informational();
+        return _text(payload['reference']) == null
+            ? const NotificationAction.informational()
+            : const NotificationAction.navigable('/transactions');
+      case 'WITHDRAWAL_STATUS':
+        return const NotificationAction.navigable('/transactions');
 
       // ── KYC / account status ──────────────────────────────────────────
       case 'KYC_STATUS':
       case 'ACCOUNT_STATUS':
+      case 'VIEW_ACCOUNT':
+      case 'OPEN_TRADE_ACCOUNTS':
         return const NotificationAction.navigable('/settings');
+      case 'OPEN_KYC':
+        return const NotificationAction.navigable('/profile');
+      // A new sign-in: the activity list is where sign-ins are listed.
+      case 'SECURITY_ALERT':
+        return const NotificationAction.navigable('/account/activity');
+      case 'ACCOUNT_DELETION_REQUESTED':
+      case 'ACCOUNT_DELETION_CANCELLED':
+      case 'ACCOUNT_DELETION_BLOCKED':
+        return const NotificationAction.navigable('/account/delete');
 
       // ── Savings ────────────────────────────────────────────────────────
       case 'VIEW_SAVINGS':
+      case 'OPEN_VAULT':
+      case 'VIEW_VAULT':
+      case 'VIEW_VAULT_RECEIPT':
         return const NotificationAction.navigable('/savings');
 
       // ── Marketplace ───────────────────────────────────────────────────
@@ -138,17 +289,61 @@ abstract final class NotificationActionDispatcher {
       // (the app has no owner order inbox yet). Older servers sent
       // route '/business/orders', which matched /business/:bizId.
       case 'VIEW_BUSINESS_ORDER':
+      case 'COUNTER_PROPOSAL_ACCEPTED':
+      case 'TABLE_BOOKED':
+      case 'REVIEW_RECEIVED':
         return const NotificationAction.navigable('/business/notifications');
+      case 'BUSINESS_KYB_RESULT':
+        return const NotificationAction.navigable('/business-market/dashboard');
+      case 'OPEN_AUCTION':
+        return const NotificationAction.navigable('/azm-auction');
+
+      // The store offered the customer another time for their booking.
+      case 'COUNTER_PROPOSAL':
+        return const NotificationAction.navigable('/bookings?tab=reservations');
+
+      // A bill from a store. The customer pays it on the bill's own page; the
+      // store hears that it was paid in its business notifications.
+      case 'OPEN_INVOICE':
+        if ((_text(payload['route']) ?? '').startsWith('/business/')) {
+          return const NotificationAction.navigable('/business/notifications');
+        }
+        final invoiceId = _text(payload['invoiceId']);
+        return NotificationAction.navigable(
+          invoiceId == null
+              ? '/business-market/invoices'
+              : '/business-market/invoices/$invoiceId',
+        );
+
+      // A bill shared at a table.
+      case 'OPEN_SHARED_BILL':
+        final tabId = _text(payload['tabId']);
+        return tabId == null
+            ? const NotificationAction.unsupportedAction()
+            : NotificationAction.navigable('/business-market/dine-in/$tabId');
+
+      // The waiter's buzz: dishes on the pass, or waiting to be confirmed.
+      case 'WAITER_PASS_READY':
+      case 'WAITER_CONFIRM_NEEDED':
+        return const NotificationAction.navigable('/worker');
 
       // ── Susu deep-link actions (restored 2026-10-25, review 4.2) ────────
       // Established behaviour (handleNotificationTap, Phase 4 susu sprint):
       // OPEN_SUSU with a susuId → the susu detail route; without → the
       // susu hub. Never an invented id: the hub IS the honest fallback.
       case 'OPEN_SUSU':
-        final susuId = payload['susuId']?.toString();
+        final susuId = _text(payload['susuId'] ?? payload['susuGroupId']);
         return (susuId != null && susuId.isNotEmpty)
             ? NotificationAction.navigable('/susu/$susuId')
             : const NotificationAction.navigable('/susu');
+
+      case 'OPEN_SUSU_CONTRACT':
+        final susuId = _text(payload['susuGroupId'] ?? payload['susuId']);
+        return NotificationAction.navigable(
+          susuId == null ? '/susu' : '/susu/$susuId/contract',
+        );
+      case 'OPEN_VOUCHES':
+        return const NotificationAction.navigable('/susu');
 
       // OPEN_SUSU_INVITE prefers the LINK-channel token (the public
       // redemption route), then the susuId detail route, then the hub —
@@ -183,6 +378,7 @@ abstract final class NotificationActionDispatcher {
       // Established behaviour: only an orderId the payload actually
       // supplies navigates; a missing id is unsupported, never invented.
       case 'OPEN_ORDER':
+      case 'ORDER_TRACKING':
         final orderId = payload['orderId']?.toString();
         if (orderId == null || orderId.isEmpty) {
           return const NotificationAction.unsupportedAction();
@@ -236,25 +432,32 @@ abstract final class NotificationActionDispatcher {
         if (disputeId != null && disputeId.isNotEmpty) {
           return NotificationAction.navigable('/dispute/$disputeId');
         }
-        // Route field as last resort — but ONLY for routes the app
-        // actually registers. The payload is server-ORIGINATED data, yet
-        // a route string is arbitrary navigation input: an unrecognised
-        // value (a typo, a retired route, a malicious injection
-        // upstream) must resolve to unsupportedAction, never to a raw
-        // push of whatever string arrived. The allowlist is the set of
-        // top-level canonical routes the router actually mounts; it is
-        // intentionally closed — new routes join it by name here, in
-        // review, not by whoever authored the payload.
-        final route = payload['route']?.toString();
-        if (route != null && route.isNotEmpty) {
-          final allowed = _isKnownTopLevelRoute(route);
-          return allowed
-              ? NotificationAction.navigable(route)
+        // Route field as last resort, but ONLY for locations the router
+        // mounts: a route string is arbitrary navigation input, so a typo, a
+        // retired route or an injected value resolves to unsupportedAction
+        // and is never pushed (see [isMountedLocation]).
+        final route = _text(payload['route']);
+        if (route != null) {
+          final location = _currentLocation(route);
+          return isMountedLocation(location)
+              ? NotificationAction.navigable(location)
               : const NotificationAction.unsupportedAction();
         }
         return const NotificationAction.informational();
     }
   }
+
+  /// Where the app now shows what an address the server still sends names.
+  static String _currentLocation(String route) => switch (route) {
+    '/my-bookings' => '/bookings',
+    '/business/orders' ||
+    '/business/bookings' ||
+    '/business/reservations' => '/business/notifications',
+    '/friends/requests' => '/friends?show=requests',
+    '/settings/delete-account' => '/account/delete',
+    '/wallet' => '/transactions',
+    _ => route,
+  };
 
   /// The route a tapped push, banner or cold-start notification should open
   /// for [action], or null when there is nothing to open.
@@ -275,78 +478,122 @@ abstract final class NotificationActionDispatcher {
     return route;
   }
 
-  /// The closed allowlist of top-level routes the router mounts. These
-  /// are exactly the paths `lib/router/` registers at the root — a
-  /// payload `route` outside this set never navigates.
-  static const Set<String> _knownTopLevelRoutes = {
-    '/account',
+  /// An id as it may appear in a path the app builds or accepts.
+  static final RegExp _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,200}$');
+
+  /// The closed list of locations a notification may open, written as the
+  /// router writes them (`:id` is one id). New routes join it by name, in
+  /// review; a test holds every entry to the router's own table.
+  static const List<String> mountedPatterns = [
+    '/account/activity',
+    '/account/delete',
     '/azm-auction',
     '/bills',
-    '/biz',
-    '/business',
+    '/bills/add',
+    '/bills/pay/:id',
+    '/bills/request',
+    '/bills/request/:id',
+    '/biz/cart',
+    '/biz/saved',
+    '/bookings',
+    '/business/notifications',
+    '/business/register',
+    '/business/search',
+    '/business/:id',
+    '/business/:id/products',
     '/business-market',
+    '/business-market/dashboard',
+    '/business-market/dine-in/:id',
+    '/business-market/invoices',
+    '/business-market/invoices/:id',
+    '/business-market/mix',
+    '/business-market/orders',
+    '/business-market/:id/hotel-booking',
+    '/business-market/:id/stories',
+    '/business-market/:id/transit',
     '/card-transfer',
-    '/chat',
     '/close-friends',
     '/convert',
     '/deposit',
-    '/discover',
-    '/dispute',
+    '/discover/storefronts',
+    '/dispute/:id',
     '/friends',
     '/leaderboard', // retired: the router redirects it to Home
     '/loyalty-cards',
-    '/marketplace', // sub-paths only (transit, booking): see below
+    '/marketplace/booking/checkin-qr/:id',
+    '/marketplace/business/checkin',
+    '/marketplace/business/trips',
+    '/marketplace/transit',
+    '/marketplace/transit/boarding/:id',
+    '/marketplace/transit/my-trips',
+    '/marketplace/transit/:id/seats',
     '/messages',
     '/my-orders',
     '/notification-preferences',
     '/notifications',
-    '/orders',
+    '/orders/:id/tracking',
     '/payment-requests',
     '/profile',
+    '/profile/edit',
     '/proof-of-residency',
     '/receive',
     '/referral',
-    '/request',
+    '/request/:id',
+    '/ride/:id',
     '/round-up',
     '/savings',
     '/search',
     '/send',
     '/settings',
     '/spending-insights',
-    '/storefront',
-    '/story-analytics',
-    '/story-camera',
-    '/story-create',
-    '/story-editor',
+    '/stays/:id',
+    '/storefront/:id',
+    '/storefront/staking',
+    '/story-analytics/:id',
     '/story-highlights',
     '/susu',
+    '/susu/invite/:id',
+    '/susu/:id',
+    '/susu/:id/contract',
     '/transactions',
-    '/vault',
-    '/wallet-pass',
+    '/vault/:id/yield',
     '/withdraw',
     '/worker',
-  };
+    '/worker/ewa',
+    '/worker/feedback',
+    '/worker/payroll',
+    '/worker/shifts',
+    '/worker/swaps',
+    '/worker/team',
+    '/worker/time-off',
+  ];
 
-  /// True when [route] is a route the app registers at the top level —
-  /// either an exact allowlist match, or `known/...` (a subpath of a
-  /// known root, e.g. `/business/BIZ-123`). Query strings are stripped
-  /// first. Everything else is unknown and must not navigate.
-  static bool _isKnownTopLevelRoute(String route) {
-    var path = route;
-    final q = path.indexOf('?');
-    if (q >= 0) path = path.substring(0, q);
+  static final List<List<String>> _patternSegments = [
+    for (final pattern in mountedPatterns) pattern.split('/'),
+  ];
+
+  /// True when [location] is one the router mounts: a plain in-app path that
+  /// matches one of [mountedPatterns], with an optional query. Anything with a
+  /// host, a scheme, a backslash, a fragment or an escaped character in its
+  /// path is refused.
+  static bool isMountedLocation(String location) {
+    if (!location.startsWith('/') || location.startsWith('//')) return false;
+    if (location.contains(r'\') || location.contains('#')) return false;
+    final q = location.indexOf('?');
+    var path = q < 0 ? location : location.substring(0, q);
     if (path.length > 1 && path.endsWith('/')) {
       path = path.substring(0, path.length - 1);
     }
-    // Bare `/marketplace` was the retired buy-and-sell board and has no
-    // route; only its sub-paths (`/marketplace/transit`, `/marketplace/
-    // booking/...`) are real.
-    if (path == '/marketplace') return false;
-    if (_knownTopLevelRoutes.contains(path)) return true;
-    final seg = path.split('/');
-    if (seg.length > 2 && _knownTopLevelRoutes.contains('/${seg[1]}')) {
+    final segments = path.split('/');
+    return _patternSegments.any((pattern) {
+      if (pattern.length != segments.length) return false;
+      for (var i = 0; i < pattern.length; i++) {
+        final matches = pattern[i] == ':id'
+            ? _idPattern.hasMatch(segments[i])
+            : pattern[i] == segments[i];
+        if (!matches) return false;
+      }
       return true;
-    }
-    return false;
+    });
   }
 }

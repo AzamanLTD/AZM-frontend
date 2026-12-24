@@ -3,6 +3,7 @@
 // Notifications are coalesced so navigation can finish before rebuilding.
 
 import 'package:azaman/router/route_registry.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,18 @@ class TopRouteKindObserver extends NavigatorObserver with ChangeNotifier {
   final _labels = Expando<String>();
   Route<dynamic>? _top;
   String? get marketLabel => _top == null ? null : _labels[_top!];
+
+  // Every route on the navigator, bottom first.
+  final List<Route<dynamic>> _stack = [];
+
+  /// The open marketplace pages, top first: everything from the lowest
+  /// category or store page upwards. Empty outside a category. Choosing
+  /// another category clears these, so back returns to the Marketplace.
+  List<Route<dynamic>> get marketRoutes {
+    final lowest = _stack.indexWhere((route) => _labels[route] != null);
+    if (lowest < 0) return const [];
+    return _stack.sublist(lowest).reversed.toList(growable: false);
+  }
 
   void labelMarketRoute(Route<dynamic>? route, String? label) {
     if (route == null || _labels[route] == label) return;
@@ -65,6 +78,8 @@ class TopRouteKindObserver extends NavigatorObserver with ChangeNotifier {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final below = previousRoute == null ? -1 : _stack.indexOf(previousRoute);
+    _stack.insert(below < 0 ? _stack.length : below + 1, route);
     if (route.settings.name == AzRouteNames.businessProfile &&
         previousRoute != null) {
       labelMarketRoute(route, _labels[previousRoute]);
@@ -77,17 +92,22 @@ class TopRouteKindObserver extends NavigatorObserver with ChangeNotifier {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
     // `previousRoute` is the route BELOW the popped one — the new top.
     _update(_isPage(previousRoute));
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at >= 0) _stack.removeAt(at);
+    if (newRoute != null) _stack.insert(at < 0 ? _stack.length : at, newRoute);
     _update(_isPage(newRoute));
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
     _update(_isPage(previousRoute));
   }
 }

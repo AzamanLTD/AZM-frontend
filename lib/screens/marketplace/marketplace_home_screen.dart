@@ -68,14 +68,12 @@ import 'package:azaman/widgets/stories/story_rail_compact.dart'
 import 'package:azaman/providers/marketplace_extensions_provider.dart'
     show followingListProvider;
 import 'package:azaman/widgets/story_ring.dart' show StoryRingCounts;
-import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/marketplace/business_grid_card.dart';
-import 'package:azaman/widgets/marketplace/business_result_card.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_sheet.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_spotlight.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
@@ -91,7 +89,7 @@ import 'package:azaman/widgets/marketplace/discovery/mix_local_first_rails.dart'
 import 'package:azaman/widgets/marketplace/discovery/mix_taxonomy_bubble_rail.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
 import 'package:azaman/widgets/marketplace/nearby_outcome.dart';
-import 'package:azaman/widgets/marketplace/nearby_map_markers.dart';
+import 'package:azaman/widgets/marketplace/nearby_map.dart';
 import 'package:azaman/widgets/marketplace/nearby_business_row.dart';
 import 'package:azaman/services/nearby_location_tracker.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
@@ -177,6 +175,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // Category filter — wire value string (null = All)
   String? _selectedCategory;
 
+  /// The category picked on the map, where the page itself has none.
+  String? _mapCategory;
+  String? get _nearbyCategory =>
+      _selectedCategory ?? (_viewMode == _ViewMode.map ? _mapCategory : null);
+
   // Story height is driven by scroll offset — no manual toggle needed.
   // At offset 0: fully expanded (96px). At offset 96: fully collapsed (0px).
 
@@ -230,9 +233,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   Position? _position;
   bool _resolvingLocation = false;
   String? _locationError;
-
-  // §1: Google Map controller
-  GoogleMapController? _mapController;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -475,7 +475,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           lat: pos.latitude,
           lng: pos.longitude,
           q: _query.isEmpty ? null : _query,
-          category: _selectedCategory,
+          category: _nearbyCategory,
         );
   }
 
@@ -498,7 +498,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             lat: pos.latitude,
             lng: pos.longitude,
             q: _query.isEmpty ? null : _query,
-            category: _selectedCategory,
+            category: _nearbyCategory,
           );
     } catch (e) {
       if (!mounted) return;
@@ -534,7 +534,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _nearbyTracker ??= NearbyLocationTracker(
       onPosition: _onNearbyPositionUpdate,
     );
-    _nearbyTracker!.start();
+    // The map draws where the user is, so it follows more closely.
+    _nearbyTracker!.start(precise: _viewMode == _ViewMode.map);
   }
 
   /// Stops the stream unless the map (a still-active position consumer)
@@ -558,7 +559,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         position.latitude,
         position.longitude,
       );
-      if (moved < 100) return; // not a significant move
+      if (moved < 100) {
+        // Not a significant move: the results stand, the map's own marker
+        // follows.
+        if (_viewMode == _ViewMode.map) setState(() => _position = position);
+        return;
+      }
     }
     setState(() => _position = position);
     _fireNearby();
@@ -577,6 +583,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       // the position stream while it is on screen.
       _startNearbyUpdates();
       _fireNearby();
+    } else if (_nearYouActive) {
+      _startNearbyUpdates(); // back to the list's calmer updates
+      if (_mapCategory != null) _fireNearby(); // the list has no map filter
     } else {
       _stopNearbyUpdates();
     }
@@ -1082,24 +1091,32 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                             Expanded(
                                               // Listings dissolve under the control row
                                               // instead of being cut by a hard edge.
-                                              child: TopEdgeFade(
-                                                child: _mixActive || _tripsOpen
-                                                    ? NotificationListener<
-                                                        ScrollUpdateNotification
-                                                      >(
-                                                        onNotification:
-                                                            _followBoardScroll,
-                                                        child: _tripsOpen
-                                                            ? const RideSearchScreen(
-                                                                embedded: true,
-                                                              )
-                                                            : _mixMode(colors),
-                                                      )
-                                                    : (_viewMode ==
-                                                              _ViewMode.list
-                                                          ? _listMode(colors)
-                                                          : _mapMode(colors)),
-                                              ),
+                                              // The map has its own controls at the top.
+                                              child:
+                                                  _viewMode == _ViewMode.map &&
+                                                      !_mixActive &&
+                                                      !_tripsOpen
+                                                  ? _mapMode(colors)
+                                                  : TopEdgeFade(
+                                                      child:
+                                                          _mixActive ||
+                                                              _tripsOpen
+                                                          ? NotificationListener<
+                                                              ScrollUpdateNotification
+                                                            >(
+                                                              onNotification:
+                                                                  _followBoardScroll,
+                                                              child: _tripsOpen
+                                                                  ? const RideSearchScreen(
+                                                                      embedded:
+                                                                          true,
+                                                                    )
+                                                                  : _mixMode(
+                                                                      colors,
+                                                                    ),
+                                                            )
+                                                          : _listMode(colors),
+                                                    ),
                                             ),
                                           ],
                                         ),
@@ -2088,102 +2105,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   // ── Results bar (slim control row) ─────────────────────────────────────────
 
-  // ── Real map mode (§1) ─────────────────────────────────────────────────────
-
-  void _showBusinessPreviewSheet(BusinessLocation loc) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetCtx) => FutureBuilder(
-        future: BusinessService().getBusinessByBizId(
-          loc.bizId ?? loc.businessProfileId,
-        ),
-        builder: (ctx, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return Container(
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Theme.of(ctx).colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Center(
-                child: AzRiveLoader(
-                  size: 44,
-                  fallback: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              ),
-            );
-          }
-          final business = snap.data;
-          if (business == null) {
-            return Container(
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Theme.of(ctx).colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Text('Business not found'),
-            );
-          }
-          return Padding(
-            padding: const EdgeInsets.all(12),
-            child: Consumer(
-              builder: (ctx2, ref, _) {
-                final colors = ref.watch(themeProvider).colors;
-                return Container(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: BusinessResultCard(
-                    key: ValueKey('map-preview-${loc.id}'),
-                    business: business,
-                  ),
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _recenterButton(AzamanColors colors) {
-    return GestureDetector(
-      onTap: () {
-        if (_position != null && _mapController != null) {
-          _mapController!.animateCamera(
-            CameraUpdate.newLatLng(
-              LatLng(_position!.latitude, _position!.longitude),
-            ),
-          );
-        }
-      },
-      child: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Icon(Icons.my_location_rounded, color: colors.accent, size: 22),
-      ),
-    );
-  }
+  // ── Map mode ───────────────────────────────────────────────────────────────
 
   static const _darkMapStyleJson = r'''
   [
@@ -2523,13 +2445,43 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── MAP mode (unchanged from previous version) ─────────────────────────────
+  // ── MAP mode ───────────────────────────────────────────────────────────────
 
   Widget _mapMode(AzamanColors colors) {
     final state = ref.watch(nearbySearchProvider);
 
     if (_position == null) return _locationPrompt(colors);
 
+    if (AppConfig.mapsConfigured) {
+      return NearbyMap(
+        places: state.locations,
+        here: LatLng(_position!.latitude, _position!.longitude),
+        avatarUrl: ref.watch(
+          authProvider.select((a) => a.user?.profilePictureUrl),
+        ),
+        loading: state.isLoading,
+        failed: state.error != null,
+        hasMore: state.hasMore,
+        onMore: ref.read(nearbySearchProvider.notifier).loadMore,
+        onRetry: _fireNearby,
+        onOpen: (place) {
+          // Store pages take the public bizId; without one nothing opens.
+          final bizId = place.bizId?.trim() ?? '';
+          if (bizId.isNotEmpty) context.push(AzRoutes.businessProfile(bizId));
+        },
+        category: _mapCategory,
+        onCategory: _selectedCategory != null
+            ? null
+            : (wire) {
+                setState(() => _mapCategory = wire);
+                _fireNearby();
+              },
+        bottomInset: navBandClearance(context) + kNavBandGap,
+        style: colors.isDark ? _darkMapStyleJson : null,
+      );
+    }
+
+    // A build without a Maps key shows the same places as a list.
     if (state.isLoading) {
       return Padding(
         padding: const EdgeInsets.all(20),
@@ -2572,42 +2524,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       return NearbyOutcome(error: state.error, onRetry: _fireNearby);
     }
 
-    // A build without a Maps key shows the same places as a list.
-    if (!AppConfig.mapsConfigured) return _nearYouList(colors);
-
-    // §1: Real embedded GoogleMap instead of a list view
-    return Stack(
-      children: [
-        GoogleMap(
-          initialCameraPosition: CameraPosition(
-            target: LatLng(_position!.latitude, _position!.longitude),
-            zoom: 14,
-          ),
-          markers: markersFromSpecs(
-            buildNearbyMarkerSpecs(locations),
-            onTap: (spec) {
-              // A pin no longer in the list opens nothing, never the
-              // first business in its place.
-              final loc = nearbyLocationForSpec(locations, spec);
-              if (loc != null) _showBusinessPreviewSheet(loc);
-            },
-          ),
-          myLocationEnabled: true,
-          myLocationButtonEnabled: false,
-          onMapCreated: (controller) => _mapController = controller,
-          style: colors.isDark ? _darkMapStyleJson : null,
-        ),
-        Positioned(
-          right: 16,
-          // Occlusion fix: this Expanded area ends BEHIND the persistent
-          // band (the page is the Marketplace root tab under extendBody),
-          // so a fixed 16 sat the button under the pill. Anchor it to the
-          // live band clearance instead.
-          bottom: navBandClearance(context) + kNavBandGap,
-          child: _recenterButton(colors),
-        ),
-      ],
-    );
+    return _nearYouList(colors);
   }
 
   Widget _locationPrompt(AzamanColors colors) {

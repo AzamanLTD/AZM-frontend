@@ -56,7 +56,11 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
-  const FriendsHubScreen({super.key});
+  const FriendsHubScreen({super.key, this.showRequests = false});
+
+  /// Opens the friend requests once the screen shows (a friend-request
+  /// notification lands here).
+  final bool showRequests;
 
   @override
   ConsumerState<FriendsHubScreen> createState() => _FriendsHubScreenState();
@@ -115,6 +119,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     _inboxScroll.addListener(_onInboxScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(friendProvider).refreshAll();
+      if (widget.showRequests) _openRequestsSheet();
     });
   }
 

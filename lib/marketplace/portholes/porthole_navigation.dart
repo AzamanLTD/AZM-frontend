@@ -7,8 +7,11 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:azaman/providers/theme_provider.dart';
+
 import 'porthole_row.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -19,8 +22,10 @@ import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_dive_route.dart';
 import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/contextual_nav_band.dart';
 
 /// Keep one selection in memory and forget it on sign-out or account change.
 final lastMarketplaceVertical = StateProvider<PortholeVertical?>((ref) {
@@ -113,14 +118,37 @@ Future<void> openPortholeVertical(
   );
 }
 
+/// Close the category and store pages that are open, so the next category
+/// replaces them instead of piling up on top.
+void _leaveCurrentVertical(NavigatorState navigator) {
+  for (final route in topRouteObserver.marketRoutes) {
+    if (!identical(route.navigator, navigator)) continue;
+    if (route.settings is Page) {
+      // The router owns its pages; removing one behind its back would leave
+      // the address and the screen out of step.
+      final router = GoRouter.maybeOf(navigator.context);
+      if (router == null || !router.canPop()) return;
+      router.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+}
+
 /// Keep the shell route mounted while the customer chooses a vertical.
+///
+/// Works from the Marketplace tab and from inside a category or store. From
+/// inside, the pick replaces what is open and back returns to the Marketplace.
 Future<void> showMarketplaceCategories(
   BuildContext context,
   WidgetRef ref,
 ) async {
   final colors = ref.read(themeProvider).colors;
   final tier = azTierOf(context, ref);
-  FocusScope.of(context).unfocus();
+  final navigator = Navigator.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final current = topRouteObserver.marketRoutes.firstOrNull;
+  FocusManager.instance.primaryFocus?.unfocus();
   final pick = await showModalBottomSheet<(PortholeVertical, Rect)>(
     context: context,
     backgroundColor: colors.surface,
@@ -180,10 +208,20 @@ Future<void> showMarketplaceCategories(
       ),
     ),
   );
-  if (pick == null || !context.mounted) return;
-  ref.read(lastMarketplaceVertical.notifier).state = pick.$1;
+  if (pick == null || !navigator.mounted) return;
+  // Already on that category's front page: closing the sheet is enough.
+  if (current is PortholeDiveRoute &&
+      current.isCurrent &&
+      current.vertical == pick.$1) {
+    return;
+  }
+  container.read(lastMarketplaceVertical.notifier).state = pick.$1;
+  if (current != null) {
+    _leaveCurrentVertical(navigator);
+    appShellBus.requestTab(AppShellBus.marketplaceTab);
+  }
   openPortholeVertical(
-    context,
+    navigator.context,
     vertical: pick.$1,
     origin: pick.$2,
     tier: tier,

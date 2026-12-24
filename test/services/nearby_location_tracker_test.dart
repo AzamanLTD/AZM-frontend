@@ -141,4 +141,20 @@ void main() {
     expect(tracker.isRunning, isFalse);
     tracker.dispose();
   });
+
+  test('the map asks for closer updates; the list goes back to calm ones', () {
+    final asked = <int>[];
+    final tracker = NearbyLocationTracker(
+      streamFactory: (settings) {
+        asked.add(settings.distanceFilter);
+        return const Stream<Position>.empty();
+      },
+    );
+    tracker.start();
+    tracker.start(precise: true);
+    tracker.start(precise: true);
+    tracker.start();
+    expect(asked, [100, 10, 100]);
+    tracker.dispose();
+  });
 }
