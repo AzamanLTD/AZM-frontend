@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/utils/lighter_picture.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 
 /// Drop-in replacement for CachedNetworkImage that ALWAYS constrains decode
@@ -47,8 +49,9 @@ class AzamanNetworkImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final less = ref.watch(fetchLessProvider);
     if (width != null && height != null) {
-      return _buildImage(context, colors, width!, height!);
+      return _buildImage(context, colors, less, width!, height!);
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -56,7 +59,7 @@ class AzamanNetworkImage extends ConsumerWidget {
         final h = height ?? constraints.maxHeight;
         final resolvedW = w.isFinite ? w : 400.0;
         final resolvedH = h.isFinite ? h : 400.0;
-        return _buildImage(context, colors, resolvedW, resolvedH);
+        return _buildImage(context, colors, less, resolvedW, resolvedH);
       },
     );
   }
@@ -64,6 +67,7 @@ class AzamanNetworkImage extends ConsumerWidget {
   Widget _buildImage(
     BuildContext context,
     AzamanColors colors,
+    bool less,
     double w,
     double h,
   ) {
@@ -81,9 +85,12 @@ class AzamanNetworkImage extends ConsumerWidget {
         child: azArtFromUrl(imageUrl, fit: fit) ?? _fallback(colors, w, h),
       );
     } else {
-      image = CachedNetworkImage(
+      Widget picture(
+        String url,
+        Widget Function(BuildContext, String, Object) onError,
+      ) => CachedNetworkImage(
         cacheManager: cacheManager,
-        imageUrl: imageUrl!,
+        imageUrl: url,
         width: width,
         height: height,
         fit: fit,
@@ -91,8 +98,14 @@ class AzamanNetworkImage extends ConsumerWidget {
         memCacheHeight: decode.height,
         fadeInDuration: MotionTokens.control,
         placeholder: placeholder ?? (_, __) => _shimmerBlock(colors, w, h),
-        errorWidget: errorWidget ?? (_, __, ___) => _fallback(colors, w, h),
+        errorWidget: onError,
       );
+      final failed = errorWidget ?? (_, __, ___) => _fallback(colors, w, h);
+      final smaller = less ? lighterPictureUrl(imageUrl!, w * dpr) : null;
+      image = smaller == null
+          ? picture(imageUrl!, failed)
+          // The store may refuse to resize: then the picture itself.
+          : picture(smaller, (_, __, ___) => picture(imageUrl!, failed));
     }
 
     return borderRadius != null

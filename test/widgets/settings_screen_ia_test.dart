@@ -30,7 +30,6 @@ import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
-import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
@@ -198,7 +197,16 @@ void main() {
       ),
       (
         AppearanceScreen(),
-        ['Theme', 'Haptics', 'Sound effects', 'Reduce motion'],
+        [
+          'Light',
+          'Dark',
+          'Match phone',
+          'How much moves',
+          'Doodles',
+          'Same as my phone',
+          'Sounds',
+          'Vibration',
+        ],
       ),
       (StorageScreen(), ['Clear saved pictures']),
       (
@@ -381,7 +389,9 @@ void main() {
     expect(find.byType(SupportScreen), findsOneWidget);
   });
 
-  testWidgets('Appearance leads to the Themes screen', (tester) async {
+  testWidgets('Appearance leads to light, dark and match phone', (
+    tester,
+  ) async {
     final p = (await tester.runAsync(loadedProvider))!;
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
@@ -392,12 +402,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(AppearanceScreen), findsOneWidget);
 
-    // tap() does not pump; the push it triggers needs a frame processed
-    // before the settle window, or the route never builds under fake async.
-    await tester.tap(find.text('Theme'));
+    await tester.tap(find.text('Dark'));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(ThemePickerScreen), findsOneWidget);
+    expect(p.currentTheme, AzamanTheme.dark);
   });
 
   testWidgets('Sign Out confirms before acting; cancel is a no-op', (

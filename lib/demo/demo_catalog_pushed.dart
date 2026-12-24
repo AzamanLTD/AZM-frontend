@@ -77,7 +77,7 @@ import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/susu/legacy_susu_dashboard_screen.dart';
 import 'package:azaman/screens/susu/susu_config_screen.dart';
 import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
-import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/trade_accounts_screen.dart';
@@ -318,8 +318,8 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'theme-picker',
     'Themes',
     DemoGroups.account,
-    'theme_picker_screen.dart',
-    (_) => const ThemePickerScreen(),
+    'settings/appearance_screen.dart',
+    (_) => const AppearanceScreen(),
   ),
   _p(
     'profile',

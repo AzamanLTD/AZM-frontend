@@ -45,3 +45,15 @@ String clearedWords(int bytes) {
 final clearSavedPicturesProvider = Provider<Future<int> Function()>(
   (ref) => clearSavedPictures,
 );
+
+/// Whether the picture at this address is on the phone already.
+final pictureSavedProvider = FutureProvider.autoDispose.family<bool, String>((
+  ref,
+  url,
+) async {
+  try {
+    return await DefaultCacheManager().getFileFromCache(url) != null;
+  } catch (_) {
+    return false;
+  }
+});

@@ -17,7 +17,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
-import 'package:azaman/widgets/sensory_preferences_section.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
 
 class _FixedReduceEffects extends ReduceEffectsNotifier {
   _FixedReduceEffects(this.value);
@@ -197,26 +197,20 @@ void main() {
     }
   });
 
-  testWidgets('Settings carries a Reduce effects switch that persists', (
+  testWidgets('Settings turns glass into solid bars with Lite, and keeps it', (
     tester,
   ) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(child: SensoryPreferencesSection()),
-          ),
-        ),
-      ),
+      const ProviderScope(child: MaterialApp(home: AppearanceScreen())),
     );
     await tester.pump();
-    final row = find.byKey(const ValueKey('settings-reduce-effects'));
+    final row = find.byKey(const ValueKey('appearance-movement'));
     expect(row, findsOneWidget);
-    expect(find.text('Reduce effects'), findsOneWidget);
 
-    final toggle = find.descendant(of: row, matching: find.byType(AzToggle));
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
+    final lite = find.descendant(of: row, matching: find.text('Lite'));
+    await tester.ensureVisible(lite);
+    await tester.pump();
+    await tester.tap(lite);
     await tester.pump(const Duration(milliseconds: 400));
 
     final container = ProviderScope.containerOf(tester.element(row));

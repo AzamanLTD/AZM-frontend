@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/utils/lighter_picture.dart';
 
 /// Kind sniffing for a feed that does not send `mediaType`.
 enum StoryMediaKind { image, video }
@@ -30,7 +31,15 @@ abstract final class StoryMediaKindSniffer {
 }
 
 class StoryMediaController extends ChangeNotifier {
-  StoryMediaController(this.item, {this.onVideoReady, this.onBuffering});
+  StoryMediaController(
+    this.item, {
+    this.onVideoReady,
+    this.onBuffering,
+    this.less = false,
+  });
+
+  /// Fetch a smaller copy of the picture where there is one.
+  final bool less;
 
   final StoryItem item;
 
@@ -109,7 +118,10 @@ class StoryMediaController extends ChangeNotifier {
   /// Image provider handed to the cache widget; a single construction point
   /// so tests can observe what the page will paint.
   CachedNetworkImageProvider get imageProvider =>
-      CachedNetworkImageProvider(item.mediaUrl);
+      CachedNetworkImageProvider(pictureUrl);
+
+  late final String pictureUrl =
+      (less ? lighterPictureUrl(item.mediaUrl, 720) : null) ?? item.mediaUrl;
 
   @override
   void dispose() {

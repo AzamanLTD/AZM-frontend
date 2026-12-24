@@ -19,7 +19,10 @@ enum PauseReason {
   sheet(4),
   inactive(8),
   buffering(16),
-  captionReveal(32);
+  captionReveal(32),
+
+  /// A video that waits for a tap, to save mobile data.
+  waitingForTap(64);
 
   const PauseReason(this.bit);
   final int bit;

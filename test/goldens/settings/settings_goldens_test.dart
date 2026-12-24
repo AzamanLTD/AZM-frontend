@@ -3,7 +3,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
+import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
@@ -15,6 +17,8 @@ void main() {
     'settings': (SettingsScreen(), 1040, 'Sign out'),
     'your_account': (YourAccountScreen(), 860, '+233 •• ••• 4210'),
     'privacy': (PrivacyScreen(), 620, 'Blocked people'),
+    'appearance': (AppearanceScreen(), 1240, 'Vibration'),
+    'storage': (StorageScreen(), 660, 'Pictures in chats'),
     'help': (SupportScreen(), 1040, '1.0.0'),
   };
   for (final MapEntry(key: name, value: (page, height, proof))
