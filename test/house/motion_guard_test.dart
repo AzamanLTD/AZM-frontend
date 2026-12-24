@@ -9,12 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// Files that call `.repeat(` on their own, and why that is right.
 const _ownLoops = <String, String>{
   'lib/theme/az_motion.dart': 'the shared helper itself',
-  // Clocks: they redraw a countdown once a second. Nothing travels.
-  'lib/widgets/escrow_vault_rail.dart': 'countdown clock',
-  'lib/widgets/marketplace/transit_boarding_pass.dart': 'departure clock',
-  'lib/widgets/seat_selector/transit_hold_ring.dart': 'seat hold clock',
-  // The online dot still breathes; it moves with the avatar change.
-  'lib/widgets/chat_avatar.dart': 'to do',
+  // A few breaths, then rest.
+  'lib/widgets/chat_avatar.dart': 'reads the setting',
   // Loops that already read the setting or the Full, Lite, Still look.
   'lib/marketplace/experiences/hotel/stay_room_render.dart': 'reads the look',
   'lib/marketplace/experiences/restaurant/eat_renders.dart': 'reads the look',
