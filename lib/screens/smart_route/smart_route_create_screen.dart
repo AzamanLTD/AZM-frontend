@@ -14,6 +14,8 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/utils/frequency_name.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
@@ -163,18 +165,12 @@ class _SmartRouteCreateScreenState
                         ('VAULT_DEPOSIT', 'Vault Deposit'),
                       ]
                       .map(
-                        (p) => ChoiceChip(
+                        (p) => AzChoiceChip(
                           selected: _action == p.$1,
-                          label: Text(p.$2),
-                          selectedColor: colors.accent.withValues(alpha: 0.20),
+                          label: p.$2,
+
                           onSelected: (_) => setState(() => _action = p.$1),
-                          labelStyle: TextStyle(
-                            color: _action == p.$1
-                                ? colors.accent
-                                : colors.textSecondary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          colors: colors,
                         ),
                       )
                       .toList(),
@@ -204,18 +200,12 @@ class _SmartRouteCreateScreenState
               spacing: 6,
               children: ['DAILY', 'WEEKLY', 'MONTHLY', 'ON_DAY_OF_MONTH']
                   .map(
-                    (f) => ChoiceChip(
+                    (f) => AzChoiceChip(
                       selected: _frequency == f,
-                      label: Text(f),
-                      selectedColor: colors.accent.withValues(alpha: 0.20),
+                      label: frequencyName(f),
+
                       onSelected: (_) => setState(() => _frequency = f),
-                      labelStyle: TextStyle(
-                        color: _frequency == f
-                            ? colors.accent
-                            : colors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      colors: colors,
                     ),
                   )
                   .toList(),
@@ -240,18 +230,12 @@ class _SmartRouteCreateScreenState
                 spacing: 6,
                 children: ['MTN', 'VODAFONE', 'TELECEL']
                     .map(
-                      (p) => ChoiceChip(
+                      (p) => AzChoiceChip(
                         selected: _momoProvider == p,
-                        label: Text(p),
-                        selectedColor: colors.accent.withValues(alpha: 0.20),
+                        label: p,
+
                         onSelected: (_) => setState(() => _momoProvider = p),
-                        labelStyle: TextStyle(
-                          color: _momoProvider == p
-                              ? colors.accent
-                              : colors.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        colors: colors,
                       ),
                     )
                     .toList(),
@@ -267,7 +251,7 @@ class _SmartRouteCreateScreenState
                 onPressed: _busy ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                  foregroundColor: AzTwoTone.inkOn(colors.accent),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),

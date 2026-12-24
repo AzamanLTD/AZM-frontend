@@ -91,6 +91,13 @@ class AzTwoTone {
     );
   }
 
+  /// Black or white, whichever reads better on [fill]. One of the two always
+  /// stands at least 4.5 to 1 from any colour, so a filled button takes this
+  /// and never a fixed ink.
+  static Color inkOn(Color fill) => fill.computeLuminance() > 0.179
+      ? const Color(0xFF000000)
+      : const Color(0xFFFFFFFF);
+
   /// [ink], darkened or lightened until it stands 4.5 to 1 from every ground.
   static Color readableOn(Color ink, List<Color> grounds) {
     double contrast(Color a, Color b) {

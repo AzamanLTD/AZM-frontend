@@ -153,7 +153,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
               onPressed: _busy ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.warning,
-                foregroundColor: Colors.black,
+                foregroundColor: AzTwoTone.inkOn(colors.warning),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),

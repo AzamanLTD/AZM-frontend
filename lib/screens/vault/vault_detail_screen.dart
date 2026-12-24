@@ -512,7 +512,7 @@ class _DepositCard extends StatelessWidget {
             onPressed: busy ? null : onDeposit,
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.accent,
-              foregroundColor: colors.isDark ? Colors.black : Colors.white,
+              foregroundColor: AzTwoTone.inkOn(colors.accent),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -520,7 +520,7 @@ class _DepositCard extends StatelessWidget {
               elevation: 0,
             ),
             child: busy
-                ? const AzTurning(size: 14, color: Colors.black)
+                ? AzTurning(size: 14, color: AzTwoTone.inkOn(colors.accent))
                 : const Text(
                     'Deposit',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),

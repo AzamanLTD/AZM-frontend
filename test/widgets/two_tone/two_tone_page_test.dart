@@ -2,6 +2,7 @@
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -153,5 +154,54 @@ void main() {
         }
       }
     }
+  });
+
+  test('the ink on a filled button is readable on any colour', () {
+    for (var hue = 0; hue < 360; hue += 5) {
+      for (var light = 0.05; light < 1; light += 0.05) {
+        final fill = HSLColor.fromAHSL(1, hue.toDouble(), 0.9, light).toColor();
+        expect(
+          _contrast(AzTwoTone.inkOn(fill), fill),
+          greaterThanOrEqualTo(4.5),
+          reason: '$fill',
+        );
+      }
+    }
+  });
+
+  testWidgets('the chosen answer is filled and ticked, not only tinted', (
+    tester,
+  ) async {
+    final theme = ThemeProvider();
+    final colors = AzTwoTone.of(theme).page;
+    await _pump(
+      tester,
+      theme: theme,
+      page: Scaffold(
+        body: Column(
+          children: [
+            for (final chosen in [true, false])
+              AzChoiceChip(
+                label: '$chosen',
+                selected: chosen,
+                onSelected: (_) {},
+                colors: colors,
+              ),
+          ],
+        ),
+      ),
+    );
+    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+    expect(
+      _contrast(chips.first.selectedColor!, colors.background),
+      greaterThanOrEqualTo(3),
+    );
+    for (final chip in chips) {
+      expect(
+        _contrast(chip.labelStyle!.color!, chip.backgroundColor!),
+        greaterThanOrEqualTo(4.5),
+      );
+    }
+    expect(tester.getSize(find.byType(ChoiceChip).first).height, 48);
   });
 }

@@ -126,7 +126,7 @@ class _UserLocalPaymentMethodsScreenState
       doodles: DoodlePage.save,
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
-        foregroundColor: Colors.black,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.add01),
         label: const Text(
           'Add Method',
@@ -453,7 +453,7 @@ class _UserLocalPaymentMethodsScreenState
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: colors.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: AzTwoTone.inkOn(colors.accent),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -473,7 +473,10 @@ class _UserLocalPaymentMethodsScreenState
                             );
                           },
                     child: _isSaving
-                        ? const AzTurning(size: 18, color: Colors.black)
+                        ? AzTurning(
+                            size: 18,
+                            color: AzTwoTone.inkOn(colors.accent),
+                          )
                         : const Text(
                             'SAVE METHOD',
                             style: TextStyle(fontWeight: FontWeight.bold),

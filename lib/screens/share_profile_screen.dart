@@ -45,7 +45,7 @@ class ShareProfileScreen extends ConsumerWidget {
           pushWithVerticalTransition(context, const QrScannerScreen());
         },
         backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.qrCode, size: 20),
         label: const Text(
           'Scan',
@@ -192,9 +192,7 @@ class ShareProfileScreen extends ConsumerWidget {
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),

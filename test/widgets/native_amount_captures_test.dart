@@ -918,7 +918,10 @@ void main() {
           dark: dark,
           extraOverrides: vaultOverrides,
           afterPump: (t) async {
-            await t.pump(const Duration(milliseconds: 100));
+            // The cards arrive one after another; the picture is of the
+            // page once they have.
+            await t.pump(const Duration(milliseconds: 200));
+            await t.pump(const Duration(milliseconds: 600));
             // Meaning assertions: the detail screen shows the vault's own
             // USDC figures verbatim. The headline is Text.rich
             // (NativeAmountText), so read its RichText; the target slot

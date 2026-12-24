@@ -180,7 +180,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
       ],
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         onPressed: () => _showCreateSheet(ref.read(themeProvider).colors),
         icon: const Icon(HugeIconsStroke.add01, size: 20),
         label: const Text(
@@ -882,9 +882,7 @@ class _CreateSharedVaultSheetState
                   onPressed: _submitting ? null : _submit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     disabledBackgroundColor: colors.accent.withValues(
                       alpha: 0.3,
                     ),
@@ -894,9 +892,7 @@ class _CreateSharedVaultSheetState
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? AzTurning(
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        )
+                      ? AzTurning(color: AzTwoTone.inkOn(colors.accent))
                       : const Text(
                           'Create & Send Invites',
                           style: TextStyle(
@@ -1106,9 +1102,7 @@ class _SharedVaultDetailScreenState
                             ),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: colors.accent,
-                              foregroundColor: colors.isDark
-                                  ? Colors.black
-                                  : Colors.white,
+                              foregroundColor: AzTwoTone.inkOn(colors.accent),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -1355,9 +1349,7 @@ class _SharedVaultDetailScreenState
                   onPressed: () => _deposit(vault),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),

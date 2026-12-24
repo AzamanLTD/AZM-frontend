@@ -286,14 +286,17 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                           onPressed: _submitting ? null : _requestEwa,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: colors.accent,
-                            foregroundColor: Colors.black,
+                            foregroundColor: AzTwoTone.inkOn(colors.accent),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
                           child: _submitting
-                              ? const AzTurning(size: 18, color: Colors.black)
+                              ? AzTurning(
+                                  size: 18,
+                                  color: AzTwoTone.inkOn(colors.accent),
+                                )
                               : const Text(
                                   'Withdraw Now',
                                   style: TextStyle(
