@@ -1,0 +1,186 @@
+// =============================================================================
+// AZAMAN — A PICTURE THAT IS DRAWN ONCE
+//
+// Android and iOS draw this app with Impeller, which keeps no raster cache:
+// everything visible is drawn again on every frame, and a RepaintBoundary only
+// saves the recording, not the drawing. A wallpaper of sixty turned words or a
+// card printed with a thousand dots therefore costs its full price on every
+// frame of a scroll.
+//
+// [AzStill] draws such a subtree into an image the size it has on screen and
+// shows that image until the subtree changes. Use it around decoration that is
+// costly to draw and rarely changes; never around text people read, controls,
+// or anything that moves by itself.
+//
+//   * A change (theme, size, content) draws the picture again.
+//   * While the subtree changes on every frame (a panel folding), it is drawn
+//     directly; the picture is taken once it holds still.
+//   * The image is released with the widget.
+// =============================================================================
+
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+class AzStill extends SingleChildRenderObjectWidget {
+  const AzStill({super.key, required Widget super.child, this.sharpness = 1});
+
+  /// Pixels kept per screen pixel. Above 1 only for a picture that is shown
+  /// larger than it is laid out.
+  final double sharpness;
+
+  @override
+  RenderAzStill createRenderObject(BuildContext context) =>
+      RenderAzStill(MediaQuery.devicePixelRatioOf(context) * sharpness);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderAzStill renderObject) {
+    renderObject.pixelRatio =
+        MediaQuery.devicePixelRatioOf(context) * sharpness;
+  }
+}
+
+class RenderAzStill extends RenderProxyBox {
+  RenderAzStill(this._pixelRatio);
+
+  /// Past this many pixels the picture is not worth the memory.
+  static const double maxPixels = 12e6;
+
+  /// The longest side every supported phone can keep in one texture.
+  static const double maxSide = 4096;
+
+  double _pixelRatio;
+  set pixelRatio(double value) {
+    if (value == _pixelRatio) return;
+    _pixelRatio = value;
+    markNeedsPaint();
+  }
+
+  ui.Image? _picture;
+
+  /// Set while the picture is shown, so a test can tell it from live drawing.
+  @visibleForTesting
+  bool get showsPicture => _picture != null;
+
+  /// How often the subtree has been drawn, for tests.
+  @visibleForTesting
+  int debugDrawCount = 0;
+
+  Duration? _lastDrawn;
+  bool _waiting = false;
+  bool _settled = false;
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  void _release() {
+    _picture?.dispose();
+    _picture = null;
+  }
+
+  bool get _fits {
+    final w = size.width * _pixelRatio;
+    final h = size.height * _pixelRatio;
+    return w >= 1 &&
+        h >= 1 &&
+        w <= maxSide &&
+        h <= maxSide &&
+        w * h <= maxPixels;
+  }
+
+  /// The time of the frame being drawn. Null outside a frame.
+  static Duration? get _frame {
+    final scheduler = SchedulerBinding.instance;
+    return scheduler.schedulerPhase == SchedulerPhase.idle
+        ? null
+        : scheduler.currentFrameTimeStamp;
+  }
+
+  // This box is a repaint boundary, so it is only asked to paint when the
+  // subtree, its size or the pixel ratio changed: the old picture is stale.
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _release();
+    if (child == null || size.isEmpty) return;
+    debugDrawCount++;
+    final now = _frame;
+    final last = _lastDrawn;
+    _lastDrawn = now;
+    final moving =
+        !_settled &&
+        now != null &&
+        last != null &&
+        now - last < const Duration(milliseconds: 100);
+    _settled = false;
+    if (!_fits || moving) {
+      super.paint(context, offset);
+      if (moving && _fits) _takeWhenStill();
+      return;
+    }
+
+    final layer = OffsetLayer();
+    final recording = PaintingContext(layer, Offset.zero & size);
+    super.paint(recording, Offset.zero);
+    // ignore: invalid_use_of_protected_member
+    recording.stopRecordingIfNeeded();
+    final ui.Image picture;
+    try {
+      picture = layer.toImageSync(Offset.zero & size, pixelRatio: _pixelRatio);
+    } catch (error) {
+      // No image could be made here: draw as usual.
+      debugPrint('[AzStill] drawn live: $error');
+      layer.dispose();
+      super.paint(context, offset);
+      return;
+    }
+    layer.dispose();
+    _picture = picture;
+    context.canvas.drawImageRect(
+      picture,
+      Rect.fromLTWH(0, 0, picture.width.toDouble(), picture.height.toDouble()),
+      offset & Size(picture.width / _pixelRatio, picture.height / _pixelRatio),
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
+  /// Takes the picture on the first frame that does not draw the subtree.
+  void _takeWhenStill() {
+    if (_waiting) return;
+    _waiting = true;
+    final drawn = _lastDrawn;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      SchedulerBinding.instance.scheduleFrameCallback((_) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _waiting = false;
+          if (!attached) return;
+          if (_lastDrawn != drawn) {
+            if (_picture == null) _takeWhenStill();
+            return;
+          }
+          _settled = true;
+          markNeedsPaint();
+        });
+      });
+    });
+  }
+
+  @override
+  void detach() {
+    _release();
+    super.detach();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    markNeedsPaint();
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+}

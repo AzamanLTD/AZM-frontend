@@ -15,8 +15,8 @@
 //     Day, Halloween), chosen by date.
 //
 // Drawing rules: one deterministic scatter per page (it never jumps between
-// frames or rebuilds), very low ink (about 7%), painted once and cached by
-// the raster cache (static painter inside a RepaintBoundary). Off when the
+// frames or rebuilds), very low ink (about 7%), drawn once and shown as a
+// picture until its size or theme changes ([AzStill]). Off when the
 // member turns ambient effects off, or the platform asks for high contrast.
 // It never takes pointer input.
 // =============================================================================
@@ -29,6 +29,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
 /// Which page's pack to draw.
@@ -310,7 +311,7 @@ class AzDoodleWallpaper extends StatelessWidget {
       );
     }
     return IgnorePointer(
-      child: ExcludeSemantics(child: RepaintBoundary(child: paint)),
+      child: ExcludeSemantics(child: AzStill(child: paint)),
     );
   }
 }
