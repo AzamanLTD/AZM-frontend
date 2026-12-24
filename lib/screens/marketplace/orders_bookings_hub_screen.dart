@@ -20,6 +20,8 @@
 //              unpaid first
 // =============================================================================
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/expiry_countdown.dart';
 import 'package:azaman/utils/order_expiry.dart';
@@ -461,7 +463,11 @@ class _OrdersBookingsHubScreenState
                           ),
                         ),
                         if (tasks.isNotEmpty)
-                          _NeedsYou(tasks: tasks, tone: tone, onOpen: _open),
+                          NeedsYouStrip(
+                            tasks: tasks,
+                            tone: tone,
+                            onOpen: _open,
+                          ),
                         ActivityChips(
                           labels: labels,
                           selected: _tabs.index,
@@ -507,8 +513,10 @@ class _OrdersBookingsHubScreenState
   }
 }
 
-class _NeedsYou extends StatelessWidget {
-  const _NeedsYou({
+/// The few things waiting on the customer, most urgent first.
+class NeedsYouStrip extends StatelessWidget {
+  const NeedsYouStrip({
+    super.key,
     required this.tasks,
     required this.tone,
     required this.onOpen,
@@ -527,6 +535,16 @@ class _NeedsYou extends StatelessWidget {
     HubTaskKind.payBill => HugeIconsStroke.invoice01,
     HubTaskKind.payTab => HugeIconsStroke.restaurant01,
   };
+
+  /// Room for the title and two lines of detail at the reader's own text size.
+  /// 84 at the ordinary size; a fixed 84 cut the text off at larger ones.
+  static double _cardHeight(BuildContext context) {
+    final text = MediaQuery.textScalerOf(context);
+    final body = DefaultTextStyle.of(context).style.height ?? 1.5;
+    final lines =
+        text.scale(15) * math.max(body, 1.5) + 2 + text.scale(12.5) * 1.25 * 2;
+    return math.max(84, (24 + lines).ceilToDouble());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -550,7 +568,7 @@ class _NeedsYou extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 84,
+            height: _cardHeight(context),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
