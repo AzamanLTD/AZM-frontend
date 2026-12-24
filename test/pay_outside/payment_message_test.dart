@@ -1,0 +1,321 @@
+import 'package:azaman/pay_outside/payment_message.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// The wording is the networks' own. Names, numbers and IDs are made up.
+const _mtnName =
+    'Payment made for GHS 298.00 to MAKOLA TRADING CO Current Balance: GHS '
+    '1037.64 . Available Balance: GHS 1037.64 Reference: AZ-INV-2001. '
+    'Transaction ID: 51200000001. Fee charged: GHS0.00 Tax charged: 0.';
+const _mtnNumber =
+    'Payment made for GHS 1,062.50 to MAKOLA TRADING VENTURES 233240000001. '
+    'Current Balance: GHS 7,411.57. Available Balance: GHS 7,411.57. '
+    'Reference: 2. Transaction ID: 51200000002. Fee charged: GHS 0.62 TAX '
+    'charged: GHS 0.00.';
+const _mtnMerchant =
+    'Your payment of GHS 5.00 to FIT N FINE GYM LIMITED has been completed at '
+    '2026-12-09 07:36:18. Reference: . Your new balance: GHS 47.95. Fee was '
+    'GHS 0.50 Tax charged: GHS0. Financial Transaction Id: 40100000001. '
+    'External Transaction Id: 99900000001.';
+const _mtnPush =
+    'Your payment of GHS 150.00 to VODAFONE PUSH has been completed at '
+    '2026-12-12 08:15:42. Your new balance: GHS 820.45. Fee was GHS 1.00 Tax '
+    'was GHS 0.00. Reference: YAW MENSAH, 233500000001,1. Financial '
+    'Transaction Id: 40100000002. External Transaction Id: 40100000002.';
+const _mtnShort =
+    'Payment for GHS36.00 to Sika Shop .Current Balance: GHS 0.00. '
+    'Transaction Id: 51200000003. Fee charged: GHS0.00,Tax Charged 0.Download '
+    'the MoMo App for a Faster & Easier Experience.';
+const _telecel =
+    '0000010000000001 Confirmed. GHS25.00 sent to 0240000001 - KWAME BOATENG '
+    'on MTN MOBILE MONEY on 2026-12-15 at 14:22:08. Your Telecel Cash balance '
+    'is GHS180.45. You were charged GHS0.13. Your E-levy charge is GHS0.00. '
+    'Do more with Telecel Cash! Reference: Lunch .';
+const _received =
+    'Payment received for GHS 41.00 from SAMUEL ASANTE Current Balance: GHS '
+    '7445.59 . Available Balance: GHS 7445.59. Reference: 1. Transaction ID: '
+    '51200000004. TRANSACTION FEE: 0.00';
+
+PaymentMessage _one(String text) {
+  final all = readPaymentMessages(text);
+  expect(all, hasLength(1), reason: text);
+  return all.single;
+}
+
+void main() {
+  group('MTN MoMo', () {
+    test('a payment to a name', () {
+      final m = _one(_mtnName);
+      expect(m.kind, PaymentMessageKind.sent);
+      expect(m.amount, '298.00');
+      expect(m.receiverName, 'MAKOLA TRADING CO');
+      expect(m.receiverNumber, isNull);
+      expect(m.transactionId, '51200000001');
+      expect(m.paidAt, isNull, reason: 'this message prints no time');
+      expect(m.network, MomoNetwork.mtn);
+    });
+
+    test('a payment to a name and number', () {
+      final m = _one(_mtnNumber);
+      expect(m.amount, '1062.50');
+      expect(m.receiverName, 'MAKOLA TRADING VENTURES');
+      expect(m.receiverNumber, '0240000001');
+      expect(m.transactionId, '51200000002');
+    });
+
+    test('a merchant payment keeps the network ID, not the outside one', () {
+      final m = _one(_mtnMerchant);
+      expect(m.kind, PaymentMessageKind.sent);
+      expect(m.amount, '5.00');
+      expect(m.receiverName, 'FIT N FINE GYM LIMITED');
+      expect(m.transactionId, '40100000001');
+      expect(m.paidAt, DateTime.utc(2026, 12, 9, 7, 36, 18));
+    });
+
+    test('money sent to another network names the real receiver', () {
+      final m = _one(_mtnPush);
+      expect(m.amount, '150.00');
+      expect(m.receiverName, 'YAW MENSAH');
+      expect(m.receiverNumber, '0500000001');
+      expect(m.network, MomoNetwork.mtn);
+    });
+
+    test('the short wording', () {
+      final m = _one(_mtnShort);
+      expect(m.amount, '36.00');
+      expect(m.receiverName, 'Sika Shop');
+      expect(m.transactionId, '51200000003');
+    });
+  });
+
+  test('Telecel Cash', () {
+    final m = _one(_telecel);
+    expect(m.kind, PaymentMessageKind.sent);
+    expect(m.amount, '25.00');
+    expect(m.receiverName, 'KWAME BOATENG');
+    expect(m.receiverNumber, '0240000001');
+    expect(m.transactionId, '0000010000000001');
+    expect(m.paidAt, DateTime.utc(2026, 12, 15, 14, 22, 8));
+    expect(m.network, MomoNetwork.telecel);
+  });
+
+  test('a wording nobody has seen still gives the parts it can', () {
+    final m = _one(
+      'You have sent GHS 50.00 to 0270000001 ESI QUAYE. Trans ID: '
+      'PP261215.1020.A12345. Your available AT Money balance is GHS 20.00.',
+    );
+    expect(m.kind, PaymentMessageKind.sent);
+    expect(m.amount, '50.00');
+    expect(m.receiverNumber, '0270000001');
+    expect(m.receiverName, 'ESI QUAYE');
+    expect(m.transactionId, 'PP261215.1020.A12345');
+    expect(m.network, MomoNetwork.at);
+  });
+
+  test('a number in brackets', () {
+    final m = _one(
+      'You have sent GHS 100.00 to JOHN DOE (0240000001) on 15/12/2026 at '
+      '2:30 PM. Transaction ID: 51200000001',
+    );
+    expect(m.receiverName, 'JOHN DOE');
+    expect(m.receiverNumber, '0240000001');
+    expect(m.paidAt, DateTime.utc(2026, 12, 15, 14, 30));
+  });
+
+  test('a receipt with labels on their own', () {
+    final m = _one(
+      'Transfer successful\nAmount GH₵ 120.00\nTo KOFI MENSAH\n'
+      'Transaction ID 51200000009\nDate 24/12/2026 5:41 PM\n'
+      'New balance GH₵ 900.10',
+    );
+    expect(m.kind, PaymentMessageKind.sent);
+    expect(m.amount, '120.00');
+    expect(m.receiverName, 'KOFI MENSAH');
+    expect(m.transactionId, '51200000009');
+    expect(m.paidAt, DateTime.utc(2026, 12, 24, 17, 41));
+  });
+
+  group('the balance', () {
+    const figures = {
+      _mtnName: ['1037.64', '103764'],
+      _mtnNumber: ['7,411.57', '7411.57', '741157'],
+      _mtnMerchant: ['47.95', '4795'],
+      _mtnPush: ['820.45', '82045'],
+      _telecel: ['180.45', '18045'],
+    };
+    test('is in nothing that comes back', () {
+      figures.forEach((text, balances) {
+        final m = _one(text);
+        final all = [
+          '${m.amountPesewas}', m.amount, m.receiverName, m.receiverNumber, //
+          m.transactionId, '${m.paidAt}',
+        ].join('|');
+        for (final balance in balances) {
+          expect(all, isNot(contains(balance)));
+        }
+      });
+    });
+
+    test('is never taken for the amount when the amount is missing', () {
+      for (final text in [
+        'Your new balance: GHS 820.45. Transaction ID: 51200000001.',
+        'Current Balance GHS 1025.14 Available Balance GHS 1025.14. '
+            'Transaction ID: 51200000001.',
+        'Telecel Cash wallet balance is GHS80.37. Transaction ID: 51200000001',
+        'BAL: 80.37 Transaction ID: 51200000001',
+        'Available balance GH₵80.37\nTransaction ID: 51200000001',
+        'Balance after payment GH₵80.37\nTransaction ID: 51200000001',
+        'Your balance is now GHS 1O25.14. Transaction ID: 51200000001',
+      ]) {
+        final m = _one(text);
+        expect(m.amountPesewas, isNull, reason: text);
+        expect(m.transactionId, '51200000001', reason: text);
+      }
+    });
+
+    test('nor is a fee', () {
+      final m = _one(
+        'Fee charged: GHS 0.62 TAX charged: GHS 0.10. You were charged '
+        'GHS0.13. Your E-levy charge is GHS0.20. Transaction ID: 51200000001.',
+      );
+      expect(m.amountPesewas, isNull);
+    });
+  });
+
+  group('messages that are not proof of paying', () {
+    test('money that came in', () {
+      expect(_one(_received).kind, PaymentMessageKind.received);
+      expect(
+        _one(
+          '0000010000000003 Confirmed. You have received GHS150.00 from MTN '
+          'MOBILE MONEY on 2026-12-14 at 09:05:44. Your Telecel Cash balance '
+          'is GHS205.58.',
+        ).kind,
+        PaymentMessageKind.received,
+      );
+    });
+
+    test('cash at an agent', () {
+      expect(
+        _one(
+          'Cash Out made for GHS200.00 to BOAFO AGENT. Current Balance: '
+          'GHS572.58 Financial Transaction Id: 51200000001. Fee charged: '
+          'GHS2.00.',
+        ).kind,
+        PaymentMessageKind.cash,
+      );
+    });
+
+    test('a payment that did not go through', () {
+      expect(
+        _one(
+          'Your payment of GHS 50.00 to MAKOLA TRADING has failed at '
+          '2026-12-09 07:36:18. Financial Transaction Id: 51200000001.',
+        ).kind,
+        PaymentMessageKind.notDone,
+      );
+    });
+
+    test('anything else', () {
+      expect(readPaymentMessages(''), isEmpty);
+      expect(readPaymentMessages('See you tomorrow. Bring rice.'), isEmpty);
+    });
+  });
+
+  group('text read from a picture', () {
+    test('broken lines and the letter O for a nought', () {
+      final m = _one(
+        'Payment made for GHS 5O.OO to\nMAKOLA TRADING CO Current\nBalance: '
+        'GHS 1O37.64 . Available\nBalance: GHS 1O37.64. Reference: n.\n'
+        'Transaction ID: 512OOO0000l. Fee',
+      );
+      expect(m.amount, '50.00');
+      expect(m.receiverName, 'MAKOLA TRADING CO');
+      expect(m.transactionId, '51200000001');
+    });
+
+    test('a thread gives every payment, and the right one for the bill', () {
+      final all = readPaymentMessages(
+        'MobileMoney Today 10:02\n$_received\n$_mtnName\n10:40\n$_mtnShort',
+      );
+      expect(all.map((m) => m.transactionId), [
+        '51200000004',
+        '51200000001',
+        '51200000003',
+      ]);
+      expect(
+        messageForBill(all, expectedPesewas: 29800)?.transactionId,
+        '51200000001',
+      );
+      expect(
+        messageForBill(all, expectedPesewas: 4100)?.transactionId,
+        '51200000003',
+        reason: 'money that came in is not the payment, even if it is as much',
+      );
+      expect(messageForBill(const [], expectedPesewas: 1), isNull);
+    });
+  });
+
+  group('whose account it went to', () {
+    PaymentMessage to({String? name, String? number}) => PaymentMessage(
+      kind: PaymentMessageKind.sent,
+      receiverName: name,
+      receiverNumber: number,
+    );
+
+    test('a number settles it', () {
+      expect(
+        receiverAgrees(
+          to(name: 'SOMEBODY ELSE', number: '0240000001'),
+          name: 'Makola Trading',
+          number: '+233240000001',
+        ),
+        isTrue,
+      );
+      expect(
+        receiverAgrees(to(number: '0240000001'), number: '0240000002'),
+        isFalse,
+      );
+    });
+
+    test('names in another order, shortened, or with a company ending', () {
+      for (final (printed, ours) in [
+        ('MENSAH KWAME', 'Kwame Mensah'),
+        ('K MENSAH', 'Kwame Mensah'),
+        ('MAKOLA TRADING LTD', 'Makola Trading Co.'),
+        ('AMAS KITCHEN', "Ama's Kitchen"),
+      ]) {
+        expect(
+          receiverAgrees(to(name: printed), name: ours),
+          isTrue,
+          reason: printed,
+        );
+      }
+      expect(
+        receiverAgrees(to(name: 'KOFI BOATENG'), name: 'Kwame Mensah'),
+        isFalse,
+      );
+      expect(
+        receiverAgrees(to(name: 'K M'), name: 'Kwame Mensah'),
+        isFalse,
+        reason: 'initials alone say too little',
+      );
+    });
+
+    test('says nothing when it cannot tell', () {
+      expect(receiverAgrees(to(), name: 'Kwame Mensah'), isNull);
+      expect(
+        receiverAgrees(to(number: '024****001'), number: '0240000001'),
+        isNull,
+      );
+    });
+  });
+
+  test('a day that does not exist is not a day', () {
+    expect(
+      _one(
+        'You have sent GHS 5.00 to ESI. 2026-02-31 10:00. Trans ID: 512000001',
+      ).paidAt,
+      isNull,
+    );
+  });
+}
