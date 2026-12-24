@@ -42,10 +42,7 @@ class VersionGateService {
   /// would let every old copy through.
   static Future<String> installedVersion() async {
     try {
-      final info = await PackageInfo.fromPlatform().timeout(
-        const Duration(seconds: 1),
-      );
-      final version = info.version.trim();
+      final version = (await PackageInfo.fromPlatform()).version.trim();
       if (version.isNotEmpty) return version;
     } catch (e) {
       debugPrint('[VersionGate] installed version unknown: $e');
@@ -54,13 +51,13 @@ class VersionGateService {
   }
 
   /// Check the /health endpoint and compare the backend's minVersion
-  /// against the client's current version.
+  /// against [clientVersion], by default the installed version.
   ///
   /// Returns [VersionGateResult.noUpdate()] if:
   ///   - The endpoint doesn't respond (fail-open so users aren't locked out)
   ///   - There's no versionGate field in the response
   ///   - The client version is >= minVersion
-  Future<VersionGateResult> check(String clientVersion) async {
+  Future<VersionGateResult> check([String? clientVersion]) async {
     try {
       final client = _client;
       final response = client == null
@@ -83,7 +80,11 @@ class VersionGateService {
         return VersionGateResult.noUpdate();
       }
 
-      final needsUpdate = _isVersionLessThan(clientVersion, minVersion);
+      // Read only once the server names a minimum.
+      final needsUpdate = _isVersionLessThan(
+        clientVersion ?? await installedVersion(),
+        minVersion,
+      );
 
       return VersionGateResult(
         updateRequired: needsUpdate,

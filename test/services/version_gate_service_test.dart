@@ -69,5 +69,7 @@ void main() {
       buildSignature: '',
     );
     expect(await VersionGateService.installedVersion(), '1.2.3');
+    expect((await _service('1.2.4').check()).updateRequired, isTrue);
+    expect((await _service('1.2.3').check()).updateRequired, isFalse);
   });
 }

@@ -168,12 +168,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     }
 
     // Version gate (only for non-demo mode)
-    final versionResult = await VersionGateService.installedVersion()
-        .then(versionGateService.check)
-        .timeout(
-          const Duration(seconds: 4),
-          onTimeout: () => VersionGateResult.noUpdate(),
-        );
+    final versionResult = await versionGateService.check().timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => VersionGateResult.noUpdate(),
+    );
     if (!mounted) return;
 
     if (versionResult.updateRequired) {
