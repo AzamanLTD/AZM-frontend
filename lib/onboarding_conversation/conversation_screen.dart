@@ -734,16 +734,16 @@ class _ConversationOnboardingScreenState
       case ConvStep.referral:
         input = _field(
           colors,
-          hint: 'Code',
-          caps: TextCapitalization.characters,
-          maxLength: 20,
+          hint: 'Code or username',
+          caps: TextCapitalization.none,
+          maxLength: 32,
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => _ctrl.submitReferral(_text.text),
         );
         status = ConvReferralStatus(state: s, colors: colors);
         send = s.busy
             ? SendState.busy
-            : (_text.text.trim().length >= 4 && s.online
+            : (_text.text.trim().length >= 3 && s.online
                   ? SendState.ready
                   : SendState.disabled);
         onSend = () => _ctrl.submitReferral(_text.text);

@@ -200,7 +200,8 @@ class DemoInterceptor {
         return DemoSeedData.emptyData();
       case '/contacts/invite':
         return {
-          'success': true, 'link': 'https://azaman.me/invite/kwesi123',
+          'success': true,
+          'link': 'https://azaman.me/invite/${DemoSeedData.demoUsername}',
         };
       case '/vendor/applications':
         return DemoSeedData.emptyData();

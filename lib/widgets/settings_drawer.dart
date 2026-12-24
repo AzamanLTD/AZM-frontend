@@ -17,7 +17,7 @@
 //   ○  Verification            Verified
 //   ○  Security & PIN      Biometrics on
 //   ○  Azaman Store
-//   ○  Refer & Earn
+//   ○  Invite friends
 //   ○  Workplace               (employees only)
 //   ─────────────────────────────
 //   Currency                        GHS
@@ -214,7 +214,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     _Row(
                       colors: colors,
                       icon: Icons.card_giftcard_outlined,
-                      label: 'Refer & Earn',
+                      label: 'Invite friends',
                       onTap: () => _go(destination: const ReferralScreen()),
                     ),
                     // Employees only; renders nothing otherwise.

@@ -619,9 +619,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         TextField(
           controller: _referralController,
           style: TextStyle(color: colors.textPrimary),
-          textCapitalization: TextCapitalization.characters,
+          textCapitalization: TextCapitalization.none,
+          autocorrect: false,
           decoration: InputDecoration(
-            hintText: 'Referral code',
+            hintText: 'Code or username',
             hintStyle: TextStyle(color: colors.textTertiary),
             prefixIcon: Icon(HugeIconsStroke.tag01, color: colors.textTertiary),
             filled: true,

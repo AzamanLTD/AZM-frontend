@@ -164,7 +164,7 @@ void main() {
       'Identity Verification',
       'Verified',
       'Accounts',
-      'Refer & Earn',
+      'Invite friends',
       // Privacy and security group.
       'Security & PIN',
       'Money lock',

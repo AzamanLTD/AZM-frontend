@@ -314,6 +314,7 @@ class HttpOnboardingRepository implements OnboardingRepository {
       final handle = ref is Map ? ref['username']?.toString() : null;
       return ReferralResult(
         ReferralOutcome.accepted,
+        code: d['code']?.toString(),
         referrerHandle: (handle == null || handle.isEmpty) ? null : handle,
       );
     } on OnboardingRateLimited {
