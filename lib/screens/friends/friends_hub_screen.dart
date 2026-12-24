@@ -56,6 +56,7 @@ import 'package:azaman/widgets/stories/story_rail_strip.dart'
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
+import 'package:azaman/router/back_layers.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
   const FriendsHubScreen({super.key, this.showRequests = false});
@@ -510,11 +511,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
-    return PopScope(
-      canPop: !_isSearching,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && _isSearching) _toggleSearch();
-      },
+    return AzBackLayer(
+      active: _isSearching,
+      onBack: _toggleSearch,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlay.copyWith(statusBarColor: Colors.transparent),
         child: Scaffold(

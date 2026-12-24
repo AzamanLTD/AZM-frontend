@@ -233,6 +233,10 @@ Future<StoreOrderPayment?> reloadStoreOrderPayment(
 /// says the price moved while paying (ESCROW_PRICE_CHANGED), the order is
 /// read again and the summary is shown once more with the new total. Nothing
 /// is charged at a price the buyer has not seen.
+///
+/// [review] shows the summary on the caller's own page instead of in a sheet
+/// (the basket keeps an order on one surface). It completes with the payment
+/// the buyer approved, or null for "Not now".
 Future<StorePayResult> payStoreOrder(
   BuildContext context,
   WidgetRef ref,
@@ -242,27 +246,18 @@ Future<StorePayResult> payStoreOrder(
     String? errorText,
   })?
   ask,
+  StoreOrderPayReview? review,
 }) async {
   var current = payment;
   String? notice;
   while (true) {
     if (!context.mounted) return StorePayResult.notPaid;
-    var live = current;
-    final approved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: ref.read(themeProvider).colors.surface,
-      builder: (_) => StoreOrderPaySummary(
-        payment: current,
-        notice: notice,
-        onPaymentChanged: (p) => live = p,
-      ),
-    );
-    if (approved != true || !context.mounted || !live.canPay) {
+    final toPay = review != null
+        ? await review(current, notice)
+        : await _reviewInSheet(context, ref, current, notice);
+    if (toPay == null || !context.mounted || !toPay.canPay) {
       return StorePayResult.notPaid;
     }
-    final toPay = live;
     final total = toPay.totalLabel;
 
     var short = false;
@@ -312,6 +307,34 @@ Future<StorePayResult> payStoreOrder(
   }
 }
 
+/// Asks the buyer to approve [StoreOrderPayment]; null when they do not.
+typedef StoreOrderPayReview =
+    Future<StoreOrderPayment?> Function(
+      StoreOrderPayment payment,
+      String? notice,
+    );
+
+Future<StoreOrderPayment?> _reviewInSheet(
+  BuildContext context,
+  WidgetRef ref,
+  StoreOrderPayment payment,
+  String? notice,
+) async {
+  var live = payment;
+  final approved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: ref.read(themeProvider).colors.surface,
+    builder: (_) => StoreOrderPaySummary(
+      payment: payment,
+      notice: notice,
+      onPaymentChanged: (p) => live = p,
+    ),
+  );
+  return approved == true ? live : null;
+}
+
 /// The order's numbers as the server set them, and the Pay button.
 class StoreOrderPaySummary extends ConsumerStatefulWidget {
   const StoreOrderPaySummary({
@@ -319,8 +342,13 @@ class StoreOrderPaySummary extends ConsumerStatefulWidget {
     required this.payment,
     this.onPaymentChanged,
     this.notice,
+    this.onDecision,
   });
   final StoreOrderPayment payment;
+
+  /// Set when the summary is part of a page: called with the answer instead
+  /// of closing a sheet, and the page does the scrolling.
+  final ValueChanged<bool>? onDecision;
 
   /// Called with the payment as the server holds it after a voucher is
   /// applied or removed.
@@ -340,6 +368,11 @@ class _StoreOrderPaySummaryState extends ConsumerState<StoreOrderPaySummary> {
   void _changed(StoreOrderPayment next) {
     setState(() => _payment = next);
     widget.onPaymentChanged?.call(next);
+  }
+
+  void _decide(bool pay) {
+    final decide = widget.onDecision;
+    decide == null ? Navigator.of(context).pop(pay) : decide(pay);
   }
 
   @override
@@ -368,93 +401,93 @@ class _StoreOrderPaySummaryState extends ConsumerState<StoreOrderPaySummary> {
         ],
       ),
     );
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Pay ${payment.storeName}',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (payment.orderRef != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            payment.orderRef!,
+            style: TextStyle(color: colors.textTertiary, fontSize: 12.5),
+          ),
+        ],
+        if (widget.notice != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            widget.notice!,
+            key: const ValueKey('store-pay-notice'),
+            style: TextStyle(color: colors.warning, fontSize: 13),
+          ),
+        ],
+        const SizedBox(height: 14),
+        if (vouchersOn) ...[
+          CheckoutVouchersSection(
+            key: ValueKey('checkout-vouchers-${payment.orderId}'),
+            payment: payment,
+            onPaymentChanged: _changed,
+          ),
+          const SizedBox(height: 12),
+        ],
+        line(
+          payment.itemCount == null
+              ? 'Order'
+              : 'Order · ${payment.itemCount} ${payment.itemCount == 1 ? 'item' : 'items'}',
+          payment.amountLabel,
+        ),
+        line('Azaman fee', payment.feeLabel),
+        Divider(color: colors.divider, height: 18),
+        line('Total', payment.inCedi ? total : '$total USDC', strong: true),
+        const SizedBox(height: 10),
+        Text(
+          'Paid from your ${payment.inCedi ? 'cedi' : 'Azaman'} wallet and held for you. ${payment.storeName} is paid when you tap Got it, '
+          'or 3 days after handing the order over if you report no problem.',
+          key: const ValueKey('store-pay-held-note'),
+          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+        ),
+        const SizedBox(height: 16),
+        MoneyLockGate(
+          compact: true,
+          unlockHere: true,
+          message: 'Tap to unlock and pay',
+          hint: 'Tap to unlock with your PIN.',
+          child: SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: FilledButton(
+              key: const ValueKey('store-pay-confirm'),
+              style: FilledButton.styleFrom(shape: const StadiumBorder()),
+              // A cedi total that is not known is never paid: the
+              // buyer is not asked to approve an amount nobody can see.
+              onPressed: payment.canPay ? () => _decide(true) : null,
+              child: Text(
+                payment.canPay ? 'Pay $total' : 'Total not available yet',
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: TextButton(
+            onPressed: () => _decide(false),
+            child: const Text('Not now'),
+          ),
+        ),
+      ],
+    );
+    if (widget.onDecision != null) return content;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pay ${payment.storeName}',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (payment.orderRef != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                payment.orderRef!,
-                style: TextStyle(color: colors.textTertiary, fontSize: 12.5),
-              ),
-            ],
-            if (widget.notice != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                widget.notice!,
-                key: const ValueKey('store-pay-notice'),
-                style: TextStyle(color: colors.warning, fontSize: 13),
-              ),
-            ],
-            const SizedBox(height: 14),
-            if (vouchersOn) ...[
-              CheckoutVouchersSection(
-                key: ValueKey('checkout-vouchers-${payment.orderId}'),
-                payment: payment,
-                onPaymentChanged: _changed,
-              ),
-              const SizedBox(height: 12),
-            ],
-            line(
-              payment.itemCount == null
-                  ? 'Order'
-                  : 'Order · ${payment.itemCount} ${payment.itemCount == 1 ? 'item' : 'items'}',
-              payment.amountLabel,
-            ),
-            line('Azaman fee', payment.feeLabel),
-            Divider(color: colors.divider, height: 18),
-            line('Total', payment.inCedi ? total : '$total USDC', strong: true),
-            const SizedBox(height: 10),
-            Text(
-              'Paid from your ${payment.inCedi ? 'cedi' : 'Azaman'} wallet and held for you. ${payment.storeName} is paid when you tap Got it, '
-              'or 3 days after handing the order over if you report no problem.',
-              key: const ValueKey('store-pay-held-note'),
-              style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-            ),
-            const SizedBox(height: 16),
-            MoneyLockGate(
-              compact: true,
-              unlockHere: true,
-              message: 'Tap to unlock and pay',
-              hint: 'Tap to unlock with your PIN.',
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: FilledButton(
-                  key: const ValueKey('store-pay-confirm'),
-                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                  // A cedi total that is not known is never paid: the
-                  // buyer is not asked to approve an amount nobody can see.
-                  onPressed: payment.canPay
-                      ? () => Navigator.of(context).pop(true)
-                      : null,
-                  child: Text(
-                    payment.canPay ? 'Pay $total' : 'Total not available yet',
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Not now'),
-              ),
-            ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

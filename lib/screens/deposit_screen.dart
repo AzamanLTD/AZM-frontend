@@ -67,6 +67,7 @@ import 'package:azaman/screens/saved_wallets_screen.dart' show AddPayoutSheet;
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/router/back_layers.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -222,6 +223,7 @@ class _DepositScreenState extends ConsumerState<DepositScreen> {
               Positioned.fill(
                 child: _FiatDepositPanel(
                   key: _fiatPanelKey,
+                  onAttemptClose: _attemptClose,
                   prefillAmount: widget.prefillAmount,
                   memo: widget.memo,
                   restoredAmount: widget.restoredDraft?['amountRaw']
@@ -298,7 +300,11 @@ class _FiatDepositPanel extends ConsumerStatefulWidget {
     this.restoredAmount,
     this.restoredAccountId,
     this.restoredPendingReference,
+    required this.onAttemptClose,
   });
+
+  /// The surface's guarded close.
+  final VoidCallback onAttemptClose;
 
   final String? prefillAmount;
   final String? memo;
@@ -1276,11 +1282,22 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
         ? AzStageSkin.adapt(base, AzMoneyMood.addMoney)
         : base;
 
-    return _requiresOtp
-        ? _buildOtpEntry(colors)
-        : _depositResult != null
-        ? _buildResult(colors)
-        : _buildForm(colors);
+    return AzBackLayer(
+      // The phone's own back is guarded like the close button.
+      active:
+          !_depositConfirmed &&
+          (_amountRaw.isNotEmpty ||
+              hasInFlightDeposit ||
+              isInitiating ||
+              isPersistingContinuation),
+      priority: AzBackPriority.form,
+      onBack: widget.onAttemptClose,
+      child: _requiresOtp
+          ? _buildOtpEntry(colors)
+          : _depositResult != null
+          ? _buildResult(colors)
+          : _buildForm(colors),
+    );
   }
 
   // ── Resting form: the composed Add Cash instrument ──────────────────────

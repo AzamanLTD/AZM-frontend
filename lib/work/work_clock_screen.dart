@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -24,11 +25,10 @@ import 'package:azaman/work/work_ui.dart';
 /// Opens the clock page. [clockOut] picks the end-of-shift wording.
 Future<void> openWorkClock(BuildContext context, {bool clockOut = false}) {
   return Navigator.of(context, rootNavigator: true).push(
-    PageRouteBuilder<void>(
+    AzPageRoute<void>(
       settings: RouteSettings(
         name: clockOut ? 'work-clock-out' : 'work-clock-in',
       ),
-      opaque: true,
       transitionDuration: const Duration(milliseconds: 220),
       reverseTransitionDuration: const Duration(milliseconds: 160),
       pageBuilder: (_, __, ___) => WorkClockScreen(clockOut: clockOut),

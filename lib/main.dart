@@ -83,6 +83,8 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
+import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/services/screen_turning.dart';
 
 class P2POrder {
   final String id;
@@ -269,7 +271,10 @@ Future<void> _bootstrap() async {
     ),
   );
 
-  runApp(const DemoSessionHost(child: AzamanApp()));
+  // Upright from the first frame on a phone; a tablet may turn.
+  await ScreenTurning.apply();
+
+  runApp(const ScreenTurningHost(child: DemoSessionHost(child: AzamanApp())));
 }
 
 final ValueNotifier<Object?> _lastFrameworkError = ValueNotifier<Object?>(null);
@@ -810,7 +815,8 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         enabled: selected,
         child: SlideTransition(
           position: selected ? _arrival : _atRest,
-          child: _pages[index]!,
+          // A search left open on another tab never answers Back here.
+          child: AzBackLayerTab(shown: selected, child: _pages[index]!),
         ),
       ),
     );
@@ -959,6 +965,22 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       externalRecords: LaunchEdition.externalRecords,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
+    // Back closes what is open (drawer, launcher, search), then returns to
+    // the first tab, and only from there leaves the app.
+    return AzBackLayer(
+      active: _selectedIndex != 0,
+      priority: AzBackPriority.page,
+      onBack: () => _onNavItemSelected(0),
+      child: _shell(colors, plusActions, assist, enabled),
+    );
+  }
+
+  Widget _shell(
+    theme_pkg.AzamanColors colors,
+    List<PlusLauncherAction> plusActions,
+    VoidCallback assist,
+    bool enabled,
+  ) {
     return NavBandInsetExempt(
       child: AzRevealDrawer(
         controller: _drawer,
@@ -1056,9 +1078,18 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                     // opening de-emphasizes the content and the actions appear
                     // directly on screen — never inside a boxed modal.
                     Positioned.fill(
-                      child: PlusActionLauncher(
-                        controller: _plus,
-                        actions: plusActions,
+                      child: ListenableBuilder(
+                        listenable: _plus,
+                        builder: (context, launcher) => AzBackLayer(
+                          active: _plus.isOpen,
+                          priority: AzBackPriority.menu,
+                          onBack: _plus.close,
+                          child: launcher!,
+                        ),
+                        child: PlusActionLauncher(
+                          controller: _plus,
+                          actions: plusActions,
+                        ),
                       ),
                     ),
                   ],

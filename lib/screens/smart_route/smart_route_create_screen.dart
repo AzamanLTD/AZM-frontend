@@ -11,6 +11,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/smart_route_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class SmartRouteCreateScreen extends ConsumerStatefulWidget {
   const SmartRouteCreateScreen({super.key});
@@ -88,7 +89,13 @@ class _SmartRouteCreateScreenState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_name, _amount, _momoNumber],
+    sending: _busy,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -97,7 +104,7 @@ class _SmartRouteCreateScreenState
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           'New Smart Route',

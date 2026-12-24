@@ -30,6 +30,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/router/back_layers.dart';
 
 enum AzDialDirection { up, down, left, right }
 
@@ -120,6 +121,7 @@ class _AzHoldDialState extends State<AzHoldDial> with SingleTickerProviderStateM
 
   void _close() {
     if (_entry == null) return;
+    if (mounted) setState(() => _persistent = false);
     if (!mounted || !AzMotion.of(context).travel) {
       _removeEntry();
       return;
@@ -154,7 +156,7 @@ class _AzHoldDialState extends State<AzHoldDial> with SingleTickerProviderStateM
       _select(lean);
     } else {
       // Released in the centre: stay open for a tap.
-      _persistent = true;
+      setState(() => _persistent = true);
       _setLean(null);
       _entry?.markNeedsBuild();
     }
@@ -298,7 +300,11 @@ class _AzHoldDialState extends State<AzHoldDial> with SingleTickerProviderStateM
       for (final e in widget.actions.entries)
         if (e.value.enabled) CustomSemanticsAction(label: e.value.label): e.value.onSelect!,
     };
-    return Semantics(
+    return AzBackLayer(
+      active: _persistent,
+      priority: AzBackPriority.menu,
+      onBack: _close,
+      child: Semantics(
       customSemanticsActions: semanticActions,
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -317,6 +323,7 @@ class _AzHoldDialState extends State<AzHoldDial> with SingleTickerProviderStateM
           ),
         },
         child: widget.child,
+      ),
       ),
     );
   }

@@ -54,6 +54,7 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 // The wallet checkout stays out of every release and out of the launch edition.
 // There the seats are reserved with no payment in the request (the server
@@ -720,7 +721,13 @@ class _TransitSeatSelectionScreenState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    sending: ref.watch(bookingActionProvider.select((s) => s.isLoading)),
+    sendingMessage: 'Still reserving. Wait a moment for the answer.',
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final tripState = ref.watch(tripDetailProvider(widget.tripId));
     final trip = tripState.valueOrNull;

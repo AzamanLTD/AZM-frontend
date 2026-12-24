@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class VaultCreateScreen extends ConsumerStatefulWidget {
   /// Clock seam: production defaults to the real clock; golden tests
@@ -121,7 +122,13 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_name, _target, _autoAmount],
+    sending: _submitting,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
 
     // Auto-prompt rules sheet on first build ONLY: the callback lives in
@@ -150,7 +157,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
         ),
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
       ),
       // An unaccepted form cannot take focus behind the rules. If the

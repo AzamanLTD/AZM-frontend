@@ -12,8 +12,17 @@
 // orders for 24 hours. ("Purchase confirmed!" used to show for an order no
 // one could pay.)
 //
+// Nothing opens on top of the basket while an order is placed. The page itself
+// goes from review, to sending, to the server's answer (order_surface.dart),
+// as Uber Eats, Bolt Food and Chowdeck go from the basket to the order: the
+// "pay the store directly" note sits beside the button, a refusal and its
+// reason stay on the page, and an answer that never came is said to be
+// unknown. Only the PIN or password step is a sheet of its own.
+//
 // Reference: Bolt Food / Uber Eats cart screen — clean, fast, minimal friction.
 // =============================================================================
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +46,7 @@ import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/core/checkout_failure_message.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/order_surface.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/scale_tap.dart';
@@ -47,7 +57,71 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
 
-enum _OrderOutcome { paid, saved, shortBalance, direct }
+enum _OrderOutcome { paid, saved, shortBalance, direct, payUnknown }
+
+/// Where the order is, once it has left the basket.
+enum _OrderStep {
+  /// Sent; no answer yet.
+  sending,
+
+  /// The order exists and its numbers are on the page, waiting for the buyer.
+  approve,
+
+  /// The buyer approved; the second factor or the server is still to answer.
+  paying,
+
+  /// The server has the order ([_OrderProgress.outcome] says what became of
+  /// the payment).
+  placed,
+
+  /// The server answered that the order was not taken.
+  refused,
+
+  /// No answer came: the order may or may not exist.
+  unknown;
+
+  bool get waiting => this == sending || this == paying;
+}
+
+/// What the page shows instead of the basket while an order is placed.
+class _OrderProgress {
+  const _OrderProgress({
+    required this.step,
+    required this.basket,
+    this.title,
+    this.message,
+    this.outcome,
+    this.orderRef,
+    this.orderId,
+    this.total,
+    this.fee,
+    this.receipt,
+    this.payment,
+    this.notice,
+    this.round = 0,
+  });
+
+  final _OrderStep step;
+
+  /// The basket as it was sent: the cart itself is cleared once the server
+  /// has the order.
+  final CartState basket;
+  final String? title;
+  final String? message;
+  final _OrderOutcome? outcome;
+  final String? orderRef;
+  final String? orderId;
+
+  /// The server's own total, once it sent one.
+  final String? total;
+  final String? fee;
+  final String? receipt;
+  final StoreOrderPayment? payment;
+  final String? notice;
+
+  /// Counts the times a payment was put to the buyer (its price can move).
+  final int round;
+}
 
 class CartScreen extends ConsumerStatefulWidget {
   /// Called after a successful checkout. Typically navigates back to the marketplace.
@@ -128,6 +202,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final _orderNotesCtrl = TextEditingController();
   bool _isPlacingOrder = false;
 
+  /// Null while the page is the basket.
+  _OrderProgress? _progress;
+
+  /// The store whose "pay the store directly" note is open beside the button.
+  String? _directReviewStore;
+
+  /// The buyer's answer to the payment on the page.
+  Completer<StoreOrderPayment?>? _payAnswer;
+  StoreOrderPayment? _livePayment;
+
   // Pickup or delivery (not for a table order): the store's own switches
   // decide which are offered; a delivery goes to a saved address.
   String _fulfilment = 'PICKUP';
@@ -145,6 +229,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   void dispose() {
+    _answerPayment(false);
     _deliveryAddressCtrl.dispose();
     _orderNotesCtrl.dispose();
     super.dispose();
@@ -193,34 +278,71 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ? null
       : cart.totalLabel;
 
-  Future<bool> _confirmDirectOrder(String? storeName) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          widget.external ? 'Send unpaid order?' : 'Pay the store directly?',
-        ),
-        content: Text(
-          widget.external
-              ? 'Wait for the store to accept the order and confirm the total before paying outside Azaman. Keep your receipt.'
-              : '${storeName ?? 'This store'} does not take payment in Azaman. '
-                    'You can still send the order and pay them when you collect it.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('cart-send-direct'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Send order'),
-          ),
-        ],
+  /// The payment the server set up, shown on this page; completes with what
+  /// the buyer decides.
+  Future<StoreOrderPayment?> _reviewPayment(
+    StoreOrderPayment payment,
+    String? notice,
+  ) {
+    final before = _progress;
+    if (!mounted || before == null) return Future.value();
+    final answer = Completer<StoreOrderPayment?>();
+    _payAnswer = answer;
+    _livePayment = payment;
+    setState(
+      () => _progress = _OrderProgress(
+        step: _OrderStep.approve,
+        basket: before.basket,
+        payment: payment,
+        notice: notice,
+        round: before.round + 1,
       ),
     );
-    return ok == true;
+    return answer.future;
   }
+
+  void _answerPayment(bool pay) {
+    final answer = _payAnswer;
+    if (answer == null) return;
+    _payAnswer = null;
+    final before = _progress;
+    if (pay && mounted && before != null) {
+      setState(
+        () => _progress = _OrderProgress(
+          step: _OrderStep.paying,
+          basket: before.basket,
+          round: before.round,
+        ),
+      );
+    }
+    answer.complete(pay ? _livePayment : null);
+  }
+
+  /// Back: out of the note, "Not now" on the payment, and back to the basket
+  /// after an order that was not placed. While the server has not answered,
+  /// the page stays, so nobody leaves without knowing.
+  void _onBackBlocked() {
+    switch (_progress?.step) {
+      case null:
+        setState(() => _directReviewStore = null);
+      case _OrderStep.approve:
+        _answerPayment(false);
+      case _OrderStep.sending || _OrderStep.paying:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Wait for the answer. It only takes a moment.'),
+            ),
+          );
+      case _OrderStep.refused || _OrderStep.unknown:
+        _backToBasket();
+      case _OrderStep.placed:
+        break;
+    }
+  }
+
+  void _backToBasket() => setState(() => _progress = null);
 
   StoreSections? _design(CartState cart) {
     final id = cart.businessProfileId;
@@ -229,18 +351,32 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return StoreSections.read(data?['sections']);
   }
 
-  Future<void> _placeOrder(String? receipt) async {
+  /// The checkout button. An order paid to the store directly first shows its
+  /// note beside the button that sends it.
+  void _checkout(String? receipt) {
+    if (!widget.external) {
+      _placeOrder(receipt);
+      return;
+    }
+    if (!_readyToSend()) return;
+    AzamanHaptics.nav();
+    setState(
+      () => _directReviewStore = ref.read(cartProvider).businessProfileId,
+    );
+  }
+
+  /// Whether the basket can be sent; says what is missing when it cannot.
+  bool _readyToSend() {
     final cart = ref.read(cartProvider);
-    if (cart.isEmpty || cart.businessProfileId == null) return;
-    if (widget.external && cart.checkoutCurrency != 'GHS') return;
-    final colors = ref.read(themeProvider).colors;
+    if (cart.isEmpty || cart.businessProfileId == null) return false;
+    if (widget.external && cart.checkoutCurrency != 'GHS') return false;
     final choosing = _choosesFulfilment(cart.experiencePreset);
     if (choosing && _fulfilment == 'DELIVERY' && _addressId == null) {
       AzamanHaptics.warn();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Choose where to deliver.')));
-      return;
+      return false;
     }
 
     if (_isEatDelivery(cart) && _deliveryAddressCtrl.text.trim().isEmpty) {
@@ -248,16 +384,27 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add where the food should go.')),
       );
-      return;
+      return false;
     }
+    return true;
+  }
 
-    if (_isPlacingOrder) return;
+  Future<void> _placeOrder(String? receipt, {bool direct = false}) async {
+    if (_isPlacingOrder || !_readyToSend()) return;
+    final cart = ref.read(cartProvider);
+    final choosing = _choosesFulfilment(cart.experiencePreset);
     final notifier = ref.read(cartProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
     final snapshot = notifier.beginCheckout();
     if (snapshot == null) return;
     AzamanHaptics.confirm();
-    setState(() => _isPlacingOrder = true);
+    // The keyboard would cover the answer.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _isPlacingOrder = true;
+      _directReviewStore = null;
+      _progress = _OrderProgress(step: _OrderStep.sending, basket: cart);
+    });
 
     try {
       final service = ref.read(storefrontServiceProvider);
@@ -314,33 +461,31 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
 
       Map<String, dynamic> result;
-      var direct = widget.external;
-      if (widget.external) {
-        if (!await _confirmDirectOrder(cart.businessName) || !mounted) return;
-        if (!notifier.ownsCheckout(snapshot)) return;
-        result = await checkoutIn('DIRECT');
-      } else {
-        try {
-          result = await checkout('ESCROW');
-        } catch (e) {
-          if (!_escrowNotOffered(e)) rethrow;
-          if (!mounted || !notifier.ownsCheckout(snapshot)) return;
-          if (!await _confirmDirectOrder(cart.businessName) ||
-              !mounted ||
-              !notifier.ownsCheckout(snapshot)) {
-            return;
-          }
-          direct = true;
-          result = await checkout('DIRECT');
+      try {
+        result = widget.external
+            ? await checkoutIn('DIRECT')
+            : await checkout(direct ? 'DIRECT' : 'ESCROW');
+      } catch (e) {
+        if (direct || widget.external || !_escrowNotOffered(e)) rethrow;
+        // Nothing was written. The basket comes back with the note beside
+        // the button, and the person decides.
+        final owned = notifier.ownsCheckout(snapshot);
+        notifier.finishCheckout(snapshot);
+        if (mounted) {
+          setState(() {
+            _progress = null;
+            if (owned) _directReviewStore = cart.businessProfileId;
+          });
         }
+        return;
       }
 
-      final itemCount = cart.items.length;
       final storeName = cart.businessName;
 
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
       if (!notifier.finishCheckout(snapshot, confirmed: true)) {
+        if (mounted) setState(() => _progress = null);
         if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -371,38 +516,66 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final totalLabel = orderData == null
           ? null
           : StoreOrderAmount.labelFor(orderData, (_) => '—');
-      var outcome = direct ? _OrderOutcome.direct : _OrderOutcome.saved;
-      if (!direct && orderData != null && mounted) {
+      final paidDirectly = direct || widget.external;
+      var outcome = paidDirectly ? _OrderOutcome.direct : _OrderOutcome.saved;
+      String? payRefusal;
+      if (!paidDirectly && orderData != null && mounted) {
         final payment = StoreOrderPayment.fromOrder(
           orderData,
           storeName: storeName,
         );
         if (payment != null) {
-          final paid = await payStoreOrder(
-            context,
-            ref,
-            payment,
-            ask: widget.secondFactorPrompt,
-          );
-          outcome = switch (paid) {
-            StorePayResult.paid => _OrderOutcome.paid,
-            StorePayResult.shortBalance => _OrderOutcome.shortBalance,
-            StorePayResult.notPaid => _OrderOutcome.saved,
-          };
+          try {
+            final paid = await payStoreOrder(
+              context,
+              ref,
+              payment,
+              ask: widget.secondFactorPrompt,
+              review: _reviewPayment,
+            );
+            outcome = switch (paid) {
+              StorePayResult.paid => _OrderOutcome.paid,
+              StorePayResult.shortBalance => _OrderOutcome.shortBalance,
+              StorePayResult.notPaid => _OrderOutcome.saved,
+            };
+          } catch (e) {
+            // The order exists either way: this is about its payment only. A
+            // plain refusal took nothing; no answer means nobody knows yet.
+            switch (StorefrontService.classifyStorefrontFailure(e)) {
+              case StorefrontFailureClass.definitivePreEconomic:
+                payRefusal = e is ApiException ? e.message.trim() : null;
+              case StorefrontFailureClass.rateLimited:
+                payRefusal = 'Too many attempts. Wait a moment.';
+              case StorefrontFailureClass.authenticationRequired:
+                payRefusal = 'Please sign in again to pay.';
+              case StorefrontFailureClass.domainConflict ||
+                  StorefrontFailureClass.ambiguousOrUnknown:
+                outcome = _OrderOutcome.payUnknown;
+            }
+          }
         }
       }
 
       if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
         if (outcome == _OrderOutcome.paid) AzamanHaptics.confirm();
-        _showOrderConfirmation(
-          itemCount,
-          storeName,
-          orderRef: orderData?['orderRef'] as String?,
-          orderId: choosing ? (orderData?['id'])?.toString() : null,
-          outcome: outcome,
-          colors: colors,
-          totalLabel: totalLabel,
-          receipt: receipt,
+        // What was paid is what the buyer approved, the fee included.
+        final paid = outcome == _OrderOutcome.paid ? _livePayment : null;
+        setState(
+          () => _progress = _OrderProgress(
+            step: _OrderStep.placed,
+            basket: cart,
+            outcome: outcome,
+            message: payRefusal,
+            orderRef: orderData?['orderRef'] as String?,
+            orderId: choosing ? (orderData?['id'])?.toString() : null,
+            total: paid == null
+                ? totalLabel
+                : paid.inCedi
+                ? paid.totalLabel
+                : '${paid.totalLabel} USDC',
+            fee: paid?.feeLabel,
+            receipt: receipt ?? 'classic',
+          ),
         );
         widget.onCheckoutComplete?.call();
       }
@@ -418,41 +591,131 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         // Refusals the server says plainly were made before anything was
         // written: cedi payment not switched on, the shop closed today.
         final plain = _plainRefusal(e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(plain ?? storefrontFailureMessage(failure, e)),
-            backgroundColor: failure.isUnconfirmed
-                ? colors.warning
-                : colors.danger,
+        final (step, title) = switch (failure) {
+          StorefrontFailureClass.definitivePreEconomic => (
+            _OrderStep.refused,
+            'Your order was not placed',
+          ),
+          StorefrontFailureClass.authenticationRequired => (
+            _OrderStep.refused,
+            'Sign in again',
+          ),
+          StorefrontFailureClass.rateLimited => (
+            _OrderStep.refused,
+            'Wait a moment',
+          ),
+          StorefrontFailureClass.domainConflict => (
+            _OrderStep.unknown,
+            'Check your orders first',
+          ),
+          StorefrontFailureClass.ambiguousOrUnknown =>
+            plain != null
+                ? (_OrderStep.refused, 'Your order was not placed')
+                : (_OrderStep.unknown, 'No answer yet'),
+        };
+        setState(
+          () => _progress = _OrderProgress(
+            step: step,
+            basket: cart,
+            title: title,
+            message: plain ?? storefrontFailureMessage(failure, e),
           ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isPlacingOrder = false);
+      if (mounted) {
+        setState(() {
+          _isPlacingOrder = false;
+          // Still waiting here means the order is no longer this page's to
+          // answer for (the account changed): back to the basket.
+          if (_progress?.step.waiting ?? false) _progress = null;
+        });
+      }
       notifier.finishCheckout(snapshot);
     }
   }
 
-  void _showOrderConfirmation(
-    int itemCount,
-    String? businessName, {
-    String? orderRef,
-    String? orderId,
-    required _OrderOutcome outcome,
-    required AzamanColors colors,
-    String? totalLabel,
-    String? receipt,
-  }) {
-    // The Seal's amount follows the money lock; its colour is the app's
-    // brand variant (the cart does not carry the store's own accent).
-    final sealAmount = azSealAmountText(
-      canViewMoney: ref.read(moneyAccessProvider).canViewMoney,
-      formatted: totalLabel,
+  // A store order: its steps and pickup code are one tap away.
+  void _track(String id) {
+    final navigator = Navigator.of(context);
+    navigator.pop(); // the cart
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => ShopOrderScreen(orderId: id)),
     );
-    final sealAccent = azSealAccent(
-      variant: ref.read(themeProvider).cardVariant,
-    );
-    final store = businessName ?? 'the store';
+  }
+
+  void _leaveTo(String route) {
+    final router = GoRouter.maybeOf(context);
+    Navigator.of(context).pop(); // the cart
+    router?.push(route);
+  }
+
+  void _openMyOrders() => _leaveTo(AzRoutes.ordersBookingsTab('orders'));
+
+  /// The upper tone while an order is placed: what is happening, or the
+  /// server's answer.
+  Widget _buildProgress(AzTwoTone tone, _OrderProgress p) {
+    final colors = tone.upper;
+    final store = p.basket.businessName ?? 'the store';
+    final count = p.basket.itemCount;
+    final from = '$count ${count == 1 ? "item" : "items"} from $store';
+    switch (p.step) {
+      case _OrderStep.sending:
+        return OrderSurfaceHeadline(
+          key: const ValueKey('order-step-sending'),
+          tone: tone,
+          mark: OrderWaitingMark(color: colors.textPrimary),
+          title: 'Sending your order',
+          detail: from,
+          body: 'It is not placed until you see it here.',
+        );
+      case _OrderStep.approve:
+        return OrderSurfaceHeadline(
+          key: const ValueKey('order-step-approve'),
+          tone: tone,
+          mark: OrderStateMark(
+            icon: Icons.account_balance_wallet_outlined,
+            color: colors.textPrimary,
+          ),
+          title: 'Check and pay',
+          body: 'Your order is saved. Nothing is paid until you approve it.',
+        );
+      case _OrderStep.paying:
+        return OrderSurfaceHeadline(
+          key: const ValueKey('order-step-paying'),
+          tone: tone,
+          mark: OrderWaitingMark(color: colors.textPrimary),
+          title: 'Confirming your payment',
+          detail: from,
+          body: 'It is not paid until you see it here.',
+        );
+      case _OrderStep.refused || _OrderStep.unknown:
+        final unknown = p.step == _OrderStep.unknown;
+        return OrderSurfaceHeadline(
+          key: ValueKey('order-step-${p.step.name}'),
+          tone: tone,
+          mark: OrderStateMark(
+            icon: unknown
+                ? Icons.help_outline_rounded
+                : HugeIconsStroke.cancel01,
+            color: unknown ? colors.warning : colors.danger,
+          ),
+          title: p.title ?? '',
+          body: p.message ?? '',
+        );
+      case _OrderStep.placed:
+        return _buildOutcome(tone, p, store, from);
+    }
+  }
+
+  Widget _buildOutcome(
+    AzTwoTone tone,
+    _OrderProgress p,
+    String store,
+    String from,
+  ) {
+    final colors = tone.upper;
+    final outcome = p.outcome!;
     final (title, body, icon, tint) = switch (outcome) {
       _OrderOutcome.paid => (
         'Paid · held for you',
@@ -462,7 +725,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
       _OrderOutcome.saved => (
         'Order saved, not paid',
-        'Pay it from My orders before the countdown ends, or it is cancelled.',
+        [
+          if (p.message?.isNotEmpty ?? false) p.message!,
+          'Pay it from My orders before the countdown ends, or it is cancelled.',
+        ].join(' '),
         Icons.schedule_rounded,
         colors.warning,
       ),
@@ -480,169 +746,194 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         HugeIconsSolid.checkmarkCircle02,
         colors.success,
       ),
+      _OrderOutcome.payUnknown => (
+        'Payment not confirmed',
+        'Your order is saved, but no answer came about the payment. It may have gone through. Check My orders before paying again.',
+        Icons.help_outline_rounded,
+        colors.warning,
+      ),
     };
-    final router = GoRouter.maybeOf(context);
-    final navigator = Navigator.of(context);
-    // A store order: its steps and pickup code are one tap away.
-    void track(String id) {
-      navigator.pop(); // the cart
-      navigator.push(
-        MaterialPageRoute<void>(builder: (_) => ShopOrderScreen(orderId: id)),
+    // Only a payment the server confirmed lands with the Seal and its drop.
+    // The Seal's amount follows the money lock; its colour is the app's brand
+    // variant (the cart does not carry the store's own accent).
+    return OrderSurfaceHeadline(
+      key: ValueKey('order-outcome-${outcome.name}'),
+      tone: tone,
+      mark: AzPaidDrop(
+        key: ValueKey('order-paid-drop-${outcome.name}'),
+        play: outcome == _OrderOutcome.paid,
+        child: outcome == _OrderOutcome.paid
+            ? AzSeal(
+                key: const ValueKey('order-paid-seal'),
+                state: AzSealState.confirmed,
+                accent: azSealAccent(
+                  variant: ref.watch(themeProvider).cardVariant,
+                ),
+                amountText: azSealAmountText(
+                  canViewMoney: ref.watch(moneyAccessProvider).canViewMoney,
+                  formatted: p.total,
+                ),
+                size: 96,
+              )
+            : OrderStateMark(icon: icon, color: tint),
+      ),
+      title: title,
+      detail: from,
+      body: body,
+    );
+  }
+
+  /// The lower tone while an order is placed: the payment to approve, or the
+  /// order as it was sent.
+  Widget _buildProgressLower(AzTwoTone tone, _OrderProgress p) {
+    final payment = p.payment;
+    if (p.step == _OrderStep.approve && payment != null) {
+      final colors = ref.watch(themeProvider).colors;
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: StoreOrderPaySummary(
+          key: ValueKey('order-pay-round-${p.round}'),
+          payment: payment,
+          notice: p.notice,
+          onPaymentChanged: (next) => _livePayment = next,
+          onDecision: _answerPayment,
+        ),
       );
     }
+    return OrderSurfaceLines(
+      tone: tone,
+      basket: p.basket,
+      total: p.step == _OrderStep.placed ? p.total : _displayTotal(p.basket),
+      fee: p.fee,
+      totalWord: p.outcome == _OrderOutcome.paid ? 'Paid' : 'Total',
+      hideUsdc: widget.external,
+      orderRef: p.orderRef,
+      style: p.receipt,
+    );
+  }
 
-    void leaveTo(String route) {
-      Navigator.of(context).pop(); // the cart
-      if (router != null) {
-        router.push(route);
-      }
-    }
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        key: ValueKey('order-outcome-${outcome.name}'),
-        scrollable: receipt != null && receipt != 'classic',
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            receipt == 'ticket'
-                ? 4
-                : receipt == 'note'
-                ? 32
-                : 20,
-          ),
+  /// What can be done with the answer. Nothing while there is none.
+  Widget? _buildProgressBar(AzTwoTone tone, _OrderProgress p) {
+    final outcome = p.outcome;
+    final buttons = switch (p.step) {
+      _OrderStep.sending ||
+      _OrderStep.approve ||
+      _OrderStep.paying => const <Widget>[],
+      _OrderStep.refused => [
+        _surfaceButton(
+          tone,
+          key: 'order-back-to-basket',
+          label: 'Back to your basket',
+          onPressed: _backToBasket,
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (receipt == 'note')
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  'Thank you from $store',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontFamily: 'DMSerifDisplay',
-                    fontSize: 22,
-                  ),
-                ),
-              ),
-            if (receipt == 'ticket') ...[
-              Text(store, style: const TextStyle(fontWeight: FontWeight.w800)),
-              const Divider(height: 24),
-            ],
-            // Only a payment the server confirmed lands with the paid drop.
-            AzPaidDrop(
-              key: ValueKey('order-paid-drop-${outcome.name}'),
-              play: outcome == _OrderOutcome.paid,
-              child: outcome == _OrderOutcome.paid
-                  ? AzSeal(
-                      key: const ValueKey('order-paid-seal'),
-                      state: AzSealState.confirmed,
-                      accent: sealAccent,
-                      amountText: sealAmount,
-                      size: 88,
-                    )
-                  : Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: tint.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, color: tint, size: 36),
-                    ),
-            ),
-            if (receipt == 'ticket') const Divider(height: 24),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '$itemCount ${itemCount == 1 ? "item" : "items"} from $store',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: colors.textSecondary),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: colors.textSecondary),
-            ),
-            if (orderRef != null) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.softSurface,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  orderRef,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ),
-            ],
-          ],
+      ],
+      _OrderStep.unknown => [
+        _surfaceButton(
+          tone,
+          key: 'order-check-orders',
+          label: 'Check My orders',
+          onPressed: _openMyOrders,
         ),
-        actions: [
-          // Launch edition: no Add money while wallet tools wait.
-          if (outcome == _OrderOutcome.shortBalance &&
-              !launchFeatureLockedOn(ctx, LaunchFeature.walletTools))
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const ValueKey('order-outcome-add-money'),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  leaveTo('/deposit');
-                },
-                child: const Text('Add money'),
-              ),
-            ),
-          SizedBox(
-            width: double.infinity,
-            child: outcome == _OrderOutcome.shortBalance
-                ? TextButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      leaveTo(AzRoutes.ordersBookingsTab('orders'));
-                    },
-                    child: const Text('My orders'),
-                  )
-                : FilledButton(
-                    key: const ValueKey('order-outcome-view'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      if (orderId != null && outcome != _OrderOutcome.saved) {
-                        track(orderId);
-                      } else {
-                        leaveTo(AzRoutes.ordersBookingsTab('orders'));
-                      }
-                    },
-                    child: Text(
-                      outcome == _OrderOutcome.saved
-                          ? 'Pay from My orders'
-                          : orderId != null
-                          ? 'Track order'
-                          : 'View order',
-                    ),
-                  ),
+        _surfaceButton(
+          tone,
+          key: 'order-back-to-basket',
+          label: 'Back to your basket',
+          onPressed: _backToBasket,
+          quiet: true,
+        ),
+      ],
+      _OrderStep.placed when outcome == _OrderOutcome.shortBalance => [
+        // Launch edition: no Add money while wallet tools wait.
+        if (!launchFeatureLockedOn(context, LaunchFeature.walletTools))
+          _surfaceButton(
+            tone,
+            key: 'order-outcome-add-money',
+            label: 'Add money',
+            onPressed: () => _leaveTo('/deposit'),
           ),
-        ],
+        _surfaceButton(
+          tone,
+          key: 'order-outcome-my-orders',
+          label: 'My orders',
+          onPressed: _openMyOrders,
+          quiet: true,
+        ),
+      ],
+      _OrderStep.placed => [
+        _surfaceButton(
+          tone,
+          key: 'order-outcome-view',
+          label: switch (outcome) {
+            _OrderOutcome.saved => 'Pay from My orders',
+            _OrderOutcome.payUnknown => 'Check My orders',
+            _ => p.orderId != null ? 'Track order' : 'View order',
+          },
+          onPressed: () {
+            final id = p.orderId;
+            if (id != null &&
+                outcome != _OrderOutcome.saved &&
+                outcome != _OrderOutcome.payUnknown) {
+              _track(id);
+            } else {
+              _openMyOrders();
+            }
+          },
+        ),
+      ],
+    };
+    if (buttons.isEmpty) return null;
+    return ColoredBox(
+      color: tone.lowerFill,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: buttons),
+        ),
       ),
+    );
+  }
+
+  Widget _surfaceButton(
+    AzTwoTone tone, {
+    required String key,
+    required String label,
+    required VoidCallback onPressed,
+    bool quiet = false,
+  }) {
+    final ink = tone.lowerInk;
+    final text = Text(
+      label,
+      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+    );
+    return SizedBox(
+      width: double.infinity,
+      child: quiet
+          ? TextButton(
+              key: ValueKey(key),
+              onPressed: onPressed,
+              style: TextButton.styleFrom(
+                foregroundColor: ink,
+                minimumSize: const Size(0, 48),
+              ),
+              child: text,
+            )
+          : FilledButton(
+              key: ValueKey(key),
+              onPressed: onPressed,
+              style: FilledButton.styleFrom(
+                backgroundColor: ink,
+                foregroundColor: tone.lowerFill,
+                minimumSize: const Size(0, 56),
+                shape: const StadiumBorder(),
+              ),
+              child: text,
+            ),
     );
   }
 
@@ -714,44 +1005,84 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     AzamanColors lowerColors(AzTwoTone tone) =>
         tone.lower.copyWith(surface: tone.lowerCard, divider: tone.lowerTrack);
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      body: AzTwoToneFrame(
-        title: presentation.title,
-        titleKey: const ValueKey('cart-title'),
-        showBack: true,
-        onBack: () => Navigator.pop(context),
-        actions: [
-          if (!cart.isEmpty)
-            AzFrameIconButton(
-              key: const Key('cart-clear'),
-              icon: HugeIconsStroke.delete01,
-              label: 'Clear ${presentation.itemWord.toLowerCase()}',
-              onTap: _confirmClearCart,
-            ),
-        ],
-        upper: (context, tone) => cart.isEmpty
-            ? const SizedBox(height: 8)
-            : _buildUpper(tone, cart, presentation, motion),
-        lower: (context, tone) => cart.isEmpty
-            ? _buildEmptyState(lowerColors(tone), presentation)
-            : _buildCartList(
-                lowerColors(tone),
+    final progress = _progress;
+    if (progress != null) {
+      return _guardBack(
+        leaves: progress.step == _OrderStep.placed,
+        child: Scaffold(
+          backgroundColor: colors.background,
+          body: AzTwoToneFrame(
+            title: 'Your order',
+            titleKey: const ValueKey('cart-title'),
+            showBack: true,
+            onBack: () => Navigator.maybePop(context),
+            upper: (context, tone) => _buildProgress(tone, progress),
+            lower: (context, tone) => _buildProgressLower(tone, progress),
+          ),
+          bottomNavigationBar: _buildProgressBar(
+            AzTwoTone.of(ref.watch(themeProvider)),
+            progress,
+          ),
+        ),
+      );
+    }
+
+    // The note belongs to one store's basket; another basket starts plain.
+    final reviewing =
+        !cart.isEmpty &&
+        _directReviewStore != null &&
+        _directReviewStore == cart.businessProfileId;
+    return _guardBack(
+      leaves: !reviewing,
+      child: Scaffold(
+        backgroundColor: colors.background,
+        body: AzTwoToneFrame(
+          title: presentation.title,
+          titleKey: const ValueKey('cart-title'),
+          showBack: true,
+          onBack: () => Navigator.maybePop(context),
+          actions: [
+            if (!cart.isEmpty)
+              AzFrameIconButton(
+                key: const Key('cart-clear'),
+                icon: HugeIconsStroke.delete01,
+                label: 'Clear ${presentation.itemWord.toLowerCase()}',
+                onTap: _confirmClearCart,
+              ),
+          ],
+          upper: (context, tone) => cart.isEmpty
+              ? const SizedBox(height: 8)
+              : _buildUpper(tone, cart, presentation, motion),
+          lower: (context, tone) => cart.isEmpty
+              ? _buildEmptyState(lowerColors(tone), presentation)
+              : _buildCartList(
+                  lowerColors(tone),
+                  cart,
+                  presentation,
+                  forms?['basket'],
+                ),
+        ),
+        bottomNavigationBar: cart.isEmpty
+            ? null
+            : _buildCheckoutBar(
+                AzTwoTone.of(ref.watch(themeProvider)),
                 cart,
                 presentation,
-                forms?['basket'],
+                forms,
+                reviewing: reviewing,
               ),
       ),
-      bottomNavigationBar: cart.isEmpty
-          ? null
-          : _buildCheckoutBar(
-              AzTwoTone.of(ref.watch(themeProvider)),
-              cart,
-              presentation,
-              forms,
-            ),
     );
   }
+
+  Widget _guardBack({required bool leaves, required Widget child}) =>
+      PopScope<Object?>(
+        canPop: leaves,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _onBackBlocked();
+        },
+        child: child,
+      );
 
   /// The upper tone: which store this is, the total, and keeping the
   /// basket for later.
@@ -853,12 +1184,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   children: [
                     Icon(HugeIconsStroke.bookmark01, size: 16, color: ink),
                     const SizedBox(width: 6),
-                    Text(
-                      'Save for later',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: ink,
+                    Flexible(
+                      child: Text(
+                        'Save for later',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                        ),
                       ),
                     ),
                   ],
@@ -1108,12 +1441,103 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
+  /// The "pay the store directly" note, beside the button that sends the
+  /// order. The basket stays in view and can still be changed.
+  Widget _buildDirectReview(AzTwoTone tone, CartState cart, String? receipt) {
+    final ink = tone.lowerInk;
+    // With large text on a small phone the note scrolls; the buttons stay.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+      ),
+      child: Column(
+        key: const ValueKey('cart-direct-review'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.external
+                          ? 'Send unpaid order?'
+                          : 'Pay the store directly?',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.external
+                          ? 'Wait for the store to accept the order and confirm the total before paying outside Azaman. Keep your receipt.'
+                          : '${cart.businessName ?? 'This store'} does not take payment in Azaman. '
+                                'You can still send the order and pay them when you collect it.',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        color: tone.lowerSecondaryInk,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              TextButton(
+                key: const ValueKey('cart-direct-cancel'),
+                onPressed: () => setState(() => _directReviewStore = null),
+                style: TextButton.styleFrom(
+                  foregroundColor: ink,
+                  minimumSize: const Size(72, 56),
+                ),
+                child: const Text('Not now'),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('cart-send-direct'),
+                  onPressed: _displayTotal(cart) == null
+                      ? null
+                      : () => _placeOrder(receipt, direct: true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ink,
+                    foregroundColor: tone.lowerFill,
+                    minimumSize: const Size(0, 56),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text(
+                    'Send order',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCheckoutBar(
     AzTwoTone tone,
     CartState cart,
     _CartPresentation presentation,
-    Map<String, String>? forms,
-  ) {
+    Map<String, String>? forms, {
+    required bool reviewing,
+  }) {
     final duration = MotionTokens.accessibleDuration(
       context,
       MotionTokens.control,
@@ -1135,74 +1559,78 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ? Border.all(color: ink)
               : null,
         ),
-        child: SizedBox(
-          width: double.infinity,
-          height: 56,
-          child: FilledButton.icon(
-            key: const ValueKey('cart-checkout'),
-            onPressed:
-                _isPlacingOrder ||
-                    cart.isCheckingOut ||
-                    _displayTotal(cart) == null
-                ? null
-                : () => _placeOrder(forms?['receipt']),
-            style: FilledButton.styleFrom(
-              backgroundColor: ink,
-              foregroundColor: tone.lowerFill,
-              disabledBackgroundColor: ink.withValues(alpha: 0.28),
-              disabledForegroundColor: tone.lowerFill.withValues(alpha: 0.8),
-              shape: mode == 'ledger'
-                  ? RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    )
-                  : const StadiumBorder(),
-            ),
-            icon: AnimatedSwitcher(
-              duration: duration,
-              child: _isPlacingOrder
-                  ? SizedBox(
-                      key: const ValueKey('loading'),
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: tone.lowerFill,
-                      ),
-                    )
-                  : Icon(
-                      presentation.checkoutIcon,
-                      key: const ValueKey('icon'),
-                      size: 19,
+        child: reviewing
+            ? _buildDirectReview(tone, cart, forms?['receipt'])
+            : SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: FilledButton.icon(
+                  key: const ValueKey('cart-checkout'),
+                  onPressed:
+                      _isPlacingOrder ||
+                          cart.isCheckingOut ||
+                          _displayTotal(cart) == null
+                      ? null
+                      : () => _checkout(forms?['receipt']),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ink,
+                    foregroundColor: tone.lowerFill,
+                    disabledBackgroundColor: ink.withValues(alpha: 0.28),
+                    disabledForegroundColor: tone.lowerFill.withValues(
+                      alpha: 0.8,
                     ),
-            ),
-            label: AnimatedSwitcher(
-              duration: duration,
-              switchInCurve: MotionTokens.enter,
-              switchOutCurve: MotionTokens.exit,
-              child: _isPlacingOrder
-                  ? const Text(
-                      'Sending…',
-                      key: ValueKey('sending'),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    )
-                  : Text(
-                      _displayTotal(cart) == null
-                          ? presentation.checkoutLabel
-                          : '${presentation.checkoutLabel} · ${_displayTotal(cart)}',
-                      key: ValueKey(
-                        '${presentation.checkoutLabel}:${_displayTotal(cart)}',
-                      ),
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-            ),
-          ),
-        ),
+                    shape: mode == 'ledger'
+                        ? RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          )
+                        : const StadiumBorder(),
+                  ),
+                  icon: AnimatedSwitcher(
+                    duration: duration,
+                    child: _isPlacingOrder
+                        ? SizedBox(
+                            key: const ValueKey('loading'),
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: tone.lowerFill,
+                            ),
+                          )
+                        : Icon(
+                            presentation.checkoutIcon,
+                            key: const ValueKey('icon'),
+                            size: 19,
+                          ),
+                  ),
+                  label: AnimatedSwitcher(
+                    duration: duration,
+                    switchInCurve: MotionTokens.enter,
+                    switchOutCurve: MotionTokens.exit,
+                    child: _isPlacingOrder
+                        ? const Text(
+                            'Sending…',
+                            key: ValueKey('sending'),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          )
+                        : Text(
+                            _displayTotal(cart) == null
+                                ? presentation.checkoutLabel
+                                : '${presentation.checkoutLabel} · ${_displayTotal(cart)}',
+                            key: ValueKey(
+                              '${presentation.checkoutLabel}:${_displayTotal(cart)}',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -1696,20 +2124,25 @@ class _SummaryRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isBold ? 16 : 14,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            color: isBold ? colors.textPrimary : colors.textSecondary,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: isBold ? 16 : 14,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+              color: isBold ? colors.textPrimary : colors.textSecondary,
+            ),
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: isBold ? 18 : 14,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-            color: isBold ? colors.accent : colors.textPrimary,
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: isBold ? 18 : 14,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              color: isBold ? colors.accent : colors.textPrimary,
+            ),
           ),
         ),
       ],

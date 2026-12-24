@@ -40,6 +40,7 @@ import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 export 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart'
     show KitchenStatePill;
@@ -294,6 +295,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     }
   }
 
+  /// The payment is with the server; the page holds until it answers.
+  bool _paying = false;
+
   Future<void> _confirmAndPay() async {
     try {
       // The pay route requires a second factor; ask once and follow the
@@ -304,9 +308,14 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         title: 'Pay this tab',
         actionLabel: 'Pay',
         attempt: (factor) async {
-          await ref
-              .read(dineInTabProvider(widget.tabId).notifier)
-              .payTab(widget.tabId, secondFactor: factor);
+          if (mounted) setState(() => _paying = true);
+          try {
+            await ref
+                .read(dineInTabProvider(widget.tabId).notifier)
+                .payTab(widget.tabId, secondFactor: factor);
+          } finally {
+            if (mounted) setState(() => _paying = false);
+          }
           return true;
         },
       );
@@ -364,7 +373,13 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    sending: _paying,
+    sendingMessage: 'Still paying. Wait a moment for the answer.',
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final asyncTab = ref.watch(dineInTabProvider(widget.tabId));
     final latestTab = asyncTab.valueOrNull;
@@ -384,7 +399,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         title: Text('Dine-In Tab', style: TextStyle(color: colors.textPrimary)),
         leading: IconButton(
           icon: Icon(Icons.close, color: colors.textSecondary),
-          onPressed: () => context.pop(),
+          onPressed: () => Navigator.maybePop(context),
         ),
       ),
       body: asyncTab.when(
@@ -682,7 +697,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: Icon(HugeIconsStroke.cancel01, color: panel.textSecondary),
-          onPressed: () => context.pop(),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

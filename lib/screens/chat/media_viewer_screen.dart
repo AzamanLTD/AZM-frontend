@@ -19,6 +19,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
+import 'package:azaman/services/screen_turning.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
@@ -45,7 +46,8 @@ class MediaViewerItem {
   const MediaViewerItem({required this.url, required this.type, this.caption});
 }
 
-class _MediaViewerScreenState extends State<MediaViewerScreen> {
+class _MediaViewerScreenState extends State<MediaViewerScreen>
+    with ScreenMayTurn {
   late PageController _pageController;
   late int _currentIndex;
   bool _showUI = true;
