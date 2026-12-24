@@ -4,6 +4,7 @@
 // Usage: PremiumShimmer(child: Container(...)) or PremiumShimmerBox(...)
 // =============================================================================
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class PremiumShimmer extends StatefulWidget {
   final Widget child;
@@ -30,8 +31,13 @@ class _PremiumShimmerState extends State<PremiumShimmer>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.duration)
-      ..repeat();
+    _controller = AnimationController(vsync: this, duration: widget.duration);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.loopInMotion(context, rest: 0.5);
   }
 
   @override

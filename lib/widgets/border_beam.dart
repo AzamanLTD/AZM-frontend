@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// Wraps [child] with an animated gradient "beam" that continuously travels
 /// around the border, like a comet orbiting the card's edge. Inspired by the
@@ -36,17 +37,18 @@ class _BorderBeamState extends State<BorderBeam>
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
-    if (widget.enabled) _controller.repeat();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.loopInMotion(context, when: widget.enabled);
   }
 
   @override
   void didUpdateWidget(covariant BorderBeam oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.enabled && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!widget.enabled && _controller.isAnimating) {
-      _controller.stop();
-    }
+    _controller.loopInMotion(context, when: widget.enabled);
   }
 
   @override
