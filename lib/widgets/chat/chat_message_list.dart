@@ -97,7 +97,8 @@ class _ChatMessageListState extends State<ChatMessageList>
     final sentNow =
         newest != null &&
         newest.isMe &&
-        newest.status == MessageStatus.sending &&
+        (newest.status == MessageStatus.sending ||
+            newest.status == MessageStatus.waiting) &&
         !old.messages.any((m) => _idOf(m) == _idOf(newest));
     final split = _newerCount(old.messages) > 0;
     if (!split && _isNearEnd) {

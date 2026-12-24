@@ -1,0 +1,506 @@
+// Messages on a bad connection: kept on the phone until the server confirms
+// them, sent in order when it can be reached again, and never posted twice.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/chat_outbox_sender.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/services/chat_outbox.dart';
+import 'package:azaman/services/connectivity_service.dart';
+import 'package:azaman/services/socket_service.dart';
+
+import '../support/chat_server_fake.dart';
+
+class _OtherMember extends SignedInMember {
+  @override
+  User? get user => User(
+    id: '8',
+    username: 'other',
+    email: 'other@example.com',
+    token: 'tok',
+    role: 'USER',
+    availableBalance: 0,
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeChatServer server;
+  late FakeChatSocket socket;
+  late Map<String, String> kept;
+  late ProviderContainer container;
+  late ProviderSubscription<PremiumChatState> open;
+
+  setUpAll(() => FakeChatServer.install(() => server));
+  setUp(() {
+    server = FakeChatServer()..add(1, 5);
+    socket = prepareChat();
+    useSecureStorage(kept = {});
+  });
+  tearDown(() => SocketService.instance.rawSocketForTesting = null);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+  }
+
+  ProviderContainer start({AuthProvider Function()? as}) => ProviderContainer(
+    overrides: [
+      authProvider.overrideWith((ref) => as?.call() ?? SignedInMember()),
+      connectivityProvider.overrideWith((ref) => const Stream.empty()),
+    ],
+  );
+
+  late ChatContextParams params;
+  PremiumChatNotifier chat() =>
+      container.read(premiumChatProvider(params).notifier);
+  List<ChatMessage> mine() =>
+      open.read().messages.where((m) => m.isMe).toList().reversed.toList();
+  List<MessageStatus> statuses() => [for (final m in mine()) m.status];
+
+  Future<void> openApp(
+    WidgetTester tester, {
+    AuthProvider Function()? as,
+  }) async {
+    container = start(as: as);
+    open = container.listen(premiumChatProvider(params), (_, __) {});
+    await settle(tester);
+  }
+
+  Future<void> closeApp(WidgetTester tester) async {
+    open.close();
+    container.dispose();
+    await tester.pump(const Duration(minutes: 3));
+  }
+
+  void chatTest(
+    String name,
+    Future<void> Function(WidgetTester) body, {
+    ChatContext kind = ChatContext.friend,
+  }) {
+    testWidgets(name, (tester) async {
+      params = ChatContextParams(
+        context: kind,
+        contextId: kind == ChatContext.group ? 'g1' : 'f1',
+      );
+      await openApp(tester);
+      await body(tester);
+      await closeApp(tester);
+    });
+  }
+
+  void goOffline() {
+    server.offline = true;
+    socket.connected = false;
+    socket.receive('disconnect');
+  }
+
+  /// The network is back. The socket may be slower than HTTP, or blocked.
+  void goOnline({bool withSocket = true}) {
+    server.offline = false;
+    if (!withSocket) return;
+    socket.connected = true;
+    socket.receive('connect');
+  }
+
+  List<Map> emitted() => [
+    for (final (event, data) in socket.sent)
+      if (event.startsWith('send_')) data as Map,
+  ];
+
+  chatTest('the order written is kept when the phone\'s clock is set back', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('one');
+    await settle(tester);
+    await closeApp(tester);
+    final record = jsonDecode(kept[ChatOutbox.storageKey]!) as Map;
+    final row = (record['messages'] as List).single['message'] as Map;
+    row['createdAt'] = DateTime.now()
+        .add(const Duration(hours: 1))
+        .toUtc()
+        .toIso8601String();
+    kept[ChatOutbox.storageKey] = jsonEncode(record);
+
+    await openApp(tester);
+    await chat().sendTextMessage('two');
+    await chat().sendTextMessage('three');
+    await settle(tester);
+    expect([for (final m in mine()) m.text], ['one', 'two', 'three']);
+    await closeApp(tester);
+    await openApp(tester);
+    expect([for (final m in mine()) m.text], ['one', 'two', 'three']);
+  });
+
+  for (final kind in [ChatContext.friend, ChatContext.group]) {
+    chatTest(
+      '${kind.name}: messages written offline survive a restart and go out in '
+      'order, each once',
+      (tester) async {
+        goOffline();
+        for (final text in ['one', 'two', 'three']) {
+          await chat().sendTextMessage(text);
+        }
+        await settle(tester);
+        expect(statuses(), List.filled(3, MessageStatus.waiting));
+        final written = [for (final m in mine()) m.localId];
+
+        // Only in the encrypted store.
+        expect(kept[ChatOutbox.storageKey], contains('three'));
+        final prefs = await SharedPreferences.getInstance();
+        for (final key in prefs.getKeys()) {
+          expect('${prefs.get(key)}', isNot(contains('three')));
+        }
+
+        await closeApp(tester);
+        await openApp(tester);
+        expect([for (final m in mine()) m.text], ['one', 'two', 'three']);
+        expect(statuses(), List.filled(3, MessageStatus.waiting));
+
+        goOnline();
+        await settle(tester);
+        // One at a time: the second leaves when the first is confirmed.
+        for (var n = 0; n < 3; n++) {
+          expect(emitted(), hasLength(n + 1));
+          expect(emitted()[n]['localId'], written[n]);
+          expect(statuses()[n], MessageStatus.sending);
+          final stored = server.store(emitted()[n]);
+          socket.receive('message_ack', {
+            'localId': written[n],
+            'id': stored['id'],
+            'createdAt': stored['createdAt'],
+          });
+          expect(statuses()[n], MessageStatus.sent);
+          await settle(tester);
+        }
+        expect(emitted(), hasLength(3));
+        expect(server.posts, isEmpty);
+        expect(kept, isNot(contains(ChatOutbox.storageKey)));
+
+        await closeApp(tester);
+        await openApp(tester);
+        expect(statuses(), List.filled(3, MessageStatus.sent));
+      },
+      kind: kind,
+    );
+
+    chatTest(
+      '${kind.name}: a message whose HTTP answer was lost is found, not posted '
+      'again, even after a restart',
+      (tester) async {
+        socket.connected = false;
+        server.loseAnswers = true;
+        server.onStored = () => server.offline = true;
+        await chat().sendTextMessage('  on my way ');
+        await settle(tester);
+        // Stored by the server, which kept no localId for it.
+        expect(server.posts.single['localId'], mine().single.localId);
+        expect(statuses(), [MessageStatus.waiting]);
+
+        await closeApp(tester);
+        server.offline = false;
+        await openApp(tester);
+        await settle(tester);
+        expect(server.posts, hasLength(1));
+        expect(emitted(), isEmpty);
+        expect(statuses(), [MessageStatus.sent]);
+        expect(mine().single.text, 'on my way');
+      },
+      kind: kind,
+    );
+  }
+
+  chatTest('two messages that say the same are both sent, once each', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('ok');
+    await chat().sendTextMessage('ok');
+    await settle(tester);
+    await closeApp(tester);
+    server.offline = false;
+    server.loseAnswers = true;
+    await openApp(tester);
+    await tester.pump(const Duration(minutes: 2));
+    await settle(tester);
+    expect(statuses(), [MessageStatus.sent, MessageStatus.sent]);
+    expect(server.posts, hasLength(2));
+    expect(server.posts.map((p) => p['localId']).toSet(), hasLength(2));
+  });
+
+  chatTest('a send the socket lost goes out again under the same id', (
+    tester,
+  ) async {
+    await chat().sendTextMessage('hello');
+    expect(statuses(), [MessageStatus.sending]);
+    goOffline();
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    expect(statuses(), [MessageStatus.waiting]);
+
+    goOnline();
+    await settle(tester);
+    expect(emitted(), hasLength(2));
+    expect(emitted()[1]['localId'], emitted()[0]['localId']);
+    expect(statuses(), [MessageStatus.sending]);
+  });
+
+  chatTest('a send the server kept is confirmed when the connection returns', (
+    tester,
+  ) async {
+    await chat().sendTextMessage('hello');
+    server.store(emitted().single);
+    goOffline();
+    await tester.pump(const Duration(seconds: 8));
+    goOnline();
+    await settle(tester);
+    expect(emitted(), hasLength(1));
+    expect(statuses(), [MessageStatus.sent]);
+  });
+
+  chatTest('nothing is repeated over a connection that may still carry it', (
+    tester,
+  ) async {
+    // The phone lost the network and the socket has not noticed.
+    server.offline = true;
+    await chat().sendTextMessage('hello');
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    expect(statuses(), [MessageStatus.waiting]);
+
+    server.offline = false;
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(emitted(), hasLength(1));
+
+    // Late, but it did arrive.
+    server.store(emitted().single);
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(emitted(), hasLength(1));
+    expect(statuses(), [MessageStatus.sent]);
+  });
+
+  chatTest('a late acknowledgement confirms a waiting message', (tester) async {
+    server.offline = true;
+    await chat().sendTextMessage('hello');
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    socket.receive('message_ack', {
+      'localId': emitted().single['localId'],
+      'id': 'late',
+    });
+    expect(statuses(), [MessageStatus.sent]);
+    await settle(tester);
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+  });
+
+  chatTest('a sent message is found behind many newer ones', (tester) async {
+    await chat().sendTextMessage('hello');
+    server.store(emitted().single);
+    goOffline();
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    server.add(2000, 2119);
+    goOnline();
+    await settle(tester);
+    expect(emitted(), hasLength(1));
+    expect(statuses(), [MessageStatus.sent]);
+  });
+
+  chatTest('a refusal is final: it says why, survives a restart, and is not '
+      'sent by itself', (tester) async {
+    socket.connected = false;
+    server.refusal = {
+      'code': 'CANNOT_CONTACT',
+      'message': 'You cannot send this to them.',
+    };
+    await chat().sendTextMessage('hello');
+    await settle(tester);
+    expect(statuses(), [MessageStatus.failed]);
+    final id = mine().single.localId;
+    expect(chat().failureReason(id), 'You cannot send this to them.');
+
+    await closeApp(tester);
+    socket.connected = true;
+    await openApp(tester);
+    goOnline();
+    await settle(tester);
+    expect(statuses(), [MessageStatus.failed]);
+    expect(chat().failureReason(id), 'You cannot send this to them.');
+    expect(emitted(), isEmpty);
+
+    // "Try again" sends it once, under the same id.
+    chat().retryMessage(id);
+    chat().retryMessage(id);
+    await settle(tester);
+    expect(emitted().single['localId'], id);
+  });
+
+  chatTest('the socket refusing contact fails the message, says why, and '
+      'nothing sends it again by itself', (tester) async {
+    await chat().sendTextMessage('hello');
+    final id = mine().single.localId;
+    // The refusal as the server words it for a socket.
+    socket.receive('message_error', {
+      'reason': 'CANNOT_CONTACT',
+      'code': 'CANNOT_CONTACT',
+      'message': 'You cannot send this to them.',
+      'localId': id,
+    });
+    await settle(tester);
+    expect(statuses(), [MessageStatus.failed]);
+    expect(chat().failureReason(id), 'You cannot send this to them.');
+
+    goOffline();
+    await settle(tester);
+    goOnline();
+    await tester.pump(const Duration(minutes: 2));
+    await settle(tester);
+    expect(statuses(), [MessageStatus.failed]);
+    expect(emitted(), hasLength(1));
+    expect(server.posts, isEmpty);
+  });
+
+  chatTest('a failed message does not hold up the ones behind it', (
+    tester,
+  ) async {
+    socket.connected = false;
+    server.refusal = {'message': 'No.'};
+    await chat().sendTextMessage('refused');
+    await settle(tester);
+    server.refusal = null;
+    await chat().sendTextMessage('fine');
+    await settle(tester);
+    expect(statuses(), [MessageStatus.failed, MessageStatus.sent]);
+  });
+
+  chatTest('"Delete" forgets a waiting message for good', (tester) async {
+    goOffline();
+    await chat().sendTextMessage('never mind');
+    await settle(tester);
+    chat().discardMessage(mine().single.localId);
+    await settle(tester);
+    expect(mine(), isEmpty);
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+    goOnline();
+    await settle(tester);
+    expect(emitted(), isEmpty);
+    expect(server.posts, isEmpty);
+  });
+
+  chatTest('a photo keeps what it is made of across a restart', (tester) async {
+    goOffline();
+    await chat().sendMediaMessage(
+      mediaUrl: 'https://media.example.com/a.jpg',
+      mediaType: 'image',
+      messageType: 'IMAGE',
+      mimeType: 'image/jpeg',
+      size: 1234,
+      caption: 'Look',
+      width: 800,
+      height: 600,
+      replyToId: 'm1',
+      replyToText: 'Message 1',
+      replyToSenderName: 'ama',
+    );
+    await settle(tester);
+    await closeApp(tester);
+    await openApp(tester);
+    goOnline();
+    await settle(tester);
+    final out = emitted().single;
+    expect(out['messageType'], 'IMAGE');
+    expect(out['content'], 'Look');
+    expect(out['mediaUrl'], 'https://media.example.com/a.jpg');
+    expect(out['mediaMimeType'], 'image/jpeg');
+    expect(out['mediaSize'], 1234);
+    expect(out['mediaWidth'], 800);
+    expect(out['mediaHeight'], 600);
+    expect(out['replyToId'], 'm1');
+    expect(out['replyToSenderName'], 'ama');
+  });
+
+  chatTest('a disappearing text waits for the route that keeps its timer', (
+    tester,
+  ) async {
+    socket.connected = false;
+    chat().setDisappearTimer(60);
+    await chat().sendTextMessage('secret');
+    await settle(tester);
+    expect(server.posts, isEmpty);
+    expect(statuses(), [MessageStatus.waiting]);
+    goOnline();
+    await settle(tester);
+    expect(emitted().single['disappearAfterSeconds'], 60);
+  });
+
+  chatTest('another account finds nothing, and the record goes', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('private');
+    await settle(tester);
+    await closeApp(tester);
+    await openApp(tester, as: _OtherMember.new);
+    expect(open.read().messages.where((m) => m.text == 'private'), isEmpty);
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+  });
+
+  chatTest('signing out deletes what was kept, also from a late write', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('private');
+    await settle(tester);
+    final outbox = container.read(chatOutboxProvider);
+    final unsent = outbox.items.single;
+    unawaited(outbox.save('$me', unsent));
+    unawaited(outbox.clear());
+    unawaited(outbox.save('$me', unsent));
+    await settle(tester);
+    expect(outbox.items, isEmpty);
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+  });
+
+  testWidgets('waiting messages go out although their chat is closed', (
+    tester,
+  ) async {
+    params = const ChatContextParams(
+      context: ChatContext.friend,
+      contextId: 'f1',
+    );
+    await openApp(tester);
+    goOffline();
+    await chat().sendTextMessage('hello');
+    await settle(tester);
+    await closeApp(tester);
+
+    container = start();
+    container.listen(chatOutboxSenderProvider, (_, __) {});
+    await settle(tester);
+    goOnline();
+    await settle(tester);
+    final id = emitted().single['localId'];
+    socket.receive('message_ack', {'localId': id, 'id': 'stored'});
+    await settle(tester);
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+    expect(container.exists(premiumChatProvider(params)), isFalse);
+    container.dispose();
+    await tester.pump(const Duration(minutes: 3));
+  });
+
+  test('a record that cannot be read is skipped', () {
+    expect(UnsentMessage.fromJson(jsonDecode('{"chat":"friend:f1"}')), isNull);
+    expect(UnsentMessage.fromJson('nonsense'), isNull);
+  });
+}

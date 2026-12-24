@@ -8,7 +8,9 @@ double? chatAmount(Object? raw) {
   return amount != null && amount.isFinite && amount > 0 ? amount : null;
 }
 
-enum MessageStatus { sending, sent, delivered, read, failed }
+/// `waiting` and `failed` are messages the server has not confirmed: the first
+/// is sent by itself when the connection returns, the second needs the member.
+enum MessageStatus { waiting, sending, sent, delivered, read, failed }
 
 enum MessageKind {
   text,
@@ -118,6 +120,7 @@ class ChatMessage {
   /// True when [expiresAt] has passed — used to hide the bubble locally
   /// before the server sweep catches up.
   bool get isExpired =>
+      status != MessageStatus.waiting &&
       status != MessageStatus.sending &&
       status != MessageStatus.failed &&
       expiresAt != null &&
@@ -371,8 +374,11 @@ class ChatMessage {
     MessageKind kind = MessageKind.text,
     String? mediaUrl,
     String? mediaType,
+    String? mediaMimeType,
+    int? mediaSize,
     int? mediaDuration,
     List<int>? waveformPeaks,
+    Map<String, dynamic>? linkPreview,
     String? replyToId,
     String? replyToText,
     String? replyToSenderName,
@@ -394,6 +400,9 @@ class ChatMessage {
       status: MessageStatus.sending,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
+      mediaMimeType: mediaMimeType,
+      mediaSize: mediaSize,
+      linkPreview: linkPreview,
       disappearAfterSeconds: disappearAfterSeconds,
       expiresAt: disappearAfterSeconds != null
           ? DateTime.now().add(Duration(seconds: disappearAfterSeconds))

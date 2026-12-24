@@ -81,6 +81,33 @@ class FakeChatServer {
   final requests = <String>[];
   bool offline = false;
 
+  /// What the HTTP send route was given, in order.
+  final posts = <Map<String, dynamic>>[];
+
+  /// The message is stored and the answer never reaches the phone.
+  bool loseAnswers = false;
+
+  /// Runs once the next message is stored, before its answer leaves.
+  void Function()? onStored;
+
+  /// Today's HTTP send routes do not store the localId of a message.
+  bool keepsLocalId = false;
+
+  /// Refuses every send with this body, as a 403.
+  Map<String, dynamic>? refusal;
+
+  /// Stores a message of this member the way the server would.
+  Map<String, dynamic> store(Map message, {bool withLocalId = true}) {
+    final n = 1000 + messages.length;
+    final stored = {
+      ...row(n, from: me),
+      'localId': withLocalId ? message['localId'] : null,
+      'content': message['content'],
+    };
+    messages.add(stored);
+    return stored;
+  }
+
   /// Runs while an answer is on its way.
   void Function()? duringRead;
 
@@ -104,6 +131,18 @@ class FakeChatServer {
     if (path.endsWith('/read')) return json({'success': true, 'count': 1});
     if (path.endsWith('/unread-count')) return json({'unreadCount': 0});
     if (!path.endsWith('/messages')) return json({'success': true});
+
+    if (request.method == 'POST') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      posts.add(body);
+      if (refusal != null) return http.Response(jsonEncode(refusal), 403);
+      final stored = store(body, withLocalId: keepsLocalId);
+      final after = onStored;
+      onStored = null;
+      after?.call();
+      if (loseAnswers) throw http.ClientException('lost');
+      return json({'success': true, 'message': stored});
+    }
 
     final query = request.url.queryParameters;
     final limit = int.parse(query['limit'] ?? '50');
@@ -138,6 +177,27 @@ class FakeChatServer {
       () => MockClient((request) => current()._answer(request)),
     );
   }
+}
+
+/// Secure storage that really keeps things. Give the same [kept] to a second
+/// container to play a restart of the app.
+void useSecureStorage(Map<String, String> kept) {
+  TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+      .setMockMethodCallHandler(
+        const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+        (call) async {
+          final key = (call.arguments as Map)['key'] as String?;
+          switch (call.method) {
+            case 'read':
+              return kept[key];
+            case 'write':
+              kept[key!] = (call.arguments as Map)['value'] as String;
+            case 'delete':
+              kept.remove(key);
+          }
+          return null;
+        },
+      );
 }
 
 /// The plugins and the socket a chat touches.
