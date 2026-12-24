@@ -89,7 +89,7 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
       // An answer for someone else is not shown; it is asked again for whoever
       // is signed in now.
       if (ref.read(currentUserProvider).value?.id != userId) {
-        return _loadUnlockCapabilities();
+        return await _loadUnlockCapabilities();
       }
       setState(() {
         _unlockCaps = caps;
