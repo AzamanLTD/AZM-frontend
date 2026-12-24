@@ -72,7 +72,9 @@ class _HomeBalanceCardState extends ConsumerState<HomeBalanceCard> {
     // What locks is the money: the figures mask, the flip and the selector
     // refuse, and the large-text sheet (which would print the balance) is not
     // mounted at all.
-    final canViewMoney = ref.watch(moneyAccessProvider).canViewMoney;
+    final canViewMoney = ref.watch(
+      moneyAccessProvider.select((m) => m.canViewMoney),
+    );
     final visibility = canViewMoney
         ? MoneyVisibility.visible
         : MoneyVisibility.redacted;

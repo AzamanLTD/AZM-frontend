@@ -338,15 +338,12 @@ class _RecentCirclesStripState extends ConsumerState<RecentCirclesStrip>
             physics: const BouncingScrollPhysics(),
             child: SizedBox(
               width: math.max(width, 0),
-              child: AnimatedBuilder(
-                animation: _drift,
-                builder: (context, _) => Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (var i = 0; i < circles.length; i++)
-                      _placed(i, circles[i], colors),
-                  ],
-                ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (var i = 0; i < circles.length; i++)
+                    _placed(i, circles[i], colors),
+                ],
               ),
             ),
           ),
@@ -357,18 +354,27 @@ class _RecentCirclesStripState extends ConsumerState<RecentCirclesStrip>
 
   Widget _placed(int i, RecentCircle c, AzamanColors colors) {
     final phase = (i * 0.37) % 1.0;
-    final a = 2 * math.pi * (_drift.value + phase);
-    final dy = math.sin(a) * 3.0;
-    final dx = math.cos(a * 0.5) * 1.5;
     return Positioned(
       left:
           AzSpace.lg +
           i * RecentCirclesGeometry.step -
           (RecentCirclesGeometry.step * 2 - 12 - RecentCirclesGeometry.bubble) /
-              2 +
-          dx,
-      top: 4 + (i.isOdd ? RecentCirclesGeometry.lowLane : 0) + dy,
-      child: RecentCircleBubble(circle: c, colors: colors),
+              2,
+      top: 4 + (i.isOdd ? RecentCirclesGeometry.lowLane : 0),
+      // The drift moves the bubble; it does not build it again.
+      child: AnimatedBuilder(
+        animation: _drift,
+        child: RepaintBoundary(
+          child: RecentCircleBubble(circle: c, colors: colors),
+        ),
+        builder: (context, bubble) {
+          final a = 2 * math.pi * (_drift.value + phase);
+          return Transform.translate(
+            offset: Offset(math.cos(a * 0.5) * 1.5, math.sin(a) * 3.0),
+            child: bubble,
+          );
+        },
+      ),
     );
   }
 }

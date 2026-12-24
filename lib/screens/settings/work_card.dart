@@ -40,7 +40,17 @@ final workEntriesProvider = Provider<List<WorkEntry>>((ref) {
   ];
 });
 
-/// The person's work, one tap away. Nothing is drawn for anyone without one.
+/// True once it is known that this person has no business of their own.
+final mayOpenBusinessProvider = Provider<bool>((ref) {
+  final business = ref.watch(myBusinessProvider);
+  return business.hasLoaded &&
+      !business.isLoading &&
+      business.error == null &&
+      business.profile == null;
+});
+
+/// The person's work, one tap away, and the way to open a business for anyone
+/// who has none. Nothing is drawn until it is known which of the two it is.
 class WorkCard extends ConsumerStatefulWidget {
   const WorkCard({super.key, required this.tone});
 
@@ -122,9 +132,24 @@ class _WorkCardState extends ConsumerState<WorkCard> {
   @override
   Widget build(BuildContext context) {
     final places = ref.watch(workEntriesProvider);
-    if (places.isEmpty) return const SizedBox.shrink();
-    final tone = widget.tone;
-    final look = SettingsLook.of(tone);
+    return Column(
+      children: [
+        if (places.isNotEmpty) _places(places),
+        if (ref.watch(mayOpenBusinessProvider))
+          _card(
+            key: const ValueKey('settings-open-business'),
+            icon: HugeIconsStroke.store01,
+            name: 'Sell on Azaman',
+            what: 'Open your shop, kitchen, hotel or transport business',
+            action: 'Start',
+            says: 'Open a business on Azaman',
+            onTap: () => context.push(AzRoutes.businessRegister),
+          ),
+      ],
+    );
+  }
+
+  Widget _places(List<WorkEntry> places) {
     final current = ref.watch(currentWorkplaceProvider);
     final first = places.firstWhere(
       (p) => p.owner || p.workplaceId == current?.id,
@@ -132,12 +157,38 @@ class _WorkCardState extends ConsumerState<WorkCard> {
     );
     final more = places.length - 1;
     final what = first.owner ? 'Your business' : 'Your work';
+    return _card(
+      key: const ValueKey('settings-work-card'),
+      buttonKey: const ValueKey('settings-work-open'),
+      icon: first.owner ? HugeIconsStroke.store01 : HugeIconsStroke.briefcase01,
+      name: first.name,
+      what: more == 0
+          ? what
+          : '$what, and $more more ${more == 1 ? 'place' : 'places'}',
+      action: 'Open',
+      says: 'Open ${first.name}',
+      onTap: () => _open(places),
+    );
+  }
+
+  Widget _card({
+    required Key key,
+    Key? buttonKey,
+    required IconData icon,
+    required String name,
+    required String what,
+    required String action,
+    required String says,
+    required VoidCallback onTap,
+  }) {
+    final tone = widget.tone;
+    final look = SettingsLook.of(tone);
     final stack = settingsStacks(context);
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          first.name,
+          name,
           style: TextStyle(
             color: tone.upper.textPrimary,
             fontSize: 15,
@@ -145,9 +196,7 @@ class _WorkCardState extends ConsumerState<WorkCard> {
           ),
         ),
         Text(
-          more == 0
-              ? what
-              : '$what, and $more more ${more == 1 ? 'place' : 'places'}',
+          what,
           style: TextStyle(
             color: look.upperQuietInk,
             fontSize: 12.5,
@@ -157,22 +206,22 @@ class _WorkCardState extends ConsumerState<WorkCard> {
       ],
     );
     final button = Semantics(
-      label: 'Open ${first.name}',
+      label: says,
       excludeSemantics: true,
       button: true,
-      onTap: () => _open(places),
+      onTap: onTap,
       child: SettingsButton(
-        key: const ValueKey('settings-work-open'),
+        key: buttonKey,
         look: look,
-        label: 'Open',
+        label: action,
         solid: true,
-        onTap: () => _open(places),
+        onTap: onTap,
       ),
     );
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Material(
-        key: const ValueKey('settings-work-card'),
+        key: key,
         color: tone.chipFill,
         shape: settingsShape(28),
         clipBehavior: Clip.antiAlias,
@@ -187,13 +236,7 @@ class _WorkCardState extends ConsumerState<WorkCard> {
                   color: tone.upperFill,
                   shape: settingsShape(14),
                 ),
-                child: Icon(
-                  first.owner
-                      ? HugeIconsStroke.store01
-                      : HugeIconsStroke.briefcase01,
-                  size: 20,
-                  color: tone.upper.textPrimary,
-                ),
+                child: Icon(icon, size: 20, color: tone.upper.textPrimary),
               ),
               const SizedBox(width: 12),
               Expanded(

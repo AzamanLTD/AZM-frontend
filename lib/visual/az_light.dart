@@ -284,18 +284,18 @@ class SensorsTiltSource implements AzTiltSource {
   const SensorsTiltSource();
 
   @override
-  Stream<AzTilt> get stream async* {
+  Stream<AzTilt> get stream {
     final mapper = AzTiltMapper();
     final clock = Stopwatch()..start();
     var last = Duration.zero;
-    await for (final e in accelerometerEventStream(
+    return accelerometerEventStream(
       samplingPeriod: SensorInterval.uiInterval,
-    )) {
+    ).map((e) {
       final now = clock.elapsed;
       final dt = now - last;
       last = now;
-      yield mapper.map(e.x, e.y, e.z, dt);
-    }
+      return mapper.map(e.x, e.y, e.z, dt);
+    });
   }
 }
 
@@ -345,22 +345,66 @@ final azTiltSourceProvider = Provider<AzTiltSource>(
   (ref) => const SensorsTiltSource(),
 );
 
-/// Smoothed tilt. Only subscribes to the sensor while something watches it.
-final azTiltProvider = StreamProvider.autoDispose<AzTilt>((ref) async* {
-  final smoother = AzTiltSmoother();
-  final clock = Stopwatch()..start();
-  var last = Duration.zero;
-  try {
-    await for (final raw in ref.watch(azTiltSourceProvider).stream) {
-      final now = clock.elapsed;
-      final dt = now - last;
-      last = now;
-      yield smoother.step(raw, dt);
-    }
-  } catch (_) {
-    // No usable sensor: the light simply stays where the time puts it.
-    yield AzTilt.zero;
+/// The smallest turn worth drawing, in degrees. A hand is never quite still,
+/// so without this the light "moves" on every sensor sample and the page under
+/// it is drawn again fifteen times a second, for a shift no eye can see.
+const double azTiltStepDeg = 0.25;
+
+/// Whether [next] is far enough from [shown] to draw. Pure.
+bool azTiltMoved(AzTilt shown, AzTilt next) =>
+    (next.xDeg - shown.xDeg).abs() >= azTiltStepDeg ||
+    (next.yDeg - shown.yDeg).abs() >= azTiltStepDeg;
+
+/// False while the app is in the background.
+final azAppShownProvider = NotifierProvider.autoDispose<AzAppShown, bool>(
+  AzAppShown.new,
+);
+
+class AzAppShown extends AutoDisposeNotifier<bool> {
+  @override
+  bool build() {
+    final listener = AppLifecycleListener(
+      onShow: () => state = true,
+      onHide: () => state = false,
+    );
+    ref.onDispose(listener.dispose);
+    final now = WidgetsBinding.instance.lifecycleState;
+    return now != AppLifecycleState.hidden && now != AppLifecycleState.paused;
   }
+}
+
+/// Smoothed tilt. Only listens to the sensor while something watches it and
+/// the app is on screen, and only speaks when the light would visibly move.
+///
+/// It holds the sensor itself. An `async*` stream only notices it was
+/// cancelled the next time it speaks, so a phone lying still would keep its
+/// sensor on after the page had gone.
+final azTiltProvider = StreamProvider.autoDispose<AzTilt>((ref) {
+  if (!ref.watch(azAppShownProvider)) return const Stream.empty();
+  final smoother = AzTiltSmoother();
+  var shown = AzTilt.zero;
+  final clock = Stopwatch()..start();
+  // The first sample has no earlier one to be measured from: it counts as one
+  // ordinary step of the sensor.
+  var last = -SensorInterval.uiInterval;
+  final light = StreamController<AzTilt>(sync: true);
+  final sensor = ref.watch(azTiltSourceProvider).stream.listen(
+    (raw) {
+      final now = clock.elapsed;
+      final next = smoother.step(raw, now - last);
+      last = now;
+      if (!azTiltMoved(shown, next)) return;
+      shown = next;
+      light.add(next);
+    },
+    // No usable sensor: the light simply stays where it is.
+    onError: (_) {},
+  );
+  ref.onDispose(() {
+    sensor.cancel();
+    light.close();
+  });
+  return light.stream;
 });
 
 /// Tilt is Full-tier only. Lite and Still (which includes reduced motion) get
