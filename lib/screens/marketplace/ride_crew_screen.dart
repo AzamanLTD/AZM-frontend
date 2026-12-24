@@ -592,16 +592,16 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
     final controller = _c;
     if (status != 'BOARDING') {
       final ok = await AzamanConfirmSheet.show(
-context,
-title: '${_stepLabel(status)}?',
-message: status == 'DEPARTED'
-                ? 'Every passenger is told the coach has left. Passengers not on board are left behind.'
-                : 'Every passenger is told the coach has arrived.',
-confirmLabel: _stepLabel(status),
-cancelLabel: 'Not yet',
-confirmKey: const Key('crew-step-yes'),
-cancelKey: const Key('crew-step-no'),
-);
+        context,
+        title: '${_stepLabel(status)}?',
+        message: status == 'DEPARTED'
+            ? 'Every passenger is told the coach has left. Passengers not on board are left behind.'
+            : 'Every passenger is told the coach has arrived.',
+        confirmLabel: _stepLabel(status),
+        cancelLabel: 'Not yet',
+        confirmKey: const Key('crew-step-yes'),
+        cancelKey: const Key('crew-step-no'),
+      );
       if (ok != true) return;
     }
     AzamanHaptics.commit();

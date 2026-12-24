@@ -312,6 +312,8 @@ void main() {
       await tester.tap(find.text('Add Cash').last);
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Confirm account'), findsOneWidget);
+      // Let the sheet finish coming up, so no timer outlives the test.
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 }
