@@ -30,6 +30,8 @@ import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class LiabilityAcceptanceScreen extends ConsumerStatefulWidget {
   final String susuId;
@@ -109,25 +111,10 @@ class _LiabilityAcceptanceScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          'Liability Contract',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    return AzTwoTonePage(
+      title: 'Liability Contract',
+      doodles: DoodlePage.susu,
       body: SafeArea(
         child: FutureBuilder<LiabilityContract>(
           future: _contract,
@@ -203,7 +190,11 @@ class _ContractBody extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(HugeIconsStroke.refresh, color: colors.warning, size: 16),
+                    Icon(
+                      HugeIconsStroke.refresh,
+                      color: colors.warning,
+                      size: 16,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -231,7 +222,11 @@ class _ContractBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.legalHammer, color: colors.danger, size: 16),
+                  Icon(
+                    HugeIconsStroke.legalHammer,
+                    color: colors.danger,
+                    size: 16,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -337,7 +332,10 @@ class _ContractBody extends StatelessWidget {
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
                           ? const AzTurning(size: 16, color: Colors.black)
-                          : const Icon(HugeIconsStroke.checkmarkCircle02, size: 16),
+                          : const Icon(
+                              HugeIconsStroke.checkmarkCircle02,
+                              size: 16,
+                            ),
                       label: Text(
                         busy ? 'Recording…' : 'Accept Contract',
                         style: const TextStyle(

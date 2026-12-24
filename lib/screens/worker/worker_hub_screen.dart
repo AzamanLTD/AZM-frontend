@@ -21,29 +21,20 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerHubScreen extends ConsumerWidget {
   const WorkerHubScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final dashAsync = ref.watch(workerDashboardProvider);
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: Text(
-          dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
+      doodles: DoodlePage.settings,
       body: dashAsync.when(
         loading: () => AzLoadingRows(),
         error: (_, __) => Center(
@@ -58,7 +49,11 @@ class WorkerHubScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(HugeIconsStroke.briefcase01, size: 48, color: colors.textTertiary),
+                  Icon(
+                    HugeIconsStroke.briefcase01,
+                    size: 48,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     'You are not an active employee',
@@ -218,7 +213,11 @@ class _NextShiftCard extends StatelessWidget {
               color: colors.accent.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(HugeIconsStroke.clock01, color: colors.accent, size: 22),
+            child: Icon(
+              HugeIconsStroke.clock01,
+              color: colors.accent,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -347,7 +346,11 @@ class _EwaCard extends StatelessWidget {
               color: colors.accentSecondary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(HugeIconsStroke.flash, color: colors.accentSecondary, size: 22),
+            child: Icon(
+              HugeIconsStroke.flash,
+              color: colors.accentSecondary,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -402,7 +405,11 @@ class _QuickActionsGrid extends StatelessWidget {
       ('Team', HugeIconsStroke.userGroup, '/worker/team'),
       ('Time Off', HugeIconsStroke.umbrella, '/worker/time-off'),
       ('Feedback', HugeIconsStroke.messageEdit01, '/worker/feedback'),
-      ('Open Swaps', HugeIconsStroke.arrowDataTransferHorizontal, '/worker/swaps'),
+      (
+        'Open Swaps',
+        HugeIconsStroke.arrowDataTransferHorizontal,
+        '/worker/swaps',
+      ),
     ];
 
     return GridView.builder(
@@ -799,7 +806,9 @@ class _FeedbackCard extends StatelessWidget {
                     children: List.generate(
                       5,
                       (i) => Icon(
-                        i < f.rating ? HugeIconsSolid.star : HugeIconsStroke.star,
+                        i < f.rating
+                            ? HugeIconsSolid.star
+                            : HugeIconsStroke.star,
                         size: 14,
                         color: Colors.amber,
                       ),

@@ -22,6 +22,8 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SusuCreditScoreScreen extends ConsumerStatefulWidget {
   const SusuCreditScoreScreen({super.key});
@@ -34,7 +36,7 @@ class SusuCreditScoreScreen extends ConsumerStatefulWidget {
 class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final susuListAsync = ref.watch(susuListProvider);
 
     final groups = susuListAsync.valueOrNull ?? [];
@@ -81,24 +83,9 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
 
     final scoreTier = _getScoreTier(creditScore);
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        title: Text(
-          'Susu Credit Score',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-          ),
-        ),
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Susu Credit Score',
+      doodles: DoodlePage.susu,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -265,7 +252,11 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(HugeIconsStroke.chartIncrease, color: colors.accent, size: 18),
+                      Icon(
+                        HugeIconsStroke.chartIncrease,
+                        color: colors.accent,
+                        size: 18,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         'Score History',
@@ -339,7 +330,11 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(HugeIconsStroke.piggyBank, color: colors.textTertiary, size: 40),
+                    Icon(
+                      HugeIconsStroke.piggyBank,
+                      color: colors.textTertiary,
+                      size: 40,
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'No Susu groups yet',

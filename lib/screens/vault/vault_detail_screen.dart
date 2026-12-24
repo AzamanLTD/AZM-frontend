@@ -23,6 +23,8 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -127,28 +129,13 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final vaultAsync = ref.watch(vaultDetailProvider(widget.vaultId));
     final depositsAsync = ref.watch(vaultDepositsProvider(widget.vaultId));
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Vault',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Vault',
+      doodles: DoodlePage.save,
       body: vaultAsync.when(
         loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
@@ -188,7 +175,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 children: [
                   Expanded(
                     child: _ActionChip(
-                      icon: v.yieldEnabled ? HugeIconsStroke.flash : HugeIconsStroke.flashOff,
+                      icon: v.yieldEnabled
+                          ? HugeIconsStroke.flash
+                          : HugeIconsStroke.flashOff,
                       label: v.yieldEnabled
                           ? 'Yield ${v.yieldApr.toStringAsFixed(2)}%'
                           : 'DeFi Yield',
@@ -411,18 +400,8 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (
-        'Streak',
-        '${v.streakCount}',
-        HugeIconsStroke.fire,
-        colors.warning,
-      ),
-      (
-        'Best',
-        '${v.longestStreak}',
-        HugeIconsStroke.award01,
-        colors.accent,
-      ),
+      ('Streak', '${v.streakCount}', HugeIconsStroke.fire, colors.warning),
+      ('Best', '${v.longestStreak}', HugeIconsStroke.award01, colors.accent),
       (
         'AZM',
         v.totalAzmEarned.toStringAsFixed(0),

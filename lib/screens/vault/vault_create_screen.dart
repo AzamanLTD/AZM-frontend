@@ -21,6 +21,8 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VaultCreateScreen extends ConsumerStatefulWidget {
   /// Clock seam: production defaults to the real clock; golden tests
@@ -129,7 +131,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
 
     // Auto-prompt rules sheet on first build ONLY: the callback lives in
     // build(), so ANY rebuild (a late theme load, an fx snapshot arriving)
@@ -137,29 +139,15 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
     // gates the user must walk twice. The flag makes the prompt one-shot.
     if (!_rulesPromptShown) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_rulesAccepted) _showRules(colors);
+        if (mounted && !_rulesAccepted)
+          _showRules(ref.read(themeProvider).colors);
       });
       _rulesPromptShown = true;
     }
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(
-          'New Vault',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'New Vault',
+      doodles: DoodlePage.save,
       // An unaccepted form cannot take focus behind the rules. If the
       // customer dismisses the sheet they can reopen it without leaving.
       body: SafeArea(
@@ -170,7 +158,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(160, 48),
                   ),
-                  onPressed: () => _showRules(colors),
+                  onPressed: () => _showRules(ref.read(themeProvider).colors),
                   child: const Text('Review vault rules'),
                 ),
               )
@@ -498,7 +486,11 @@ class _RulesSheetState extends State<_RulesSheet> {
         children: [
           Row(
             children: [
-              Icon(HugeIconsStroke.legalHammer, color: colors.warning, size: 18),
+              Icon(
+                HugeIconsStroke.legalHammer,
+                color: colors.warning,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Rules of the Game',

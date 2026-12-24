@@ -17,6 +17,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VouchFormScreen extends ConsumerStatefulWidget {
   final PendingVouch vouch;
@@ -79,29 +81,14 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final inviteeLabel =
         widget.vouch.inviteeUsername ??
         widget.vouch.inviteePhone ??
         'this user';
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          'Vouch Form',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Vouch Form',
+      doodles: DoodlePage.susu,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
         children: [

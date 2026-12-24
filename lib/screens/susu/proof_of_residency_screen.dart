@@ -36,6 +36,8 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class ProofOfResidencyScreen extends ConsumerStatefulWidget {
   const ProofOfResidencyScreen({super.key});
@@ -122,27 +124,12 @@ class _ProofOfResidencyScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final porAsync = ref.watch(proofOfResidencyProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          'Proof of Residency',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Proof of Residency',
+      doodles: DoodlePage.susu,
       body: SafeArea(
         child: AzPullToRefresh(
           color: colors.warning,
@@ -368,7 +355,11 @@ class _Explainer extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 13),
+        Icon(
+          HugeIconsStroke.checkmarkCircle02,
+          color: colors.success,
+          size: 13,
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

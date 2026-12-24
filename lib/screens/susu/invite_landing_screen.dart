@@ -29,6 +29,8 @@ import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class InviteLandingScreen extends ConsumerStatefulWidget {
   final String token;
@@ -78,34 +80,21 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final preview = ref.watch(susuInvitePreviewProvider(widget.token));
     final user = ref.watch(authProvider).user;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
-          },
-        ),
-        title: Text(
-          'Susu invite',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Susu invite',
+      doodles: DoodlePage.susu,
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+      },
       body: SafeArea(
         child: preview.when(
           loading: () => AzLoadingRows(),
@@ -170,11 +159,7 @@ class _PreviewBody extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    HugeIconsStroke.bank,
-                    color: colors.warning,
-                    size: 18,
-                  ),
+                  Icon(HugeIconsStroke.bank, color: colors.warning, size: 18),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

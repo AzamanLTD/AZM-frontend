@@ -11,6 +11,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerTimeOffScreen extends ConsumerStatefulWidget {
   const WorkerTimeOffScreen({super.key});
@@ -119,22 +121,15 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
         });
       }
     });
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final timeOffAsync = ref.watch(myTimeOffProvider);
     final employer = ref.watch(activeWorkplaceProvider) == null
         ? null
         : ref.watch(currentWorkplaceProvider)?.businessName;
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Time Off',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Time Off',
+      doodles: DoodlePage.settings,
       body: ListView(
         padding: navBandScrollPadding(context, base: const EdgeInsets.all(16)),
         children: [

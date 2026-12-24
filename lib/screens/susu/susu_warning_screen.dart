@@ -15,6 +15,8 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class SusuWarningScreen extends ConsumerStatefulWidget {
   final String susuGroupId;
@@ -77,28 +79,13 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
     final canAccept =
         _scrolledToBottom && _accSeverity && _accSeizure && !_busy;
     final pool = widget.contributionUsdc * widget.totalCycles;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Susu Contract',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Susu Contract',
+      doodles: DoodlePage.susu,
       body: SafeArea(
         child: Column(
           children: [
@@ -114,7 +101,11 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 18),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    color: colors.danger,
+                    size: 18,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
