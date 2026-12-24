@@ -2734,6 +2734,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           ),
         ],
         SlideToConfirm(
+          readersMayConfirm: true,
           key: _slideKey,
           text: _mode == _WithdrawMode.mobileMoney
               ? 'Slide to send mobile money'

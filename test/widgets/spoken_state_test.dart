@@ -138,6 +138,7 @@ void main() {
       bool enabled = true,
       bool isLoading = false,
     }) => SlideToConfirm(
+      readersMayConfirm: true,
       text: 'Slide to send',
       backgroundColor: Colors.white,
       thumbColor: Colors.black,

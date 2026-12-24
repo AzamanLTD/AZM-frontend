@@ -99,8 +99,8 @@ class _NotificationBellState extends ConsumerState<NotificationBell>
         behavior: HitTestBehavior.opaque,
         onTap: open,
         child: SizedBox(
-          width: 44,
-          height: 44,
+          width: 40,
+          height: 40,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -114,8 +114,8 @@ class _NotificationBellState extends ConsumerState<NotificationBell>
               // Unread badge — one-shot pop on 0 → positive, then settled.
               if (unread > 0)
                 Positioned(
-                  top: 8,
-                  right: 8,
+                  top: 6,
+                  right: 6,
                   child: AnimatedBuilder(
                     animation: _attention,
                     builder: (context, _) {

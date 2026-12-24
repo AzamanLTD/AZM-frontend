@@ -63,6 +63,13 @@ class SlideToConfirm extends StatefulWidget {
   /// Defaults to true for backwards compat with H2 callsites.
   final bool enabled;
 
+  /// Whether the slider is a button for a screen reader or a switch, which
+  /// cannot drag a thumb. Off on the bill page (invoice_detail_screen.dart)
+  /// and the payment proof page until they are next changed: at the end of a
+  /// long bill the slider still stops partly under the navigation band, which
+  /// has to be put right there before the page may offer it as a button.
+  final bool readersMayConfirm;
+
   const SlideToConfirm({
     super.key,
     required this.text,
@@ -71,6 +78,7 @@ class SlideToConfirm extends StatefulWidget {
     required this.onConfirmed,
     this.isLoading = false,
     this.enabled = true,
+    this.readersMayConfirm = false,
   });
 
   @override
@@ -215,14 +223,15 @@ class SlideToConfirmState extends State<SlideToConfirm>
         // Somebody using a screen reader or a switch cannot drag a thumb, so
         // for them the slider is a button. The reader's own double tap is
         // the deliberate second step the slide gives everybody else.
+        final asButton = widget.readersMayConfirm;
         return Semantics(
           container: true,
-          button: true,
-          enabled: canConfirm,
+          button: asButton,
+          enabled: asButton ? canConfirm : null,
           label: widget.text,
           value: widget.isLoading ? 'Working' : null,
-          onTapHint: 'confirm',
-          onTap: canConfirm ? _confirm : null,
+          onTapHint: asButton ? 'confirm' : null,
+          onTap: asButton && canConfirm ? _confirm : null,
           excludeSemantics: true,
           child: Opacity(
             opacity: isInactive ? 0.6 : 1.0,

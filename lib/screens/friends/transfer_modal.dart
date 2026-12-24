@@ -441,6 +441,7 @@ class _TransferModalState extends ConsumerState<TransferModal> {
 
           // Slide to confirm
           SlideToConfirm(
+            readersMayConfirm: true,
             key: _slideKey,
             text: _isSendMode ? 'Slide to send' : 'Slide to request',
             backgroundColor: colors.card,
