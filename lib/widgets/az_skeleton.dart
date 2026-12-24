@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// Universal skeleton loading widget for Azaman.
 /// Use this for EVERY primary list screen on first load.
@@ -24,6 +25,7 @@ class AzSkeleton extends ConsumerWidget {
     final base = colors.softSurface;
     final highlight = colors.isDark ? colors.card : colors.background;
     return Shimmer.fromColors(
+      enabled: AzMotion.of(context).travel,
       baseColor: base,
       highlightColor: highlight,
       child: Container(

@@ -41,6 +41,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 // ── Public constants ────────────────────────────────────────────────────────
 
@@ -108,7 +109,13 @@ class _BlackCardShellState extends State<_BlackCardShell>
     _sweep = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sweep.loopInMotion(context);
   }
 
   @override
@@ -626,7 +633,13 @@ class _LivePulseDotState extends State<_LivePulseDot>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.loopInMotion(context, reverse: true, rest: 1);
   }
 
   @override

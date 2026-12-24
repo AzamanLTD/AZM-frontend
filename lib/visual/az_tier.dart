@@ -195,6 +195,7 @@ class AzTierController extends Notifier<AzTierState> {
   Future<void> _init() async {
     final override = await _store.readOverride();
     var bench = await _store.readBenchmark();
+    AzSensory.stillChosen = override == AzTierOverride.still;
     state = state.copyWith(override: override, benchmark: bench, loaded: true);
     if (bench != null) return; // runs once per install
     try {
@@ -208,6 +209,7 @@ class AzTierController extends Notifier<AzTierState> {
   }
 
   Future<void> setOverride(AzTierOverride value) async {
+    AzSensory.stillChosen = value == AzTierOverride.still;
     state = state.copyWith(override: value);
     await _store.writeOverride(value);
   }
@@ -228,14 +230,11 @@ final azBaseTierProvider = Provider<AzTier>((ref) {
   );
 });
 
-/// Reduced motion as the app already defines it: the Settings override if the
-/// user set one, else the OS flag.
-bool azReducedMotion(BuildContext context) {
-  if (AzSensory.reduceMotionOverrideIsSet) {
-    return AzSensory.reduceMotionOverride;
-  }
-  return MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-}
+/// Reduced motion as the app already defines it: the Still look or the
+/// Settings override if the user set one, else the OS flag.
+bool azReducedMotion(BuildContext context) => AzSensory.reducesMotion(
+  MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+);
 
 /// The final tier for this context (reduced motion applied).
 AzTier azTierOf(BuildContext context, WidgetRef ref) {

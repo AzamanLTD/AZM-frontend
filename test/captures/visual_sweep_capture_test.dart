@@ -45,8 +45,21 @@ import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 import 'package:azaman/services/business_service.dart';
 
 import '../goldens/golden_harness.dart';
+import 'package:azaman/screens/auth/login_screen.dart';
+import 'package:azaman/screens/auth/signup_screen.dart';
+import 'package:azaman/screens/auth/phone_verification_screen.dart';
+import 'package:azaman/screens/savings_screen.dart';
+import 'package:azaman/screens/receive_screen.dart';
+import 'package:azaman/screens/transaction_history_screen.dart';
+import 'package:azaman/screens/deposit_screen.dart';
+import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 
 final bool _capture = Platform.environment.containsKey('AZ_CAPTURE');
+
+/// Large text: 1.3x, the common accessibility step, unless AZ_TEXT says
+/// another (AZ_TEXT=2 for 200%).
+final _textScale =
+    double.tryParse(Platform.environment['AZ_TEXT'] ?? '') ?? 1.3;
 
 const _sizes = <Size>[Size(360, 640), Size(390, 844), Size(412, 915)];
 
@@ -220,11 +233,41 @@ class _Screen {
 
 List<Override> _none() => const [];
 
-Future<void> _shot(
+/// Every page also has to stand at 200% text on a 360 wide phone, in every
+/// ordinary test run: nothing may overflow.
+Future<void> _stands(WidgetTester tester, _Screen screen) async {
+  final faults = <String>[];
+  final report = FlutterError.onError;
+  FlutterError.onError = (details) {
+    final said = details.exceptionAsString();
+    if (said.contains('overflowed by')) {
+      faults.add(said.split('\n').first);
+    } else {
+      report?.call(details);
+    }
+  };
+  try {
+    await _show(
+      tester,
+      screen,
+      size: const Size(360, 740),
+      dark: false,
+      textScale: 2,
+    );
+  } finally {
+    FlutterError.onError = report;
+  }
+  expect(faults, isEmpty);
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 1));
+}
+
+Future<void> _show(
   WidgetTester tester,
   _Screen screen, {
   required Size size,
   required bool dark,
+  double textScale = 1.3,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   tester.view
@@ -255,8 +298,7 @@ Future<void> _shot(
           ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
-              // Large text: 1.3x, the common accessibility step.
-              textScaler: const TextScaler.linear(1.3),
+              textScaler: TextScaler.linear(textScale),
               padding: const EdgeInsets.only(top: 24),
               disableAnimations: true,
             ),
@@ -270,6 +312,15 @@ Future<void> _shot(
   for (var i = 0; i < 24; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+}
+
+Future<void> _shot(
+  WidgetTester tester,
+  _Screen screen, {
+  required Size size,
+  required bool dark,
+}) async {
+  await _show(tester, screen, size: size, dark: dark, textScale: _textScale);
   final err = tester.takeException();
   final label =
       '${size.width.toInt()}x${size.height.toInt()}_${dark ? 'dark' : 'light'}';
@@ -318,6 +369,14 @@ void main() {
         friendId: 2,
       ),
     ),
+    _Screen('sign_in', () => const LoginScreen()),
+    _Screen('sign_up', () => const SignUpScreen()),
+    _Screen('phone', () => const PhoneVerificationScreen()),
+    _Screen('save', () => const SavingsScreen()),
+    _Screen('receive', () => const ReceiveScreen()),
+    _Screen('activity', () => const TransactionHistoryScreen()),
+    _Screen('add_money', () => const DepositScreen()),
+    _Screen('orders', () => const MyOrdersScreen()),
     _Screen('onboarding', () => const OnboardingScreen()),
     _Screen('cart', () => const CartScreen()),
     _Screen('convert', () => const ConvertScreen()),
@@ -376,6 +435,10 @@ void main() {
   ];
 
   for (final s in screens) {
+    testWidgets(
+      '${s.name} stands at 200% text on a 360 wide phone',
+      (tester) => _stands(tester, s),
+    );
     for (final size in _sizes) {
       for (final dark in [false, true]) {
         testWidgets(
