@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_second_clock.dart';
 
 /// Fraction of the hold window remaining: 1.0 (just granted) → 0.0 (gone).
 /// Pure and deterministic — pass [now] to evaluate any point in time.
@@ -83,9 +84,8 @@ class TransitHoldRing extends StatefulWidget {
   State<TransitHoldRing> createState() => _TransitHoldRingState();
 }
 
-class _TransitHoldRingState extends State<TransitHoldRing>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ticker;
+class _TransitHoldRingState extends State<TransitHoldRing> {
+  late final AzSecondClock _ticker;
   bool _thresholdFired = false;
   bool _expiredFired = false;
 
@@ -94,12 +94,18 @@ class _TransitHoldRingState extends State<TransitHoldRing>
   @override
   void initState() {
     super.initState();
-    // A repeating ticker, never a Timer: listeners fire before the
-    // AnimatedBuilder rebuild each second.
-    _ticker =
-        AnimationController(duration: const Duration(seconds: 1), vsync: this)
-          ..addListener(_onTick)
-          ..repeat();
+    // This listener is added first, so it runs before the AnimatedBuilder
+    // rebuilds each second.
+    _ticker = AzSecondClock(
+      timeLeft: () =>
+          widget.expiresAt?.difference(_now) ?? const Duration(seconds: 1),
+    )..addListener(_onTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ticker.running = TickerMode.valuesOf(context).enabled;
   }
 
   @override
