@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/pin_reset.dart' show PinResetWays;
 
 /// The unlock challenges the member may be asked for.
 enum AppUnlockMethod { deviceAuth, pin, totp }
@@ -33,6 +34,7 @@ class AppUnlockCapabilities {
     required this.pinConfigured,
     required this.authenticatorConfigured,
     required this.phoneVerified,
+    this.forgotPin,
     this.known = true,
   });
 
@@ -54,11 +56,15 @@ class AppUnlockCapabilities {
   final bool authenticatorConfigured;
   final bool phoneVerified;
 
+  /// How this account can get a new PIN. Null from a server that cannot help.
+  final PinResetWays? forgotPin;
+
   factory AppUnlockCapabilities.fromJson(Map<String, dynamic> json) =>
       AppUnlockCapabilities(
         pinConfigured: json['pinConfigured'] == true,
         authenticatorConfigured: json['authenticatorConfigured'] == true,
         phoneVerified: json['phoneVerified'] == true,
+        forgotPin: PinResetWays.maybeFromJson(json['forgotPin']),
       );
 
   /// The backend-configured methods, in the order the sheet offers them.

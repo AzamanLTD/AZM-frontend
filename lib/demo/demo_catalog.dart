@@ -195,6 +195,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'reset-pin',
+    'Reset PIN',
+    DemoGroups.start,
+    AzRoutes.resetPin,
+    AzRoutes.resetPin,
+    files: ['reset_pin_screen.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'onboarding',
     'Onboarding',
     DemoGroups.start,

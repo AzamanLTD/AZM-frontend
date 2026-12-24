@@ -15,6 +15,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/pin_reset.dart';
+import 'package:azaman/services/sso_gateway.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:azaman/widgets/security/app_lock_gate.dart';
 import 'package:azaman/widgets/security/app_lock_page.dart';
@@ -62,8 +64,9 @@ class _Phone extends PhoneLock {
 }
 
 class _Server implements AppUnlockGateway {
-  _Server({this.pin = '2468', this.reachable = true});
-  final String? pin;
+  _Server({this.pin = '2468', this.reachable = true, this.forgotPin});
+  String? pin;
+  final PinResetWays? forgotPin;
   bool reachable;
 
   @override
@@ -73,6 +76,7 @@ class _Server implements AppUnlockGateway {
       pinConfigured: pin != null,
       authenticatorConfigured: false,
       phoneVerified: false,
+      forgotPin: forgotPin,
     );
   }
 
@@ -87,6 +91,35 @@ class _Server implements AppUnlockGateway {
   Future<void> verifyTotp(String token) async => throw UnimplementedError();
 }
 
+/// Stores the new PIN as the server would, or for another account.
+class _Resets implements PinReset {
+  _Resets(this.server);
+  final _Server server;
+  bool ofThisAccount = true;
+  final proofs = <PinResetProof>[];
+
+  @override
+  Future<PinResetWays> ways() async => PinResetWays.none;
+  @override
+  Future<String> askByEmail(String email) async => 'Sent to $email';
+  @override
+  Future<void> confirm(
+    PinResetProof proof, {
+    required String newPin,
+    String authenticatorCode = '',
+  }) async {
+    proofs.add(proof);
+    if (ofThisAccount) server.pin = newPin;
+  }
+}
+
+class _Google implements SsoGateway {
+  @override
+  Future<String> acquireGoogleIdToken() async => 'fresh-google';
+  @override
+  Future<String> acquireAppleIdToken() async => throw UnimplementedError();
+}
+
 final _kofi = User(
   id: '7',
   username: 'kofi',
@@ -99,6 +132,7 @@ void main() {
   late _Auth auth;
   late _Phone phone;
   late _Server server;
+  late _Resets resets;
   late WebRTCService calls;
   late ProviderContainer container;
   late GoRouter router;
@@ -113,6 +147,7 @@ void main() {
     auth = _Auth(_kofi, AuthStatus.authenticated);
     phone = phoneLock ?? _Phone();
     server = gateway ?? _Server();
+    resets = _Resets(server);
     calls = WebRTCService();
     container = ProviderContainer(
       overrides: [
@@ -120,6 +155,8 @@ void main() {
         currentUserProvider.overrideWith((ref) => Stream.value(_kofi)),
         phoneLockProvider.overrideWithValue(phone),
         appUnlockGatewayProvider.overrideWithValue(server),
+        pinResetProvider.overrideWithValue(resets),
+        ssoGatewayProvider.overrideWithValue(_Google()),
         webrtcServiceProvider.overrideWithValue(calls),
       ],
     );
@@ -219,6 +256,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('That PIN is not right. 4 tries left.'), findsOneWidget);
     expect(lockPage(), findsOneWidget);
+  });
+
+  Future<void> newPin(WidgetTester tester, String pin) async {
+    await tester.enterText(find.byKey(const ValueKey('pin-reset-new')), pin);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('pin-reset-again')), pin);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the PIN is typed on the page’s own keys', (tester) async {
+    await open(tester, phoneLock: _Phone(isAllowed: false));
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.byKey(ValueKey('pin-key-$digit')));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(lockPage(), findsNothing);
+  });
+
+  testWidgets('a forgotten PIN: Google, a new PIN, and the app is open', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      phoneLock: _Phone(isAllowed: false),
+      gateway: _Server(
+        forgotPin: const PinResetWays(email: false, google: true, apple: false),
+      ),
+    );
+    final forgot = find.byKey(const ValueKey('app-lock-forgot-pin'));
+    await tester.ensureVisible(forgot);
+    await tester.pumpAndSettle();
+    await tester.tap(forgot);
+    await tester.pumpAndSettle();
+    expect(lockPage(), findsOneWidget, reason: 'the same page');
+    expect(find.byKey(const ValueKey('pin-reset-apple')), findsNothing);
+    expect(find.text('Azaman cannot send emails yet.'), findsOneWidget);
+    expect(find.textContaining(RegExp('text|SMS')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('pin-reset-google')));
+    await tester.pumpAndSettle();
+    await newPin(tester, '4826');
+    expect(resets.proofs.single.idToken, 'fresh-google');
+    expect(server.pin, '4826');
+    expect(lockPage(), findsNothing);
+  });
+
+  testWidgets('a server that cannot help does not offer it', (tester) async {
+    await open(tester, phoneLock: _Phone(isAllowed: false));
+    expect(find.text('Forgot PIN?'), findsNothing);
+  });
+
+  testWidgets('a PIN link that opens a locked app is used on the lock', (
+    tester,
+  ) async {
+    await open(tester, phoneLock: _Phone(isAllowed: false));
+    pinResetSecret.value = 'the-link';
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a new PIN'), findsOneWidget);
+    expect(pinResetSecret.value, isNull);
+    await newPin(tester, '4826');
+    expect(resets.proofs.single.token, 'the-link');
+    expect(lockPage(), findsNothing);
+  });
+
+  testWidgets('a PIN link of another account does not open this one', (
+    tester,
+  ) async {
+    await open(tester, phoneLock: _Phone(isAllowed: false));
+    resets.ofThisAccount = false;
+    pinResetSecret.value = 'their-link';
+    await tester.pumpAndSettle();
+    await newPin(tester, '4826');
+    expect(lockPage(), findsOneWidget);
+    expect(
+      find.textContaining('Enter the PIN of this account'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('offline, the phone’s own lock is offered in place of the PIN', (

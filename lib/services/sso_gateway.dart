@@ -50,6 +50,7 @@ import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
@@ -123,6 +124,9 @@ Exception googleSignInFailure(GoogleSignInException e) {
       );
   }
 }
+
+/// Tests give their own.
+final ssoGatewayProvider = Provider<SsoGateway>((ref) => FirebaseSsoGateway());
 
 /// The native provider boundary.
 abstract class SsoGateway {

@@ -17,8 +17,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
@@ -404,6 +406,15 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     });
   }
 
+  /// The money stays locked while a new PIN is chosen on its own page.
+  void _forgotPin() {
+    final router = GoRouter.of(context);
+    Navigator.of(
+      context,
+    ).pop(const MoneyUnlockResult(MoneyUnlockOutcome.cancelled));
+    router.push(AzRoutes.resetPin);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -535,6 +546,15 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                   ),
                 ),
               ),
+              if (_method == AppUnlockMethod.pin && _caps.forgotPin != null)
+                TextButton(
+                  key: const ValueKey('money-unlock-forgot-pin'),
+                  onPressed: _busy ? null : _forgotPin,
+                  child: Text(
+                    'Forgot PIN?',
+                    style: AzText.caption.copyWith(color: colors.textSecondary),
+                  ),
+                ),
             ],
             const SizedBox(height: 8),
             TextButton(

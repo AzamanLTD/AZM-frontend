@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -385,6 +387,15 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         busy: _loadingPin,
         onTap: _loadingPin ? null : _savePin,
       ),
+      if (_pinSet && _unlockCaps?.forgotPin != null) ...[
+        const SizedBox(height: 8),
+        SettingsButton(
+          key: const ValueKey('pin-forgot'),
+          look: look,
+          label: 'Forgot PIN?',
+          onTap: () => context.push(AzRoutes.resetPin),
+        ),
+      ],
     ],
   );
 

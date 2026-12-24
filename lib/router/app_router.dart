@@ -68,6 +68,7 @@ import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/screens/auth/reset_password_screen.dart';
+import 'package:azaman/screens/auth/reset_pin_screen.dart';
 import 'package:azaman/screens/force_update_screen.dart';
 // The canonical app shell: MainWrapper is the router-owned '/home' page —
 // it must be importable here like every other route destination.
@@ -157,6 +158,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/services/password_reset.dart';
+import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/home/activity_actions.dart'
@@ -243,10 +245,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       passwordResetSecret.value = passwordResetSecretIn(state.uri);
       return AzRoutes.resetPassword;
     }
+    // A PIN link, the same way.
+    if (path == AzRoutes.resetPin && state.uri.hasFragment) {
+      pinResetSecret.value = passwordResetSecretIn(state.uri);
+      return AzRoutes.resetPin;
+    }
     // Public routes always pass
     if (path == '/' ||
         path == '/login' ||
         path == AzRoutes.resetPassword ||
+        path == AzRoutes.resetPin ||
         path == AzRoutes.welcome ||
         path == AzRoutes.intro ||
         path == '/force-update' ||
@@ -334,6 +342,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: const ResetPasswordScreen(),
+      ),
+    ),
+    GoRoute(
+      path: AzRoutes.resetPin,
+      name: AzRouteNames.resetPin,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const ResetPinScreen(),
       ),
     ),
     GoRoute(

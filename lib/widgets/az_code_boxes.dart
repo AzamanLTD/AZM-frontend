@@ -60,6 +60,7 @@ class AzCodeBoxes extends StatefulWidget {
     this.enabled = true,
     this.autofocus = false,
     this.oneTimeCode = false,
+    this.ownKeys = false,
     this.label,
     this.onChanged,
     this.onCompleted,
@@ -90,6 +91,9 @@ class AzCodeBoxes extends StatefulWidget {
 
   /// Offer the SMS or authenticator code the phone has just received.
   final bool oneTimeCode;
+
+  /// The page draws its own number keys, so the phone's keyboard stays closed.
+  final bool ownKeys;
 
   /// What the code is, for the spoken label: "Enter your {label}". Defaults to
   /// "N digit code".
@@ -187,6 +191,7 @@ class _AzCodeBoxesState extends State<AzCodeBoxes>
   void _focusField() {
     if (!widget.enabled) return;
     _focus.requestFocus();
+    if (widget.ownKeys) return;
     SystemChannels.textInput.invokeMethod<void>('TextInput.show');
   }
 
@@ -274,7 +279,9 @@ class _AzCodeBoxesState extends State<AzCodeBoxes>
                               focusNode: _focus,
                               enabled: widget.enabled,
                               autofocus: widget.autofocus,
-                              keyboardType: TextInputType.number,
+                              keyboardType: widget.ownKeys
+                                  ? TextInputType.none
+                                  : TextInputType.number,
                               textInputAction: TextInputAction.done,
                               autofillHints: widget.oneTimeCode
                                   ? const [AutofillHints.oneTimeCode]
