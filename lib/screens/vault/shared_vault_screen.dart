@@ -31,6 +31,7 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -800,7 +801,9 @@ class _CreateSharedVaultSheetState
                       ),
                       const Spacer(),
                       if (_maturity != null)
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Clear the date',
+                          minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
                             HugeIconsStroke.cancel01,
@@ -833,7 +836,8 @@ class _CreateSharedVaultSheetState
                       ),
                       if (_inviteControllers.length > 1) ...[
                         const SizedBox(width: 8),
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Remove this person',
                           onTap: () {
                             entry.value.dispose();
                             setState(() => _inviteControllers.removeAt(i));

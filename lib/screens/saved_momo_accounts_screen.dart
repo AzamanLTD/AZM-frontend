@@ -210,6 +210,7 @@ class _MomoTile extends ConsumerWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${account.provider} ${account.phoneNumber}',
             icon: Icon(
               HugeIconsStroke.delete02,
               color: colors.danger.withValues(alpha: 0.8),

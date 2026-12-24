@@ -73,7 +73,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
             ),
             title: Row(
               children: [
-                Icon(HugeIconsStroke.alertCircle, color: colors.warning, size: 24),
+                Icon(
+                  HugeIconsStroke.alertCircle,
+                  color: colors.warning,
+                  size: 24,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -900,6 +904,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -974,7 +979,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.arrowDataTransferHorizontal, color: colors.warning, size: 20),
+                  Icon(
+                    HugeIconsStroke.arrowDataTransferHorizontal,
+                    color: colors.warning,
+                    size: 20,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1198,6 +1207,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
             ),
           ),
           IconButton(
+            tooltip: 'Remove $provider $address',
             icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
             onPressed: () {
               HapticFeedback.lightImpact();

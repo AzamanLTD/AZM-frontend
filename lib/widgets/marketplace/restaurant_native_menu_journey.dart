@@ -720,6 +720,7 @@ class _RestaurantNativeMenuJourneyState
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Close',
                       onPressed: _committing ? null : _closeDetail,
                       icon: const Icon(HugeIconsStroke.cancel01),
                     ),
@@ -1101,6 +1102,7 @@ class _RestaurantNativeMenuJourneyState
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
+            tooltip: 'One fewer',
             onPressed: _quantity > 1 ? () => setState(() => _quantity--) : null,
             icon: const Icon(HugeIconsStroke.minusSign, size: 18),
           ),
@@ -1116,6 +1118,7 @@ class _RestaurantNativeMenuJourneyState
             ),
           ),
           IconButton(
+            tooltip: 'One more',
             onPressed: _quantity < 20
                 ? () => setState(() => _quantity++)
                 : null,

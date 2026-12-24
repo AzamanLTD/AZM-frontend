@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Reply Provider ───────────────────────────────────────────────────────────
 
@@ -68,7 +69,8 @@ class ReplyPreviewBar extends ConsumerWidget {
                 ],
               ),
             ),
-            GestureDetector(
+            AzIconTap(
+              label: 'Stop replying',
               onTap: () => ref.read(replyTargetProvider.notifier).state = null,
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),

@@ -262,6 +262,7 @@ class _UserLocalPaymentMethodsScreenState
             ),
           ),
           IconButton(
+            tooltip: 'Remove $number',
             icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
             onPressed: () => _confirmDelete(id),
           ),

@@ -123,6 +123,7 @@ class CategoryFilterPanel extends ConsumerWidget {
                     ),
                     const Spacer(),
                     IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         HugeIconsStroke.cancel01,

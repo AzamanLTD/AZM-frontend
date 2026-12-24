@@ -187,6 +187,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           ),
           // Delete button
           IconButton(
+            tooltip: 'Remove ${account.displayLabel}',
             icon: Icon(
               HugeIconsStroke.delete02,
               color: colors.danger,

@@ -314,6 +314,7 @@ class _CallHistoryItem extends StatelessWidget {
         ],
       ),
       trailing: IconButton(
+        tooltip: isVideo ? 'Video call $name' : 'Call $name',
         icon: Icon(
           isVideo ? HugeIconsStroke.video01 : HugeIconsStroke.call,
           color: Theme.of(context).colorScheme.primary,

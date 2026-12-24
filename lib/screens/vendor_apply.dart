@@ -901,6 +901,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Remove this payment method',
                   icon: Icon(
                     HugeIconsStroke.cancelCircle,
                     color: colors.danger,

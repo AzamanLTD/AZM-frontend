@@ -20,6 +20,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/image_lightbox.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class ProductCard extends ConsumerWidget {
   final BusinessProduct product;
@@ -167,7 +168,9 @@ class ProductCard extends ConsumerWidget {
   Widget _image(BuildContext context, AzamanColors colors) {
     final urls = product.imageUrls;
     if (urls.isEmpty) return _placeholder(colors);
-    return GestureDetector(
+    return AzIconTap(
+      label: 'See pictures of ${product.name}',
+      minSize: null,
       onTap: () => ImageLightbox.show(context, urls: urls, initialIndex: 0),
       child: Hero(
         tag: 'lightbox_${urls.first}',

@@ -1913,6 +1913,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
               return Padding(
           padding: EdgeInsets.fromLTRB(20, 16, 20, 12 + bottomInset),
           child: SlideToConfirm(
+readersMayConfirm: true,
             key: _slideKey,
             // PR #165 review finding 1: the money action requires the
             // same audited safeguards as the legacy TransferModal —

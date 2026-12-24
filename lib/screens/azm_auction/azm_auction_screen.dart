@@ -163,7 +163,12 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -392,11 +397,7 @@ class _Hero extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Icon(
-                      HugeIconsStroke.fire,
-                      color: colors.warning,
-                      size: 14,
-                    ),
+                    Icon(HugeIconsStroke.fire, color: colors.warning, size: 14),
                     const SizedBox(width: 4),
                     Text(
                       'Top 3 burn AZM, get 24h boost',
@@ -439,7 +440,11 @@ class _MyBidCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(HugeIconsStroke.legalHammer, color: colors.textTertiary, size: 16),
+            Icon(
+              HugeIconsStroke.legalHammer,
+              color: colors.textTertiary,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Text(
               'No active bid',
@@ -458,7 +463,11 @@ class _MyBidCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(HugeIconsStroke.checkmarkCircle02, color: colors.accent, size: 16),
+          Icon(
+            HugeIconsStroke.checkmarkCircle02,
+            color: colors.accent,
+            size: 16,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(

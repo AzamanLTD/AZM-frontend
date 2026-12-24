@@ -302,6 +302,7 @@ class _FriendTile extends StatelessWidget {
         ),
       ),
       trailing: IconButton(
+        tooltip: 'Remove $name',
         icon: Icon(HugeIconsSolid.cancel01, color: colors.danger, size: 22),
         onPressed: onRemove,
       ),

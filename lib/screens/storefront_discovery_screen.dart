@@ -159,6 +159,7 @@ class _StorefrontDiscoveryScreenState
                 ),
                 suffixIcon: _search != null
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: Icon(
                           HugeIconsStroke.cancel01,
                           color: colors.textSecondary,

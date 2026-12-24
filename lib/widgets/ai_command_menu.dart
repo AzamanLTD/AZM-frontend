@@ -177,7 +177,11 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
                 ),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(HugeIconsStroke.sparkles, color: colors.accent, size: 22),
+              child: Icon(
+                HugeIconsStroke.sparkles,
+                color: colors.accent,
+                size: 22,
+              ),
             ),
             const SizedBox(width: 14),
             Column(
@@ -201,7 +205,12 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
             ),
             const Spacer(),
             IconButton(
-              icon: Icon(HugeIconsStroke.refresh, color: colors.textTertiary, size: 18),
+              tooltip: 'Refresh',
+              icon: Icon(
+                HugeIconsStroke.refresh,
+                color: colors.textTertiary,
+                size: 18,
+              ),
               onPressed: () {
                 setState(() {
                   _isLoading = true;
