@@ -47,9 +47,10 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
+import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
-import 'package:azaman/widgets/chat_product_preview.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
 /// callers don't have to remember which message field maps to which UI bit.
@@ -905,9 +906,8 @@ class _LinkBubble extends StatelessWidget {
       final uri = Uri.tryParse(url);
       if (uri == null) return;
       HapticFeedback.lightImpact();
-      if (await openChatListing(context, uri)) return;
-      if (!context.mounted) return;
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final link = firstWebLink(url);
+      if (link != null) await openChatLink(context, link);
     }
 
     if (preview == null || !preview.hasUsefulMetadata) {
@@ -928,7 +928,7 @@ class _LinkBubble extends StatelessWidget {
               Expanded(
                 child: Text(
                   url,
-                  maxLines: 1,
+                  maxLines: 5,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.accent,
@@ -975,12 +975,13 @@ class _LinkBubble extends StatelessWidget {
                 children: [
                   if (url.isNotEmpty)
                     Text(
-                      Uri.parse(url).host.toUpperCase(),
+                      // The exact host, whole: the sender wrote the title.
+                      firstWebLink(url)?.host ?? url,
+                      textDirection: TextDirection.ltr,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   if (preview.title != null) ...[

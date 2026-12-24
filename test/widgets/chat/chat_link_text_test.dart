@@ -1,0 +1,482 @@
+// Links inside a message: what a tap opens, what stays as it was, and a card
+// that shows the real host, asks once and never moves the chat.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/link_previews.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/premium_message_bubble.dart';
+
+import '../../support/fixed_tier_support.dart';
+
+ChatMessage _msg(
+  String text, {
+  String id = 'm1',
+  bool me = false,
+  MessageKind kind = MessageKind.text,
+  String? mediaUrl,
+}) => ChatMessage(
+  id: id,
+  localId: id,
+  senderId: me ? '7' : '2',
+  senderUsername: 'ama',
+  isMe: me,
+  text: text,
+  kind: kind,
+  timestamp: DateTime(2026, 12, 1, 10),
+  status: MessageStatus.sent,
+  mediaUrl: mediaUrl,
+);
+
+class _Socket extends Fake implements io.Socket {
+  final sent = <(String, dynamic)>[];
+  final _handlers = <String, List<Function>>{};
+  @override
+  bool connected = true;
+  @override
+  void emit(String event, [dynamic data]) => sent.add((event, data));
+  @override
+  Function() on(String event, dynamic Function(dynamic) handler) {
+    final handlers = _handlers.putIfAbsent(event, () => [])..add(handler);
+    return () => handlers.remove(handler);
+  }
+
+  void receive(String event, dynamic data) {
+    for (final handler in [...?_handlers[event]]) {
+      handler(data);
+    }
+  }
+}
+
+class _Me extends AuthProvider {
+  @override
+  User? get user => User(
+    id: '7',
+    username: 'me',
+    email: 'me@example.com',
+    token: 'tok',
+    role: 'USER',
+    availableBalance: 0,
+  );
+  @override
+  Future<void> fetchUserDetails() async {}
+}
+
+void main() {
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  final opened = <String>[];
+  var canOpen = true;
+
+  /// Requests to the server, and the answer to the next preview.
+  final asked = <(String, Map<String, dynamic>)>[];
+  late Completer<Map<String, dynamic>?> preview;
+
+  Iterable<String> previewsAsked() => asked
+      .where((r) => r.$1.endsWith('/chat/link-preview'))
+      .map((r) => r.$2['url'] as String);
+
+  setUpAll(() {
+    http.runWithClient(
+      () => apiClient,
+      () => MockClient((request) async {
+        final body = request.body.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(request.body) as Map<String, dynamic>;
+        asked.add(('${request.method} ${request.url.path}', body));
+        if (request.url.path.endsWith('/chat/link-preview')) {
+          return http.Response(
+            jsonEncode({'success': true, 'preview': await preview.future}),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'messages': <Object>[]}), 200);
+      }),
+    );
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    opened.clear();
+    asked.clear();
+    canOpen = true;
+    LinkPreviews.instance.clearForTest();
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (call) async {
+        if (call.method == 'launch') {
+          opened.add((call.arguments as Map)['url'] as String);
+        }
+        return canOpen;
+      },
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+      (call) async => null,
+    );
+  });
+  tearDown(() => SocketService.instance.rawSocketForTesting = null);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+  }
+
+  /// A test that ends with the chat closed and no request left waiting.
+  void linkTest(String name, Future<void> Function(WidgetTester) body) {
+    testWidgets(name, (tester) async {
+      preview = Completer();
+      await body(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 31));
+    });
+  }
+
+  Future<void> show(
+    WidgetTester tester,
+    List<ChatMessage> messages, {
+    bool group = false,
+    TextDirection direction = TextDirection.ltr,
+    double textScale = 1,
+  }) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, _) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Directionality(
+              textDirection: direction,
+              child: Scaffold(
+                body: ListView(
+                  children: [
+                    for (final m in messages)
+                      PremiumMessageBubble(
+                        key: ValueKey(m.id),
+                        message: m,
+                        myUserId: 7,
+                        showAvatar: group,
+                        showSenderName: group,
+                        onReply: (_) {},
+                      ),
+                    const Text('after', key: ValueKey('after')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        for (final path in ['/storefront/:id', '/susu/invite/:token'])
+          GoRoute(
+            path: path,
+            builder: (_, state) => Scaffold(body: Text('page ${state.uri}')),
+          ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [fixedTier(AzTier.still)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await settle(tester);
+  }
+
+  /// Taps the words [shown] inside the message text.
+  Future<void> tapWords(WidgetTester tester, String shown) async {
+    TapGestureRecognizer? tap;
+    for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+      text.text.visitChildren((span) {
+        if (span is TextSpan &&
+            span.text == shown &&
+            span.recognizer is TapGestureRecognizer) {
+          tap = span.recognizer! as TapGestureRecognizer;
+        }
+        return tap == null;
+      });
+    }
+    expect(tap, isNotNull, reason: '"$shown" is not a link');
+    tap!.onTap!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  final card = find.byKey(const ValueKey('chat_link_card'));
+
+  linkTest('links, emails and numbers open in the right app', (tester) async {
+    preview.complete(null);
+    await show(tester, [
+      _msg('See example.com/menu, ama@example.com or 024 123 4567'),
+    ]);
+    await tapWords(tester, 'example.com/menu');
+    await tapWords(tester, 'ama@example.com');
+    await tapWords(tester, '024 123 4567');
+    expect(opened, [
+      'https://example.com/menu',
+      'mailto:ama@example.com',
+      'tel:0241234567',
+    ]);
+  });
+
+  linkTest('a real tap on the words opens, holding shows the menu', (
+    tester,
+  ) async {
+    preview.complete(null);
+    await show(tester, [_msg('https://example.com/a')]);
+    final words = find.text('https://example.com/a');
+    await tester.tap(words);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(opened, ['https://example.com/a']);
+
+    await tester.longPress(words);
+    // The bubble is captured with the engine, which needs real time.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(opened, hasLength(1));
+    expect(find.text('Reply'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+  });
+
+  linkTest('our own pages open inside the app', (tester) async {
+    preview.complete(null);
+    await show(tester, [
+      _msg('azaman.me/storefront/s1 and https://azaman.tech/susu/invite/t1'),
+    ]);
+    await tapWords(tester, 'azaman.me/storefront/s1');
+    await tester.pumpAndSettle();
+    expect(find.text('page /storefront/s1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tapWords(tester, 'https://azaman.tech/susu/invite/t1');
+    await tester.pumpAndSettle();
+    expect(find.text('page /susu/invite/t1'), findsOneWidget);
+    expect(opened, isEmpty);
+  });
+
+  linkTest('our other pages open in the browser; an invite is explained', (
+    tester,
+  ) async {
+    preview.complete(null);
+    await show(tester, [_msg('azaman.me/about or azaman.me/invite/ABC')]);
+    await tapWords(tester, 'azaman.me/about');
+    expect(opened, ['https://azaman.me/about']);
+    await tapWords(tester, 'azaman.me/invite/ABC');
+    expect(opened, hasLength(1));
+    expect(find.textContaining('new to Azaman'), findsOneWidget);
+  });
+
+  linkTest('an address that hides its host is shown before it opens', (
+    tester,
+  ) async {
+    const text = 'https://azaman.me@evil.com/pay';
+    await show(tester, [_msg(text)]);
+    // The message keeps the sender's words, the card says the real host.
+    expect(find.text(text), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('evil.com')),
+      findsOneWidget,
+    );
+    expect(previewsAsked(), isEmpty);
+
+    await tapWords(tester, text);
+    expect(opened, isEmpty);
+    expect(find.text('Check this address'), findsWidgets);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open anyway'));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://azaman.me@evil.com/pay']);
+  });
+
+  linkTest('a long host is never cut', (tester) async {
+    preview.complete(null);
+    final host = 'azaman.me.${'secure-login-'.padRight(60, 'x')}.evil-site.com';
+    await show(tester, [_msg('https://$host/a')]);
+    final shown = tester.widget<Text>(
+      find.descendant(of: card, matching: find.text(host)),
+    );
+    expect(shown.maxLines, isNull);
+    expect(shown.overflow, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  linkTest('no app for the link is said, not hidden', (tester) async {
+    preview.complete(null);
+    canOpen = false;
+    await show(tester, [_msg('Call 0241234567')]);
+    await tapWords(tester, '0241234567');
+    expect(find.text('This device cannot make calls.'), findsOneWidget);
+  });
+
+  linkTest('a message without links is drawn as before', (tester) async {
+    await show(tester, [_msg('See you at six')]);
+    expect(find.text('See you at six'), findsOneWidget);
+    expect(card, findsNothing);
+    expect(asked, isEmpty);
+  });
+
+  linkTest('a photo caption has its links too', (tester) async {
+    await show(tester, [
+      _msg(
+        'Menu: example.com/menu',
+        kind: MessageKind.document,
+        mediaUrl: 'https://media.example/a.pdf',
+      ),
+    ]);
+    await tapWords(tester, 'example.com/menu');
+    expect(opened, ['https://example.com/menu']);
+  });
+
+  for (final direction in TextDirection.values) {
+    linkTest('mixed scripts and emoji keep every character, $direction', (
+      tester,
+    ) async {
+      preview.complete(null);
+      const text = '👩🏾‍🍳 شوف example.com/قائمة 🎉 הנה 0241234567 👍🏾';
+      await show(tester, [_msg(text)], direction: direction);
+      expect(find.text(text), findsOneWidget);
+      await tapWords(tester, 'example.com/قائمة');
+      expect(opened.single, startsWith('https://example.com/%D9%82'));
+      await tapWords(tester, '0241234567');
+      expect(opened.last, 'tel:0241234567');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    for (final group in [false, true]) {
+      linkTest('the card asks once and never moves the chat '
+          '(group $group, text $scale)', (tester) async {
+        tester.view.physicalSize = const Size(1200, 4200);
+        addTearDown(tester.view.reset);
+        await show(
+          tester,
+          [
+            _msg('example.com/menu', id: 'a'),
+            _msg('Again: https://example.com/menu', id: 'b'),
+          ],
+          group: group,
+          textScale: scale,
+        );
+        expect(card, findsNWidgets(2));
+        final after = find.byKey(const ValueKey('after'));
+        final place = tester.getTopLeft(after);
+        final size = tester.getSize(card.first);
+
+        preview.complete({
+          'url': 'https://example.com/menu',
+          // The page says it is somebody else.
+          'siteName': 'AZAMAN.ME',
+          'title': 'A very long menu title ' * 6,
+          'description': 'Everything on the menu ' * 10,
+          'status': 'OK',
+        });
+        await settle(tester);
+        expect(find.textContaining('A very long menu title'), findsNWidgets(2));
+        expect(find.text('example.com'), findsNWidgets(2));
+        expect(find.textContaining('AZAMAN.ME'), findsNothing);
+        expect(tester.getTopLeft(after), place);
+        expect(tester.getSize(card.first), size);
+        expect(previewsAsked(), ['https://example.com/menu']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  linkTest('a page with nothing to say keeps its host and its place', (
+    tester,
+  ) async {
+    await show(tester, [_msg('example.com/menu')]);
+    final place = tester.getTopLeft(find.byKey(const ValueKey('after')));
+    preview.complete({
+      'url': 'https://example.com/menu',
+      'title': null,
+      'status': 'FAILED',
+    });
+    await settle(tester);
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('Open this link'), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('after'))), place);
+  });
+
+  for (final kind in [ChatContext.friend, ChatContext.group]) {
+    linkTest('sending a link in a ${kind.name} chat asks once and stores '
+        'the preview only where the server keeps it', (tester) async {
+      final socket = _Socket();
+      SocketService.instance.rawSocketForTesting = socket;
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith((ref) => _Me()),
+          apiClientProvider.overrideWithValue(apiClient),
+        ],
+      );
+      final params = ChatContextParams(context: kind, contextId: 'c1');
+      final chat = container.listen(premiumChatProvider(params), (_, __) {});
+      await settle(tester);
+
+      container
+          .read(premiumChatProvider(params).notifier)
+          .sendTextMessage('Look: example.com/menu');
+      preview.complete({
+        'url': 'https://example.com/menu',
+        'title': 'Menu',
+        'status': 'OK',
+      });
+      LinkPreviews.instance.of(Uri.parse('https://example.com/menu'));
+      await settle(tester);
+      expect(previewsAsked(), ['https://example.com/menu']);
+      final sent = chat.read().messages.single;
+      expect(sent.linkPreview?['title'], 'Menu');
+
+      // The preview was here before the server confirmed the message.
+      Iterable<String> stored() =>
+          asked.map((r) => r.$1).where((r) => r.startsWith('PATCH'));
+      expect(stored(), isEmpty);
+      socket.receive('message_ack', {
+        'localId': sent.localId,
+        'id': 's1',
+        'createdAt': DateTime(2026, 12, 1, 11).toIso8601String(),
+      });
+      await settle(tester);
+      if (kind == ChatContext.friend) {
+        expect(
+          stored().single,
+          endsWith('/friends/chat/messages/s1/link-preview'),
+        );
+      } else {
+        expect(stored(), isEmpty);
+      }
+      chat.close();
+      container.dispose();
+      await tester.pump(const Duration(seconds: 30));
+    });
+  }
+}
