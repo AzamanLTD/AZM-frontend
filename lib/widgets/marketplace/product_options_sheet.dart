@@ -42,17 +42,26 @@ class ProductChoice {
 class ProductOptionsSheet extends ConsumerStatefulWidget {
   final BusinessProduct product;
 
-  const ProductOptionsSheet({super.key, required this.product});
+  /// The word on the button, before the total.
+  final String actionLabel;
+
+  const ProductOptionsSheet({
+    super.key,
+    required this.product,
+    this.actionLabel = 'Add',
+  });
 
   static Future<ProductChoice?> show(
     BuildContext context, {
     required BusinessProduct product,
+    String actionLabel = 'Add',
   }) {
     return showModalBottomSheet<ProductChoice>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ProductOptionsSheet(product: product),
+      builder: (_) =>
+          ProductOptionsSheet(product: product, actionLabel: actionLabel),
     );
   }
 
@@ -133,7 +142,9 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                 const SizedBox(height: 4),
                 Text(
                   baseGhs != null
-                      ? 'From $baseGhs'
+                      ? _groups.isEmpty
+                            ? baseGhs
+                            : 'From $baseGhs'
                       : widget.product.priceUsdc != null
                       ? 'From ${storeUsdcLabel(widget.product.priceUsdc!)}'
                       : 'Price unavailable',
@@ -193,6 +204,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                   children: [
                     IconButton(
                       key: const ValueKey('option-qty-minus'),
+                      tooltip: 'One fewer',
                       onPressed: _quantity > 1
                           ? () => setState(() => _quantity--)
                           : null,
@@ -204,6 +216,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                     ),
                     IconButton(
                       key: const ValueKey('option-qty-plus'),
+                      tooltip: 'One more',
                       onPressed: _quantity < 99
                           ? () => setState(() => _quantity++)
                           : null,
@@ -225,7 +238,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                             : null,
                         child: Text(
                           problem ??
-                              'Add · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit! * _quantity).toStringAsFixed(6)))}',
+                              '${widget.actionLabel} · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit! * _quantity).toStringAsFixed(6)))}',
                           style: AzText.button,
                         ),
                       ),

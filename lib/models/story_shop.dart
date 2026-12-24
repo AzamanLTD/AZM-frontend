@@ -1,7 +1,7 @@
 // =============================================================================
 // What a shop's story leads to, as GET /api/stories/:id/action answers it: the
-// business, the product, room or trip the story is tied to, and whether it can
-// be ordered or booked now.
+// business, the products, rooms or trips it sells (up to five), and whether each
+// can be ordered or booked now.
 // =============================================================================
 
 /// Whether the job can be finished now. [unknown] is a state this version does
@@ -11,6 +11,7 @@ enum StoryShopState {
   paused,
   closed,
   soldOut,
+  noPrice,
   itemGone,
   nothing,
   unknown;
@@ -20,6 +21,7 @@ enum StoryShopState {
     'PAUSED' => paused,
     'CLOSED' => closed,
     'SOLD_OUT' => soldOut,
+    'NO_PRICE' => noPrice,
     'ITEM_GONE' => itemGone,
     'NOTHING' => nothing,
     _ => unknown,
@@ -35,6 +37,7 @@ class StoryShopItem {
     required this.name,
     this.imageUrl,
     this.priceGhs,
+    required this.state,
   });
 
   final StoryShopItemKind kind;
@@ -45,7 +48,12 @@ class StoryShopItem {
   /// The merchant's own cedi price; null when it is not known.
   final String? priceGhs;
 
-  static StoryShopItem? fromJson(Object? json) {
+  /// Whether this one can be bought or booked now.
+  final StoryShopState state;
+
+  /// [fallback] is the state of an item from a server that gives one state for
+  /// the whole story.
+  static StoryShopItem? fromJson(Object? json, StoryShopState fallback) {
     if (json is! Map) return null;
     final kind = switch (json['kind']) {
       'PRODUCT' => StoryShopItemKind.product,
@@ -65,6 +73,9 @@ class StoryShopItem {
           : name,
       imageUrl: json['imageUrl']?.toString(),
       priceGhs: json['priceGhs']?.toString(),
+      state: json['state'] == null
+          ? fallback
+          : StoryShopState.parse(json['state']),
     );
   }
 }
@@ -81,7 +92,7 @@ class StoryShop {
     this.vertical,
     required this.state,
     this.reopensAt,
-    this.item,
+    this.items = const [],
     this.isOwner = false,
     this.following = false,
     this.message,
@@ -98,7 +109,12 @@ class StoryShop {
 
   /// "HH:mm" today, when it is known.
   final String? reopensAt;
-  final StoryShopItem? item;
+
+  /// What it sells, in the shop's order.
+  final List<StoryShopItem> items;
+
+  /// The first of them.
+  StoryShopItem? get item => items.firstOrNull;
   final bool isOwner;
   final bool following;
   final StoryShopMessage? message;
@@ -109,15 +125,20 @@ class StoryShop {
     final id = business['id']?.toString() ?? '';
     final bizId = business['bizId']?.toString() ?? '';
     if (id.isEmpty || bizId.isEmpty) return null;
+    final state = StoryShopState.parse(json['state']);
+    final listed = json['items'];
     return StoryShop(
       id: id,
       bizId: bizId,
       name: business['name']?.toString() ?? '',
       logoUrl: business['logoUrl']?.toString(),
       vertical: business['vertical']?.toString(),
-      state: StoryShopState.parse(json['state']),
+      state: state,
       reopensAt: json['reopensAt']?.toString(),
-      item: StoryShopItem.fromJson(json['item']),
+      items: [
+        for (final item in listed is List ? listed : [json['item']])
+          ?StoryShopItem.fromJson(item, state),
+      ],
       isOwner: json['isOwner'] == true,
       following: json['following'] == true,
       message: switch (json['message']) {
@@ -131,9 +152,12 @@ class StoryShop {
 
   bool get isReady => state == StoryShopState.ready;
 
-  /// What the main button says. Anything that cannot be finished now, and a
-  /// business that takes no orders in the app, only offers its page.
-  String get actionLabel => !isReady
+  /// What the main button says for [item], or for the business when there is
+  /// none. Anything that cannot be finished now, and a business that takes no
+  /// orders in the app, only offers its page.
+  String actionLabelFor(StoryShopItem? item) =>
+      (item?.state ?? state) != StoryShopState.ready ||
+          (isOwner && item?.kind == StoryShopItemKind.product)
       ? 'View page'
       : switch (vertical) {
           'FOOD_BEVERAGE' => 'Order',
@@ -141,13 +165,16 @@ class StoryShop {
           'HOSPITALITY' => 'Book a room',
           'LOGISTICS' => 'Find a seat',
           'FUEL' => 'Get fuel',
-          _ => 'View page',
+          _ => item?.kind == StoryShopItemKind.product ? 'Buy' : 'View page',
         };
 
-  /// Why it cannot be ordered or booked now; null when it can.
-  String? get notice {
+  String get actionLabel => actionLabelFor(item);
+
+  /// Why [item], or the business when there is none, cannot be ordered or
+  /// booked now; null when it can.
+  String? noticeFor(StoryShopItem? item) {
     final trip = item?.kind == StoryShopItemKind.trip;
-    return switch (state) {
+    return switch (item?.state ?? state) {
       StoryShopState.ready || StoryShopState.unknown => null,
       StoryShopState.paused => switch (vertical) {
         'HOSPITALITY' || 'LOGISTICS' => 'Not taking bookings right now',
@@ -156,6 +183,7 @@ class StoryShop {
       StoryShopState.closed =>
         reopensAt == null ? 'Closed now' : 'Closed now, opens at $reopensAt',
       StoryShopState.soldOut => trip ? 'This trip is full' : 'Sold out',
+      StoryShopState.noPrice => 'No price yet',
       StoryShopState.itemGone =>
         vertical == 'LOGISTICS'
             ? 'This trip is no longer on sale'
@@ -169,4 +197,6 @@ class StoryShop {
       },
     };
   }
+
+  String? get notice => noticeFor(item);
 }
