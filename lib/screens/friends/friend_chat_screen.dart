@@ -28,6 +28,7 @@ import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/friends/transfer_modal.dart';
 import 'package:azaman/screens/send_money_screen.dart';
@@ -181,8 +182,24 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     });
   }
 
+  Route<dynamic>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    OpenConversations.entered(
+      OpenConversations.friend(widget.friendshipId),
+      _route,
+    );
+  }
+
   @override
   void dispose() {
+    OpenConversations.left(
+      OpenConversations.friend(widget.friendshipId),
+      _route,
+    );
     _messageController.dispose();
     _composerFocus.dispose();
     _highlightTimer?.cancel();

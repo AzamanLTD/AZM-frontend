@@ -8,6 +8,7 @@ import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
@@ -60,6 +61,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   bool _readCheckQueued = false;
   Animation<double>? _entrance;
   Animation<double>? _covering;
+  Route<dynamic>? _route;
 
   @override
   void initState() {
@@ -95,7 +97,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final route = ModalRoute.of(context);
+    final route = _route = ModalRoute.of(context);
+    OpenConversations.entered(OpenConversations.group(widget.groupId), route);
     if (_entrance != route?.animation) {
       _entrance?.removeStatusListener(_onRouteMotion);
       _entrance = route?.animation?..addStatusListener(_onRouteMotion);
@@ -167,6 +170,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    OpenConversations.left(OpenConversations.group(widget.groupId), _route);
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
     _input.removeListener(_onInputChanged);
