@@ -3,8 +3,10 @@
 // The receipt the phone made from the customer's message, before it goes.
 //
 // The customer sees exactly what the shop will see, can put it right, and is
-// told when the amount or the receiver does not fit the bill. None of that
-// stops them: they know what they paid, and the shop checks its own account.
+// told when the amount or the receiver does not fit the bill, or when a part
+// is not in the picture. Then they add another picture, type the part, or send
+// it as it is. None of that stops them: they know what they paid, and the shop
+// checks its own account.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -29,6 +31,7 @@ class CheckReceiptPage extends StatefulWidget {
     required this.read,
     required this.readFrom,
     required this.onSend,
+    this.onMore,
     this.now = DateTime.now,
   });
 
@@ -41,6 +44,10 @@ class CheckReceiptPage extends StatefulWidget {
   /// Sends the receipt. Its error is shown here; on success the caller moves
   /// the customer on.
   final Future<void> Function(DetailsProof proof) onSend;
+
+  /// Asks for another picture and answers with all of them read together, or
+  /// null when none was chosen.
+  final Future<PaymentMessage?> Function({required bool camera})? onMore;
   final DateTime Function() now;
 
   @override
@@ -48,13 +55,17 @@ class CheckReceiptPage extends StatefulWidget {
 }
 
 class _CheckReceiptPageState extends State<CheckReceiptPage> {
-  late final _amount = TextEditingController(text: widget.read?.amount);
-  late final _id = TextEditingController(text: widget.read?.transactionId);
-  late final _name = TextEditingController(text: widget.read?.receiverName);
-  late MomoNetwork? _network = widget.read?.network;
-  late DateTime? _paidAt = widget.read?.paidAt;
-  late bool _editing = _wireAmount == null || _wireId == null;
+  late PaymentMessage? _read = widget.read;
+  late final _amount = TextEditingController(text: _read?.amount);
+  late final _id = TextEditingController(text: _wholeId(_read));
+  late final _name = TextEditingController(text: _read?.receiverName);
+  late final _reference = TextEditingController(text: _read?.reference);
+  late MomoNetwork? _network = _read?.network;
+  late DateTime? _paidAt = _read?.paidAt;
+  late bool _editing =
+      _wireAmount == null || (_read == null && _wireId == null);
   bool _sending = false;
+  bool _adding = false;
   String? _fault;
 
   @override
@@ -62,8 +73,13 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
     _amount.dispose();
     _id.dispose();
     _name.dispose();
+    _reference.dispose();
     super.dispose();
   }
+
+  /// Half an ID would only mislead the shop.
+  static String? _wholeId(PaymentMessage? read) =>
+      read == null || read.transactionIdCut ? null : read.transactionId;
 
   /// `1,788` as `1788.00`, or null when it is not an amount.
   String? get _wireAmount {
@@ -79,30 +95,97 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
 
   String? get _wireId {
     final id = _id.text.replaceAll(RegExp(r'\s'), '').toUpperCase();
-    return RegExp(r'^[A-Z0-9.]{5,40}$').hasMatch(id) &&
+    return RegExp(r'^[A-Z0-9.]{3,40}$').hasMatch(id) &&
             id.contains(RegExp(r'\d'))
         ? id
         : null;
   }
 
   DetailsProof? get _proof {
-    final amount = _wireAmount, id = _wireId;
-    if (amount == null || id == null) return null;
-    final read = widget.read;
-    final asRead = read?.amount == amount && read?.transactionId == id;
-    final name = _name.text.trim();
+    final amount = _wireAmount, id = _wireId, read = _read;
+    if (amount == null) return null;
+    String? said(TextEditingController field) {
+      final text = field.text.trim();
+      return text.isEmpty ? null : text;
+    }
+
+    final name = said(_name), reference = said(_reference);
     return DetailsProof(
       amount: amount,
       transactionId: id,
-      receiverName: name.isEmpty ? null : name,
+      reference: reference,
+      senderName: read?.senderName,
+      senderNumber: read?.senderNumber,
+      senderId: read?.senderId,
+      receiverName: name,
       // The number belongs to the name that was read with it.
-      receiverNumber: name == (read?.receiverName ?? '')
-          ? read?.receiverNumber
-          : null,
+      receiverNumber: name == read?.receiverName ? read?.receiverNumber : null,
       network: _network,
       paidAt: _paidAt,
-      readFrom: asRead ? widget.readFrom : ReadFrom.typed,
+      readFrom: read == null ? ReadFrom.typed : widget.readFrom,
+      typed: {
+        if (read != null) ...{
+          if (amount != read.amount) 'amount',
+          if (id != null && id != _wholeId(read)) 'transactionId',
+          if (reference != null && reference != read.reference) 'reference',
+          if (name != null && name != read.receiverName) 'receiverName',
+          if (_network != null && _network != read.network) 'network',
+          if (_paidAt != null && _paidAt != read.paidAt) 'paidAt',
+        },
+      },
     );
+  }
+
+  /// What another picture might still show.
+  List<PaymentPart> get _missing =>
+      _read == null ? const [] : _proof?.missing ?? const [];
+
+  /// Fills in what the new picture adds. What the customer typed stays.
+  Future<void> _more({required bool camera}) async {
+    if (_adding || _sending) return;
+    setState(() {
+      _adding = true;
+      _fault = null;
+    });
+    final before = _missing;
+    try {
+      final read = await widget.onMore!(camera: camera);
+      if (read == null || !mounted) return;
+      final old = _read;
+      void fill(TextEditingController field, String? was, String? now) {
+        if (field.text.trim().isEmpty || field.text == (was ?? '')) {
+          field.text = now ?? field.text;
+        }
+      }
+
+      fill(_amount, old?.amount, read.amount);
+      fill(_id, _wholeId(old), _wholeId(read));
+      fill(_name, old?.receiverName, read.receiverName);
+      fill(_reference, old?.reference, read.reference);
+      _network ??= read.network;
+      _paidAt ??= read.paidAt;
+      _read = read;
+      final left = _missing;
+      if (left.isNotEmpty && left.length == before.length) {
+        _fault =
+            'That picture does not show ${_listed(left)} either. Try one of '
+            'the end of the message.';
+      }
+    } catch (error) {
+      _fault = plainError(
+        error,
+        fallback: 'The picture could not be read. Try another one.',
+      );
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  static String _listed(List<PaymentPart> parts) {
+    final words = [for (final part in parts) part.words];
+    return words.length < 2
+        ? words.join()
+        : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';
   }
 
   void _done() {
@@ -110,7 +193,8 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
     setState(() {
       if (_wireAmount == null) {
         _fault = 'Write the amount you sent, like 50.00.';
-      } else if (_wireId == null) {
+      } else if (_wireId == null &&
+          (_read == null || _id.text.trim().isNotEmpty)) {
         _fault = 'Write the transaction ID from the message.';
       } else {
         _fault = null;
@@ -210,6 +294,8 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
               height: 54,
               onTap: _done,
             )
+          else if (_missing.isNotEmpty)
+            ..._missingChoices(look)
           else ...[
             AzPaperButton(
               key: const ValueKey('receipt-send'),
@@ -234,6 +320,56 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
       ),
     ),
   );
+
+  /// Something is not in the picture: three ways on, the best one first.
+  List<Widget> _missingChoices(AzPaperLook look) {
+    final idle = !_sending && !_adding;
+    return [
+      if (widget.onMore != null) ...[
+        AzPaperButton(
+          key: const ValueKey('receipt-add-picture'),
+          label: _adding ? 'Reading the picture' : 'Add another picture',
+          icon: HugeIconsStroke.imageAdd01,
+          colour: look.onGround,
+          solid: true,
+          height: 54,
+          busy: _adding,
+          onTap: _sending ? null : () => _more(camera: false),
+        ),
+        const SizedBox(height: 10),
+        AzPaperButton(
+          key: const ValueKey('receipt-add-photo'),
+          label: 'Take a photo of the message',
+          icon: HugeIconsStroke.camera01,
+          colour: look.onGround,
+          onTap: idle ? () => _more(camera: true) : null,
+        ),
+        const SizedBox(height: 10),
+      ],
+      AzPaperButton(
+        key: const ValueKey('receipt-change'),
+        label: 'Type what is missing',
+        icon: HugeIconsStroke.edit02,
+        colour: look.onGround,
+        solid: widget.onMore == null,
+        onTap: idle
+            ? () => setState(() {
+                _editing = true;
+                _fault = null;
+              })
+            : null,
+      ),
+      const SizedBox(height: 10),
+      AzPaperButton(
+        key: const ValueKey('receipt-send'),
+        label: 'Send it as it is',
+        icon: HugeIconsStroke.sent,
+        colour: look.onGround,
+        busy: _sending,
+        onTap: _adding ? null : _send,
+      ),
+    ];
+  }
 
   // ── As the shop will see it ───────────────────────────────────────────────
 
@@ -315,10 +451,37 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
             proof.receiverNumber,
           ].whereType<String>().join('\n'),
         ),
-        _row(tone, 'Transaction ID', proof.transactionId),
-        _row(tone, 'Network', proof.network?.label ?? ''),
+        _row(tone, 'Transaction ID', proof.transactionId ?? ''),
+        _row(tone, 'Reference', proof.reference ?? ''),
+        if (proof.senderName != null || proof.senderNumber != null)
+          _row(
+            tone,
+            'From',
+            [proof.senderName, proof.senderNumber].nonNulls.join('\n'),
+          ),
+        _row(
+          tone,
+          'Network',
+          [
+            proof.network?.label,
+            if (proof.senderId case final from?) 'Message from $from',
+          ].nonNulls.join('\n'),
+        ),
         _row(tone, 'Time', _time(proof.paidAt)),
-        _row(tone, 'For', widget.bill.reference),
+        _row(tone, 'Bill', widget.bill.reference),
+        if (_missing case final parts when parts.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          PaperNote(
+            key: const ValueKey('receipt-missing'),
+            look: look,
+            title: 'Some of it is missing',
+            text:
+                'Your ${proof.readFrom == ReadFrom.picture ? 'picture' : 'message'} '
+                'does not show ${_listed(parts)}. '
+                '${widget.bill.shopName} finds your payment sooner with '
+                '${parts.length == 1 ? 'it' : 'them'}.',
+          ),
+        ],
         if (paid != billed) ...[
           const SizedBox(height: 14),
           PaperNote(
@@ -340,7 +503,7 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
                 'right message.',
           ),
         ],
-        if (widget.read != null) ...[
+        if (_read != null) ...[
           const SizedBox(height: 14),
           PaperNote(
             key: const ValueKey('receipt-left-out'),
@@ -451,6 +614,18 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
           style: typed,
           cursorColor: look.print,
           decoration: field('Transaction ID'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const ValueKey('receipt-reference'),
+          controller: _reference,
+          autocorrect: false,
+          enableSuggestions: false,
+          inputFormatters: [LengthLimitingTextInputFormatter(60)],
+          textInputAction: TextInputAction.next,
+          style: typed,
+          cursorColor: look.print,
+          decoration: field('Reference you wrote, if any'),
         ),
         const SizedBox(height: 10),
         TextField(

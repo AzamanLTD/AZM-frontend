@@ -94,33 +94,67 @@ sealed class OutsideProof {
   const OutsideProof();
 }
 
-/// The screenshot as it is, balance and all.
+/// The most pictures one payment is shown with.
+const mostPictures = 6;
+
+/// The screenshots as they are, balance and all. More than one when the
+/// message did not fit on one screen.
 class PictureProof extends OutsideProof {
-  const PictureProof(this.bytes);
-  final Uint8List bytes;
+  const PictureProof(this.pictures);
+  final List<Uint8List> pictures;
 }
 
 /// Only the parts of the payment, checked by the customer. There is no field
-/// for a balance, and the message they came from is not kept.
+/// for a balance, and the message they came from is not kept. Only the amount
+/// has to be there: a customer may send what they have, and the shop is told
+/// what is missing.
 @immutable
 class DetailsProof extends OutsideProof {
   const DetailsProof({
     required this.amount,
-    required this.transactionId,
     required this.readFrom,
+    this.transactionId,
+    this.reference,
+    this.senderName,
+    this.senderNumber,
+    this.senderId,
     this.receiverName,
     this.receiverNumber,
     this.network,
     this.paidAt,
+    this.typed = const {},
   });
 
   final String amount;
-  final String transactionId;
+  final String? transactionId;
+
+  /// What the customer wrote on the payment.
+  final String? reference;
+  final String? senderName;
+  final String? senderNumber;
+
+  /// The name the network's text message came from.
+  final String? senderId;
   final String? receiverName;
   final String? receiverNumber;
   final MomoNetwork? network;
   final DateTime? paidAt;
   final ReadFrom readFrom;
+
+  /// The server's names of the parts the customer typed or changed by hand,
+  /// so nothing typed is passed off as read.
+  final Set<String> typed;
+
+  /// What the shop will not find in it. Some networks never print a
+  /// reference, so that alone does not make it incomplete.
+  List<PaymentPart> get missing {
+    final parts = [
+      if (transactionId == null) PaymentPart.transactionId,
+      if (receiverName == null && receiverNumber == null) PaymentPart.receiver,
+    ];
+    if (parts.isNotEmpty && reference == null) parts.add(PaymentPart.reference);
+    return parts;
+  }
 }
 
 /// Where the shop's answer stands.

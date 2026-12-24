@@ -58,6 +58,14 @@ class _Reader extends PictureTextReader {
       words ?? (throw const PictureTextUnavailable('Paste the message.'));
 }
 
+/// Reads one picture after the other.
+class _Album extends PictureTextReader {
+  _Album(this.pages);
+  final List<String> pages;
+  @override
+  Future<String> read(String path) async => pages.removeAt(0);
+}
+
 Future<void> _pump(
   WidgetTester tester,
   Widget page, {
@@ -231,14 +239,19 @@ void main() {
     setUp(() => sent = []);
     Widget page({
       String? words = _sms,
+      PictureTextReader? reader,
       Uint8List? picture,
-      List<bool>? asked,
+      int chosen = 1,
+      List<(bool, bool, int)>? asked,
     }) => ShowProofPage(
       bill: _bill(),
-      reader: _Reader(words),
-      pick: ({required small}) async {
-        asked?.add(small);
-        return XFile.fromData(picture ?? Uint8List(0), path: '/none/a.png');
+      reader: reader ?? _Reader(words),
+      pick: ({required small, required camera, required most}) async {
+        asked?.add((small, camera, most));
+        return [
+          for (var i = 0; i < chosen; i++)
+            XFile.fromData(picture ?? Uint8List(0), path: '/none/a.png'),
+        ];
       },
       onSend: (proof) async => sent.add(proof),
     );
@@ -260,7 +273,95 @@ void main() {
       expect(proof.receiverName, 'MAKOLA TRADING CO');
       expect(proof.network, MomoNetwork.mtn);
       expect(proof.paidAt, isNull);
+      expect(proof.reference, 'AZ-INV-2001');
       expect(proof.readFrom, ReadFrom.picture);
+      expect(proof.typed, isEmpty);
+      expect(proof.missing, isEmpty);
+    });
+
+    testWidgets('several pictures of one message make one receipt', (
+      tester,
+    ) async {
+      final asked = <(bool, bool, int)>[];
+      await _pump(
+        tester,
+        page(
+          chosen: 2,
+          asked: asked,
+          reader: _Album([
+            'MobileMoney\nPayment made for GHS 1,788.00 to MAKOLA TRADING CO '
+                'Current Balance: GHS 3412.60',
+            'Current Balance: GHS 3412.60 Reference: AZ-INV-2001. '
+                'Transaction ID: 41772093855. Fee charged: GHS0.00',
+          ]),
+        ),
+      );
+      await _press(tester, 'proof-pick');
+      expect(asked, [(false, false, mostPictures)]);
+      expect(find.byKey(const ValueKey('receipt-missing')), findsNothing);
+      expect(find.textContaining('3412'), findsNothing);
+      await _press(tester, 'receipt-send');
+      final proof = sent.single as DetailsProof;
+      expect(proof.amount, '1788.00');
+      expect(proof.transactionId, '41772093855');
+      expect(proof.senderId, 'MobileMoney');
+    });
+
+    testWidgets('a part that is not in the picture is asked for', (
+      tester,
+    ) async {
+      final asked = <(bool, bool, int)>[];
+      await _pump(
+        tester,
+        page(
+          asked: asked,
+          reader: _Album([
+            'Payment made for GHS 1,788.00 to MAKOLA TRADING CO',
+            'Options Back',
+            'TRADING CO Current Balance: GHS 3412.60 Reference: 7. '
+                'Transaction ID: 41772093855. Fee',
+          ]),
+        ),
+      );
+      await _press(tester, 'proof-photo');
+      expect(
+        find.textContaining(
+          'does not show the transaction ID and the reference',
+        ),
+        findsOneWidget,
+      );
+      await _press(tester, 'receipt-add-picture');
+      expect(find.textContaining('does not show the'), findsNWidgets(2));
+      expect(find.textContaining('either'), findsOneWidget);
+      await _press(tester, 'receipt-add-photo');
+      expect(find.byKey(const ValueKey('receipt-missing')), findsNothing);
+      expect(find.text('41772093855'), findsOneWidget);
+      expect(find.textContaining('3412'), findsNothing);
+      expect(asked.map((a) => a.$2), [true, false, true]);
+      await _press(tester, 'receipt-send');
+      expect((sent.single as DetailsProof).reference, '7');
+    });
+
+    testWidgets('and can be typed, or left out', (tester) async {
+      const short = 'Payment made for GHS 1,788.00 to MAKOLA TRADING CO';
+      await _pump(tester, page(words: short));
+      await _press(tester, 'proof-pick');
+      await _press(tester, 'receipt-send');
+      final bare = sent.removeLast() as DetailsProof;
+      expect(bare.transactionId, isNull);
+      expect(bare.missing, [PaymentPart.transactionId, PaymentPart.reference]);
+
+      await _press(tester, 'receipt-change');
+      await tester.enterText(
+        find.byKey(const ValueKey('receipt-id')),
+        '41772093855',
+      );
+      await _press(tester, 'receipt-done');
+      await _press(tester, 'receipt-send');
+      final typed = sent.single as DetailsProof;
+      expect(typed.missing, isEmpty);
+      expect(typed.readFrom, ReadFrom.picture);
+      expect(typed.typed, {'transactionId'});
     });
 
     testWidgets('a pasted message works the same', (tester) async {
@@ -308,7 +409,7 @@ void main() {
     });
 
     testWidgets('the whole screenshot is shown before it goes', (tester) async {
-      final asked = <bool>[];
+      final asked = <(bool, bool, int)>[];
       final png = Uint8List.fromList([
         ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], //
         0,
@@ -318,11 +419,16 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('proof-paste')), findsNothing);
       await _press(tester, 'proof-pick');
-      expect(asked, [true]);
-      expect(find.byKey(const ValueKey('proof-preview')), findsOneWidget);
+      expect(asked, [(true, false, mostPictures)]);
+      expect(find.byKey(const ValueKey('proof-preview-0')), findsOneWidget);
       expect(sent, isEmpty);
+      await _press(tester, 'proof-add');
+      expect(asked.last, (true, false, mostPictures - 1));
+      expect(find.byKey(const ValueKey('proof-preview-1')), findsOneWidget);
       await _press(tester, 'proof-send');
-      expect((sent.single as PictureProof).bytes, png);
+      expect((sent.single as PictureProof).pictures, [png, png]);
+      await _press(tester, 'proof-remove-1');
+      expect(find.byKey(const ValueKey('proof-preview-1')), findsNothing);
       tester.takeException();
     });
 
@@ -371,7 +477,11 @@ void main() {
       );
       await _press(tester, 'receipt-done');
       expect(find.byKey(const ValueKey('receipt-left-out')), findsNothing);
-      expect(find.text('—'), findsNWidgets(3), reason: 'to, network and time');
+      expect(
+        find.text('—'),
+        findsNWidgets(4),
+        reason: 'to, reference, network and time',
+      );
       await _press(tester, 'receipt-send');
       expect(sent!.amount, '1788.00');
       expect(sent!.transactionId, 'PP2612.A1');
@@ -397,7 +507,7 @@ void main() {
       expect(find.textContaining('You sent less'), findsOneWidget);
       await _press(tester, 'receipt-send');
       expect(sent!.amount, '1700.50');
-      expect(sent!.readFrom, ReadFrom.typed);
+      expect(sent!.typed, {'amount'}, reason: 'the shop sees which part');
     });
 
     testWidgets('another receiver is pointed out, not refused', (tester) async {
@@ -516,6 +626,13 @@ void main() {
         onPaid: () {},
       ),
       ShowProofPage(bill: _bill(), onSend: (_) async {}),
+      CheckReceiptPage(
+        bill: _bill(),
+        read: readPaymentMessages('Payment made for GHS 1,788.00 to X').single,
+        readFrom: ReadFrom.picture,
+        onSend: (_) async {},
+        onMore: ({required camera}) async => null,
+      ),
       CheckReceiptPage(
         bill: _bill(),
         read: readPaymentMessages(_sms).single,

@@ -7,6 +7,9 @@
 //  - only the details. The phone reads the screenshot or the pasted message
 //    and makes a receipt. The picture and the balance stay on the phone.
 //
+// A long message may need several pictures, and the message may be on another
+// phone, so both ways take more than one and the camera works too.
+//
 // The second is chosen from the start, because it gives less away.
 // =============================================================================
 
@@ -33,15 +36,40 @@ import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/paper/az_paper_page.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
-/// Asks for one picture and answers with where it is, or null.
-typedef PickPicture = Future<XFile?> Function({required bool small});
+/// Asks for pictures and answers with where they are. None when the customer
+/// went back.
+typedef PickPictures =
+    Future<List<XFile>> Function({
+      required bool small,
+      required bool camera,
+      required int most,
+    });
 
-Future<XFile?> _pickFromPhone({required bool small}) => ImagePicker().pickImage(
-  source: ImageSource.gallery,
+Future<List<XFile>> _pickFromPhone({
+  required bool small,
+  required bool camera,
+  required int most,
+}) async {
+  final picker = ImagePicker();
   // Reading wants every pixel; sending has a size limit.
-  maxHeight: small ? 2400 : null,
-  imageQuality: small ? 88 : null,
-);
+  final height = small ? 2400.0 : null;
+  final quality = small ? 88 : null;
+  if (camera || most < 2) {
+    final one = await picker.pickImage(
+      source: camera ? ImageSource.camera : ImageSource.gallery,
+      maxHeight: height,
+      imageQuality: quality,
+    );
+    return [?one];
+  }
+  final many = await picker.pickMultiImage(
+    maxHeight: height,
+    imageQuality: quality,
+    limit: most,
+  );
+  // Not every phone keeps to the limit.
+  return many.take(most).toList();
+}
 
 class ShowProofPage extends StatefulWidget {
   const ShowProofPage({
@@ -57,7 +85,7 @@ class ShowProofPage extends StatefulWidget {
   /// Sends what the customer chose. On success the caller moves them on.
   final Future<void> Function(OutsideProof proof) onSend;
   final PictureTextReader reader;
-  final PickPicture pick;
+  final PickPictures pick;
 
   @override
   State<ShowProofPage> createState() => _ShowProofPageState();
@@ -69,7 +97,11 @@ class _ShowProofPageState extends State<ShowProofPage> {
   bool _pasting = false;
   bool _busy = false;
   bool _sending = false;
-  Uint8List? _picture;
+  final _pictures = <Uint8List>[];
+
+  /// The words of every picture read so far. They hold a balance, so they are
+  /// kept only while this page is open.
+  final _words = <String>[];
   String? _fault;
 
   @override
@@ -83,7 +115,8 @@ class _ShowProofPageState extends State<ShowProofPage> {
     AzamanHaptics.selection();
     setState(() {
       _detailsOnly = detailsOnly;
-      _picture = null;
+      _pictures.clear();
+      _words.clear();
       _pasting = false;
       _fault = null;
     });
@@ -110,27 +143,57 @@ class _ShowProofPageState extends State<ShowProofPage> {
     }
   }
 
-  Future<void> _pickPicture() => _run(() async {
-    final file = await widget.pick(small: !_detailsOnly);
-    if (file == null) return;
+  Future<void> _pickPictures({required bool camera}) => _run(() async {
     if (_detailsOnly) {
-      final String words;
-      try {
-        words = await widget.reader.read(file.path);
-      } finally {
+      _words.clear();
+      if (await _readMore(camera: camera) && mounted) {
+        _use(joinPictures(_words), ReadFrom.picture);
+      }
+      return;
+    }
+    final files = await widget.pick(
+      small: true,
+      camera: camera,
+      most: mostPictures - _pictures.length,
+    );
+    for (final file in files) {
+      final bytes = await file.readAsBytes();
+      unawaited(_forget(file.path));
+      if (bytes.length > receiptByteLimit || receiptSubtype(bytes) == null) {
+        _fault = 'Choose a JPEG or PNG picture up to 3 MB.';
+      } else {
+        _pictures.add(bytes);
+      }
+    }
+  });
+
+  /// Reads the pictures the customer chooses into [_words]. False when none
+  /// was chosen.
+  Future<bool> _readMore({required bool camera}) async {
+    final files = await widget.pick(
+      small: false,
+      camera: camera,
+      most: mostPictures,
+    );
+    try {
+      for (final file in files) {
+        _words.add(await widget.reader.read(file.path));
+      }
+    } finally {
+      for (final file in files) {
         unawaited(_forget(file.path));
       }
-      if (mounted) _use(words, ReadFrom.picture);
-      return;
     }
-    final bytes = await file.readAsBytes();
-    unawaited(_forget(file.path));
-    if (bytes.length > receiptByteLimit || receiptSubtype(bytes) == null) {
-      _fault = 'Choose a JPEG or PNG picture up to 3 MB.';
-      return;
-    }
-    _picture = bytes;
-  });
+    return files.isNotEmpty;
+  }
+
+  PaymentMessage? _find(String words) => messageForBill(
+    readPaymentMessages(words),
+    expectedPesewas: widget.bill.pesewas,
+    receiverName: widget.bill.accounts.firstOrNull?.name,
+    receiverNumber: widget.bill.accounts.firstOrNull?.number,
+    reference: widget.bill.reference,
+  );
 
   /// The picker leaves a copy of the picture with the app. It holds a balance,
   /// so it goes as soon as it was used. The customer's own picture stays.
@@ -144,12 +207,7 @@ class _ShowProofPageState extends State<ShowProofPage> {
   }
 
   void _use(String words, ReadFrom from) {
-    final found = messageForBill(
-      readPaymentMessages(words),
-      expectedPesewas: widget.bill.pesewas,
-      receiverName: widget.bill.accounts.firstOrNull?.name,
-      receiverNumber: widget.bill.accounts.firstOrNull?.number,
-    );
+    final found = _find(words);
     final said = from == ReadFrom.picture ? 'picture' : 'message';
     final refusal = switch (found?.kind) {
       null =>
@@ -170,6 +228,11 @@ class _ShowProofPageState extends State<ShowProofPage> {
       setState(() => _fault = refusal);
       return;
     }
+    if (from == ReadFrom.message) {
+      _words
+        ..clear()
+        ..add(words);
+    }
     _message.clear();
     _pasting = false;
     _check(found, from);
@@ -183,6 +246,12 @@ class _ShowProofPageState extends State<ShowProofPage> {
           read: read,
           readFrom: from,
           onSend: widget.onSend,
+          onMore: read == null
+              ? null
+              : ({required camera}) async =>
+                    await _readMore(camera: camera) && mounted
+                    ? _find(joinPictures(_words))
+                    : null,
         ),
       ),
     );
@@ -198,16 +267,15 @@ class _ShowProofPageState extends State<ShowProofPage> {
     });
   }
 
-  Future<void> _sendPicture() async {
-    final picture = _picture;
-    if (picture == null || _sending) return;
+  Future<void> _sendPictures() async {
+    if (_pictures.isEmpty || _sending) return;
     AzamanHaptics.commit();
     setState(() {
       _sending = true;
       _fault = null;
     });
     try {
-      await widget.onSend(PictureProof(picture));
+      await widget.onSend(PictureProof([..._pictures]));
     } catch (e) {
       _fault = plainError(e, fallback: 'It was not sent. Try again.');
     } finally {
@@ -279,8 +347,8 @@ class _ShowProofPageState extends State<ShowProofPage> {
               ),
             ),
           const SizedBox(height: 18),
-          if (_picture case final picture?)
-            ..._preview(look, picture)
+          if (_pictures.isNotEmpty)
+            ..._preview(look)
           else if (_pasting)
             ..._pasteBox(look)
           else ...[
@@ -294,7 +362,24 @@ class _ShowProofPageState extends State<ShowProofPage> {
               solid: true,
               height: 54,
               busy: _busy,
-              onTap: _pickPicture,
+              onTap: () => _pickPictures(camera: false),
+            ),
+            const SizedBox(height: 10),
+            AzPaperButton(
+              key: const ValueKey('proof-photo'),
+              label: 'It is on another phone: take a photo',
+              icon: HugeIconsStroke.camera01,
+              colour: look.onGround,
+              onTap: _busy ? null : () => _pickPictures(camera: true),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 2),
+              child: Text(
+                'A long message? Choose up to $mostPictures pictures that '
+                'follow each other.',
+                textAlign: TextAlign.center,
+                style: AzText.bodyS.copyWith(color: look.onGround),
+              ),
             ),
             if (_detailsOnly) ...[
               const SizedBox(height: 10),
@@ -464,25 +549,69 @@ class _ShowProofPageState extends State<ShowProofPage> {
     ),
   ];
 
-  List<Widget> _preview(AzPaperLook look, Uint8List picture) => [
-    ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 420),
-        child: Image.memory(
-          picture,
-          key: const ValueKey('proof-preview'),
-          semanticLabel: 'The screenshot you chose',
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => Text(
-            'This picture cannot be shown. Choose another one.',
-            textAlign: TextAlign.center,
-            style: AzText.body.copyWith(color: look.onGround),
+  List<Widget> _preview(AzPaperLook look) => [
+    for (final (i, picture) in _pictures.indexed) ...[
+      Stack(
+        alignment: Alignment.topRight,
+        children: [
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: _pictures.length > 1 ? 260 : 420,
+                ),
+                child: Image.memory(
+                  picture,
+                  key: ValueKey('proof-preview-$i'),
+                  semanticLabel: _pictures.length > 1
+                      ? 'Picture ${i + 1} of ${_pictures.length}'
+                      : 'The screenshot you chose',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Text(
+                    'This picture cannot be shown. Choose another one.',
+                    textAlign: TextAlign.center,
+                    style: AzText.body.copyWith(color: look.onGround),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
+          Semantics(
+            button: true,
+            label: 'Remove picture ${i + 1}',
+            excludeSemantics: true,
+            child: ScaleTap(
+              key: ValueKey('proof-remove-$i'),
+              onTap: _sending
+                  ? null
+                  : () => setState(() => _pictures.removeAt(i)),
+              child: SizedBox.square(
+                dimension: 48,
+                child: Center(
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: look.tone.sheet,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: look.tone.rule),
+                    ),
+                    child: Icon(
+                      HugeIconsStroke.cancel01,
+                      size: 16,
+                      color: look.tone.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-    ),
-    const SizedBox(height: 14),
+      const SizedBox(height: 14),
+    ],
     AzPaperButton(
       key: const ValueKey('proof-send'),
       label: 'Send to ${widget.bill.shopName}',
@@ -491,15 +620,19 @@ class _ShowProofPageState extends State<ShowProofPage> {
       solid: true,
       height: 54,
       busy: _sending,
-      onTap: _sendPicture,
+      onTap: _busy ? null : _sendPictures,
     ),
-    const SizedBox(height: 10),
-    AzPaperButton(
-      label: 'Choose another',
-      icon: HugeIconsStroke.image01,
-      colour: look.onGround,
-      onTap: _sending ? null : () => setState(() => _picture = null),
-    ),
+    if (_pictures.length < mostPictures) ...[
+      const SizedBox(height: 10),
+      AzPaperButton(
+        key: const ValueKey('proof-add'),
+        label: 'Add another picture',
+        icon: HugeIconsStroke.imageAdd01,
+        colour: look.onGround,
+        busy: _busy,
+        onTap: _sending ? null : () => _pickPictures(camera: false),
+      ),
+    ],
   ];
 }
 
