@@ -21,6 +21,8 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/utils/frequency_name.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
@@ -266,20 +268,13 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                                 children:
                                     ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']
                                         .map(
-                                          (f) => ChoiceChip(
+                                          (f) => AzChoiceChip(
                                             selected: _autoFreq == f,
-                                            label: Text(f),
-                                            selectedColor: colors.accent
-                                                .withValues(alpha: 0.20),
+                                            label: frequencyName(f),
+
                                             onSelected: (_) =>
                                                 setState(() => _autoFreq = f),
-                                            labelStyle: TextStyle(
-                                              color: _autoFreq == f
-                                                  ? colors.accent
-                                                  : colors.textSecondary,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                            colors: colors,
                                           ),
                                         )
                                         .toList(),
@@ -296,9 +291,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                             onPressed: _submitting ? null : _submit,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: colors.accent,
-                              foregroundColor: colors.isDark
-                                  ? Colors.black
-                                  : Colors.white,
+                              foregroundColor: AzTwoTone.inkOn(colors.accent),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -583,7 +576,7 @@ class _RulesSheetState extends State<_RulesSheet> {
                   : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.accent,
-                foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                foregroundColor: AzTwoTone.inkOn(colors.accent),
                 disabledBackgroundColor: colors.accent.withValues(alpha: 0.30),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

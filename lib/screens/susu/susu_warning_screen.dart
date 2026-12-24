@@ -235,7 +235,7 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
                       onPressed: canAccept ? _accept : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.danger,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AzTwoTone.inkOn(colors.danger),
                         disabledBackgroundColor: colors.danger.withValues(
                           alpha: 0.3,
                         ),

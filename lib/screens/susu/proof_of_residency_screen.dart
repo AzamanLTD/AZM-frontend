@@ -170,7 +170,10 @@ class _ProofOfResidencyScreenState
                           ? null
                           : _upload,
                       icon: _uploading
-                          ? const AzTurning(size: 16, color: Colors.black)
+                          ? AzTurning(
+                              size: 16,
+                              color: AzTwoTone.inkOn(colors.warning),
+                            )
                           : const Icon(HugeIconsStroke.cloudUpload, size: 16),
                       label: Text(
                         _uploading ? 'Uploading…' : 'Submit document',
@@ -181,7 +184,7 @@ class _ProofOfResidencyScreenState
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.warning,
-                        foregroundColor: Colors.black,
+                        foregroundColor: AzTwoTone.inkOn(colors.warning),
                         disabledBackgroundColor: colors.warning.withValues(
                           alpha: 0.30,
                         ),

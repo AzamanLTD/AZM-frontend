@@ -26,6 +26,7 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
@@ -52,7 +53,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
           );
         },
         backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.add01, size: 18),
         label: const Text(
           'Add Account',
@@ -382,23 +383,15 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
                     spacing: 6,
                     children: ['MTN', 'TELECEL', 'AIRTELTIGO']
                         .map(
-                          (p) => ChoiceChip(
+                          (p) => AzChoiceChip(
                             selected: _provider == p,
-                            label: Text(p),
-                            selectedColor: colors.accent.withValues(
-                              alpha: 0.20,
-                            ),
+                            label: p,
+
                             onSelected: (_) => setState(() {
                               _provider = p;
                               _verifiedName = null;
                             }),
-                            labelStyle: TextStyle(
-                              color: _provider == p
-                                  ? colors.accent
-                                  : colors.textSecondary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            colors: colors,
                           ),
                         )
                         .toList(),
@@ -594,7 +587,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
               onPressed: _busy || _verifiedName == null ? null : _save,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.accent,
-                foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                foregroundColor: AzTwoTone.inkOn(colors.accent),
                 disabledBackgroundColor: colors.accent.withValues(alpha: 0.30),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

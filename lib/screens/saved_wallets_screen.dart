@@ -879,7 +879,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                 onPressed: _submitting ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                  foregroundColor: AzTwoTone.inkOn(colors.accent),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -887,7 +887,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   elevation: 0,
                 ),
                 child: _submitting
-                    ? const AzTurning(size: 18, color: Colors.black)
+                    ? AzTurning(size: 18, color: AzTwoTone.inkOn(colors.accent))
                     : const Text(
                         'Save',
                         style: TextStyle(fontWeight: FontWeight.w800),

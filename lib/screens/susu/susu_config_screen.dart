@@ -14,6 +14,8 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/utils/frequency_name.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
@@ -117,18 +119,12 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
                 spacing: 6,
                 children: ['WEEKLY', 'BIWEEKLY', 'MONTHLY']
                     .map(
-                      (f) => ChoiceChip(
+                      (f) => AzChoiceChip(
                         selected: _frequency == f,
-                        label: Text(f),
-                        selectedColor: colors.warning.withValues(alpha: 0.20),
+                        label: frequencyName(f),
+
                         onSelected: (_) => setState(() => _frequency = f),
-                        labelStyle: TextStyle(
-                          color: _frequency == f
-                              ? colors.warning
-                              : colors.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        colors: colors,
                       ),
                     )
                     .toList(),
@@ -215,7 +211,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
                   onPressed: _busy ? null : _submit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.warning,
-                    foregroundColor: Colors.black,
+                    foregroundColor: AzTwoTone.inkOn(colors.warning),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),

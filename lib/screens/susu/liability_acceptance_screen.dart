@@ -331,7 +331,10 @@ class _ContractBody extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
-                          ? const AzTurning(size: 16, color: Colors.black)
+                          ? AzTurning(
+                              size: 16,
+                              color: AzTwoTone.inkOn(colors.warning),
+                            )
                           : const Icon(
                               HugeIconsStroke.checkmarkCircle02,
                               size: 16,
@@ -345,7 +348,7 @@ class _ContractBody extends StatelessWidget {
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.warning,
-                        foregroundColor: Colors.black,
+                        foregroundColor: AzTwoTone.inkOn(colors.warning),
                         disabledBackgroundColor: colors.warning.withValues(
                           alpha: 0.30,
                         ),
@@ -413,7 +416,7 @@ class _ErrorView extends StatelessWidget {
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.warning,
-                foregroundColor: Colors.black,
+                foregroundColor: AzTwoTone.inkOn(colors.warning),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),

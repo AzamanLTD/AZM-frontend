@@ -70,7 +70,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       ],
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
-        foregroundColor: Colors.black,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.add01),
         label: const Text(
           'Add Account',
@@ -924,7 +924,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: c.accent,
-                          foregroundColor: Colors.black,
+                          foregroundColor: AzTwoTone.inkOn(c.accent),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -938,9 +938,9 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                             ? Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const AzTurning(
+                                  AzTurning(
                                     size: 16,
-                                    color: Colors.black,
+                                    color: AzTwoTone.inkOn(c.accent),
                                   ),
                                   const SizedBox(width: 8),
                                   Text(

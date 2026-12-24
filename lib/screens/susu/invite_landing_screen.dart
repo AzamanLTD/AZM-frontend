@@ -261,7 +261,7 @@ class _PreviewBody extends StatelessWidget {
           child: ElevatedButton.icon(
             onPressed: redeeming ? null : onRedeem,
             icon: redeeming
-                ? const AzTurning(size: 16, color: Colors.black)
+                ? AzTurning(size: 16, color: AzTwoTone.inkOn(colors.warning))
                 : const Icon(HugeIconsStroke.checkmarkCircle02, size: 16),
             label: Text(
               redeeming
@@ -276,7 +276,7 @@ class _PreviewBody extends StatelessWidget {
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.warning,
-              foregroundColor: Colors.black,
+              foregroundColor: AzTwoTone.inkOn(colors.warning),
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),

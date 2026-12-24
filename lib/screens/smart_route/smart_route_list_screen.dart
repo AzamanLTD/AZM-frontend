@@ -35,7 +35,7 @@ class SmartRouteListScreen extends ConsumerWidget {
           pushWithVerticalTransition(context, const SmartRouteCreateScreen());
         },
         backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.add01, size: 18),
         label: const Text(
           'New Route',

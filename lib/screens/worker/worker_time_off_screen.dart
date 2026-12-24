@@ -241,14 +241,17 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                         : _submitRequest,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: colors.accent,
-                      foregroundColor: colors.onAccent,
+                      foregroundColor: AzTwoTone.inkOn(colors.accent),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     child: _submitting
-                        ? const AzTurning(size: 18, color: Colors.black)
+                        ? AzTurning(
+                            size: 18,
+                            color: AzTwoTone.inkOn(colors.accent),
+                          )
                         : const Text(
                             'Submit Request',
                             style: TextStyle(
