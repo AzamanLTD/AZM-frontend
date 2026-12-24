@@ -39,6 +39,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 // ── Model ───────────────────────────────────────────────────────────────────
 
@@ -560,10 +561,9 @@ class EatModeSwitch extends StatelessWidget {
                         ),
                         const SizedBox(width: 5),
                         Flexible(
-                          child: Text(
+                          child: AzFitText(
                             label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            largeLines: 1,
                             style: AzText.caption.copyWith(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,

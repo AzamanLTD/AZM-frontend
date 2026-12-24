@@ -1816,6 +1816,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             const SizedBox(height: 28),
             Text(
               'Your inbox is empty',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontWeight: FontWeight.w800,

@@ -28,6 +28,8 @@
 
 import 'dart:async';
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -662,5 +664,11 @@ double fittedHeadingFontSize({
   final width = painter.width;
   painter.dispose();
   if (width <= maxWidth) return base;
-  return (base * maxWidth / width).clamp(kHeadingMinFontSize, base);
+  // Large text already draws every size bigger, so the smallest size counts
+  // what is drawn: words shrink towards 20 points before they are cut.
+  final drawn = textScaler.scale(base) / base;
+  final least = drawn <= 1
+      ? kHeadingMinFontSize
+      : math.min(kHeadingMinFontSize, 20 / drawn);
+  return (base * maxWidth / width).clamp(least, base);
 }

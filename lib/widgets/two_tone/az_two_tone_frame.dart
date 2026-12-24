@@ -41,6 +41,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// The colours of a two-tone page, derived from the same helpers Home and the
 /// chat list use.
@@ -448,11 +449,9 @@ class _Header extends StatelessWidget {
           Expanded(
             child: Semantics(
               header: true,
-              child: Text(
+              child: AzFitText(
                 title,
                 key: titleKey,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AzText.display.copyWith(
                   color: tone.upper.textPrimary,
                   fontSize: showBack ? 26 : 30,
@@ -578,10 +577,8 @@ class AzFrameAction extends StatelessWidget {
                 child: Icon(icon, color: iconInk, size: 22),
               ),
               const SizedBox(height: 8),
-              Text(
+              AzFitText(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: AzText.label.copyWith(
                   color: tone.upper.textPrimary,
