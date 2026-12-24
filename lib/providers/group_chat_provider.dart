@@ -108,15 +108,15 @@ class GroupSummary {
     archived: archived ?? this.archived,
   );
 
+  bool get isSusuEnabled => susuGroupId != null;
+  bool get isSusuConfiguring => susuStatus == 'CONFIGURING';
+  bool get isSusuActive => susuStatus == 'ACTIVE';
+
   /// The people in the group now. An older server also lists those who left.
   List<GroupMember> get activeMembers => [
     for (final m in members)
       if (m.removedAt == null) m,
   ];
-
-  bool get isSusuEnabled => susuGroupId != null;
-  bool get isSusuConfiguring => susuStatus == 'CONFIGURING';
-  bool get isSusuActive => susuStatus == 'ACTIVE';
 
   factory GroupSummary.fromJson(Map<String, dynamic> j) => GroupSummary(
     id: j['id']?.toString() ?? '',
