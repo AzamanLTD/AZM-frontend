@@ -190,35 +190,33 @@ SusuMemberView _capMember(String id, int userId, String name, int slot) =>
 
 // ── D2 merchant fixtures (USDC settlement surfaces) ────────────────────────
 
-// Unpaid (sent) invoice — the payment-preparation state where wording
-// must say PAYABLE, never settled.
-BusinessInvoice _capUnpaidInvoice() => BusinessInvoice(
-  id: 'inv_cap2',
-  businessProfileId: 'biz_cap',
-  customerId: 10,
-  invoiceRef: 'AZ-INV-2001',
-  status: InvoiceStatus.sent,
-  subtotalUsdc: 1234.56,
-  taxTotalUsdc: 0,
-  tipUsdc: 0,
-  billTotalUsdc: 1234.56,
-  feeUsdc: 1.23,
-  customerCoveredFee: false,
-  customerPaidUsdc: null,
-  paidAt: null,
-  createdAt: _kGoldenNow,
-  lineItems: [
-    const InvoiceLineItem(
-      id: 'li_1',
-      description: 'Adinkra wall panel',
-      quantity: 1,
-      unitPriceUsdc: 1234.56,
-      lineTotalUsdc: 1234.56,
-    ),
+// Unpaid (sent) invoice, as a shop sends it today: in cedis. The wording of an
+// older bill held in USDC is pinned in merchant_money_display_test.dart.
+BusinessInvoice _capUnpaidInvoice() => BusinessInvoice.fromJson({
+  'id': 'inv_cap2',
+  'businessProfileId': 'biz_cap',
+  'customerId': 10,
+  'invoiceRef': 'AZ-INV-2001',
+  'status': 'SENT',
+  'currency': 'GHS',
+  'subtotalUsdc': 0,
+  'billTotalUsdc': 0,
+  'subtotalGhs': '1234.56',
+  'billTotalGhs': '1234.56',
+  'createdAt': _kGoldenNow.toIso8601String(),
+  'businessProfile': {'businessName': 'Makola Trading Co.'},
+  'lineItems': [
+    {
+      'id': 'li_1',
+      'description': 'Adinkra wall panel',
+      'quantity': 1,
+      'unitPrice': 0,
+      'lineTotal': 0,
+      'unitPriceGhs': '1234.56',
+      'lineTotalGhs': '1234.56',
+    },
   ],
-  taxLines: [],
-  businessName: 'Makola Trading Co.',
-);
+});
 
 class _CapInvoiceService extends BusinessService {
   @override
@@ -799,9 +797,8 @@ void main() {
         await _capture(
           tester,
           name: 'merchant_invoice_${e.key}_$mode',
-          // The full edition, where a bill can be paid in USDC.
           extraOverrides: [
-            launchEditionServerProvider.overrideWith((ref) => false),
+            launchEditionServerProvider.overrideWith((ref) => true),
           ],
           child: InvoiceDetailScreen(
             invoiceId: 'inv_cap2',
@@ -810,12 +807,12 @@ void main() {
           size: e.value,
           dark: dark,
           afterPump: (t) async {
-            // Meaning: the unpaid bill renders grouped totals and says
-            // PAYABLE — settlement wording must never appear pre-payment.
-            expect(find.textContaining('1,234.56 USDC'), findsWidgets);
-            expect(find.textContaining('payable in USDC'), findsWidgets);
-            expect(find.textContaining('settled in USDC'), findsNothing);
-            expect(find.textContaining('current estimate'), findsWidgets);
+            // Meaning: an unpaid bill says what is owed in cedis, and never
+            // that it was paid or that there is USDC in it.
+            expect(find.textContaining('1,234.56'), findsWidgets);
+            expect(find.text('Total to pay'), findsOneWidget);
+            expect(find.textContaining('USDC'), findsNothing);
+            expect(find.textContaining('PAID'), findsNothing);
             expect(t.takeException(), isNull);
           },
         );
