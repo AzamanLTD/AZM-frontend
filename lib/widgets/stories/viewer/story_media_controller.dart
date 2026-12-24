@@ -9,11 +9,14 @@
 // onBuffering.
 // =============================================================================
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:io' show File;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show ImageProvider;
 import 'package:video_player/video_player.dart';
 
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/utils/picture_size.dart';
 
 /// Kind sniffing for a feed that does not send `mediaType`.
 enum StoryMediaKind { image, video }
@@ -65,9 +68,14 @@ class StoryMediaController extends ChangeNotifier {
     if (ready || _error || _disposed) return;
     try {
       if (isVideo) {
-        final controller = VideoPlayerController.networkUrl(
-          Uri.parse(item.mediaUrl),
-        );
+        // A story still on its way is played from this phone. In a browser
+        // that copy is an address too.
+        final local = item.pending?.path;
+        final controller = item.pending != null && !kIsWeb
+            ? VideoPlayerController.file(File(local!))
+            : VideoPlayerController.networkUrl(
+                Uri.parse(local ?? item.mediaUrl),
+              );
         video = controller;
         await controller.initialize();
         // The viewer can be dismissed while initialize() is in flight; the
@@ -108,8 +116,10 @@ class StoryMediaController extends ChangeNotifier {
 
   /// Image provider handed to the cache widget; a single construction point
   /// so tests can observe what the page will paint.
-  CachedNetworkImageProvider get imageProvider =>
-      CachedNetworkImageProvider(item.mediaUrl);
+  /// [pixelWidth] is the width the page asks for, so the one kept ready is the
+  /// one it shows.
+  ImageProvider imageProvider(num pixelWidth) =>
+      sizedPictureProvider(item.mediaUrl, pixelWidth);
 
   @override
   void dispose() {

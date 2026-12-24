@@ -19,7 +19,10 @@ enum PauseReason {
   sheet(4),
   inactive(8),
   buffering(16),
-  captionReveal(32);
+  captionReveal(32),
+
+  /// The member's own story was not posted: it waits for their decision.
+  unposted(64);
 
   const PauseReason(this.bit);
   final int bit;

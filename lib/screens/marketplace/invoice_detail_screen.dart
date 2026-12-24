@@ -8,9 +8,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/second_factor_gate.dart';
@@ -264,19 +264,15 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       ),
       child: Row(
         children: [
-          CircleAvatar(
+          AzamanRoundPicture(
             radius: 24,
             backgroundColor: colors.accentSurface,
-            backgroundImage: inv.businessLogoUrl != null
-                ? CachedNetworkImageProvider(inv.businessLogoUrl!)
-                : null,
-            child: inv.businessLogoUrl == null
-                ? Icon(
-                    Icons.storefront_outlined,
-                    color: colors.accent,
-                    size: 22,
-                  )
-                : null,
+            imageUrl: inv.businessLogoUrl,
+            fallback: Icon(
+              Icons.storefront_outlined,
+              color: colors.accent,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(

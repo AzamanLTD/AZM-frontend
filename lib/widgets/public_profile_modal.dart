@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -92,18 +93,15 @@ class PublicProfileModal extends ConsumerWidget {
                 ),
               ],
             ),
-            child: CircleAvatar(
+            child: AzamanRoundPicture(
+              radius: 41.5,
               backgroundColor: colors.card,
-              backgroundImage: avatarUrl.isNotEmpty
-                  ? NetworkImage(avatarUrl)
-                  : null,
-              child: avatarUrl.isEmpty
-                  ? Icon(
-                      Icons.person_outline,
-                      size: 44,
-                      color: colors.textTertiary,
-                    )
-                  : null,
+              imageUrl: avatarUrl,
+              fallback: Icon(
+                Icons.person_outline,
+                size: 44,
+                color: colors.textTertiary,
+              ),
             ),
           ),
           const SizedBox(height: 14),

@@ -1,5 +1,6 @@
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
+import 'package:azaman/models/pending_story.dart';
 import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 
 class StoryItem {
@@ -23,6 +24,10 @@ class StoryItem {
   /// never sent (Overhaul 05 §1, backend services/storyService.js feed map).
   final int? durationSecondsProvided;
 
+  /// Set when this is a story from this phone that the feed does not carry
+  /// yet. It has no server id or address: [mediaUrl] is empty.
+  final PendingStory? pending;
+
   const StoryItem({
     required this.id,
     required this.mediaUrl,
@@ -35,7 +40,21 @@ class StoryItem {
     required this.seen,
     required this.createdAt,
     this.durationSecondsProvided,
+    this.pending,
   });
+
+  factory StoryItem.fromPending(PendingStory story) => StoryItem(
+    id: story.id,
+    mediaUrl: '',
+    mediaType: story.video ? 'VIDEO' : 'IMAGE',
+    caption: story.caption,
+    durationSeconds: 5,
+    boosted: false,
+    // The member's own work is never news to them.
+    seen: true,
+    createdAt: story.createdAt,
+    pending: story,
+  );
 
   factory StoryItem.fromJson(Map<String, dynamic> j) => StoryItem(
     id: j['id'].toString(),
@@ -130,6 +149,52 @@ class StoryGroup {
           .toList(),
     );
   }
+}
+
+extension UnpostedStories on StoryGroup {
+  /// The story whose upload the member should know about: one that needs a
+  /// decision before one that is still sending. Null when all are posted.
+  PendingStory? get unposted {
+    PendingStory? sending;
+    for (final item in stories) {
+      final story = item.pending;
+      if (story?.stage == PendingStoryStage.notPosted) return story;
+      if (story?.stage == PendingStoryStage.sending) sending ??= story;
+    }
+    return sending;
+  }
+}
+
+/// [groups] with this phone's [pending] stories in the member's own group,
+/// which the server puts first. A confirmed story leaves as soon as the feed
+/// has the real one.
+List<StoryGroup> storyGroupsWithPending(
+  List<StoryGroup> groups,
+  List<PendingStory> pending, {
+  required int myId,
+  required String myUsername,
+  String? myAvatarUrl,
+}) {
+  final at = groups.indexWhere((g) => g.authorId == myId);
+  final own = at < 0 ? null : groups[at];
+  final live = {for (final story in own?.stories ?? const []) story.id};
+  final waiting = [
+    for (final story in pending)
+      if (!live.contains(story.storyId)) StoryItem.fromPending(story),
+  ];
+  if (waiting.isEmpty) return groups;
+  return [
+    StoryGroup(
+      authorId: myId,
+      authorUsername: own?.authorUsername ?? myUsername,
+      authorAvatarUrl: own?.authorAvatarUrl ?? myAvatarUrl,
+      hasUnseen: own?.hasUnseen ?? false,
+      isBoosted: own?.isBoosted ?? false,
+      stories: [...waiting, ...?own?.stories],
+    ),
+    for (final group in groups)
+      if (!identical(group, own)) group,
+  ];
 }
 
 /// Maps a real-rail business-story page onto the single viewer group.
