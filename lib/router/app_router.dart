@@ -1278,9 +1278,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           mediaFile: media is XFile ? media : XFile((media as File).path),
           isVideo: extra['isVideo'] as bool? ?? false,
           initialFilter: extra['filter'] as StoryFilter? ?? StoryFilter.none,
-          onPublish: () {
-            context.pop(true);
-          },
+          onPublish: () => context.pop(true),
+          onSending: () => context.pop(true),
         );
       },
     ),
