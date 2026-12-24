@@ -2385,6 +2385,18 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: colors.textTertiary),
                 ),
+                if (_query.isEmpty)
+                  TextButton(
+                    key: const ValueKey('marketplace-open-business'),
+                    onPressed: () => context.push(AzRoutes.businessRegister),
+                    child: Text(
+                      'Open your business',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
