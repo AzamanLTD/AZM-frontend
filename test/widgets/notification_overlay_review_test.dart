@@ -512,14 +512,14 @@ void main() {
         reason: 'a MONEY notification appears regardless of title',
       );
 
-      await tester.tap(find.text('Social').first);
+      await tester.tap(find.text('People').first);
       await tester.pumpAndSettle();
       expect(find.text('Title deposit kw-1'), findsOneWidget);
       expect(find.text('Title kw-2'), findsNothing);
     },
   );
 
-  testWidgets('chat notifications surface under the Social tab', (
+  testWidgets('chat notifications surface under the People tab', (
     tester,
   ) async {
     await _pumpPanel(
@@ -527,7 +527,7 @@ void main() {
       seed: [_n('chat-1', 'Title chat-1', category: NotificationCategory.chat)],
     );
 
-    await tester.tap(find.text('Social').first);
+    await tester.tap(find.text('People').first);
     await tester.pumpAndSettle();
     expect(_card('chat-1'), findsOneWidget);
   });
@@ -633,41 +633,45 @@ void main() {
     expect(find.text('Hide'), findsNothing);
   });
 
-  testWidgets('an answered, empty panel says caught up; an unanswered one says so', (
-    tester,
-  ) async {
-    final container = await _pumpPanel(tester, seed: const []);
-    // Nothing has been asked of the server in this harness (no token): that
-    // is not an answer, so the panel must not claim "all caught up".
-    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
-    expect(find.text("You're all caught up"), findsNothing);
+  testWidgets(
+    'an answered, empty panel says there are none; an unanswered one says so',
+    (tester) async {
+      final container = await _pumpPanel(tester, seed: const []);
+      // Nothing has been asked of the server in this harness (no token): that
+      // is not an answer, so the panel must not claim there are none.
+      expect(
+        find.byKey(const ValueKey('notification-skeleton')),
+        findsOneWidget,
+      );
+      expect(find.text('No notifications yet'), findsNothing);
 
-    container.read(notificationLoadProvider.notifier).state =
-        NotificationLoadState.loaded;
-    await tester.pumpAndSettle();
-    expect(find.text("You're all caught up"), findsOneWidget);
-    expect(find.byKey(const ValueKey('notification-skeleton')), findsNothing);
+      container.read(notificationLoadProvider.notifier).state =
+          NotificationLoadState.loaded;
+      await tester.pumpAndSettle();
+      expect(find.text('No notifications yet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notification-skeleton')), findsNothing);
 
-    container.read(notificationLoadProvider.notifier).state =
-        NotificationLoadState.failed;
-    await tester.pumpAndSettle();
-    expect(find.text("Couldn't load notifications"), findsOneWidget);
-    expect(find.text("You're all caught up"), findsNothing);
+      container.read(notificationLoadProvider.notifier).state =
+          NotificationLoadState.failed;
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load notifications"), findsOneWidget);
+      expect(find.text('No notifications yet'), findsNothing);
 
-    container.read(notificationLoadProvider.notifier).state =
-        NotificationLoadState.loading;
-    await tester.pump();
-    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
-    expect(find.text("Couldn't load notifications"), findsNothing);
-  });
+      container.read(notificationLoadProvider.notifier).state =
+          NotificationLoadState.loading;
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('notification-skeleton')),
+        findsOneWidget,
+      );
+      expect(find.text("Couldn't load notifications"), findsNothing);
+    },
+  );
 
   testWidgets('a failed refresh keeps the rows and offers a retry', (
     tester,
   ) async {
-    final container = await _pumpPanel(
-      tester,
-      seed: [_n('f-1', 'Title f-1')],
-    );
+    final container = await _pumpPanel(tester, seed: [_n('f-1', 'Title f-1')]);
     container.read(notificationLoadProvider.notifier).state =
         NotificationLoadState.failed;
     await tester.pumpAndSettle();
