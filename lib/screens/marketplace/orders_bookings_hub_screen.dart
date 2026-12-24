@@ -57,6 +57,7 @@ import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 enum HubTab { orders, trips, reservations, bills }
 
@@ -899,6 +900,10 @@ class _ReservationCard extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (r.isTesting) ...[
+                const SizedBox(width: 8),
+                TestingTag(ink: colors.textPrimary),
+              ],
             ],
           ),
           if (r.isStay && r.roomLine != null) ...[
@@ -1190,6 +1195,10 @@ class _TableTabTile extends ConsumerWidget {
                         fontSize: 14,
                       ),
                     ),
+                    if (tab.isTesting) ...[
+                      const SizedBox(height: 4),
+                      TestingTag(ink: colors.textPrimary),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       ready
@@ -1262,6 +1271,10 @@ class _BillTile extends ConsumerWidget {
                         fontSize: 14.5,
                       ),
                     ),
+                    if (invoice.isTesting) ...[
+                      const SizedBox(height: 4),
+                      TestingTag(ink: colors.textPrimary),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       [

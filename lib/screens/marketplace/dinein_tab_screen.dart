@@ -41,6 +41,7 @@ import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 export 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart'
     show KitchenStatePill;
@@ -448,6 +449,10 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             ),
                           ),
                         ),
+                        if (tab.isTesting) ...[
+                          TestingTag(ink: colors.textPrimary),
+                          const SizedBox(width: 8),
+                        ],
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,

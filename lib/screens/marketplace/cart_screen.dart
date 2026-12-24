@@ -48,6 +48,7 @@ import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/order_surface.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -164,13 +165,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         content: Text('Removed ${item.name}'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => notifier.restoreLine(
-            item,
-            index < 0 ? 0 : index,
-            businessProfileId: cart.businessProfileId,
-            businessName: cart.businessName,
-            experiencePreset: cart.experiencePreset,
-          ),
+          onPressed: () {
+            final back = notifier.restoreLine(
+              item,
+              index < 0 ? 0 : index,
+              businessProfileId: cart.businessProfileId,
+              businessName: cart.businessName,
+              experiencePreset: cart.experiencePreset,
+            );
+            final store = cart.businessProfileId;
+            if (back && store != null && cart.isTesting) {
+              notifier.markTestingStore(store, true);
+            }
+          },
         ),
       ),
     );
@@ -243,8 +250,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ? e.message
         : (e is StorefrontApiException ? e.message : '');
     return status == 403 &&
-        RegExp('escrow', caseSensitive: false).hasMatch(message);
+        (_isTestingRefusal(e) ||
+            RegExp('escrow', caseSensitive: false).hasMatch(message));
   }
+
+  /// The store is one of Azaman's own testing businesses: it takes orders and
+  /// no money (403 TESTING_BUSINESS_NO_MONEY, nothing written).
+  static bool _isTestingRefusal(Object e) =>
+      (e is ApiException
+          ? e.code
+          : (e is StorefrontApiException ? e.code : null)) ==
+      'TESTING_BUSINESS_NO_MONEY';
 
   /// The admin has not switched cedi payment on (503
   /// NATIVE_GHS_PURCHASE_DISABLED): nothing was written.
@@ -269,6 +285,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return switch (code) {
       'NATIVE_GHS_PURCHASE_DISABLED' => message,
       'STORE_CLOSED' => message,
+      'TESTING_BUSINESS_NO_MONEY' => message,
       _ => null,
     };
   }
@@ -352,9 +369,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 
   /// The checkout button. An order paid to the store directly first shows its
-  /// note beside the button that sends it.
+  /// note beside the button that sends it; so does an order at one of Azaman's
+  /// own testing stores, which takes no payment at all.
   void _checkout(String? receipt) {
-    if (!widget.external) {
+    if (!widget.external && !ref.read(cartProvider).isTesting) {
       _placeOrder(receipt);
       return;
     }
@@ -471,6 +489,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         // the button, and the person decides.
         final owned = notifier.ownsCheckout(snapshot);
         notifier.finishCheckout(snapshot);
+        if (owned && _isTestingRefusal(e)) {
+          notifier.markTestingStore(cart.businessProfileId!, true);
+        }
         if (mounted) {
           setState(() {
             _progress = null;
@@ -740,7 +761,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
       _OrderOutcome.direct => (
         'Order sent',
-        widget.external
+        p.basket.isTesting
+            ? '$store is a testing store. Nothing was charged and there is nothing to pay.'
+            : widget.external
             ? 'Your order is unpaid. Wait for $store to confirm the total before paying outside Azaman. Keep your receipt.'
             : '$store takes payment directly. Pay them when you collect your order.',
         HugeIconsSolid.checkmarkCircle02,
@@ -1119,19 +1142,25 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        cart.businessName!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: ink,
+                      NameWithTestingTag(
+                        isTesting: cart.isTesting,
+                        ink: ink,
+                        name: Text(
+                          cart.businessName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: ink,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        presentation.merchantHint,
+                        cart.isTesting
+                            ? 'A testing store: no real payment is taken'
+                            : presentation.merchantHint,
                         style: TextStyle(fontSize: 12, color: soft),
                       ),
                     ],
@@ -1464,7 +1493,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.external
+                      cart.isTesting
+                          ? 'Send a test order?'
+                          : widget.external
                           ? 'Send unpaid order?'
                           : 'Pay the store directly?',
                       style: TextStyle(
@@ -1475,7 +1506,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      widget.external
+                      cart.isTesting
+                          ? '${cart.businessName ?? 'This store'} belongs to Azaman and is for testing. Nothing is charged and nothing will be delivered.'
+                          : widget.external
                           ? 'Wait for the store to accept the order and confirm the total before paying outside Azaman. Keep your receipt.'
                           : '${cart.businessName ?? 'This store'} does not take payment in Azaman. '
                                 'You can still send the order and pay them when you collect it.',
@@ -2033,14 +2066,18 @@ class _SavedBasketTile extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textPrimary,
+                        NameWithTestingTag(
+                          isTesting: cart.isTesting,
+                          ink: colors.textPrimary,
+                          name: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
                           ),
                         ),
                         Text(

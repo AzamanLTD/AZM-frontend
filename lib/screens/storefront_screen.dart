@@ -31,6 +31,7 @@ import '../providers/theme_provider.dart';
 import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
+import '../widgets/marketplace/testing_tag.dart';
 import 'marketplace/cart_screen.dart';
 
 import 'package:azaman/utils/plain_error.dart';
@@ -190,6 +191,10 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     if (!mounted) return;
 
     if (added) {
+      final store = ref.read(storefrontRenderProvider(bizId)).valueOrNull;
+      ref
+          .read(cartProvider.notifier)
+          .markTestingStore(bizId, store?.business.isTesting == true);
       AzamanHaptics.confirm();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -248,12 +253,16 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
-        title: Text(
-          widget.businessName ?? 'Storefront',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+        title: NameWithTestingTag(
+          isTesting: rendered?.business.isTesting == true,
+          ink: colors.textPrimary,
+          name: Text(
+            widget.businessName ?? 'Storefront',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         backgroundColor: colors.surface,

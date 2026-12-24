@@ -3,6 +3,7 @@ import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
@@ -19,6 +20,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/marketplace/category_merchant_card.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/visual/az_tier.dart';
 
@@ -616,7 +618,7 @@ class _DirectoryState extends ConsumerState<_Directory> {
           if (b.isActive &&
               b.id.isNotEmpty &&
               b.businessCategory == 'FUEL' &&
-              b.businessVerified == true &&
+              (b.businessVerified == true || b.businessTesting) &&
               km != null &&
               km >= 0 &&
               km <= 10) {
@@ -636,7 +638,7 @@ class _DirectoryState extends ConsumerState<_Directory> {
         if (!current()) return;
         for (final b in result.businesses) {
           if (b.category == 'FUEL' &&
-              b.isVerified &&
+              (b.isVerified || b.isTesting) &&
               !b.isSuspended &&
               b.bizId.isNotEmpty &&
               b.id.isNotEmpty) {
@@ -799,7 +801,8 @@ class _StopState extends ConsumerState<_Stop> {
           CategoryMerchantCard(
             title: station.businessName,
             description: about.isEmpty ? 'Fuel station' : about,
-            eyebrow: 'Verified',
+            eyebrow: station.isTesting ? '' : 'Verified',
+            testing: station.isTesting,
             coverUrl: station.coverImageUrl,
             logoUrl: station.logoUrl,
             vertical: PortholeVertical.fuel,
@@ -880,6 +883,7 @@ class _StopState extends ConsumerState<_Stop> {
                           stop: stop,
                           ink: widget.ink,
                           brand: station.storefrontAccent,
+                          testing: station.isTesting,
                         ),
                     ],
                   );
@@ -913,7 +917,8 @@ class _NearbyStop extends StatelessWidget {
         CategoryMerchantCard(
           title: stop.businessName ?? '\u2014',
           description: 'Fuel station',
-          eyebrow: 'Verified',
+          eyebrow: stop.businessTesting ? '' : 'Verified',
+          testing: stop.businessTesting,
           coverUrl: null,
           logoUrl: stop.businessLogoUrl,
           vertical: PortholeVertical.fuel,
@@ -929,12 +934,16 @@ class _NearbyStop extends StatelessWidget {
   );
 }
 
-void _openStation(BuildContext context, BusinessLocation stop, Color? brand) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _AtStation(stop: stop, brand: brand),
-      ),
-    );
+void _openStation(
+  BuildContext context,
+  BusinessLocation stop,
+  Color? brand, {
+  bool testing = false,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => _AtStation(stop: stop, brand: brand, testing: testing),
+  ),
+);
 
 class _Branch extends StatelessWidget {
   const _Branch({
@@ -942,7 +951,9 @@ class _Branch extends StatelessWidget {
     required this.ink,
     this.near = false,
     this.brand,
+    this.testing = false,
   });
+  final bool testing;
   final Color? brand;
   final Color ink;
   final BusinessLocation stop;
@@ -984,7 +995,8 @@ class _Branch extends StatelessWidget {
             ),
             icon: const Icon(HugeIconsStroke.fuelStation),
             label: const Text('Choose pump'),
-            onPressed: () => _openStation(context, stop, brand),
+            onPressed: () =>
+                _openStation(context, stop, brand, testing: testing),
           ),
         ],
       ),
@@ -993,7 +1005,8 @@ class _Branch extends StatelessWidget {
 }
 
 class _AtStation extends ConsumerWidget {
-  const _AtStation({required this.stop, this.brand});
+  const _AtStation({required this.stop, this.brand, this.testing = false});
+  final bool testing;
   final BusinessLocation stop;
   final Color? brand;
   @override
@@ -1002,7 +1015,12 @@ class _AtStation extends ConsumerWidget {
     final provider = storefrontExperienceProvider(stop.businessProfileId);
     final experience = ref.watch(provider);
     return Scaffold(
-      appBar: AppBar(title: Text(stop.businessName ?? stop.label)),
+      appBar: AppBar(
+        title: NameWithTestingTag(
+          isTesting: stop.businessTesting || testing,
+          name: Text(stop.businessName ?? stop.label),
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.only(

@@ -57,6 +57,7 @@ import 'package:azaman/widgets/marketplace/restaurant_tray_rail.dart';
 import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart'
     show NavScrollCompression;
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The two tones of the store page, from the member's mode and card colour
 /// (the same sources as Home's two-tone layout).
@@ -660,6 +661,7 @@ class _Header extends ConsumerWidget {
           runSpacing: AzSpace.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (business.isTesting) TestingTag(ink: colors.textPrimary),
             if (frame.componentHeader && business.isVerified)
               Icon(
                 Icons.verified_rounded,
