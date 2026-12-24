@@ -49,6 +49,7 @@ import 'package:record/record.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// Callback fired when a successful recording finishes. The file is on
 /// the local filesystem; the caller uploads it via
@@ -646,7 +647,13 @@ class _VoiceRecordingStripState extends State<VoiceRecordingStrip>
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulse.loopInMotion(context, reverse: true, rest: 1);
   }
 
   @override
