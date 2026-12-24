@@ -9,6 +9,7 @@
 
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -16,6 +17,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 // ── Confetti Particle ──────────────────────────────────────────────────────────
 
@@ -76,7 +78,7 @@ class _SusuCompletionScreenState extends ConsumerState<SusuCompletionScreen>
     _confettiController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
-    )..repeat();
+    );
     _scaleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -124,6 +126,12 @@ class _SusuCompletionScreenState extends ConsumerState<SusuCompletionScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _confettiController.loopInMotion(context);
+  }
+
+  @override
   void dispose() {
     _confettiController.dispose();
     _scaleController.dispose();
@@ -140,19 +148,20 @@ class _SusuCompletionScreenState extends ConsumerState<SusuCompletionScreen>
       backgroundColor: colors.background,
       body: Stack(
         children: [
-          // Confetti layer
-          AnimatedBuilder(
-            animation: _confettiController,
-            builder: (context, _) {
-              return CustomPaint(
-                size: size,
-                painter: _ConfettiPainter(
-                  _particles,
-                  _confettiController.value,
-                ),
-              );
-            },
-          ),
+          // Confetti layer: only falling paper, so nothing when held still.
+          if (AzMotion.of(context).travel)
+            AnimatedBuilder(
+              animation: _confettiController,
+              builder: (context, _) {
+                return CustomPaint(
+                  size: size,
+                  painter: _ConfettiPainter(
+                    _particles,
+                    _confettiController.value,
+                  ),
+                );
+              },
+            ),
 
           // Content
           SafeArea(
@@ -387,18 +396,14 @@ class _MemberPayoutRow extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: Stack(
         children: [
-          CircleAvatar(
+          AzamanRoundPicture(
             radius: 20,
             backgroundColor: colors.softSurface,
-            backgroundImage: avatarUrl != null
-                ? NetworkImage(avatarUrl!)
-                : null,
-            child: avatarUrl == null
-                ? Text(
-                    username[0].toUpperCase(),
-                    style: TextStyle(color: colors.accent),
-                  )
-                : null,
+            imageUrl: avatarUrl,
+            fallback: Text(
+              username.isEmpty ? '?' : username[0].toUpperCase(),
+              style: TextStyle(color: colors.accent),
+            ),
           ),
           Positioned(
             bottom: -2,

@@ -77,6 +77,10 @@ import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/susu/legacy_susu_dashboard_screen.dart';
 import 'package:azaman/screens/susu/susu_config_screen.dart';
 import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/privacy_screen.dart';
+import 'package:azaman/screens/settings/storage_screen.dart';
+import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
@@ -313,6 +317,34 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'labs_screen.dart',
     (_) => const LabsScreen(),
+  ),
+  _p(
+    'settings-account',
+    'Your account',
+    DemoGroups.account,
+    'your_account_screen.dart',
+    (_) => const YourAccountScreen(),
+  ),
+  _p(
+    'settings-privacy',
+    'Privacy',
+    DemoGroups.account,
+    'privacy_screen.dart',
+    (_) => const PrivacyScreen(),
+  ),
+  _p(
+    'settings-appearance',
+    'Appearance and motion',
+    DemoGroups.account,
+    'appearance_screen.dart',
+    (_) => const AppearanceScreen(),
+  ),
+  _p(
+    'settings-storage',
+    'Storage and data',
+    DemoGroups.account,
+    'storage_screen.dart',
+    (_) => const StorageScreen(),
   ),
   _p(
     'theme-picker',

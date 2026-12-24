@@ -18,7 +18,6 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 
@@ -403,18 +402,14 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
         .take(10)
         .map(
           (v) => ListTile(
-            leading: CircleAvatar(
+            leading: AzamanRoundPicture(
               radius: 20,
               backgroundColor: colors.softSurface,
-              backgroundImage: v['avatar'] != null
-                  ? NetworkImage(v['avatar'])
-                  : null,
-              child: v['avatar'] == null
-                  ? Text(
-                      (v['username'] as String?)?[0].toUpperCase() ?? '?',
-                      style: TextStyle(color: colors.accent),
-                    )
-                  : null,
+              imageUrl: v['avatar'] as String?,
+              fallback: Text(
+                (v['username'] as String?)?[0].toUpperCase() ?? '?',
+                style: TextStyle(color: colors.accent),
+              ),
             ),
             title: Text(
               v['username']?.toString() ?? 'Unknown',

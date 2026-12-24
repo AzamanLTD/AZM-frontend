@@ -905,6 +905,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                                     ? Image.file(
                                         File(_screenshot!.path),
                                         fit: BoxFit.cover,
+                                        cacheWidth: 320,
                                       )
                                     : Icon(
                                         Icons.image_outlined,

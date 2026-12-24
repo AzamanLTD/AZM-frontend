@@ -81,6 +81,7 @@ import 'package:azaman/theme/az_vertical_accent.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_motion_host.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
 import 'package:azaman/router/back_layers.dart';
@@ -174,7 +175,7 @@ void main() {
 }
 
 Future<void> _startAzaman() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  AzWidgetsBinding.ensureInitialized();
   StartupCoordinator.registerBackgroundMessageHandler();
 
   if (AppConfig.sentryEnabled) {
@@ -311,7 +312,7 @@ class AzamanApp extends ConsumerWidget {
     // static sink BEFORE any screen fires a haptic — not only after the user
     // opens Settings. Provider is single-instantiated by the root ProviderScope;
     // no second provider or sink is created here.
-    final sensory = ref.watch(sensoryProvider);
+    ref.watch(sensoryProvider);
 
     // Launch edition: keep the router's plain flag in step with the provider.
     // Written during build on purpose, so it is already right for the first
@@ -349,8 +350,7 @@ class AzamanApp extends ConsumerWidget {
         builder: (context, child) => DemoOverlay(
           child: RouteDepthTrackerHost(
             tracker: routeDepthTracker,
-            child: AzMotionScope(
-              notifier: sensory,
+            child: AzMotionHost(
               child: ThemedAppBackdrop(
                 child: AzamanConnectivityBanner(
                   // NEW-C: the depth-aware contextual nav band mounts ABOVE

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
@@ -1120,6 +1121,30 @@ class _SecuritySettingsScreenState
                   ),
                 ],
               ],
+            ],
+          ),
+          const SizedBox(height: 28),
+
+          // ── PASSWORD AND ACTIVITY ─────────────────────────────────────────
+          _sectionHeader('Password and activity', colors),
+          _buildCard(
+            colors,
+            children: [
+              _actionRow(
+                colors,
+                icon: Icons.lock_reset_outlined,
+                title: SettingsDestination.password.title,
+                subtitle: SettingsDestination.password.subtitle!,
+                onTap: () => SettingsDestination.password.open(context),
+              ),
+              Divider(color: colors.divider, height: 1),
+              _actionRow(
+                colors,
+                icon: Icons.history,
+                title: SettingsDestination.activity.title,
+                subtitle: SettingsDestination.activity.subtitle!,
+                onTap: () => SettingsDestination.activity.open(context),
+              ),
             ],
           ),
           const SizedBox(height: 28),

@@ -63,6 +63,14 @@ class AzSensory {
   static bool reduceMotionOverrideIsSet = false;
   static bool reduceMotionOverride = false;
 
+  /// The person picked Still as the look of the app (see `az_tier.dart`).
+  static bool stillChosen = false;
+
+  /// The one answer to "should things hold still?": the Still look, then the
+  /// app's own Reduce motion choice, then the phone's setting ([os]).
+  static bool reducesMotion(bool os) =>
+      stillChosen || (reduceMotionOverrideIsSet ? reduceMotionOverride : os);
+
   /// Idempotent, and safe to call before the provider has loaded (defaults apply).
   static void apply(SensoryPreferences p) {
     hapticsEnabled = p.hapticsEnabled;

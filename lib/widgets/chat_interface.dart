@@ -1138,6 +1138,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                               height: 180,
                               width: 200,
                               fit: BoxFit.cover,
+                              cacheWidth: 800,
                             );
                           }
                           return Container(

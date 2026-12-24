@@ -7,6 +7,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/thinking_orb.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class AiCommandMenu extends ConsumerStatefulWidget {
   const AiCommandMenu({super.key, this.scrollController});
@@ -46,8 +47,14 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
     _fetchCapabilities();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true, rest: 1);
   }
 
   @override

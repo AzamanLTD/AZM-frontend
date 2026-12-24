@@ -13,9 +13,22 @@ Future<bool> Function(Uri uri) openMail = launchUrl;
 ///
 /// It is tried rather than asked about first: both systems answer "no" to the
 /// question for a scheme the app has not declared, even with a mail app there.
-Future<bool> writeToSupport() async {
+///
+/// [subject] and [body] start the message; the person reads and sends it.
+Future<bool> writeToSupport({String? subject, String? body}) async {
+  // Uri's own query builder writes a space as "+", which mail apps show.
+  final query = [
+    if (subject != null) 'subject=${Uri.encodeComponent(subject)}',
+    if (body != null) 'body=${Uri.encodeComponent(body)}',
+  ].join('&');
   try {
-    return await openMail(Uri(scheme: 'mailto', path: kSupportEmail));
+    return await openMail(
+      Uri(
+        scheme: 'mailto',
+        path: kSupportEmail,
+        query: query.isEmpty ? null : query,
+      ),
+    );
   } catch (error) {
     debugPrint('[Support] no mail app answered: $error');
     return false;

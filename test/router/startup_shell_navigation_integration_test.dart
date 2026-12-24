@@ -456,17 +456,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byType(SettingsScreen), findsOneWidget);
 
-      // The theme row is a REAL control — it pushes the theme picker.
+      // The appearance row is a REAL control: it leads to the theme picker.
       // It can sit below the fold, so scroll it into view first.
       await tester.scrollUntilVisible(
-        find.text('Theme'),
+        find.text('Appearance and motion'),
         240,
         scrollable: find.byType(Scrollable).first,
       );
       // The two-tone page builds every row up front, so the row exists
       // before it is on screen: bring it into view before tapping.
-      await tester.ensureVisible(find.text('Theme').last);
+      await tester.ensureVisible(find.text('Appearance and motion').last);
       await tester.pump();
+      await tester.tap(find.text('Appearance and motion').last);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Theme').last, warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));
@@ -478,6 +481,9 @@ void main() {
 
       // System back dismisses the picker; the settings surface below must
       // still be there, surviving past the 2s defect window.
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(seconds: 1));
       await tester.binding.handlePopRoute();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(seconds: 2));

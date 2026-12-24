@@ -104,6 +104,7 @@ class _ImageLightboxState extends State<ImageLightbox>
                     child: AzamanNetworkImage(
                       imageUrl: widget.urls[i],
                       fit: BoxFit.contain,
+                      fullSize: true,
                       placeholder: (_, __) => const Center(
                         child: CircularProgressIndicator(color: Colors.white54),
                       ),
