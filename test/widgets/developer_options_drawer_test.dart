@@ -79,7 +79,7 @@ void main() {
 
   testWidgets('a normal build has no Developer options row', (tester) async {
     await _pumpDrawer(tester);
-    expect(find.text('All settings'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Developer options'), findsNothing);
   });
 

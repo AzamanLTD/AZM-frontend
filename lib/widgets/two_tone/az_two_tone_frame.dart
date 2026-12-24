@@ -158,6 +158,7 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.scrollKey,
     this.pinUpper = false,
     this.doodles,
+    this.headerBackdrop,
   });
 
   /// The page's doodle pack, drawn on the upper tone only (owner, 8 Dec
@@ -165,6 +166,10 @@ class AzTwoToneFrame extends ConsumerWidget {
   /// pattern, thinning out to nothing before the lower tone starts. Null:
   /// no doodles.
   final DoodlePage? doodles;
+
+  /// Drawn behind the header only, when the page's cards leave the header as
+  /// the one open part of the upper tone. Not used together with [doodles].
+  final Widget? headerBackdrop;
 
   /// How far above the lower tone the doodles have thinned out to nothing.
   static const double doodleFade = 56;
@@ -332,6 +337,8 @@ class AzTwoToneFrame extends ConsumerWidget {
                       child: _HeaderHeight.measure(
                         child: Stack(
                           children: [
+                            if (headerBackdrop != null)
+                              Positioned.fill(child: headerBackdrop!),
                             if (doodles != null)
                               Positioned.fill(
                                 child: AzDoodleWallpaper(

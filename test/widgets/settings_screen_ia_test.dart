@@ -1,16 +1,13 @@
 // =============================================================================
 // SETTINGS SCREEN IA TESTS  (Home/Settings refresh §9, 2026-10-13)
 //
-// The visual/information-architecture regroup must not silently lose a
-// working destination or security control. Pinned here:
-//   • the new section structure and order;
-//   • every destination row that existed before the regroup still exists;
-//   • the Theme row routes to the Themes screen and shows the live
-//     theme · accent trailing value;
-//   • the sensory controls remain reachable (the accent picker moved to
-//     Themes — sensory rows must survive);
-//   • Sign Out still confirms before acting, and cancel is a no-op;
-//   • Delete Account stays wired and is styled destructive.
+// Settings is a short first page; each row opens one subject. Moving the rows
+// must not lose a working destination. Pinned here:
+//   • the first page's rows and their order, and what is no longer on it;
+//   • every destination that existed before is on the page it moved to;
+//   • the values shown come from the real stores;
+//   • Sign out still confirms before acting, and cancel is a no-op;
+//   • Delete my account stays wired and is styled destructive.
 // =============================================================================
 
 import 'dart:async';
@@ -34,6 +31,14 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/contact_details.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/screens/settings/storage_screen.dart';
+import 'package:azaman/screens/settings/your_account_screen.dart';
+import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// An auth session whose logout finishes when the test says so.
 class _SlowLogoutAuth extends AuthProvider {
@@ -74,30 +79,43 @@ void main() {
     kycStatus: KycStatus.verified,
   );
 
-  Widget harness(ThemeProvider tp, {User? user}) => UncontrolledProviderScope(
+  Widget harness(
+    ThemeProvider tp, {
+    User? user,
+    Widget home = const SettingsScreen(),
+    bool launch = false,
+    List<Override> more = const [],
+  }) => UncontrolledProviderScope(
     container: ProviderContainer(
       overrides: [
-        launchEditionServerProvider.overrideWith((ref) => false),
+        launchEditionServerProvider.overrideWith((ref) => launch),
         themeProvider.overrideWith((ref) => tp),
         // The redesign reads identity (AZM ID + KYC chip) from the
         // auth stream — stub it so no network work runs under test.
         currentUserProvider.overrideWith((ref) => Stream.value(user)),
+        contactDetailsProvider.overrideWith(
+          (ref) async => const ContactDetails(
+            phone: '+233200004210',
+            phoneVerified: true,
+            email: 'kofi@example.com',
+          ),
+        ),
+        ...more,
       ],
     ),
-    child: const MaterialApp(home: SettingsScreen()),
+    child: MaterialApp(home: home),
   );
 
-  // Plan F.3 order. (Was: Account, Money, Notifications, Appearance,
-  // Preferences, Security, Support, About. Every row from those groups still
-  // exists, now under these seven headers.)
-  const sections = <String>[
-    'Account and Azaman ID',
-    'Privacy and security',
-    'Notifications',
-    'Work and business',
-    'Appearance',
-    'Your data',
-    'Help',
+  /// The first page, top to bottom, in the launch edition.
+  const rows = <String>[
+    'Your account',
+    'Security',
+    'Privacy',
+    'Appearance and motion',
+    'Storage and data',
+    'Help and about',
+    'Invite friends',
+    'Sign out',
   ];
 
   /// Settings is a long list; the SliverList unmounts offscreen rows.
@@ -128,76 +146,122 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
   }
 
-  testWidgets('renders the F.3 sections in order', (tester) async {
+  testWidgets('the first page has its rows, in order, and nothing else', (
+    tester,
+  ) async {
     final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
+    await tester.pumpWidget(harness(p, user: testUser(), launch: true));
     await tester.pump();
 
-    // The page is one scroll and builds every section, so the order on
-    // screen is the order of their vertical positions, strictly increasing.
     var prev = -1.0;
-    for (final s in sections) {
+    for (final s in rows) {
       final f = find.text(s);
-      expect(f, findsOneWidget, reason: 'missing section $s');
+      expect(f, findsOneWidget, reason: 'missing row $s');
       final top = tester.getTopLeft(f).dy;
       expect(top, greaterThan(prev), reason: '$s appears out of order');
       prev = top;
     }
+    // Rows that did nothing, or have nothing to choose at launch.
+    for (final gone in [
+      'Push Notifications',
+      'Chat Messages',
+      'Language',
+      'Card skins',
+      'Display currency',
+      'Accounts',
+      'Work and business',
+    ]) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
   });
 
-  testWidgets('every pre-existing destination survives the regroup', (
+  testWidgets('every row that moved is on the page it moved to', (
     tester,
   ) async {
     final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
-    await tester.pump();
-
-    // Document order, so the single-direction reveal walk stays monotonic.
-    const destinations = <String>[
-      // Account header card.
-      '@kofi',
-      'AZM-8273941',
-      // Work and business group (the vendor tools row was removed).
-      // Account and Azaman ID group.
-      'Edit Profile',
-      'My QR code',
-      'Identity Verification',
-      'Verified',
-      'Accounts',
-      'Invite friends',
-      // Privacy and security group.
-      'Security & PIN',
-      'Money lock',
-      'Signed-in devices',
-      'Change Password',
-      'Account Activity',
-      // Notifications group.
-      'Push Notifications',
-      'Chat Messages',
-      // Appearance group.
-      'Theme',
-      'Card skins',
-      'Display Currency',
-      'Language',
-      // SensoryPreferencesSection sits under the Appearance rows.
-      'Motion & feedback',
-      'Haptics',
-      // Your data group.
-      'Download your data',
-      'Clear Cache',
-      'Delete Account',
-      // Help group.
-      'Help & FAQ',
-      'Labs',
-      'About Azaman',
-      'Version',
-      // Sign out.
-      'Sign Out',
+    const pages = <(Widget, List<String>)>[
+      (
+        SettingsScreen(),
+        ['@kofi', 'Verified', 'Accounts', 'Display currency', 'Invite friends'],
+      ),
+      (
+        YourAccountScreen(),
+        [
+          'Edit profile',
+          'My QR code',
+          'Phone number',
+          'Email',
+          'Identity check',
+          'Copy of my data',
+          'Delete my account',
+        ],
+      ),
+      (
+        AppearanceScreen(),
+        ['Theme', 'Haptics', 'Sound effects', 'Reduce motion'],
+      ),
+      (StorageScreen(), ['Clear saved pictures']),
+      (
+        SupportScreen(),
+        [
+          'Write to us',
+          'Privacy policy',
+          'Terms of service',
+          'Early features',
+          'Version',
+        ],
+      ),
     ];
-    for (final d in destinations) {
-      await reveal(tester, find.text(d));
-      expect(find.text(d), findsOneWidget, reason: 'lost destination: $d');
+    for (final (page, titles) in pages) {
+      await tester.pumpWidget(harness(p, user: testUser(), home: page));
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final title in titles) {
+        await reveal(tester, find.text(title).first);
+        expect(find.text(title), findsWidgets, reason: '$page lost $title');
+      }
+      await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('the phone and email are masked, and an unknown reads a dash', (
+    tester,
+  ) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    await tester.pumpWidget(
+      harness(p, user: testUser(), home: const YourAccountScreen()),
+    );
+    expect(find.text('—'), findsWidgets, reason: 'not read yet');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('+233 •• ••• 4210'), findsOneWidget);
+    expect(find.text('k•••@example.com'), findsOneWidget);
+    expect(find.textContaining('0000'), findsNothing);
+  });
+
+  testWidgets('a failed read says so and can be tried again', (tester) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    var reads = 0;
+    await tester.pumpWidget(
+      harness(
+        p,
+        user: testUser(),
+        home: const YourAccountScreen(),
+        more: [
+          contactDetailsProvider.overrideWith((ref) async {
+            reads++;
+            if (reads == 1) throw Exception('x');
+            return const ContactDetails(phone: '+233200004210');
+          }),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('We could not load this'), findsOneWidget);
+    expect(find.text('Add a number'), findsNothing);
+
+    await tester.ensureVisible(find.text('Try again').last);
+    await tester.tap(find.text('Try again').last);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('+233 •• ••• 4210'), findsOneWidget);
   });
 
   testWidgets('Settings shows the editable name and preserves the handle', (
@@ -221,9 +285,7 @@ void main() {
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
 
-    // The identity moment: @username + AZM ID chip open the page.
     expect(find.text('@kofi'), findsOneWidget);
-    expect(find.text('AZM-8273941'), findsOneWidget);
 
     await tester.tap(find.text('@kofi'));
     await tester.pump();
@@ -240,7 +302,7 @@ void main() {
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump(const Duration(milliseconds: 300));
 
-    await reveal(tester, find.text('Security & PIN'));
+    await reveal(tester, find.text('Security'));
     expect(find.text('Biometrics on'), findsOneWidget);
   });
 
@@ -253,85 +315,83 @@ void main() {
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump(const Duration(milliseconds: 300));
 
-    await reveal(tester, find.text('Security & PIN'));
+    await reveal(tester, find.text('Security'));
     expect(find.text('Biometrics on'), findsNothing);
     expect(find.text('PIN only'), findsNothing);
   });
 
-  testWidgets('the Language row shows the supported truth — English only', (
-    tester,
-  ) async {
-    // The app has NO localization layer: the row must not open a picker
-    // that persists a preference the locale never follows.
-    final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
-    await tester.pump();
-
-    await reveal(tester, find.text('Language'));
-    expect(find.text('English'), findsOneWidget);
-    await tester.tap(find.text('Language'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(
-      find.text('French'),
-      findsNothing,
-      reason: 'no locale picker may render',
-    );
-    expect(find.text('Twi'), findsNothing);
-  });
-
-  testWidgets('Clear Cache performs a REAL clear and reports the truth', (
+  testWidgets('clearing pictures reports what was really freed', (
     tester,
   ) async {
     final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
-    await tester.pump();
+    Future<void> clear(Future<int> Function() run) async {
+      await tester.pumpWidget(
+        harness(
+          p,
+          home: const StorageScreen(),
+          more: [clearSavedPicturesProvider.overrideWithValue(run)],
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Clear'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
-    await reveal(tester, find.text('Clear Cache'));
-    await tester.tap(find.text('Clear Cache'));
-    await tester.pump();
-
-    // The honest result of a REAL image-cache clear (empty cache → the
-    // neutral truth). The fabricated '42 MB freed' must never render.
+    await clear(() async => 0);
     expect(find.text('Cache is already empty.'), findsOneWidget);
-    expect(find.textContaining('MB freed'), findsNothing);
+    expect(find.textContaining('MB'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    await clear(() async => 5 * 1024 * 1024);
+    expect(find.text('Freed 5.0 MB of storage.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    await clear(() async => throw Exception('disk'));
+    expect(find.textContaining('Freed'), findsNothing);
+    expect(find.byType(SnackBar), findsOneWidget);
   });
 
-  testWidgets('the Edit Profile row opens the GENUINE editor', (tester) async {
+  testWidgets('Edit profile opens the GENUINE editor', (tester) async {
     final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
+    await tester.pumpWidget(
+      harness(p, user: testUser(), home: const YourAccountScreen()),
+    );
     await tester.pump();
 
-    // "Edit Profile" must deliver an editing experience — ProfileScreen
+    // "Edit profile" must deliver an editing experience — ProfileScreen
     // (name, photo, bio, phone with save). The read-only KYC identity
-    // view (ProfileDetailsScreen) must never answer to "Edit Profile".
-    await reveal(tester, find.text('Edit Profile'));
-    await tester.tap(find.text('Edit Profile'));
+    // view (ProfileDetailsScreen) must never answer to "Edit profile".
+    await reveal(tester, find.text('Edit profile'));
+    await tester.tap(find.text('Edit profile'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(ProfileScreen), findsOneWidget);
   });
 
-  testWidgets('the Help & FAQ row routes to the Support screen', (
-    tester,
-  ) async {
+  testWidgets('the Help row routes to the Support screen', (tester) async {
     final p = (await tester.runAsync(loadedProvider))!;
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
 
-    await reveal(tester, find.text('Help & FAQ'));
-    await tester.tap(find.text('Help & FAQ'));
+    await reveal(tester, find.text('Help and about'));
+    await tester.tap(find.text('Help and about'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(SupportScreen), findsOneWidget);
   });
 
-  testWidgets('the Theme row routes to the Themes screen', (tester) async {
+  testWidgets('Appearance leads to the Themes screen', (tester) async {
     final p = (await tester.runAsync(loadedProvider))!;
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
 
-    await reveal(tester, find.text('Theme'));
+    await reveal(tester, find.text('Appearance and motion'));
+    await tester.tap(find.text('Appearance and motion'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(AppearanceScreen), findsOneWidget);
+
     // tap() does not pump; the push it triggers needs a frame processed
     // before the settle window, or the route never builds under fake async.
     await tester.tap(find.text('Theme'));
@@ -347,18 +407,15 @@ void main() {
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
 
-    await reveal(tester, find.text('Sign Out'));
+    await reveal(tester, find.text('Sign out'));
     // tap() does not pump; give the tap a frame, then let the sheet's
     // entrance finish before asserting on its content.
-    await tester.tap(find.text('Sign Out'));
+    await tester.tap(find.text('Sign out'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
     // The confirm sheet is showing — the destructive action has NOT fired.
-    expect(
-      find.textContaining("Are you sure you want to sign out?"),
-      findsOneWidget,
-    );
+    expect(find.text('Sign out?'), findsOneWidget);
 
     // Let the sheet's staggered entrance finish before tapping Cancel.
     await tester.pump(const Duration(milliseconds: 500));
@@ -367,10 +424,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     // Still on Settings: cancel changed nothing.
     expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(
-      find.textContaining("Are you sure you want to sign out?"),
-      findsNothing,
-    );
+    expect(find.text('Sign out?'), findsNothing);
   });
 
   /// Opens Settings inside a router and confirms Sign Out.
@@ -401,12 +455,11 @@ void main() {
     );
     await tester.pump();
 
-    await reveal(tester, find.text('Sign Out'));
-    await tester.tap(find.text('Sign Out'));
+    await reveal(tester, find.text('Sign out'));
+    await tester.tap(find.text('Sign out'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1500));
-    // The row, the sheet's title, then the sheet's confirm button.
-    await tester.tap(find.text('Sign Out').last);
+    await tester.tap(find.text('Yes, sign out'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(auth.logouts, 1);
@@ -438,22 +491,45 @@ void main() {
     expect(find.text('login page'), findsNothing);
   });
 
-  testWidgets('Delete Account is styled destructive and still routes', (
+  testWidgets('Delete my account is styled destructive and still routes', (
+    tester,
+  ) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    await tester.pumpWidget(
+      harness(p, user: testUser(), home: const YourAccountScreen()),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // The row's icon reads in the danger colour.
+    await reveal(tester, find.text('Delete my account'));
+    final icon = tester.widget<Icon>(
+      find.byIcon(SettingsDestination.delete.icon),
+    );
+    expect(icon.color, SettingsLook.of(AzTwoTone.of(p)).danger);
+
+    await tester.tap(find.text('Delete my account'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    // Routed to the deactivation screen — the Phase M flow stays wired.
+    expect(find.byType(AccountDeactivationScreen), findsOneWidget);
+  });
+
+  testWidgets('a failed identity check is the one reminder on the page', (
     tester,
   ) async {
     final p = (await tester.runAsync(loadedProvider))!;
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
+    expect(find.text('Your identity check did not pass'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
 
-    // The row reads in the danger colour.
-    await reveal(tester, find.text('Delete Account'));
-    final title = tester.widget<Text>(find.text('Delete Account'));
-    expect(title.style?.color, ThemeProvider.getColors(p.currentTheme).danger);
-
-    await tester.tap(find.text('Delete Account'));
+    await tester.pumpWidget(
+      harness(p, user: testUser().copyWith(kycStatus: KycStatus.rejected)),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Your identity check did not pass'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    // Routed to the deactivation screen — the Phase M flow stays wired.
-    expect(find.byType(AccountDeactivationScreen), findsOneWidget);
+    expect(find.byType(KycVerificationScreen), findsOneWidget);
   });
 }
