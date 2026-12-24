@@ -1211,7 +1211,11 @@ class _SlipTear extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!moving) return child;
     return AnimatedSize(
-      duration: length,
+      // Only for the slip going: while it hangs there, what is in it may grow
+      // (a tip, larger text) and the page must be as long at once.
+      duration: child.key == const ValueKey('invoice-slip')
+          ? const Duration(milliseconds: 1)
+          : length,
       curve: Curves.easeInOut,
       alignment: Alignment.topCenter,
       clipBehavior: Clip.none,
