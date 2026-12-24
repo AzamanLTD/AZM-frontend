@@ -196,6 +196,7 @@ class _PhoneVerificationScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () {
             if (_stage == _Stage.code) {

@@ -150,6 +150,7 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: panel.textPrimary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),

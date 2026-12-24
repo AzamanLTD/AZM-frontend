@@ -200,6 +200,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     final initials = _initials(username);
 
     final avatarCore = ScaleTap(
+      semanticLabel: 'Profile and settings',
       // Opens the SHELL'S settings drawer — see the AzamanHomePage docs.
       onTap: () {
         AzamanHaptics.nav();
@@ -239,7 +240,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
           const NotificationBell(),
           const PresenceHeaderButton(),
           const Spacer(),
-          Semantics(button: true, label: 'Profile and settings', child: avatar),
+          avatar,
         ],
       ),
     );

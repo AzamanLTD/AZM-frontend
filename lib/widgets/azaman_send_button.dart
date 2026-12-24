@@ -13,6 +13,7 @@
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class AzamanSendButton extends StatefulWidget {
   final Color accentColor;
@@ -105,7 +106,9 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return AzIconTap(
+      label: 'Send',
+      minSize: null,
       onTap: _isAnimating ? null : _handleTap,
       child: Container(
         width: widget.size,

@@ -192,6 +192,7 @@ class _BusinessDashboardScreenState
         actions: [
           if (profile != null)
             IconButton(
+              tooltip: 'See your public page',
               icon: Icon(HugeIconsStroke.store01, color: colors.textSecondary),
               // NEW-A: canonical business profile route.
               onPressed: () =>
@@ -1200,6 +1201,7 @@ class _BusinessDashboardScreenState
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Edit ${p.name}',
                     icon: Icon(
                       Icons.edit_outlined,
                       size: 18,
@@ -1208,6 +1210,7 @@ class _BusinessDashboardScreenState
                     onPressed: () => _openProductEditor(existing: p),
                   ),
                   IconButton(
+                    tooltip: 'Delete ${p.name}',
                     icon: Icon(
                       Icons.delete_forever_outlined,
                       size: 18,

@@ -38,6 +38,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
@@ -217,6 +218,7 @@ class _MomoTile extends ConsumerWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${account.provider} ${account.phoneNumber}',
             icon: Icon(
               Icons.delete_outline,
               color: colors.danger.withValues(alpha: 0.8),

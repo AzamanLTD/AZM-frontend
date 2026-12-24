@@ -12,6 +12,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class UploadProofScreen extends ConsumerStatefulWidget {
   final String orderId;
@@ -133,7 +134,11 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
             const SizedBox(height: 30),
             Stack(
               children: [
-                GestureDetector(
+                AzIconTap(
+                  label: _imageFile == null
+                      ? 'Add a picture of your payment'
+                      : 'The picture you added',
+                  minSize: null,
                   onTap: _imageFile != null ? null : _pickImage,
                   child: Container(
                     height: 280,

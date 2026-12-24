@@ -90,6 +90,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -263,6 +264,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   IconButton(
+                                    tooltip: 'Copy address',
                                     icon: Icon(
                                       Icons.copy_outlined,
                                       color: colors.accent,

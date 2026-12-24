@@ -26,6 +26,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -168,6 +169,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -810,7 +812,9 @@ class _CreateSharedVaultSheetState
                       ),
                       const Spacer(),
                       if (_maturity != null)
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Clear the date',
+                          minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
                             Icons.close,
@@ -843,7 +847,8 @@ class _CreateSharedVaultSheetState
                       ),
                       if (_inviteControllers.length > 1) ...[
                         const SizedBox(width: 8),
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Remove this person',
                           onTap: () {
                             entry.value.dispose();
                             setState(() => _inviteControllers.removeAt(i));
@@ -998,6 +1003,7 @@ class _SharedVaultDetailScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
