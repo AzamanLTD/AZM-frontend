@@ -21,12 +21,12 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/person_card.dart';
+import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/settings_search.dart';
 import 'package:azaman/screens/settings/work_card.dart';
-import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -106,6 +106,8 @@ class _Rows extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final storage = ref.watch(phoneStorageProvider).valueOrNull;
+    final devices = ref.watch(signedInDevicesProvider).valueOrNull?.length;
+    final codes = ref.watch(backupCodesLeftProvider).valueOrNull;
     bool offered(SettingsDestination d) =>
         ref.watch(settingsOfferedProvider(d));
 
@@ -131,6 +133,17 @@ class _Rows extends ConsumerWidget {
             onTap: () => SettingsDestination.identity.open(context),
           ),
           const SizedBox(height: 12),
+        ] else if (codes != null &&
+            codes.authenticatorOn &&
+            codes.left == 0) ...[
+          SettingsReminder(
+            look: look,
+            icon: SettingsDestination.backupCodes.icon,
+            title: 'Save your backup codes',
+            subtitle: 'They let you in if you lose this phone',
+            onTap: () => SettingsDestination.backupCodes.open(context),
+          ),
+          const SizedBox(height: 12),
         ],
         SettingsCard(
           tone: tone,
@@ -141,12 +154,13 @@ class _Rows extends ConsumerWidget {
               // started the check sees no value at all.
               value: user == null ? '—' : identityWord(user!.kycStatus),
             ),
-            FutureBuilder<bool>(
-              future: BiometricService().isEnabled,
-              builder: (context, snapshot) => row(
-                SettingsDestination.security,
-                value: snapshot.data == true ? 'Biometrics on' : null,
-              ),
+            row(
+              SettingsDestination.security,
+              value: switch (devices) {
+                null || 0 => null,
+                1 => '1 device',
+                final n => '$n devices',
+              },
             ),
             row(SettingsDestination.privacy),
             if (offered(SettingsDestination.accounts))

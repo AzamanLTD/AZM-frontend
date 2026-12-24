@@ -19,7 +19,7 @@ class ApiClient {
 
   /// [client] is injectable so tests can pass a MockClient and assert the
   /// exact wire headers financial mutations produce.
-  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+  ApiClient({http.Client? client}) : _client = client ?? _PhoneClient();
 
   // All clients share secure storage. Never replay an expired request or
   // apply a refresh response once a different session owns that storage.
@@ -875,6 +875,24 @@ class ApiClient {
     }
   }
 
+  /// Keeps the sign-in a server gave the same account in place of the old one,
+  /// which it has just ended.
+  Future<void> keepSession({
+    required String? accessToken,
+    required String? refreshToken,
+  }) async {
+    if (accessToken == null || accessToken.isEmpty) return;
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await _storage.write(key: 'refresh_token', value: refreshToken);
+    }
+    await _storage.write(key: 'auth_token', value: accessToken);
+    try {
+      await SocketService.instance.forceReconnect();
+    } catch (e) {
+      debugPrint('[ApiClient] Socket reconnect with a new sign-in failed: $e');
+    }
+  }
+
   Future<void> clearAuthData() async {
     sessionChanged();
     await Future.wait([
@@ -885,6 +903,34 @@ class ApiClient {
       _storage.delete(key: 'session_profile'),
     ]);
   }
+}
+
+/// Names the kind of phone on every request. The server keeps that name with
+/// each sign-in, and it is what the person reads in their list of devices; the
+/// plain name of the HTTP library listed every Android phone as an iPhone.
+class _PhoneClient extends http.BaseClient {
+  _PhoneClient() : _inner = http.Client();
+
+  final http.Client _inner;
+
+  /// Null on the web, where the browser names itself and allows no other name.
+  static final String? _name = kIsWeb
+      ? null
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'Azaman (Android) Flutter',
+          TargetPlatform.iOS => 'Azaman (iOS) Flutter',
+          _ => null,
+        };
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final name = _name;
+    if (name != null) request.headers.putIfAbsent('user-agent', () => name);
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
 }
 
 /// How a token refresh ended.

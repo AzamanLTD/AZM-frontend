@@ -13,7 +13,6 @@ import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/blocked_people_screen.dart';
-import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
@@ -21,7 +20,11 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/data_copy_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
+import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
+import 'package:azaman/screens/settings/security/set_password_screen.dart';
+import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
@@ -74,7 +77,7 @@ enum SettingsDestination {
   ),
   dataExport(
     'Copy of my data',
-    'Copy your profile, contacts and payments',
+    'What Azaman holds about you, for you to keep',
     'export download copy privacy data file',
     page: 'Your account',
   ),
@@ -101,9 +104,21 @@ enum SettingsDestination {
     '2fa two-factor authenticator code',
     page: 'Security',
   ),
+  backupCodes(
+    'Backup codes',
+    'For when you do not have your authenticator',
+    'recovery codes lost phone spare',
+    page: 'Security',
+  ),
+  appLock(
+    'Lock Azaman',
+    'Ask for your finger, face or PIN to open the app',
+    'app lock whole passcode close screen',
+    page: 'Security',
+  ),
   biometrics(
     'Fingerprint or face',
-    'For approving payments on this phone',
+    'For opening the app and approving payments',
     'biometric touch id face id unlock',
     page: 'Security',
   ),
@@ -295,6 +310,8 @@ enum SettingsDestination {
     security => HugeIconsStroke.shield01,
     password => HugeIconsStroke.lockKey,
     twoStep => HugeIconsStroke.securityLock,
+    backupCodes => HugeIconsStroke.key02,
+    appLock => HugeIconsStroke.squareLock01,
     biometrics => HugeIconsStroke.fingerPrint,
     pin => HugeIconsStroke.key01,
     moneyLock => HugeIconsStroke.safe,
@@ -361,17 +378,17 @@ enum SettingsDestination {
       case delete:
         page = const AccountDeactivationScreen();
       case password:
-        page = const ChangePasswordScreen();
+        page = const PasswordPage();
       case activity:
         page = const AccountActivityScreen();
-      case security ||
-          twoStep ||
-          biometrics ||
-          pin ||
-          moneyLock ||
-          devices ||
-          dataExport:
-        page = const SecuritySettingsScreen();
+      case twoStep || backupCodes:
+        page = const TwoStepScreen();
+      case pin || moneyLock:
+        page = const AzamanPinScreen();
+      case dataExport:
+        page = const DataCopyScreen();
+      case security || appLock || biometrics || devices:
+        page = SecuritySettingsScreen(openAt: this);
       case privacy || findByPhone:
         page = const PrivacyScreen();
       case nearby:

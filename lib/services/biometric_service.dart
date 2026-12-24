@@ -30,6 +30,28 @@ class BiometricService {
     }
   }
 
+  /// The phone has a lock of its own: a finger, a face or a passcode.
+  Future<bool> get isDeviceSecure async {
+    try {
+      return await _auth.isDeviceSupported();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static int _open = 0;
+  static DateTime? _closedAt;
+
+  /// The phone's own sheet is up, or closed a moment ago. It moves the app to
+  /// the background, and that is not the person leaving.
+  static bool get sheetUp {
+    if (_open > 0) return true;
+    final closed = _closedAt;
+    if (closed == null) return false;
+    return DateTime.now().difference(closed).abs() <
+        const Duration(milliseconds: 600);
+  }
+
   Future<bool> get isEnabled async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool('biometric_lock_enabled') ?? false;
@@ -62,6 +84,7 @@ class BiometricService {
   ///  - `sensorOnly` was removed in `local_auth` 2.3+; the `useErrorDialogs`
   ///    default (true) gives the same UX the legacy flag was meant to gate.
   Future<bool> authenticate({String? reason}) async {
+    _open++;
     try {
       return await _auth.authenticate(
         localizedReason: reason ?? 'Authenticate to access Azaman',
@@ -72,6 +95,9 @@ class BiometricService {
       );
     } catch (e) {
       return false;
+    } finally {
+      _open--;
+      _closedAt = DateTime.now();
     }
   }
 }

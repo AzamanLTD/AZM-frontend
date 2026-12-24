@@ -79,7 +79,12 @@ import 'package:azaman/screens/susu/susu_config_screen.dart';
 import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
+import 'package:azaman/screens/settings/data_copy_screen.dart';
+import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
+import 'package:azaman/screens/settings/security/set_password_screen.dart';
+import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
+import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
@@ -337,6 +342,40 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'appearance_screen.dart',
     (_) => const AppearanceScreen(),
+  ),
+  _p(
+    'settings-two-step',
+    'Two-step sign-in',
+    DemoGroups.account,
+    'two_step_screen.dart',
+    (_) => const TwoStepScreen(),
+  ),
+  _p(
+    'settings-pin',
+    'Azaman PIN',
+    DemoGroups.account,
+    'azaman_pin_screen.dart',
+    (_) => const AzamanPinScreen(),
+  ),
+  _p(
+    'settings-set-password',
+    'Set a first password',
+    DemoGroups.account,
+    'set_password_screen.dart',
+    (_) => const SetPasswordScreen(
+      methods: SignInMethods(
+        hasPassword: false,
+        google: true,
+        canSetPassword: true,
+      ),
+    ),
+  ),
+  _p(
+    'settings-data-copy',
+    'Copy of my data',
+    DemoGroups.account,
+    'data_copy_screen.dart',
+    (_) => const DataCopyScreen(),
   ),
   _p(
     'settings-storage',

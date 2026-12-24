@@ -31,6 +31,8 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -301,17 +303,27 @@ void main() {
     expect(find.byType(ProfileScreen), findsOneWidget);
   });
 
-  testWidgets('the Two-Factor chip reads the REAL biometric store', (
-    tester,
-  ) async {
-    // Enabled → the chip says so.
-    SharedPreferences.setMockInitialValues({'biometric_lock_enabled': true});
-    final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
-    await tester.pump(const Duration(milliseconds: 300));
+  testWidgets('Security reads the REAL biometric store', (tester) async {
+    // The first page now says how many devices are signed in, so the choice is
+    // read where it is made.
+    Future<void> shows(bool enabled) async {
+      SharedPreferences.setMockInitialValues({
+        'biometric_lock_enabled': enabled,
+      });
+      final p = (await tester.runAsync(loadedProvider))!;
+      await tester.pumpWidget(
+        harness(p, user: testUser(), home: const SecuritySettingsScreen()),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final row = tester.widget<SettingsSwitchRow>(
+        find.byKey(const ValueKey('fingerprint-switch'), skipOffstage: false),
+      );
+      expect(row.value, enabled);
+    }
 
-    await reveal(tester, find.text('Security'));
-    expect(find.text('Biometrics on'), findsOneWidget);
+    await shows(true);
+    await tester.pumpWidget(const SizedBox());
+    await shows(false);
   });
 
   testWidgets('the security chip never claims 2FA status', (tester) async {
