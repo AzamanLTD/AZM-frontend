@@ -157,7 +157,19 @@ enum SettingsDestination {
   theme(
     'Appearance and motion',
     null,
-    'theme appearance dark light night mode card colour',
+    'theme appearance dark light night mode match phone',
+  ),
+  cardColour(
+    'Card colour',
+    'Colours the lower half of every page',
+    'color theme night blue green red plum',
+    page: 'Appearance and motion',
+  ),
+  textSize(
+    'Text size',
+    null,
+    'font bigger smaller large letters read',
+    page: 'Appearance and motion',
   ),
   vibration(
     'Vibration',
@@ -187,6 +199,24 @@ enum SettingsDestination {
     'Storage and data',
     null,
     'space memory cache clear pictures megabytes',
+  ),
+  clearPictures(
+    'Clear saved pictures',
+    'They load again when you open them',
+    'space memory cache free delete photos',
+    page: 'Storage and data',
+  ),
+  lessData(
+    'Use less data',
+    'Smaller pictures, and videos wait for a tap',
+    'mobile data saver bundle cellular videos',
+    page: 'Storage and data',
+  ),
+  chatPictures(
+    'Pictures in chats',
+    'Always, on Wi-Fi only, or when you tap',
+    'photos auto download wifi mobile data',
+    page: 'Storage and data',
   ),
   help(
     'Help and about',
@@ -274,12 +304,16 @@ enum SettingsDestination {
     findByPhone => HugeIconsStroke.userSearch01,
     nearby => HugeIconsStroke.store01,
     blocked => HugeIconsStroke.userBlock01,
-    theme => HugeIconsStroke.paintBoard,
-    vibration => HugeIconsStroke.smartPhone01,
+    theme || cardColour => HugeIconsStroke.paintBoard,
+    textSize => HugeIconsStroke.textFont,
+    vibration => HugeIconsStroke.touch01,
     sounds => HugeIconsStroke.volumeHigh,
     motion => HugeIconsStroke.sparkles,
     doodles => HugeIconsStroke.paintBrush01,
     storage => HugeIconsStroke.database,
+    clearPictures => HugeIconsStroke.clean,
+    lessData => HugeIconsStroke.cellularNetwork,
+    chatPictures => HugeIconsStroke.bubbleChat,
     help => HugeIconsStroke.helpCircle,
     reportProblem => HugeIconsStroke.bug01,
     labs => HugeIconsStroke.labs,
@@ -344,9 +378,15 @@ enum SettingsDestination {
         page = const NearbyPreferencesScreen();
       case blocked:
         page = const BlockedPeopleScreen();
-      case theme || vibration || sounds || motion || doodles:
+      case theme ||
+          cardColour ||
+          textSize ||
+          vibration ||
+          sounds ||
+          motion ||
+          doodles:
         page = const AppearanceScreen();
-      case storage:
+      case storage || clearPictures || lessData || chatPictures:
         page = const StorageScreen();
       case help || reportProblem || licences:
         page = const SupportScreen();

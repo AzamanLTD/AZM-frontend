@@ -33,7 +33,15 @@ abstract final class StoryMediaKindSniffer {
 }
 
 class StoryMediaController extends ChangeNotifier {
-  StoryMediaController(this.item, {this.onVideoReady, this.onBuffering});
+  StoryMediaController(
+    this.item, {
+    this.onVideoReady,
+    this.onBuffering,
+    this.less = false,
+  });
+
+  /// Fetch a smaller copy of the picture where there is one.
+  final bool less;
 
   final StoryItem item;
 
@@ -119,7 +127,7 @@ class StoryMediaController extends ChangeNotifier {
   /// [pixelWidth] is the width the page asks for, so the one kept ready is the
   /// one it shows.
   ImageProvider imageProvider(num pixelWidth) =>
-      sizedPictureProvider(item.mediaUrl, pixelWidth);
+      sizedPictureProvider(item.mediaUrl, pixelWidth, less: less);
 
   @override
   void dispose() {

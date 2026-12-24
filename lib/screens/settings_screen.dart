@@ -27,6 +27,7 @@ import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/settings_search.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/services/biometric_service.dart';
+import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -104,6 +105,7 @@ class _Rows extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
+    final storage = ref.watch(phoneStorageProvider).valueOrNull;
     bool offered(SettingsDestination d) =>
         ref.watch(settingsOfferedProvider(d));
 
@@ -157,9 +159,14 @@ class _Rows extends ConsumerWidget {
           children: [
             row(
               SettingsDestination.theme,
-              value: ThemeProvider.getColors(theme.currentTheme).name,
+              value: theme.matchesPhone
+                  ? 'Match phone'
+                  : ThemeProvider.getColors(theme.currentTheme).name,
             ),
-            row(SettingsDestination.storage),
+            row(
+              SettingsDestination.storage,
+              value: storage == null ? null : sizeWords(storage.total),
+            ),
             // Cedi is the only currency at launch: nothing to choose.
             if (!ref.watch(launchEditionProvider))
               SettingsRow(

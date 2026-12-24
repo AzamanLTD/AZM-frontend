@@ -1501,7 +1501,9 @@ class _DeckHostState extends ConsumerState<_DeckHost>
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
+    final moneyLocked = !ref.watch(
+      moneyAccessProvider.select((m) => m.canViewMoney),
+    );
 
     // A relock (background, logout, tab change, explicit lock) must also drop
     // the Visa detail panel and return the deck to the pouch: the gate closing
