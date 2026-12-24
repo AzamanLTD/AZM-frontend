@@ -154,6 +154,15 @@ void main() {
     );
   });
 
+  test('a phone that chose the texted code starts from no choice', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      moneyUnlockPreferenceKey('user-a'): 'sms',
+    });
+    final h = _harness();
+    await h.notifier.hydrate('user-a');
+    expect(h.state, isNull);
+  });
+
   test('hydration is idempotent for the same account', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       moneyUnlockPreferenceKey('user-a'): AppUnlockMethod.pin.name,
@@ -163,8 +172,8 @@ void main() {
     h.notifier.state; // no-op read for clarity
     // Mutating the mirror then re-hydrating the SAME account must not clobber
     // the live value with the stored one.
-    await h.notifier.remember('user-a', AppUnlockMethod.sms);
+    await h.notifier.remember('user-a', AppUnlockMethod.totp);
     await h.notifier.hydrate('user-a');
-    expect(h.state, AppUnlockMethod.sms);
+    expect(h.state, AppUnlockMethod.totp);
   });
 }

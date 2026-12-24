@@ -34,16 +34,6 @@ class _NoCapabilityGateway implements AppUnlockGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw const AppUnlockRefusal('CHALLENGE_INVALID');
 }
 
 class _PassingUnlock implements MoneyUnlockCoordinator {
@@ -109,21 +99,25 @@ void main() {
     expect(find.text('GHS 8,412.00'), findsNothing);
   });
 
-  testWidgets('locked: the surface explains itself and offers only unlock and back', (
-    tester,
-  ) async {
-    await _pump(tester, unlocked: false);
+  testWidgets(
+    'locked: the surface explains itself and offers only unlock and back',
+    (tester) async {
+      await _pump(tester, unlocked: false);
 
-    expect(find.byKey(const ValueKey('locked-money-surface')), findsOneWidget);
-    expect(find.text('Your money is locked'), findsOneWidget);
-    // No money composer, no amount entry, no payment action.
-    expect(find.byType(TextField), findsNothing);
-    expect(find.byType(ElevatedButton), findsNothing);
-    // The one way forward is the Unlock action, and back is always there.
-    expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
-    expect(find.text('Unlock'), findsOneWidget);
-    expect(find.byKey(const ValueKey('money-guard-back')), findsOneWidget);
-  });
+      expect(
+        find.byKey(const ValueKey('locked-money-surface')),
+        findsOneWidget,
+      );
+      expect(find.text('Your money is locked'), findsOneWidget);
+      // No money composer, no amount entry, no payment action.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+      // The one way forward is the Unlock action, and back is always there.
+      expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
+      expect(find.text('Unlock'), findsOneWidget);
+      expect(find.byKey(const ValueKey('money-guard-back')), findsOneWidget);
+    },
+  );
 
   testWidgets('locked: Unlock runs the same challenge and unlocks in place', (
     tester,

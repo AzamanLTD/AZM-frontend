@@ -56,16 +56,6 @@ class _CreateGateway implements AppUnlockGateway, PinCreationGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw const AppUnlockRefusal('CHALLENGE_INVALID');
 }
 
 /// The server answered, and the account has no unlock method.
@@ -73,14 +63,12 @@ const _noMethod = AppUnlockCapabilities(
   pinConfigured: false,
   authenticatorConfigured: false,
   phoneVerified: false,
-  smsUnlockAvailable: false,
 );
 
 const _hasPin = AppUnlockCapabilities(
   pinConfigured: true,
   authenticatorConfigured: false,
   phoneVerified: false,
-  smsUnlockAvailable: false,
 );
 
 class _Opened {
@@ -101,10 +89,7 @@ Future<_Opened> _open(
   await tester.pumpWidget(
     ProviderScope(
       child: MediaQuery(
-        data: MediaQueryData(
-          size: size,
-          disableAnimations: reducedMotion,
-        ),
+        data: MediaQueryData(size: size, disableAnimations: reducedMotion),
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
@@ -416,7 +401,9 @@ void main() {
       expect(find.byKey(const ValueKey('money-unlock-error')), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(
-        tester.getRect(find.byKey(const ValueKey('money-unlock-submit'))).bottom,
+        tester
+            .getRect(find.byKey(const ValueKey('money-unlock-submit')))
+            .bottom,
         lessThanOrEqualTo(size.height),
       );
     });

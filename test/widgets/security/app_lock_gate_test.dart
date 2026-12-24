@@ -73,7 +73,6 @@ class _Server implements AppUnlockGateway {
       pinConfigured: pin != null,
       authenticatorConfigured: false,
       phoneVerified: false,
-      smsUnlockAvailable: false,
     );
   }
 
@@ -86,14 +85,6 @@ class _Server implements AppUnlockGateway {
 
   @override
   Future<void> verifyTotp(String token) async => throw UnimplementedError();
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw UnimplementedError();
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw UnimplementedError();
 }
 
 final _kofi = User(

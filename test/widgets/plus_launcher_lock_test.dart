@@ -33,16 +33,6 @@ class _NoCapabilityGateway implements AppUnlockGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw const AppUnlockRefusal('CHALLENGE_INVALID');
 }
 
 class _FakeCoordinator implements MoneyUnlockCoordinator {

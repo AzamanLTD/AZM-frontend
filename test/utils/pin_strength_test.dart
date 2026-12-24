@@ -23,6 +23,18 @@ void main() {
     }
   });
 
+  test('a run over nine and nought is a run, as on the keys', () {
+    for (final pin in ['7890', '8901', '0987', '1098']) {
+      expect(weakPinReason(pin), contains('run'), reason: pin);
+    }
+  });
+
+  test('a PIN like a year is refused', () {
+    for (final pin in ['1994', '2003', '1957']) {
+      expect(weakPinReason(pin), contains('year'), reason: pin);
+    }
+  });
+
   test('ordinary PINs pass, and so does a run that is not a straight one', () {
     for (final pin in ['2580', '7391', '1357', '1235', '1243', '1123']) {
       expect(weakPinReason(pin), isNull, reason: pin);

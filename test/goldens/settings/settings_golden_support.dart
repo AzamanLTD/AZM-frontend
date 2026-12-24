@@ -189,7 +189,6 @@ class _GoldenUnlock implements AppUnlockGateway {
         pinConfigured: true,
         authenticatorConfigured: true,
         phoneVerified: true,
-        smsUnlockAvailable: true,
       );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

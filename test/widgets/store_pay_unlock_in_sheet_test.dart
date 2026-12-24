@@ -32,7 +32,6 @@ class _PinGateway implements AppUnlockGateway {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       );
 
   @override
@@ -44,16 +43,6 @@ class _PinGateway implements AppUnlockGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_INVALID');
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('SMS_UNAVAILABLE');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw const AppUnlockRefusal('CODE_INVALID');
 }
 
 void main() {

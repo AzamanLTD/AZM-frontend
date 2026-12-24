@@ -50,10 +50,12 @@ void main() {
 
     expect(caps.pinConfigured, isTrue);
     expect(caps.authenticatorConfigured, isFalse);
-    expect(caps.smsUnlockAvailable, isFalse);
-    expect(caps.smsUnavailableReason, 'SMS_SERVICE_UNAVAILABLE');
     expect(caps.configured, [AppUnlockMethod.pin]);
-    expect(caps.canUse(AppUnlockMethod.sms), isFalse);
+    expect(
+      AppUnlockMethod.values.map((m) => m.name),
+      isNot(contains('sms')),
+      reason: 'a texted code is not a way to unlock',
+    );
   });
 
   test('a wrong PIN keeps the code and the remaining attempts', () async {
@@ -108,30 +110,6 @@ void main() {
     );
 
     await expectLater(gateway.verifyPin('1234'), completes);
-  });
-
-  test('an SMS challenge carries the server mask, never the number', () async {
-    final gateway = _gateway(
-      (request) async => http.Response(
-        jsonEncode({
-          'success': true,
-          'data': {
-            'challengeId': 'ch_1',
-            'maskedPhone': '+233 •• •• 1234',
-            'expiresAt': '2026-10-30T12:05:00.000Z',
-          },
-        }),
-        200,
-        // The real server sends charset=utf-8; a mock without it encodes the
-        // bullets as latin1 and refuses to build at all.
-        headers: const {'content-type': 'application/json; charset=utf-8'},
-      ),
-    );
-
-    final challenge = await gateway.sendSmsChallenge();
-
-    expect(challenge.challengeId, 'ch_1');
-    expect(challenge.maskedPhone, '+233 •• •• 1234');
   });
 
   test(

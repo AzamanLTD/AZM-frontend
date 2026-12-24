@@ -43,14 +43,6 @@ class _Gateway implements AppUnlockGateway {
   Future<void> verifyPin(String pin) async {}
   @override
   Future<void> verifyTotp(String token) async {}
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw UnimplementedError();
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {}
 }
 
 Widget _host(AppUnlockGateway gateway) => ProviderScope(
@@ -83,14 +75,13 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: true,
         phoneVerified: true,
-        smsUnlockAvailable: true,
       ),
     );
     await tester.pumpWidget(_host(gateway));
     await tester.pumpAndSettle();
 
     expect(find.text('Configured'), findsNWidgets(2));
-    expect(find.text('Available'), findsOneWidget, reason: 'SMS row');
+    expect(find.textContaining('SMS'), findsNothing);
     expect(
       find.text('Not configured'),
       findsNothing,
@@ -106,7 +97,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Not configured'), findsNWidgets(2));
-    expect(find.text('Not available'), findsOneWidget);
     expect(find.text('Configured'), findsNothing);
   });
 
@@ -138,33 +128,6 @@ void main() {
     expect(gateway.calls, greaterThan(first));
   });
 
-  testWidgets('SMS is never offered when the server cannot send it', (
-    tester,
-  ) async {
-    _sizeForEverything(tester);
-    await tester.pumpWidget(
-      _host(
-        _Gateway(
-          const AppUnlockCapabilities(
-            pinConfigured: true,
-            authenticatorConfigured: false,
-            phoneVerified: false,
-            smsUnlockAvailable: false,
-            smsUnavailableReason: 'PHONE_UNVERIFIED',
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Available'), findsNothing);
-    expect(
-      find.text('Not available — verify your phone number first'),
-      findsOneWidget,
-      reason: 'the server\'s own reason, in words a member can act on',
-    );
-  });
-
   testWidgets('loading is stated, then replaced by the answer', (tester) async {
     _sizeForEverything(tester);
     final gateway = _Gateway(
@@ -172,7 +135,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
       delay: const Duration(milliseconds: 120),
     );

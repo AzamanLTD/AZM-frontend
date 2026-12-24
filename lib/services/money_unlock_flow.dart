@@ -246,7 +246,6 @@ class DemoAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
 
   /// A PIN fixed by a test; null means "the session's PIN".
   final String? _fixedPin;
-  String? _challengeId;
 
   String? get _pin => _fixedPin ?? DemoState.instance.unlockPin;
 
@@ -260,14 +259,11 @@ class DemoAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
   }
 
   @override
-  Future<AppUnlockCapabilities> capabilities() async =>
-      AppUnlockCapabilities(
-        pinConfigured: _pin != null,
-        authenticatorConfigured: false,
-        phoneVerified: false,
-        smsUnlockAvailable: false,
-        smsUnavailableReason: 'PHONE_UNVERIFIED',
-      );
+  Future<AppUnlockCapabilities> capabilities() async => AppUnlockCapabilities(
+    pinConfigured: _pin != null,
+    authenticatorConfigured: false,
+    phoneVerified: false,
+  );
 
   @override
   Future<void> verifyPin(String pin) async {
@@ -280,17 +276,4 @@ class DemoAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {
-    if (challengeId == _challengeId) return;
-    throw const AppUnlockRefusal('CHALLENGE_INVALID');
-  }
 }

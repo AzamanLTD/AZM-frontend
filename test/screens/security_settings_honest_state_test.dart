@@ -107,7 +107,6 @@ class _ServerCaps implements AppUnlockGateway {
       pinConfigured: calls > 1,
       authenticatorConfigured: false,
       phoneVerified: false,
-      smsUnlockAvailable: false,
     );
   }
 
@@ -115,14 +114,6 @@ class _ServerCaps implements AppUnlockGateway {
   Future<void> verifyPin(String pin) async {}
   @override
   Future<void> verifyTotp(String token) async {}
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw UnimplementedError();
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {}
 }
 
 Widget _host(_Wire wire, {Widget page = const TwoStepScreen()}) =>
