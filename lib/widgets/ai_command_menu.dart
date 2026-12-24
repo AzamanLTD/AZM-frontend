@@ -193,6 +193,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
             ),
             const Spacer(),
             IconButton(
+              tooltip: 'Refresh',
               icon: Icon(Icons.refresh, color: colors.textTertiary, size: 18),
               onPressed: () {
                 setState(() {

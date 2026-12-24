@@ -269,6 +269,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -282,6 +283,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         ),
         actions: [
           IconButton(
+            tooltip: 'Add an account',
             icon: Icon(Icons.add, color: colors.accent, size: 24),
             onPressed: () => _showAddSheet(colors),
           ),
@@ -512,6 +514,7 @@ class _WalletTile extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${label.isEmpty ? provider : label}',
             icon: Icon(Icons.delete_outline, color: colors.danger, size: 18),
             onPressed: onDelete,
           ),
@@ -850,6 +853,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
                   icon: Icon(Icons.close, color: colors.textTertiary, size: 20),
                   padding: EdgeInsets.zero,

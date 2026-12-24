@@ -210,6 +210,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Back',
             icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 22),
             onPressed: () => Navigator.maybePop(context),
           ),

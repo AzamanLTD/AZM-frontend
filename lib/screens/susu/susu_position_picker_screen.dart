@@ -50,6 +50,7 @@ class _SusuPositionPickerState extends ConsumerState<SusuPositionPicker> {
           style: TextStyle(color: colors.textPrimary),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),

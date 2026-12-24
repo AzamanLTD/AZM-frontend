@@ -539,6 +539,7 @@ class _AlertTile extends StatelessWidget {
           ),
           if (!isTriggered)
             IconButton(
+              tooltip: 'Delete this alert',
               icon: Icon(
                 Icons.cancel_outlined,
                 size: 18,

@@ -193,6 +193,7 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Close',
                     icon: const Icon(
                       Icons.close_rounded,
                       color: Colors.white,

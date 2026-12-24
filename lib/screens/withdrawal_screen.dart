@@ -1208,6 +1208,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               const Spacer(),
               if (_recentWithdrawalsExpanded)
                 IconButton(
+                  tooltip: 'Hide recent withdrawals',
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
@@ -3166,6 +3167,7 @@ class _WithdrawAccountSelectorSheetState
                     label: 'Close payout accounts',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         Icons.close,
