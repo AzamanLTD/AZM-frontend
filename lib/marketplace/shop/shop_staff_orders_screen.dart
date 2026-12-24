@@ -29,6 +29,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// Whether the buzz plays a sound, for this session of the app.
 final shopOrdersSoundOnProvider = StateProvider<bool>((ref) => true);
@@ -503,8 +504,10 @@ class _OrderTile extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: AzFitText(
                   order.orderRef,
+                  maxLines: 2,
+                  largeLines: 1,
                   style: AzText.title.copyWith(color: ink),
                 ),
               ),

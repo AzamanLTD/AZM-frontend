@@ -108,6 +108,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 enum _ViewMode { list, map }
 
@@ -1645,21 +1646,55 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     setState(() => _tripsOpen = true);
   }
 
-  Widget _rideRoute(AzamanColors colors) => Padding(
-    key: const ValueKey('marketplace-top-search-box'),
-    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-    child: Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(23),
-      child: InkWell(
+  Widget _rideRoute(AzamanColors colors) {
+    Widget place(String field) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          field,
+          style: TextStyle(fontSize: 12, color: colors.textSecondary),
+        ),
+        AzFitText(
+          field == 'From' ? 'Departure' : 'Destination',
+          largeLines: 1,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: colors.textPrimary,
+          ),
+        ),
+      ],
+    );
+    // Side by side the two places have no room at large text, so they stand
+    // one under the other.
+    final large = MediaQuery.textScalerOf(context).scale(15) > 21;
+    return Padding(
+      key: const ValueKey('marketplace-top-search-box'),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      child: Material(
+        color: colors.surface,
         borderRadius: BorderRadius.circular(23),
-        onTap: _openTrips,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              for (final field in ['From', 'To']) ...[
-                if (field == 'To')
+        child: InkWell(
+          borderRadius: BorderRadius.circular(23),
+          onTap: _openTrips,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                if (large)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        place('From'),
+                        const SizedBox(height: 6),
+                        place('To'),
+                      ],
+                    ),
+                  )
+                else ...[
+                  Expanded(child: place('From')),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Icon(
@@ -1667,38 +1702,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       color: colors.accent,
                     ),
                   ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        field,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      Text(
-                        field == 'From' ? 'Departure' : 'Destination',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                  Expanded(child: place('To')),
+                ],
+                Icon(HugeIconsStroke.search01, color: colors.accent),
               ],
-              Icon(HugeIconsStroke.search01, color: colors.accent),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
   // The story endpoint uses the internal profile id. Storefront routes use
   // the public BIZ code. Older preview cards carry the code in both fields.
   String? _storeCode(Map<String, dynamic> store) {
@@ -2354,6 +2368,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 const SizedBox(height: 12),
                 Text(
                   'No businesses found',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -2367,6 +2382,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       : _selectedCategory != null
                       ? 'No ${_categoryLabel(_selectedCategory)} yet — be the first!'
                       : 'Be the first to register here',
+                  textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: colors.textTertiary),
                 ),
               ],

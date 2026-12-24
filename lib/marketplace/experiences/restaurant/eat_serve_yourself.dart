@@ -58,6 +58,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart'
     show restaurantSelectionsFor;
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// Stands for the dish's size among its option groups.
 const String eatSizeGroupId = '__size';
@@ -195,7 +196,7 @@ class EatServeEntry extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      AzFitText(
                         'Serve yourself',
                         style: AzText.titleL.copyWith(
                           color: c.textPrimary,
