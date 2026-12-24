@@ -226,7 +226,8 @@ void main() {
       expect(key('group-person-10'), findsNothing);
       await tap(tester, key('group-person-8'));
       await tap(tester, key('group-people-done'));
-      expect(_changes.single, ('POST /group-chats/g1/members', {'userId': 8}));
+      expect(_changes.single.$1, 'POST /group-chats/g1/members');
+      expect(_changes.single.$2, {'userId': 8});
       // The stub answers 200, not the 201 of a stored member.
       expect(find.textContaining('Not added: yaw'), findsOneWidget);
     });
