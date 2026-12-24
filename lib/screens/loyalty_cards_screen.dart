@@ -25,6 +25,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -99,13 +100,11 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
     // Only now, with the server's answer in hand.
     showAzRiveResult(context, success: success);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? 'Reward redeemed! Show this to the business.'
-              : 'Could not redeem. Try again.',
-        ),
-        backgroundColor: success ? colors.success : colors.danger,
+      azMessage(
+        success
+            ? 'Reward redeemed! Show this to the business.'
+            : 'Could not redeem. Try again.',
+        kind: success ? AzMessageKind.done : AzMessageKind.problem,
       ),
     );
   }

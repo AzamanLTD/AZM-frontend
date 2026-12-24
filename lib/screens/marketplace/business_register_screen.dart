@@ -32,6 +32,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // A focused set of country codes (ISO 3166-1 alpha-2). Extend as needed.
 const _kCountries = <String, String>{
@@ -134,9 +135,9 @@ class _BusinessRegisterScreenState
       if (!mounted) return;
       setState(() => _uploadingLogo = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Logo not uploaded. ${plainError(e)}'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
+        azMessage(
+          'Logo not uploaded. ${plainError(e)}',
+          kind: AzMessageKind.problem,
         ),
       );
     }
@@ -167,10 +168,7 @@ class _BusinessRegisterScreenState
       ref.read(myBusinessProvider.notifier).setProfile(profile);
       AzamanHaptics.commit();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Business registered! BIZ ID: ${profile.bizId}'),
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('Business registered! BIZ ID: ${profile.bizId}'),
       );
       // NEW-A: canonical business profile route replaces the widget
       // instantiation — same pushReplacement contract, now deep-linkable.
@@ -179,9 +177,9 @@ class _BusinessRegisterScreenState
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Not registered yet. ${plainError(e)}'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
+        azMessage(
+          'Not registered yet. ${plainError(e)}',
+          kind: AzMessageKind.problem,
         ),
       );
     }

@@ -25,6 +25,7 @@ import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -587,12 +588,9 @@ class _CreateSharedVaultSheetState
 
   Future<void> _submit() async {
     if (_name.text.trim().isEmpty || _target.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please fill in name and target amount'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Please fill in name and target amount'));
       return;
     }
 
@@ -623,30 +621,21 @@ class _CreateSharedVaultSheetState
       if (res.statusCode == 200 || res.statusCode == 201) {
         Navigator.pop(context);
         ref.refresh(sharedVaultsProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Shared vault created! Invitations sent.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Shared vault created! Invitations sent.'));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              jsonDecode(res.body)['message'] ?? 'Failed to create vault',
-            ),
-            duration: const Duration(seconds: 2),
+          azMessage(
+            jsonDecode(res.body)['message'] ?? 'Failed to create vault',
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Network error. Try again.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Network error. Try again.'));
       }
     }
     if (mounted) setState(() => _submitting = false);
@@ -983,28 +972,17 @@ class _SharedVaultDetailScreenState
       if (res.statusCode == 200) {
         Navigator.pop(context); // close deposit sheet
         ref.refresh(sharedVaultDetailProvider(widget.vaultId));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Deposited $amount USDC! 🎉'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Deposited $amount USDC! 🎉'));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(jsonDecode(res.body)['message'] ?? 'Deposit failed'),
-            duration: const Duration(seconds: 2),
-          ),
+          azMessage(jsonDecode(res.body)['message'] ?? 'Deposit failed'),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Network error'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(azMessage('Network error'));
       }
     }
   }

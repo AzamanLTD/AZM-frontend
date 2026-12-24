@@ -27,6 +27,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/trade_account_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -323,14 +324,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
               if (mounted) {
                 HapticFeedback.lightImpact();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      success
-                          ? 'Account removed'
-                          : 'Could not remove — may have active ads',
-                    ),
-                    backgroundColor: success ? colors.success : colors.danger,
-                    behavior: SnackBarBehavior.floating,
+                  azMessage(
+                    success
+                        ? 'Account removed'
+                        : 'Could not remove — may have active ads',
+                    kind: success ? AzMessageKind.done : AzMessageKind.problem,
                   ),
                 );
               }
@@ -642,10 +640,9 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
         HapticFeedback.heavyImpact();
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Account submitted for verification!'),
-            backgroundColor: widget.colors.success,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Account submitted for verification!',
+            kind: AzMessageKind.done,
           ),
         );
       } else {
@@ -656,13 +653,9 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
   }
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: widget.colors.danger,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage(msg, kind: AzMessageKind.problem));
   }
 
   @override
