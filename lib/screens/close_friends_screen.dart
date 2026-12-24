@@ -135,7 +135,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
   @override
   Widget build(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
-    final colors = tone.lower;
+    final colors = tone.page;
     final friends = ref.watch(closeFriendsProvider);
 
     return AzTwoTonePage(

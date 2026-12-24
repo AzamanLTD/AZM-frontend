@@ -81,7 +81,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     return AzTwoTonePage(
       title: 'Story Analytics',

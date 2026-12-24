@@ -105,7 +105,7 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     return AzTwoTonePage(
       title: "Order ${widget.orderId}",

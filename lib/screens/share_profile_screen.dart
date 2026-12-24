@@ -31,7 +31,7 @@ class ShareProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final auth = ref.watch(authProvider);
     final username = auth.user?.username ?? 'unknown';
     final qrData = 'azaman://user/$username';

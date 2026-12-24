@@ -129,7 +129,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultAsync = ref.watch(vaultDetailProvider(widget.vaultId));
     final depositsAsync = ref.watch(vaultDepositsProvider(widget.vaultId));
 

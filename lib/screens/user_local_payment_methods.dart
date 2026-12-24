@@ -120,7 +120,7 @@ class _UserLocalPaymentMethodsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     return AzTwoTonePage(
       title: 'Payment Methods',
       doodles: DoodlePage.save,

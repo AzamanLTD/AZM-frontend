@@ -29,7 +29,7 @@ class WorkerHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final dashAsync = ref.watch(workerDashboardProvider);
 
     return AzTwoTonePage(

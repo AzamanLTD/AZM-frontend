@@ -13,7 +13,7 @@ class WorkerFeedbackScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final feedbackAsync = ref.watch(myFeedbackProvider);
 
     return AzTwoTonePage(

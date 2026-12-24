@@ -79,7 +79,7 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final canAccept =
         _scrolledToBottom && _accSeverity && _accSeizure && !_busy;
     final pool = widget.contributionUsdc * widget.totalCycles;

@@ -71,6 +71,42 @@ class AzTwoTone {
   /// card re-based on [lowerCard] so shared widgets read on the ground.
   final AzamanColors lower;
 
+  /// [lower] with every ink readable on the ground and on its cards: 4.5 to 1
+  /// or better for each card colour. A red or an amber that reads on white is
+  /// lost on a saturated ground, so each is moved towards black (or white in
+  /// dark mode) only as far as it needs.
+  AzamanColors get page => _pages[this] ??= _readable();
+
+  static final Expando<AzamanColors> _pages = Expando<AzamanColors>();
+
+  AzamanColors _readable() {
+    Color ink(Color c) => readableOn(c, [lowerFill, lowerCard, lower.surface]);
+    return lower.copyWith(
+      accent: ink(lower.accent),
+      danger: ink(lower.danger),
+      warning: ink(lower.warning),
+      success: ink(lower.success),
+      textSecondary: ink(lower.textSecondary),
+      textTertiary: ink(lower.textTertiary),
+    );
+  }
+
+  /// [ink], darkened or lightened until it stands 4.5 to 1 from every ground.
+  static Color readableOn(Color ink, List<Color> grounds) {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+      return x > y ? x / y : y / x;
+    }
+
+    final light = grounds.first.computeLuminance() > 0.179;
+    final end = light ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    for (var step = 0; step < 20; step++) {
+      final c = Color.lerp(ink, end, step / 20)!;
+      if (grounds.every((g) => contrast(c, g) >= 4.5)) return c;
+    }
+    return end;
+  }
+
   /// Round header buttons and action tiles on the upper tone. In dark mode the
   /// page's soft surface is nearly the panel's own black, so it is lifted a
   /// step to stay visible (the chat list does the same).
@@ -447,7 +483,7 @@ class AzTwoToneFrame extends ConsumerWidget {
 /// keeps the title, and [upper] when there is one, on the panel colour and
 /// gives everything below the blend to [body]. Text, lists and buttons in the
 /// body that read [Theme] get the lower tone's colours. A page that hands its
-/// own colours down takes them from `AzTwoTone.of(theme).lower`.
+/// own colours down takes them from `AzTwoTone.of(theme).page`.
 class AzTwoTonePage extends ConsumerWidget {
   const AzTwoTonePage({
     super.key,
@@ -587,10 +623,10 @@ class AzTwoTonePage extends ConsumerWidget {
                   removeTop: true,
                   child: PrintField(
                     child: Theme(
-                      data: themeOn(theme, tone.lower),
+                      data: themeOn(theme, tone.page),
                       child: DefaultTextStyle.merge(
-                        style: TextStyle(color: tone.lower.textPrimary),
-                        child: HomePanelScope(colors: tone.lower, child: body),
+                        style: TextStyle(color: tone.page.textPrimary),
+                        child: HomePanelScope(colors: tone.page, child: body),
                       ),
                     ),
                   ),

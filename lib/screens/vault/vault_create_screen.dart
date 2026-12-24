@@ -131,7 +131,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     // Auto-prompt rules sheet on first build ONLY: the callback lives in
     // build(), so ANY rebuild (a late theme load, an fx snapshot arriving)

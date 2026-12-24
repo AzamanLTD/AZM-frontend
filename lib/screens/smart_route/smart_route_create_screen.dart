@@ -98,7 +98,7 @@ class _SmartRouteCreateScreenState
   );
 
   Widget _page(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     return AzTwoTonePage(
       title: 'New Smart Route',
       doodles: DoodlePage.save,
@@ -329,6 +329,8 @@ class _SmartRouteCreateScreenState
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),

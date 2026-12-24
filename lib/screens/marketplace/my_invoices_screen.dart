@@ -99,7 +99,7 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
   @override
   Widget build(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
-    final colors = tone.lower;
+    final colors = tone.page;
     final state = ref.watch(myInvoicesProvider);
     final invoices = _filtered(state.invoices);
 

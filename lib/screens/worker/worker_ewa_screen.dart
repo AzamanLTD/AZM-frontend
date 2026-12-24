@@ -107,7 +107,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         _amountController.clear();
       }
     });
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final ewaAsync = ref.watch(myEwaProvider);
 
     return AzTwoTonePage(

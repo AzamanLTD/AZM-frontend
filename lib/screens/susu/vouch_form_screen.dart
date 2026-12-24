@@ -81,7 +81,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final inviteeLabel =
         widget.vouch.inviteeUsername ??
         widget.vouch.inviteePhone ??

@@ -74,7 +74,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final tokenAsync = ref.watch(checkInTokenProvider(widget.reservationId));
 
     return AzTwoTonePage(

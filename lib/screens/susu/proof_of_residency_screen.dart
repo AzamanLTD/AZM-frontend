@@ -124,7 +124,7 @@ class _ProofOfResidencyScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final porAsync = ref.watch(proofOfResidencyProvider);
 
     return AzTwoTonePage(

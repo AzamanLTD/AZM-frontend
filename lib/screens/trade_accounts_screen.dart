@@ -55,7 +55,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final accountState = ref.watch(tradeAccountProvider);
 
     return AzTwoTonePage(

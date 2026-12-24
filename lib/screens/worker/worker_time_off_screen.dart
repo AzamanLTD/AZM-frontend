@@ -121,7 +121,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
         });
       }
     });
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final timeOffAsync = ref.watch(myTimeOffProvider);
     final employer = ref.watch(activeWorkplaceProvider) == null
         ? null

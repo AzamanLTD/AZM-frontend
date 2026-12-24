@@ -80,7 +80,7 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final preview = ref.watch(susuInvitePreviewProvider(widget.token));
     final user = ref.watch(authProvider).user;
 

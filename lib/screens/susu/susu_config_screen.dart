@@ -82,7 +82,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
       AzLeaveGuard(fields: [_amount], sending: _busy, child: _page(context));
 
   Widget _page(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     return AzTwoTonePage(
       title: 'Configure Susu',
       doodles: DoodlePage.susu,

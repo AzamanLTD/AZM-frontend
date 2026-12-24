@@ -254,7 +254,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final mobileMoney = _wallets.where((w) => !_isCrypto(w)).toList();
     final crypto = _wallets.where((w) => _isCrypto(w)).toList();
 

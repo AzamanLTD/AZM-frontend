@@ -14,7 +14,7 @@ class WorkerPayrollScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final payrollAsync = ref.watch(myPayrollProvider);
 
     return AzTwoTonePage(

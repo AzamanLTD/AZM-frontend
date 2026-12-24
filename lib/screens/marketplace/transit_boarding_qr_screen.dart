@@ -33,7 +33,7 @@ class TransitBoardingQrScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final code = ref.watch(transitBoardingCodeProvider(bookingId));
     // Where the coach is, from the same booking list as Your trips. Absent
     // until that list has loaded; the code works without it.

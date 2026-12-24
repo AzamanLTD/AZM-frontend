@@ -158,7 +158,7 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final isDemo = ref.watch(billsGatewayProvider).isDemo;
     final title = widget.requestId != null ? 'A bill to pay' : 'Ask to pay';
 

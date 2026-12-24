@@ -42,7 +42,7 @@ class SusuPositionPicker extends ConsumerStatefulWidget {
 class _SusuPositionPickerState extends ConsumerState<SusuPositionPicker> {
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     return AzTwoTonePage(
       title: 'Choose Your Position',

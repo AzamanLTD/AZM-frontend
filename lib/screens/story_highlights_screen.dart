@@ -89,7 +89,7 @@ class StoryHighlightsScreen extends ConsumerStatefulWidget {
 class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final highlights = ref.watch(storyHighlightProvider);
 
     return AzTwoTonePage(

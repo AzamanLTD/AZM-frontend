@@ -154,7 +154,7 @@ class _BillsPayScreenState extends ConsumerState<BillsPayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final account = _account;
     final receipt = _receipt;
 

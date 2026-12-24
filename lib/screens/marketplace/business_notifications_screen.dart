@@ -198,7 +198,7 @@ class _BusinessNotificationsScreenState
       }
     });
 
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     return AzTwoTonePage(
       title: 'Business Alerts',

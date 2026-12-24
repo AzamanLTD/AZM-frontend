@@ -164,7 +164,7 @@ class SharedVaultScreen extends ConsumerStatefulWidget {
 class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultsAsync = ref.watch(sharedVaultsProvider);
 
     return AzTwoTonePage(
@@ -976,7 +976,7 @@ class _SharedVaultDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultAsync = ref.watch(sharedVaultDetailProvider(widget.vaultId));
 
     return AzTwoTonePage(
