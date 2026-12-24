@@ -617,6 +617,13 @@ void main() {
         await openSheet(tester);
         expect(tester.takeException(), isNull);
         expect(buy.hitTestable(), findsOneWidget);
+        // The three others are whole rows, one under another.
+        await tester.ensureVisible(key('story-product-shop'));
+        await tester.pump();
+        expect(
+          tester.getTopLeft(key('story-product-shop')).dy,
+          greaterThan(tester.getBottomLeft(key('story-product-save')).dy),
+        );
       });
 
       test('any shop colour, ${dark ? 'dark' : 'light'}', () {
@@ -633,6 +640,16 @@ void main() {
         }
       });
     }
+
+    testWidgets('a small phone shows the sizes and Buy together', (
+      tester,
+    ) async {
+      products.sizes = true;
+      await open(tester, size: const Size(360, 640));
+      await openSheet(tester);
+      expect(key('option-Size-41').hitTestable(), findsOneWidget);
+      expect(buy.hitTestable(), findsOneWidget);
+    });
 
     testWidgets('Full swings once and settles; Still does not move', (
       tester,

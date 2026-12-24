@@ -29,6 +29,7 @@ import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/story_actions.dart';
+import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -79,9 +80,15 @@ Future<void> openStoryProduct(
   final container = ProviderScope.containerOf(context, listen: false);
   // What is on screen may be minutes old.
   container.invalidate(storyShopProvider(storyId));
+  // Tall enough for the sizes and Buy together on a small phone too.
+  final screen = MediaQuery.of(context);
   final next = await AzamanSheet.showPanel<_Next>(
     context,
-    initialFraction: 0.66,
+    initialFraction:
+        ((item.state == StoryShopState.ready ? 560 : 440) *
+                screen.textScaler.scale(1) /
+                screen.size.height)
+            .clamp(0.5, AzSheetGeometry.panelExtendedFraction),
     builder: (_, scroll) => StoryProductSheet(
       storyId: storyId,
       brand: brand,
@@ -255,6 +262,12 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
       vertical: widget.brand.vertical ?? shop?.vertical,
       dark: colors.isDark,
     );
+    // In large letters three tiles side by side would break their words.
+    final rows = MediaQuery.textScalerOf(context).scale(1) > 1.2;
+    final others = _others(shop, item, colors, rows);
+    final buy = shop != null && !shop.isOwner && ready
+        ? _buyRow(shop, item, tones)
+        : null;
     final details = ListView(
       controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(
@@ -334,6 +347,7 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
               ),
             ),
           ),
+        if (rows) ...[const SizedBox(height: AzSpace.lg), others],
       ],
     );
     // Buy and the three others stay in sight; sizes and colours scroll.
@@ -351,11 +365,7 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (shop != null && !shop.isOwner && ready)
-                  ?_buyRow(shop, item, tones),
-                _others(shop, item, colors),
-              ],
+              children: [?buy, if (!rows) others],
             ),
           ),
         ),
@@ -550,7 +560,9 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
         foregroundColor: tones.shopInk,
         disabledBackgroundColor: tones.paperInk.withValues(alpha: 0.12),
         disabledForegroundColor: tones.paperInk.withValues(alpha: 0.75),
-        textStyle: AzText.button.copyWith(fontSize: 16),
+        textStyle: Theme.of(
+          context,
+        ).textTheme.labelLarge?.merge(AzText.button.copyWith(fontSize: 16)),
         shape: ContinuousRectangleBorder(
           borderRadius: BorderRadius.circular(36),
         ),
@@ -568,7 +580,12 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
     ),
   );
 
-  Widget _others(StoryShop? shop, StoryShopItem item, AzamanColors colors) {
+  Widget _others(
+    StoryShop? shop,
+    StoryShopItem item,
+    AzamanColors colors,
+    bool rows,
+  ) {
     final conversation = shop == null || shop.isOwner
         ? null
         : storyShopConversation(shop, item);
@@ -602,6 +619,13 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
         ),
       ),
     ];
+    if (rows) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AzSpace.sm,
+        children: tiles,
+      );
+    }
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

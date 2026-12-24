@@ -263,7 +263,9 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
   /// The same frame people will see.
   Widget _framed(AzamanColors colors) {
     final items = [for (final item in _items) item.preview];
-    final shown = _shown;
+    final photo = _photo;
+    // A photo of the shop's own leads the first product's pictures.
+    final shown = photo == null ? _shown : null;
     final item =
         items.where((i) => i.id == _looking).firstOrNull ??
         items.where((i) => i.pictures.contains(shown)).firstOrNull ??
@@ -275,7 +277,7 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
       name: shop.businessName,
       logoUrl: shop.logoUrl,
       vertical: shop.category,
-      accent: shop.storefrontAccent,
+      accent: storyShopColor(shop.brandAccentColor),
     );
     return ClipRRect(
       key: const ValueKey('store-story-preview'),
@@ -295,6 +297,15 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
           chosen: item,
           dark: colors.isDark,
           firstPicture: item.pictures.contains(shown) ? shown : null,
+          photo: photo == null || item.id != items.first.id
+              ? null
+              : CapturedMedia(
+                  key: ValueKey(photo.path),
+                  file: photo,
+                  video: false,
+                  fit: BoxFit.cover,
+                  onReady: () {},
+                ),
           onChoose: (next) => setState(() => _looking = next.id),
         ),
       ),
@@ -302,9 +313,9 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
   }
 
   Widget _preview(AzamanColors colors) {
-    final photo = _photo;
-    final shown = _shown;
-    if (photo == null && shown != null) return _framed(colors);
+    if (_items.isNotEmpty && (_photo != null || _shown != null)) {
+      return _framed(colors);
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: SizedBox(
@@ -313,25 +324,20 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
         height: 320,
         child: ColoredBox(
           color: Colors.black,
-          child: photo != null
-              ? CapturedMedia(
-                  key: ValueKey(photo.path),
-                  file: photo,
-                  video: false,
-                  onReady: () {},
-                )
-              : Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AzSpace.lg),
-                    child: Text(
-                      _items.isEmpty
-                          ? 'Choose what to sell first'
-                          : 'Add a photo to post this',
-                      textAlign: TextAlign.center,
-                      style: AzText.body.copyWith(color: Colors.white),
-                    ),
-                  ),
-                ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AzSpace.lg),
+              child: Text(
+                _items.isEmpty
+                    ? _photo == null
+                          ? 'Choose a product'
+                          : 'Your photo is ready. Choose a product'
+                    : 'Add a photo to post this',
+                textAlign: TextAlign.center,
+                style: AzText.body.copyWith(color: Colors.white),
+              ),
+            ),
+          ),
         ),
       ),
     );

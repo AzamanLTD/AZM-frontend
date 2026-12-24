@@ -114,6 +114,7 @@ class StoryProductFrame extends StatefulWidget {
     required this.dark,
     this.notice,
     this.firstPicture,
+    this.photo,
     this.tier = AzTier.still,
     this.onOpen,
     this.onChoose,
@@ -133,6 +134,9 @@ class StoryProductFrame extends StatefulWidget {
   /// The picture the shop chose for the story, when it shows [chosen]. It leads
   /// the product's own.
   final String? firstPicture;
+
+  /// A photo still on this phone, leading the product's own (the composer).
+  final Widget? photo;
   final AzTier tier;
 
   /// Opens the choices. Null where the frame only shows (the composer).
@@ -180,9 +184,12 @@ class _StoryProductFrameState extends State<StoryProductFrame>
     super.dispose();
   }
 
+  static const _photo = '';
+
   List<String> get _pictures {
     final first = widget.firstPicture ?? '';
     return [
+      if (widget.photo != null) _photo,
       if (first.isNotEmpty) first,
       for (final url in widget.chosen.pictures)
         if (url != first) url,
@@ -316,10 +323,13 @@ class _StoryProductFrameState extends State<StoryProductFrame>
                               : const NeverScrollableScrollPhysics(),
                           itemCount: pictures.length,
                           onPageChanged: (i) => setState(() => _page = i),
-                          itemBuilder: (_, i) => AzamanNetworkImage(
-                            imageUrl: pictures[i],
-                            errorWidget: (_, __, ___) => _noPicture(tones),
-                          ),
+                          itemBuilder: (_, i) => pictures[i] == _photo
+                              ? widget.photo!
+                              : AzamanNetworkImage(
+                                  imageUrl: pictures[i],
+                                  errorWidget: (_, __, ___) =>
+                                      _noPicture(tones),
+                                ),
                         ),
                       ),
               ),

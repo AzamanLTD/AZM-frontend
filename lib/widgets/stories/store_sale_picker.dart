@@ -13,6 +13,7 @@ import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/store_shelf.dart';
+import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -27,6 +28,8 @@ Future<List<StorySaleItem>?> pickStorySale(
   List<StorySaleItem> chosen = const [],
 }) => AzamanSheet.showPanel<List<StorySaleItem>>(
   context,
+  // The shelf is what somebody came for: show as much of it as there is room.
+  initialFraction: AzSheetGeometry.panelExtendedFraction,
   builder: (_, scroll) =>
       _Picker(business: business, chosen: chosen, scroll: scroll),
 );
@@ -226,10 +229,14 @@ class _PickerState extends ConsumerState<_Picker> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                 ),
-                onPressed: () => Navigator.of(context).pop(_chosen),
+                onPressed: _chosen.isEmpty && widget.chosen.isEmpty
+                    ? null
+                    : () => Navigator.of(context).pop(_chosen),
                 child: Text(
                   _chosen.isEmpty
-                      ? 'Sell nothing'
+                      ? widget.chosen.isEmpty
+                            ? 'Choose a product'
+                            : 'Take the products off'
                       : 'Use ${_chosen.length} of $kStorySaleMax',
                 ),
               ),

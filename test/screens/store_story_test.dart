@@ -25,6 +25,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/store_shelf.dart';
 
 import 'package:azaman/screens/story_camera_screen.dart';
+import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/stories/product/story_product_frame.dart';
 
 import '../support/chat_server_fake.dart';
@@ -149,8 +150,9 @@ void main() {
     WidgetTester tester,
     Widget screen, {
     BusinessProfile? mine,
+    Size size = const Size(400, 1400),
   }) async {
-    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -336,6 +338,23 @@ void main() {
     ]);
   });
 
+  testWidgets('a small phone shows the shelf, and nothing chosen cannot be '
+      'used', (tester) async {
+    await show(
+      tester,
+      StoreStoryScreen(business: _shop, pickFirst: true),
+      size: const Size(360, 640),
+    );
+    for (final id in ['mug', 'cap', 'bag']) {
+      expect(key('sale-item-$id').hitTestable(), findsOneWidget);
+    }
+    final done = key('sale-done');
+    expect(tester.widget<FilledButton>(done).onPressed, isNull);
+    await tester.tap(key('sale-item-mug'));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(done).onPressed, isNotNull);
+  });
+
   testWidgets('the picture chosen leads in the frame', (tester) async {
     await show(tester, compose([_product('mug', pictures: 2)]));
     await tester.tap(key('store-story-picture-1'));
@@ -354,6 +373,27 @@ void main() {
     await show(tester, StoreStoryScreen(business: _shop, pickFirst: true));
     expect(find.text('We could not load your shelf.'), findsOneWidget);
     expect(key('sale-new-product'), findsNothing);
+  });
+
+  testWidgets('a photo of the shop\'s own leads in the same frame', (
+    tester,
+  ) async {
+    picked = XFile(_photo);
+    await show(tester, compose([_product('mug', pictures: 0)]));
+    expect(find.byType(StoryProductFrame), findsNothing);
+    await tester.tap(key('store-story-photo'));
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: find.byType(StoryProductFrame),
+        matching: find.byType(CapturedMedia),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<FilledButton>(key('store-story-post')).onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('a product with no picture needs a photo', (tester) async {

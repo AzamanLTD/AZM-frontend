@@ -41,10 +41,14 @@ class CapturedMedia extends StatefulWidget {
     required this.file,
     required this.video,
     required this.onReady,
+    this.fit = BoxFit.contain,
   });
   final XFile file;
   final bool video;
   final VoidCallback onReady;
+
+  /// How a photo fills its place. A video keeps its own shape.
+  final BoxFit fit;
   @override
   State<CapturedMedia> createState() => _CapturedMediaState();
 }
@@ -141,7 +145,7 @@ class _CapturedMediaState extends State<CapturedMedia> {
     if (_bytes == null) return const Center(child: CircularProgressIndicator());
     return Image.memory(
       _bytes!,
-      fit: BoxFit.contain,
+      fit: widget.fit,
       cacheWidth: 1600,
       errorBuilder: (_, __, ___) => error,
       frameBuilder: (_, child, frame, sync) {
