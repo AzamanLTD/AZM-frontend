@@ -30,6 +30,11 @@ enum StoryShopState {
 
 enum StoryShopItemKind { product, room, trip }
 
+/// A room type as people read it: "DELUXE" is stored, "Deluxe room" is shown.
+String storyRoomName(String type) => type.isEmpty
+    ? 'Room'
+    : '${type[0].toUpperCase()}${type.substring(1).toLowerCase()} room';
+
 class StoryShopItem {
   const StoryShopItem({
     required this.kind,
@@ -69,7 +74,7 @@ class StoryShopItem {
       id: id,
       // Room types are stored in capitals.
       name: kind == StoryShopItemKind.room && name.isNotEmpty
-          ? '${name[0].toUpperCase()}${name.substring(1).toLowerCase()} room'
+          ? storyRoomName(name)
           : name,
       imageUrl: json['imageUrl']?.toString(),
       priceGhs: json['priceGhs']?.toString(),

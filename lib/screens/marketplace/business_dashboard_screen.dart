@@ -1,6 +1,8 @@
 import 'order_comparison.dart';
 import 'owner_routes.dart';
 
+import 'package:azaman/screens/store_story_screen.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/work/ride/ride_live_section.dart' show RideFleetView;
 import 'package:azaman/work/ride/ride_live_data.dart';
@@ -1199,6 +1201,24 @@ class _BusinessDashboardScreenState
                       ],
                     ),
                   ),
+                  if (ref.watch(storySellerProvider) case final seller?)
+                    IconButton(
+                      key: ValueKey('product-${p.id}-to-story'),
+                      tooltip: 'Sell ${p.name} from a story',
+                      icon: Icon(
+                        HugeIconsStroke.megaphone01,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => StoreStoryScreen(
+                            business: seller,
+                            items: [storySaleProduct(p)],
+                          ),
+                        ),
+                      ),
+                    ),
                   IconButton(
                     icon: Icon(
                       Icons.edit_outlined,

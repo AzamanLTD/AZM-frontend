@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/captured_media.dart';
 
@@ -33,11 +34,19 @@ class StoryUpload {
     required this.bytes,
     required this.name,
     required this.type,
+    this.sale,
   });
 
   final Uint8List bytes;
   final String name;
   final MediaType type;
+
+  /// The business it is posted for and what it sells; null for a story of the
+  /// member's own.
+  final StorySale? sale;
+
+  StoryUpload selling(StorySale? sale) =>
+      StoryUpload(bytes: bytes, name: name, type: type, sale: sale);
 }
 
 /// Reads a picked file as it is, checking its type and size first.
@@ -87,6 +96,11 @@ Future<String> publishStory(
     );
     final words = caption?.trim() ?? '';
     if (words.isNotEmpty) request.fields['caption'] = words;
+    final sale = upload.sale;
+    if (sale != null) {
+      request.fields['linkedBizId'] = sale.businessId;
+      request.fields['offers'] = jsonEncode(sale.offers);
+    }
     return request;
   }
 
@@ -101,20 +115,57 @@ Future<String> publishStory(
       if (!error.message.contains('finalize')) rethrow;
       response = await api.multipart('/stories', build());
     }
-    if (_isRefusal(response.statusCode)) throw _refusal(response.statusCode);
-    final body = jsonDecode(response.body);
-    if (response.statusCode != 201 ||
-        body is! Map ||
-        body['success'] != true ||
-        body['story'] is! Map ||
-        body['story']['id'] == null) {
-      throw const FormatException('Story not confirmed');
-    }
-    return '${body['story']['id']}';
+    return _confirmedId(response);
   } catch (error) {
     throw storyFailureFor(error);
   }
 }
+
+/// Posts a story that shows one of the pictures of what it sells, so nothing
+/// is uploaded. [picture] is one of those; without it the server takes the
+/// first. Returns the server's id, or throws a [StoryPublishFailure].
+Future<String> publishSaleStory(
+  ApiClient api,
+  StorySale sale, {
+  String? caption,
+  String? picture,
+}) async {
+  final words = caption?.trim() ?? '';
+  try {
+    return _confirmedId(
+      await api.post('/stories', {
+        'linkedBizId': sale.businessId,
+        'offers': sale.offers,
+        if (picture != null) 'picture': picture,
+        if (words.isNotEmpty) 'caption': words,
+      }),
+    );
+  } catch (error) {
+    throw storyFailureFor(error);
+  }
+}
+
+String _confirmedId(http.Response response) {
+  if (_isRefusal(response.statusCode)) throw _refusal(response.statusCode);
+  final body = jsonDecode(response.body);
+  if (response.statusCode != 201 ||
+      body is! Map ||
+      body['success'] != true ||
+      body['story'] is! Map ||
+      body['story']['id'] == null) {
+    throw const FormatException('Story not confirmed');
+  }
+  return '${body['story']['id']}';
+}
+
+/// Refusals about what a story sells, which the server words for the member.
+const _saleRefusals = {
+  'INVALID_OFFERS',
+  'OFFERS_NEED_A_BUSINESS',
+  'OFFER_NOT_AVAILABLE',
+  'OFFER_HAS_NO_PICTURE',
+  'INVALID_PICTURE',
+};
 
 // A request timeout (408) can follow a completed upload, so it is not proof
 // that nothing was posted.
@@ -133,6 +184,9 @@ StoryPublishFailure _refusal(int status) =>
 StoryPublishFailure storyFailureFor(Object error) {
   if (error is StoryPublishFailure) return error;
   if (error is ApiException && _isRefusal(error.statusCode)) {
+    if (_saleRefusals.contains(error.code)) {
+      return StoryPublishFailure('Your story was not posted. ${error.message}');
+    }
     return _refusal(error.statusCode);
   }
   // The server's address was never found, so nothing left the phone.

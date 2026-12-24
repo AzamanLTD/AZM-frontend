@@ -21,6 +21,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/store_story_screen.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -249,6 +251,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
 
     final clearance = MediaQuery.paddingOf(context).bottom;
     final share = MarketplaceShare.product(widget.business, product);
+    final seller = ref.watch(storySellerProvider);
     return Scaffold(
       key: const Key('shop-product-page'),
       backgroundColor: colors.background,
@@ -527,6 +530,25 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                 label: 'Share product',
                 colors: colors,
                 onTap: () => showMarketplaceShareSheet(context, share),
+              ),
+            ),
+          if (seller != null && seller.id == widget.business.id)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + AzSpace.sm,
+              right: AzSpace.md + (share == null ? 0 : 56),
+              child: _RoundButton(
+                key: const Key('shop-product-to-story'),
+                icon: HugeIconsStroke.megaphone01,
+                label: 'Sell from my shop\'s story',
+                colors: colors,
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => StoreStoryScreen(
+                      business: seller,
+                      items: [storySaleProduct(widget.product)],
+                    ),
+                  ),
+                ),
               ),
             ),
           Positioned(
