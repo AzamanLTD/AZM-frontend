@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 
@@ -25,6 +26,23 @@ final securityApiClientProvider = Provider<ApiClient>((ref) => ApiClient());
 
 /// What the screen knows about this account's unlock methods.
 enum _UnlockCapsPhase { loading, known, unknown }
+
+/// The lists in a data copy and how many records each holds, from the server's
+/// own reply; a list it did not send is left out, never shown as 0.
+@visibleForTesting
+List<(String, int)> dataCopyCounts(Object? data) => [
+  if (data is Map)
+    for (final (key, label) in const [
+      ('transactions', 'Payments'),
+      ('deposits', 'Savings deposits'),
+      ('withdrawals', 'Withdrawals'),
+      ('savingsAccounts', 'Savings goals'),
+      ('savedPaymentMethods', 'Saved payment accounts'),
+      ('contacts', 'Contacts'),
+      ('sessions', 'Sign-ins'),
+    ])
+      if (data[key] is List) (label, (data[key] as List).length),
+];
 
 class SecuritySettingsScreen extends ConsumerStatefulWidget {
   const SecuritySettingsScreen({super.key});
@@ -715,8 +733,10 @@ class _SecuritySettingsScreenState
   Future<void> _exportData() async {
     setState(() => _loadingExport = true);
     try {
-      final res = await apiClient.get('/security/data-export');
-      final data = jsonDecode(res.body);
+      final res = await apiClient.get('/security/data-export?limit=500');
+      final body = jsonDecode(res.body);
+      final data = body is Map && body['data'] is Map ? body['data'] : body;
+      final counts = dataCopyCounts(data);
 
       // Show summary dialog
       if (mounted) {
@@ -725,7 +745,7 @@ class _SecuritySettingsScreenState
           builder: (ctx) => AlertDialog(
             backgroundColor: ref.watch(themeProvider).colors.card,
             title: Text(
-              'Your Data Export',
+              'Your data',
               style: TextStyle(
                 color: ref.watch(themeProvider).colors.textPrimary,
               ),
@@ -736,44 +756,46 @@ class _SecuritySettingsScreenState
                 shrinkWrap: true,
                 children: [
                   Text(
-                    'Here\'s a summary of your data:',
+                    counts.isEmpty
+                        ? 'Your copy is ready.'
+                        : 'What is in the copy:',
                     style: TextStyle(
                       color: ref.watch(themeProvider).colors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ...(data['summary'] as List<dynamic>?)?.map(
-                        (item) => Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                item['table'] ?? '',
-                                style: TextStyle(
-                                  color: ref
-                                      .watch(themeProvider)
-                                      .colors
-                                      .textSecondary,
-                                  fontSize: 13,
-                                ),
+                  for (final (label, count) in counts)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: ref
+                                    .watch(themeProvider)
+                                    .colors
+                                    .textSecondary,
+                                fontSize: 13,
                               ),
-                              Text(
-                                '${item['count']} records',
-                                style: TextStyle(
-                                  color: ref
-                                      .watch(themeProvider)
-                                      .colors
-                                      .textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ) ??
-                      [],
+                          Text(
+                            '$count',
+                            style: TextStyle(
+                              color: ref
+                                  .watch(themeProvider)
+                                  .colors
+                                  .textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -795,7 +817,7 @@ class _SecuritySettingsScreenState
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Data copied to clipboard',
+                        'Your data is copied. Paste it where you want to keep it.',
                         style: TextStyle(
                           color: ref.watch(themeProvider).colors.textPrimary,
                         ),
@@ -804,7 +826,7 @@ class _SecuritySettingsScreenState
                   );
                 },
                 child: Text(
-                  'Copy Full JSON',
+                  'Copy as text',
                   style: TextStyle(
                     color: ref.watch(themeProvider).colors.accent,
                   ),
@@ -829,7 +851,7 @@ class _SecuritySettingsScreenState
         );
       }
     } finally {
-      setState(() => _loadingExport = false);
+      if (mounted) setState(() => _loadingExport = false);
     }
   }
 
@@ -1217,8 +1239,8 @@ class _SecuritySettingsScreenState
               _actionRow(
                 colors,
                 icon: Icons.download_outlined,
-                title: 'Export My Data',
-                subtitle: 'Download all your data (GDPR)',
+                title: 'Copy my data',
+                subtitle: 'See what is in it, then copy it as text',
                 onTap: _loadingExport ? null : _exportData,
                 isLoading: _loadingExport,
               ),
@@ -1227,7 +1249,7 @@ class _SecuritySettingsScreenState
                 colors,
                 icon: Icons.shield_outlined,
                 text:
-                    'Your data is portable. Export includes your profile, transactions, trades, messages, and more.',
+                    'It holds your profile, sign-ins, contacts, payments and savings, up to the 500 newest of each. Messages, orders and bookings are not in it yet: write to $kSupportEmail for those.',
               ),
             ],
           ),

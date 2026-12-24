@@ -25,6 +25,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -409,14 +410,21 @@ class HomeActivitySurface extends ConsumerStatefulWidget {
     /// state-driven presentation: the arrow rotates from DOWN (hidden,
     /// uncommitted) to UP (Activity rest) and the heading settles through
     /// the armed cue. The parent owns the value; the heading is a pure
-    /// function of it.
-    required this.headingProgress,
+    /// function of it. A fixed value: a parent that moves it passes
+    /// [handoff] instead, so only the heading follows the finger.
+    this.headingProgress = 0,
 
     /// PASS A3 — how deep into the armed plateau the CURRENT pull is
     /// (0..1). Drives the restrained lock-in cue (slight expansion +
     /// a tiny decaying wobble). Zero during snaps: the cue belongs to
     /// the gesture, never the settle.
-    required this.armedCue,
+    this.armedCue = 0,
+
+    /// The live hand-off and armed depth. When given they drive the heading
+    /// (in place of the two values above) and the rows below are not rebuilt
+    /// while the surface slides in.
+    this.handoff,
+    this.armedDepth,
 
     /// REVERSE handoff (audit §1): accumulated downward pull (logical px)
     /// from the top of the activity surface — from ANY non-scroll region
@@ -435,6 +443,8 @@ class HomeActivitySurface extends ConsumerStatefulWidget {
   final bool active;
   final double headingProgress;
   final double armedCue;
+  final ValueListenable<double>? handoff;
+  final ValueListenable<double>? armedDepth;
   final ValueChanged<double> onTopPullUpdate;
   final void Function(bool commits) onTopPullEnd;
 
@@ -781,12 +791,15 @@ class _HomeActivitySurfaceState extends ConsumerState<HomeActivitySurface>
           padding: const EdgeInsets.only(
             top: ActivityRestGeometry.headingInset,
           ),
-          child: _CuedHeading(
-            colors: colors,
-            progress: widget.headingProgress,
-            armed: widget.armedCue,
-            reduceMotion: reduceMotion,
-            onClose: widget.onClose,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([widget.handoff, widget.armedDepth]),
+            builder: (_, _) => _CuedHeading(
+              colors: colors,
+              progress: widget.handoff?.value ?? widget.headingProgress,
+              armed: widget.armedDepth?.value ?? widget.armedCue,
+              reduceMotion: reduceMotion,
+              onClose: widget.onClose,
+            ),
           ),
         ),
         const SizedBox(height: AzSpace.lg),

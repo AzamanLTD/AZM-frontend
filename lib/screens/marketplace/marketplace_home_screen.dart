@@ -26,6 +26,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/router/top_route_observer.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
@@ -142,7 +143,22 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
 class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _scrollCtrl = ScrollController();
-  double _scrollOffset = 0;
+
+  /// How far the page has scrolled, held at [_scrollReach]: past it the story
+  /// row and the entrance hero are folded away and nothing follows the
+  /// finger, so the notifier goes quiet and only the listings move. Listened
+  /// to by the small parts that fold, never by the page: the page is large,
+  /// and rebuilding it on every scroll step is what made it stutter.
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
+  double get _scrollReach => _entranceVertical == null
+      ? StoryRailCollapse.travelPx
+      : kEntranceHeroHeight;
+
+  /// Everything that moves the story row: the scroll and the explicit pin.
+  late final Listenable _storyMotion = Listenable.merge([
+    _scrollOffset,
+    _storyPinCtrl,
+  ]);
 
   /// The top search field. The provider owns the text; the controller
   /// mirrors it (so a clear from anywhere empties the field).
@@ -305,7 +321,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           _storyPinHeld = false;
           _storyPinCtrl.value = 0;
         }
-        setState(() => _scrollOffset = _scrollCtrl.offset);
+        _scrollOffset.value = math.min(_scrollCtrl.offset, _scrollReach);
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -336,7 +352,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       parent: _storyPinCtrl,
       curve: Curves.easeOut,
     );
-    _storyPinCtrl.addListener(() => setState(() {}));
   }
 
   // ── App lifecycle: the location stream is FOREGROUND-ONLY ────────────────
@@ -365,6 +380,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _storyPinCurve.dispose();
     _storyPinCtrl.dispose();
     _scrollCtrl.dispose();
+    _scrollOffset.dispose();
     _storyRowScroll.dispose();
     super.dispose();
   }
@@ -431,7 +447,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // (UserScrollNotification) in the build method — see _handleScrollNotification.
   }
 
-  // Story expand/collapse is now driven directly by _scrollOffset.
+  // Story expand/collapse is driven directly by [_storyMotion].
   // No manual toggle or direction detection needed — the height
   // interpolates smoothly with scroll position, just like Telegram.
 
@@ -859,11 +875,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       _onProviderTextChanged(text);
     });
 
-    // §16 — the story rail's collapse speaks the SAME grammar as chat's
-    // story rail; WORKSTREAM F1 layers the explicit pin on top (the pin
-    // only ever OPENS — scroll keeps its authority everywhere else).
-    final storyExpandRatio = _storyRailRatio(context);
-
     final searchActive = ref.watch(
       marketplaceSearchProvider.select((s) => s.isActive),
     );
@@ -941,7 +952,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _header(panelColors),
+                                  // Each row keeps its own layer: while the
+                                  // panel folds they slide as finished
+                                  // pictures instead of drawing again.
+                                  RepaintBoundary(child: _header(panelColors)),
                                   // The open story row: the row directly under
                                   // the collapsed stories (the title's place).
                                   // It opens here and pushes the search field
@@ -960,27 +974,40 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   // its element (and focus) when the hero
                                   // folds away during a search.
                                   !typing && _showEntranceHero()
-                                      ? ClipRect(
-                                          child: Align(
-                                            alignment: Alignment.bottomCenter,
-                                            heightFactor: 1 - _fold,
-                                            child: Opacity(
-                                              opacity: 1 - _fold,
-                                              child: _entranceHero(panelColors),
+                                      ? ValueListenableBuilder<double>(
+                                          valueListenable: _scrollOffset,
+                                          builder: (_, _, hero) => ClipRect(
+                                            child: Align(
+                                              alignment: Alignment.bottomCenter,
+                                              heightFactor: 1 - _fold,
+                                              child: Opacity(
+                                                opacity: 1 - _fold,
+                                                child: hero,
+                                              ),
                                             ),
+                                          ),
+                                          child: RepaintBoundary(
+                                            child: _entranceHero(panelColors),
                                           ),
                                         )
                                       : const SizedBox.shrink(),
                                   if (vertical != null && !typing)
-                                    _categoryActions(vertical),
-                                  if (vertical == null) _topSearch(panelColors),
+                                    RepaintBoundary(
+                                      child: _categoryActions(vertical),
+                                    ),
+                                  if (vertical == null)
+                                    RepaintBoundary(
+                                      child: _topSearch(panelColors),
+                                    ),
                                   if (!typing &&
                                       !widget.categoriesInNavigation &&
                                       widget.initialCategory == null &&
                                       !searchActive &&
                                       !_mixActive &&
                                       _viewMode == _ViewMode.list)
-                                    _portholes(panelColors),
+                                    RepaintBoundary(
+                                      child: _portholes(panelColors),
+                                    ),
                                 ],
                               ),
                             ),
@@ -1019,8 +1046,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                     children: [
                                       Expanded(
                                         child: vertical == PortholeVertical.ride
-                                            ? _rideRoute(colors)
-                                            : _topSearch(colors),
+                                            ? RepaintBoundary(
+                                                child: _rideRoute(colors),
+                                              )
+                                            : RepaintBoundary(
+                                                child: _topSearch(colors),
+                                              ),
                                       ),
                                       if (!widget.categoriesInNavigation &&
                                           !typing)
@@ -1089,7 +1120,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                             if (!typing &&
                                                 !_hubRoot &&
                                                 vertical == null)
-                                              _controlRow(colors),
+                                              RepaintBoundary(
+                                                child: _controlRow(colors),
+                                              ),
                                             Expanded(
                                               // Listings dissolve under the control row
                                               // instead of being cut by a hard edge.
@@ -1135,7 +1168,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               // The collapsed stories and the open row are one set of avatars:
               // between the two they fly (the same morph Chat uses).
               if (!typing && _entranceVertical == null)
-                Positioned.fill(child: _storyMorph(storyExpandRatio)),
+                Positioned.fill(child: _storyMorph()),
             ],
           ),
         ),
@@ -1197,7 +1230,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// every collapse that is not an explicit expansion.
   double _storyRailRatio(BuildContext context) {
     final scrollRatio = StoryRailCollapse.ratio(
-      scrollOffset: _scrollOffset,
+      scrollOffset: _scrollOffset.value,
       reducedMotion: !AzMotion.of(context).travel,
     );
     return _storyPinCurve.value > scrollRatio
@@ -1249,6 +1282,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     if (_entranceVertical != null) return const SizedBox.shrink();
     return StoryRailSlot(
       key: _storySlotKey,
+      listenable: _storyMotion,
       // Testable seam: the slot's height IS the rail's current extent.
       progress: () => _storyRailRatio(context),
       extent: StoryRailCollapse.extentPx,
@@ -1271,11 +1305,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   /// The avatars that fly between the collapsed stack and the open row: the
   /// followed businesses, as both presentations show them.
-  Widget _storyMorph(double ratio) {
+  Widget _storyMorph() {
     final following = ref.watch(followingListProvider).valueOrNull ?? const [];
     final unseen = following.where(businessHasUnseenStory).length;
     return StoryMorphOverlay(
-      progress: ratio,
+      progress: () => _storyRailRatio(context),
+      progressListenable: _storyMotion,
       railScroll: _storyRowScroll,
       rowAnchor: _storySlotKey,
       stackAnchor: _storyStackKey,
@@ -1313,12 +1348,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         color: lower,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         clipBehavior: Clip.antiAlias,
-        child: PrintField(child: child),
+        // The finish keeps its own layer: a tap or a loading row in the page
+        // does not draw its grain again.
+        child: PrintField(child: RepaintBoundary(child: child)),
       ),
     );
   }
 
-  double get _fold => (_scrollOffset / kEntranceHeroHeight).clamp(0.0, 1.0);
+  double get _fold =>
+      (_scrollOffset.value / kEntranceHeroHeight).clamp(0.0, 1.0);
   double _verticalOpacity(double normal) =>
       _showEntranceHero() && !_keyboardOpen ? _fold : normal;
 
@@ -1408,15 +1446,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // place (tap to expand them in place — the feed is never dragged back
     // to the top).
     // An entrance has no story row, so its title never gives way.
-    final storyExpandRatio = _entranceVertical == null
-        ? _storyRailRatio(context)
-        : 1.0;
+    double ratio() =>
+        _entranceVertical == null ? _storyRailRatio(context) : 1.0;
     // Like Chat's title place: the title shows when the row is open, the
     // collapsed stack when it is closed; between the two the morph flies the
     // avatars, so neither shows.
-    final titleOpacity = ((storyExpandRatio - 0.5) / 0.5).clamp(0.0, 1.0);
-    final stackHidden =
-        StoryMorphOverlay.inFlight(storyExpandRatio) || storyExpandRatio > 0.5;
+    double titleOpacity() => ((ratio() - 0.5) / 0.5).clamp(0.0, 1.0);
+    bool stackHidden() => StoryMorphOverlay.inFlight(ratio()) || ratio() > 0.5;
 
     // Review A1 — the collapsed story affordance renders with the
     // CompactStoryRail's OWN AzSpace.xl (20) horizontal padding, exactly
@@ -1449,8 +1485,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Opacity(
-                    opacity: _verticalOpacity(titleOpacity),
+                  AnimatedBuilder(
+                    animation: _storyMotion,
+                    builder: (_, title) => Opacity(
+                      opacity: _verticalOpacity(titleOpacity()),
+                      child: title,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.only(left: 20),
                       // Never truncated: on a narrow phone the title scales
@@ -1477,14 +1517,18 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                     // when the row is closed.
                     KeyedSubtree(
                       key: _storyStackKey,
-                      child: Opacity(
-                        opacity: stackHidden ? 0 : 1,
-                        child: IgnorePointer(
-                          ignoring: stackHidden,
-                          child: MarketplaceCollapsedAvatars(
-                            // WORKSTREAM F1 — expand IN PLACE.
-                            onTap: () => _pinStoriesOpen(context),
+                      child: AnimatedBuilder(
+                        animation: _storyMotion,
+                        builder: (_, stack) => Opacity(
+                          opacity: stackHidden() ? 0 : 1,
+                          child: IgnorePointer(
+                            ignoring: stackHidden(),
+                            child: stack,
                           ),
+                        ),
+                        child: MarketplaceCollapsedAvatars(
+                          // WORKSTREAM F1 — expand IN PLACE.
+                          onTap: () => _pinStoriesOpen(context),
                         ),
                       ),
                     ),
@@ -1583,10 +1627,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         event.depth == 0 &&
         event.metrics.axis == Axis.vertical &&
         event.scrollDelta != null) {
-      final next =
-          (_scrollOffset.clamp(0.0, kEntranceHeroHeight) + event.scrollDelta!)
+      _scrollOffset.value =
+          (_scrollOffset.value.clamp(0.0, kEntranceHeroHeight) +
+                  event.scrollDelta!)
               .clamp(0.0, kEntranceHeroHeight);
-      if (next != _scrollOffset) setState(() => _scrollOffset = next);
     }
     return false;
   }

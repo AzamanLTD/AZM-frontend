@@ -1595,6 +1595,7 @@ class _State extends ConsumerState<NotificationOverlay>
                 ),
                 ink: colors.textPrimary,
                 inkSecondary: colors.textSecondary,
+                ground: Colors.transparent,
                 dark: colors.isDark,
                 now: now,
                 openRow: _openRow,

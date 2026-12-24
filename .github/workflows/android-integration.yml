@@ -383,11 +383,40 @@ jobs:
         run: |
           set -euo pipefail
           flutter build appbundle --release \
+            --dart-define=ENV=prod \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
           flutter build apk --release \
+            --dart-define=ENV=prod \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
+
+      # Without ENV=prod the app is compiled to call a server on the phone
+      # itself, and nothing else in this job would notice. The address is
+      # looked for in the compiled code of both files people can install.
+      - name: Verify the release talks to the live server
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, sys, zipfile
+          source = open('lib/config.dart', encoding='utf-8').read()
+          found = re.search(r"case 'prod':\s*return 'https://([^']+)'", source)
+          if not found:
+              sys.exit('::error::the live server address was not found in lib/config.dart')
+          host = found.group(1).encode()
+          for path in (
+              'build/app/outputs/flutter-apk/app-release.apk',
+              'build/app/outputs/bundle/release/app-release.aab',
+          ):
+              with zipfile.ZipFile(path) as package:
+                  libs = [n for n in package.namelist() if n.endswith('/libapp.so')]
+                  if not libs:
+                      sys.exit(f'::error::{path} has no compiled app code')
+                  for name in libs:
+                      if host not in package.read(name):
+                          sys.exit(f'::error::{path} {name} does not carry the live server address')
+              print(f'{path}: live server address present in {len(libs)} builds')
+          PY
 
       - name: Verify release identity and signing certificate
         run: |

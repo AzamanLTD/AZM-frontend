@@ -158,6 +158,7 @@ class StoryMorphOverlay extends ConsumerWidget {
     super.key,
     this.scroll,
     this.progress,
+    this.progressListenable,
     this.railScroll,
     this.rowAnchor,
     this.stackAnchor,
@@ -166,7 +167,7 @@ class StoryMorphOverlay extends ConsumerWidget {
     this.layout = StoryMorphLayout.chat,
   }) : assert(
          scroll != null || progress != null,
-         'The morph needs the rail progress: a scroll controller or a value.',
+         'The morph needs the rail progress: a scroll controller or a reader.',
        );
 
   /// Where the open row's frame starts (the rail slot), when the overlay
@@ -182,8 +183,11 @@ class StoryMorphOverlay extends ConsumerWidget {
   final ScrollController? scroll;
 
   /// The rail's open/closed progress when its host owns it (the marketplace:
-  /// scroll plus the explicit expansion). Used instead of [scroll].
-  final double? progress;
+  /// scroll plus the explicit expansion). Used instead of [scroll], and read
+  /// again whenever [progressListenable] says it moved, so the host never has
+  /// to rebuild to fly the avatars.
+  final double Function()? progress;
+  final Listenable? progressListenable;
 
   /// The open row's horizontal controller, when the row scrolls sideways.
   final ScrollController? railScroll;
@@ -253,6 +257,7 @@ class StoryMorphOverlay extends ConsumerWidget {
         collapsedLabel ?? (unseen > 0 ? '$unseen new' : 'Stories');
     final listenables = <Listenable>[
       if (scroll != null) scroll!,
+      if (progressListenable != null) progressListenable!,
       if (railScroll != null) railScroll!,
     ];
     final overlayContext = context;
@@ -273,7 +278,7 @@ class StoryMorphOverlay extends ConsumerWidget {
         child: AnimatedBuilder(
           animation: Listenable.merge(listenables),
           builder: (context, _) {
-            final p = progress ?? progressOf(scroll!);
+            final p = progress?.call() ?? progressOf(scroll!);
             if (!inFlight(p)) return const SizedBox.shrink();
             final scrollX = (railScroll?.hasClients ?? false)
                 ? railScroll!.offset

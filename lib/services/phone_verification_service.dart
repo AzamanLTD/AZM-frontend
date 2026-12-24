@@ -20,7 +20,12 @@ import 'contact_service.dart' show kDefaultDialCode, normalizeToE164;
 // anything locally, and a UI state of "verified" is derived from the server's
 // answer, not from having shown the code screen.
 //
-// ── THE HONESTY PROBLEM IN THE CURRENT BACKEND ───────────────────────────
+// ── WHEN TEXTS ARE UNAVAILABLE ───────────────────────────────────────────
+//
+// A server with no text provider answers 503 with a code that says so. That is
+// not the number's fault and not a lost connection, so it has its own words.
+//
+// ── TEST DELIVERY ────────────────────────────────────────────────────────
 //
 // `SMSService.sendOTP` returns the generated code as `otp` when `isTestMode`
 // is true, and the controller forwards it as `testOtp`. `isTestMode` is
@@ -29,13 +34,25 @@ import 'contact_service.dart' show kDefaultDialCode, normalizeToE164;
 // "check your phone". When `testOtp` is present we show the code and label the
 // screen as test delivery.
 //
-// The reverse case is NOT detectable from here: with `SMS_PROVIDER=mock` in a
-// production build, `isTestMode` is false, `sendSMS` only logs, and the
-// response still claims "OTP sent successfully". The app cannot tell that
-// apart from a real send, so it is recorded as a BACKEND defect for its own
-// PR (refuse mock delivery in production; stop logging the code) rather than
-// papered over with hedged copy here.
+// In production the server refuses instead of pretending: no provider means the
+// 503 above, never a "sent" that was not.
 // =============================================================================
+
+/// The server cannot text or keep codes at all right now.
+const Set<String> _textsUnavailableCodes = {
+  'SMS_PROVIDER_MISCONFIGURED',
+  'SMS_PROVIDER_UNSUPPORTED',
+  'OTP_STORE_UNAVAILABLE',
+  'OTP_HASH_SECRET_MISSING',
+};
+const String _textsUnavailable =
+    'We cannot text codes right now, so your number cannot be verified yet. '
+    'Nothing is wrong with your number. Try again later.';
+
+// The answer may have been lost after the server accepted the code.
+const String _verifyUnreached =
+    'Could not reach Azaman. Try again: your code is still valid unless it was '
+    'just used.';
 
 /// What actually happened when we asked for a code.
 enum OtpSendStatus {
@@ -141,11 +158,22 @@ class PhoneVerificationService {
       // exception. 429 and 400 are different facts and must not be reported
       // as 'could not reach Azaman'.
       if (e.statusCode == 429) {
+        final waitMs = e.body?['retryAfterMs'];
+        final wait = waitMs is num ? (waitMs / 1000).ceil() : 0;
         return OtpSendResult(
           status: OtpSendStatus.throttled,
-          message: e.message.isEmpty
+          message: e.code == 'OTP_RESEND_TOO_SOON' && wait > 0
+              ? 'A code was just asked for. You can ask for another in '
+                    '$wait ${wait == 1 ? 'second' : 'seconds'}.'
+              : e.message.isEmpty
               ? 'Too many attempts. Wait a minute.'
               : e.message,
+        );
+      }
+      if (_textsUnavailableCodes.contains(e.code)) {
+        return const OtpSendResult(
+          status: OtpSendStatus.failed,
+          message: _textsUnavailable,
         );
       }
       if (e.statusCode == 400 || e.statusCode == 422) {
@@ -245,28 +273,36 @@ class PhoneVerificationService {
       });
     } on ApiException catch (e) {
       if (e.statusCode == 400 || e.statusCode == 422) {
-        // NOTE: the backend also returns `attemptsLeft`, but ApiClient's
-        // ApiException carries only message/code/errors, so the count is
-        // dropped in transit. The UI therefore shows the server's message and
-        // does not invent an attempt counter. (Surfacing it needs a client or
-        // backend change, tracked with the SMS-delivery defect.)
+        // The server's `code` says why. An older server sends only a message,
+        // which is shown as it came, with no attempt count read into it.
+        final counted = e.body?['attemptsLeft'];
+        final left = e.code == 'OTP_WRONG' && counted is int ? counted : null;
         return OtpVerifyResult(
           status: OtpVerifyStatus.rejected,
-          message: e.message.isEmpty ? 'That code did not work.' : e.message,
+          attemptsLeft: left,
+          message: switch (e.code) {
+            'OTP_WRONG' when left != null =>
+              'That code is not right. '
+                  '$left ${left == 1 ? 'try' : 'tries'} left.',
+            'OTP_WRONG' => 'That code is not right.',
+            'OTP_LOCKED' => 'Too many wrong codes. Ask for a new one.',
+            'OTP_EXPIRED' => 'That code has run out. Ask for a new one.',
+            'OTP_NOT_FOUND' =>
+              'That code can no longer be used. Ask for a new one.',
+            _ => e.message.isEmpty ? 'That code did not work.' : e.message,
+          },
         );
       }
       // 401/403/5xx/429: the code itself was not judged, so do not tell the
       // user it was wrong.
       return OtpVerifyResult(
         status: OtpVerifyStatus.failed,
-        message: e.message.isEmpty
-            ? 'Could not reach Azaman. Your code is still valid.'
-            : e.message,
+        message: e.message.isEmpty ? _verifyUnreached : e.message,
       );
     } catch (_) {
       return const OtpVerifyResult(
         status: OtpVerifyStatus.failed,
-        message: 'Could not reach Azaman. Your code is still valid.',
+        message: _verifyUnreached,
       );
     }
 

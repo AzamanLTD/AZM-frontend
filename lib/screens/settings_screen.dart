@@ -35,6 +35,8 @@ import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -143,7 +145,7 @@ enum SettingsDestination {
   ),
   dataExport(
     'Download your data',
-    'Get a copy of what Azaman holds on you',
+    'Copy your profile, contacts and payments',
     'export download copy privacy',
   ),
   cardSkins(
@@ -153,7 +155,7 @@ enum SettingsDestination {
   ),
   delete(
     'Delete Account',
-    'Permanently deactivate your Azaman account',
+    'Ask for your account and data to be deleted',
     'deactivate remove close data',
   );
 
@@ -860,22 +862,28 @@ class _LowerSection extends ConsumerWidget {
                 tone: tone,
                 icon: HugeIconsStroke.clean,
                 title: 'Clear Cache',
-                subtitle: 'Free up local storage',
-                onTap: (context) {
+                subtitle: 'Delete pictures saved on this phone',
+                onTap: (context) async {
                   AzamanHaptics.nav();
-                  // A REAL, safe operation: clear the in-memory image cache
-                  // and report the ACTUAL number of images freed.
-                  final imageCache = PaintingBinding.instance.imageCache;
-                  final cachedImages = imageCache.currentSize;
-                  imageCache.clear();
-                  final message = cachedImages > 0
-                      ? 'Cleared $cachedImages cached '
-                            '${cachedImages == 1 ? 'image' : 'images'}.'
-                      : 'Cache is already empty.';
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  final messenger = ScaffoldMessenger.of(context);
+                  String message;
+                  var cleared = true;
+                  try {
+                    // The storage it really freed, measured.
+                    message = clearedWords(
+                      await ref.read(clearSavedPicturesProvider)(),
+                    );
+                  } catch (e) {
+                    cleared = false;
+                    message = plainError(
+                      e,
+                      fallback: 'Could not clear the saved pictures.',
+                    );
+                  }
+                  messenger.showSnackBar(
                     SnackBar(
                       content: Text(message),
-                      backgroundColor: colors.success,
+                      backgroundColor: cleared ? colors.success : colors.danger,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );

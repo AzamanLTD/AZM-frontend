@@ -43,7 +43,8 @@ import 'api_client.dart';
 // Numbers only, normalized to E.164. No contact names, no label ("mum",
 // "work"), no email fields, no address-book identifiers, and no raw numbers
 // are persisted by this service — the normalized list exists only for the
-// duration of the call.
+// duration of the call. The picked person's saved name goes back to the screen
+// that asked, so the user can see who they picked, and is gone with it.
 // =============================================================================
 
 /// The E.164 assumption used when an address-book entry is a local number.
@@ -237,18 +238,25 @@ enum ContactPickOutcome { chosen, cancelled, denied }
 /// What came back from the system contact picker.
 @immutable
 class ContactPick {
-  const ContactPick.chosen(this.numbers) : outcome = ContactPickOutcome.chosen;
+  const ContactPick.chosen(this.numbers, {this.savedName})
+    : outcome = ContactPickOutcome.chosen;
   const ContactPick.cancelled()
     : outcome = ContactPickOutcome.cancelled,
+      savedName = null,
       numbers = const [];
   const ContactPick.denied()
     : outcome = ContactPickOutcome.denied,
+      savedName = null,
       numbers = const [];
 
   final ContactPickOutcome outcome;
 
-  /// The chosen person's numbers, as saved. No name is kept.
+  /// The chosen person's numbers, as saved.
   final List<String> numbers;
+
+  /// What this phone calls the person. Shown on the screen that asked and
+  /// nowhere else: never sent, never stored.
+  final String? savedName;
 }
 
 /// The server's answer to a friend request or an acceptance: the person with
@@ -289,6 +297,7 @@ class ContactDiscoveryResult {
     this.message,
     this.normalizedCount = 0,
     this.cancelled = false,
+    this.savedName,
   });
 
   final ContactDiscoveryStatus status;
@@ -301,6 +310,10 @@ class ContactDiscoveryResult {
   /// The user closed the picker without choosing. Nothing was refused and
   /// nothing was sent.
   final bool cancelled;
+
+  /// What this phone calls the person who was picked; null for a typed number.
+  /// It comes from the picker, not from the server, which is never told it.
+  final String? savedName;
 
   bool get isOk => status == ContactDiscoveryStatus.ok;
   bool get hasMatches => matches.isNotEmpty;
@@ -364,7 +377,15 @@ class ContactService {
       for (final n in pick.numbers)
         ?normalizeToE164(n, defaultDialCode: defaultDialCode),
     };
-    return _discoverNumbers(normalized.toList(growable: false));
+    final result = await _discoverNumbers(normalized.toList(growable: false));
+    final name = pick.savedName?.trim() ?? '';
+    return ContactDiscoveryResult(
+      status: result.status,
+      matches: result.matches,
+      message: result.message,
+      normalizedCount: result.normalizedCount,
+      savedName: name.isEmpty ? null : name,
+    );
   }
 
   /// Check one number the user typed. Nothing is sent unless it reads as a
@@ -391,7 +412,23 @@ class ContactService {
       properties: {ContactProperty.phone},
     );
     if (contact == null) return const ContactPick.cancelled();
-    return ContactPick.chosen([for (final p in contact.phones) p.number]);
+    return ContactPick.chosen([
+      for (final p in contact.phones) p.number,
+    ], savedName: contact.displayName);
+  }
+
+  /// Whether the signed-in user's own number is verified, which is what lets
+  /// others find them by it. Null when the server did not say.
+  Future<bool?> ownNumberVerified() async {
+    try {
+      final res = await _api.get('/users/profile');
+      final body = jsonDecode(res.body);
+      final data = body is Map ? body['data'] : null;
+      final verified = data is Map ? data['phoneVerified'] : null;
+      return verified is bool ? verified : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Ask to be friends with a matched member. The answer is the server's: a

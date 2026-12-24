@@ -190,6 +190,8 @@ class DemoInterceptor {
         return DemoSeedData.kycStatus();
       case '/security/sessions':
         return DemoSeedData.emptyData();
+      case '/users/me/deletion-request':
+        return {'success': true, 'enabled': false, 'request': null};
       case '/security/data-export':
         return {
           'data': {'status': 'NONE'},
@@ -222,7 +224,7 @@ class DemoInterceptor {
       case '/susu/vouches/pending':
         return DemoSeedData.emptyData();
       case '/friends/transfer/pending':
-        return DemoSeedData.emptyData();
+        return {'success': true, 'requests': <Map<String, dynamic>>[]};
       case '/liability-contract/active':
         return DemoSeedData.nullData();
       case '/wallet/deposit-address/polygon':
