@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_pictures.dart';
 import 'balance_card_brand.dart';
 import 'wallet_grain_tile.dart';
 import 'wallet_material.dart';
@@ -25,7 +26,8 @@ class PrintField extends StatelessWidget {
 }
 
 class _Finish extends CustomPainter {
-  const _Finish(this.wallet, this.brightness, this.pixelRatio);
+  _Finish(this.wallet, this.brightness, this.pixelRatio)
+    : super(repaint: AzPictures.instance);
   final WalletMaterial wallet;
   final Brightness brightness;
   final double pixelRatio;

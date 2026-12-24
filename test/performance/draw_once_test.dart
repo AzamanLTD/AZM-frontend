@@ -128,6 +128,129 @@ void main() {
     });
   });
 
+  group('a picture the phone may have lost', () {
+    void leave(WidgetTester tester) => tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    void comeBack(WidgetTester tester) => tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    testWidgets('is drawn again, once, when the app comes back', (
+      tester,
+    ) async {
+      final draws = <Size>[];
+      await tester.pumpWidget(
+        _box(AzStill(child: CustomPaint(painter: _Counter(Colors.red, draws)))),
+      );
+      expect(draws, hasLength(1));
+      leave(tester);
+      comeBack(tester);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(draws, hasLength(2));
+      expect(_still(tester).showsPicture, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      expect(draws, hasLength(2));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('is kept while the app is only covered for a moment', (
+      tester,
+    ) async {
+      final draws = <Size>[];
+      await tester.pumpWidget(
+        _box(AzStill(child: CustomPaint(painter: _Counter(Colors.red, draws)))),
+      );
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(draws, hasLength(1));
+    });
+
+    testWidgets('is let go on low memory; a hidden tab draws it when shown', (
+      tester,
+    ) async {
+      final shown = <Size>[];
+      final hidden = <Size>[];
+      const other = ValueKey('other tab');
+      Widget page({required bool offstage}) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            SizedBox(
+              width: 80,
+              height: 80,
+              child: AzStill(
+                child: CustomPaint(painter: _Counter(Colors.red, shown)),
+              ),
+            ),
+            Offstage(
+              offstage: offstage,
+              child: SizedBox(
+                width: 80,
+                height: 80,
+                child: AzStill(
+                  key: other,
+                  child: CustomPaint(painter: _Counter(Colors.blue, hidden)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      RenderAzStill tab() => tester.renderObject<RenderAzStill>(
+        find.byKey(other, skipOffstage: false),
+      );
+      await tester.pumpWidget(page(offstage: false));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(page(offstage: true));
+      expect(tab().showsPicture, isTrue);
+
+      tester.binding.handleMemoryPressure();
+      await tester.pump(const Duration(seconds: 1));
+      expect(shown, hasLength(2));
+      expect(hidden, hasLength(1));
+      expect(tab().showsPicture, isFalse);
+
+      await tester.pumpWidget(page(offstage: false));
+      expect(hidden, hasLength(2));
+      expect(tab().showsPicture, isTrue);
+    });
+
+    testWidgets('the wallet finish gets a new tile too', (tester) async {
+      ui.ImageShader tile() => WalletGrainTile.shader(
+        WalletMaterial.carbonLeather,
+        ink: Colors.black,
+        pixelRatio: 3,
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: PrintField(
+            material: WalletMaterial.carbonLeather,
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      final before = tile();
+      expect(identical(tile(), before), isTrue);
+      leave(tester);
+      comeBack(tester);
+      final finish = tester.renderObject(
+        find.descendant(
+          of: find.byType(PrintField),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      expect(finish.debugNeedsPaint, isTrue);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(identical(tile(), before), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('the wallpaper is not drawn again while a page scrolls', (
     tester,
   ) async {

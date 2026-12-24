@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import 'package:azaman/visual/az_pictures.dart';
 import 'wallet_material.dart';
 
 /// The small repeating tile behind the leather and matte finishes.
@@ -13,13 +14,27 @@ import 'wallet_material.dart';
 /// faint they are.
 abstract final class WalletGrainTile {
   static final Map<(WalletMaterial, Color, double), ui.ImageShader> _tiles = {};
+  static int _generation = 0;
 
   static ui.ImageShader shader(
     WalletMaterial material, {
     required Color ink,
     required double pixelRatio,
-  }) =>
-      _tiles[(material, ink, pixelRatio)] ??= _draw(material, ink, pixelRatio);
+  }) {
+    final generation = AzPictures.instance.generation;
+    if (generation != _generation) {
+      _generation = generation;
+      for (final tile in _tiles.values) {
+        tile.dispose();
+      }
+      _tiles.clear();
+    }
+    return _tiles[(material, ink, pixelRatio)] ??= _draw(
+      material,
+      ink,
+      pixelRatio,
+    );
+  }
 
   /// Grid step in logical pixels.
   static double pitch(WalletMaterial material) =>

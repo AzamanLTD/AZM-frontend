@@ -15,7 +15,8 @@
 //   * A change (theme, size, content) draws the picture again.
 //   * While the subtree changes on every frame (a panel folding), it is drawn
 //     directly; the picture is taken once it holds still.
-//   * The image is released with the widget.
+//   * The image is released with the widget, drawn again when the app comes
+//     back from the background, and let go when memory runs low (AzPictures).
 //   * Do not put a RepaintBoundary (or another AzStill) inside: its changes
 //     stop there and the picture would not hear of them.
 // =============================================================================
@@ -25,6 +26,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+
+import 'package:azaman/visual/az_pictures.dart';
 
 class AzStill extends SingleChildRenderObjectWidget {
   const AzStill({super.key, required Widget super.child, this.sharpness = 1});
@@ -82,6 +85,18 @@ class RenderAzStill extends RenderProxyBox {
     _picture = null;
   }
 
+  /// The kept picture may be empty now, or its memory is wanted: let go of it.
+  /// One that is on screen is drawn again in the next frame; one on a hidden
+  /// tab waits until the tab is shown.
+  void _renew() {
+    if (_picture == null) return;
+    _release();
+    // The layer still holds the old image, and a hidden one is not redrawn.
+    layer?.removeAllChildren();
+    _settled = true;
+    markNeedsPaint();
+  }
+
   bool get _fits {
     final w = size.width * _pixelRatio;
     final h = size.height * _pixelRatio;
@@ -122,22 +137,22 @@ class RenderAzStill extends RenderProxyBox {
       return;
     }
 
-    final layer = OffsetLayer();
-    final recording = PaintingContext(layer, Offset.zero & size);
+    final still = OffsetLayer();
+    final recording = PaintingContext(still, Offset.zero & size);
     super.paint(recording, Offset.zero);
     // ignore: invalid_use_of_protected_member
     recording.stopRecordingIfNeeded();
     final ui.Image picture;
     try {
-      picture = layer.toImageSync(Offset.zero & size, pixelRatio: _pixelRatio);
+      picture = still.toImageSync(Offset.zero & size, pixelRatio: _pixelRatio);
     } catch (error) {
       // No image could be made here: draw as usual.
       debugPrint('[AzStill] drawn live: $error');
-      layer.dispose();
+      still.dispose();
       super.paint(context, offset);
       return;
     }
-    layer.dispose();
+    still.dispose();
     _picture = picture;
     context.canvas.drawImageRect(
       picture,
@@ -173,6 +188,7 @@ class RenderAzStill extends RenderProxyBox {
 
   @override
   void detach() {
+    AzPictures.instance.removeListener(_renew);
     _release();
     super.detach();
   }
@@ -180,6 +196,7 @@ class RenderAzStill extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    AzPictures.instance.addListener(_renew);
     markNeedsPaint();
   }
 
