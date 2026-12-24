@@ -151,7 +151,7 @@ class PinPad extends StatelessWidget {
               says: 'Delete',
               filled: false,
               onTap: _rub,
-              face: Icon(HugeIconsStroke.deletePutBack, size: 26, color: quiet),
+              face: Icon(HugeIconsStroke.arrowLeft01, size: 26, color: quiet),
             ),
           ],
         ),
