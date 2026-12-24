@@ -237,6 +237,8 @@ class _StoryProductFrameState extends State<StoryProductFrame>
     return StoryProductRegion(
       swipes: swipes,
       child: Semantics(
+        container: true,
+        onTap: widget.onOpen,
         button: widget.onOpen != null,
         label: [
           item.name,
@@ -509,6 +511,7 @@ class _StoryProductFrameState extends State<StoryProductFrame>
                   button: true,
                   selected: item.id == widget.chosen.id,
                   label: '${item.name}, ${storyPriceWords(item)}',
+                  onTap: () => widget.onChoose?.call(item),
                   excludeSemantics: true,
                   child: GestureDetector(
                     key: ValueKey('story-product-${item.id}'),

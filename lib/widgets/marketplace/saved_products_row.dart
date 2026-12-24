@@ -81,6 +81,16 @@ class SavedProductsRow extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final (:item, :shop) = one;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final open = shop == null
+        ? null
+        : () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => BusinessProfileScreen(
+                bizId: shop.bizId,
+                initialProductId: item.id,
+              ),
+            ),
+          );
     return Padding(
       padding: const EdgeInsets.only(right: AzSpace.md),
       child: SizedBox(
@@ -89,21 +99,13 @@ class SavedProductsRow extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Semantics(
-              button: shop != null,
+              button: open != null,
+              onTap: open,
               label: item.name,
               excludeSemantics: true,
               child: GestureDetector(
                 key: ValueKey('saved-product-${item.id}'),
-                onTap: shop == null
-                    ? null
-                    : () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => BusinessProfileScreen(
-                            bizId: shop.bizId,
-                            initialProductId: item.id,
-                          ),
-                        ),
-                      ),
+                onTap: open,
                 child: Opacity(
                   opacity: item.state == StoryShopState.ready ? 1 : 0.5,
                   child: ChatAvatar(

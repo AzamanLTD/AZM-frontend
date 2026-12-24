@@ -24,6 +24,9 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/store_shelf.dart';
 
+import 'package:azaman/screens/story_camera_screen.dart';
+import 'package:azaman/widgets/stories/product/story_product_frame.dart';
+
 import '../support/chat_server_fake.dart';
 
 const _photo = 'assets/visual/vehicles/van_hiace_albedo.png';
@@ -238,7 +241,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('New in'), findsOneWidget);
-    expect(find.text('Item mug'), findsOneWidget);
+    // Still in the list, and still in the frame people will see.
+    expect(find.widgetWithText(ListTile, 'Item mug'), findsOneWidget);
+    expect(find.byType(StoryProductFrame), findsOneWidget);
     expect(find.text('Post story'), findsOneWidget);
   });
 
@@ -301,6 +306,56 @@ void main() {
     expect(find.text('Item mug'), findsOneWidget);
   });
 
+  testWidgets('it opens on the shop\'s own shelf, and the frame is made from '
+      'the product chosen', (tester) async {
+    shelf.products = [_product('mug'), _product('cap')];
+    await show(tester, StoreStoryScreen(business: _shop, pickFirst: true));
+    expect(find.text('Which product?'), findsOneWidget);
+    // Adding a product is there, after the shelf.
+    expect(
+      tester.getTopLeft(key('sale-new-product')).dy,
+      greaterThan(tester.getBottomLeft(key('sale-item-mug')).dy),
+    );
+    await tester.tap(key('sale-item-mug'));
+    await tester.pump();
+    await tester.tap(find.text('Use 1 of 5'));
+    await settle(tester);
+    final frame = find.byType(StoryProductFrame);
+    for (final words in ['Item mug', 'GH₵ 45.50', 'Corner shop']) {
+      expect(
+        find.descendant(of: frame, matching: find.text(words)),
+        findsOneWidget,
+      );
+    }
+    await tester.ensureVisible(key('store-story-post'));
+    await tester.tap(key('store-story-post'));
+    await settle(tester);
+    expect(api.uploads, isEmpty, reason: 'nothing had to be photographed');
+    expect(api.posts.single['offers'], [
+      {'kind': 'PRODUCT', 'id': 'mug'},
+    ]);
+  });
+
+  testWidgets('the picture chosen leads in the frame', (tester) async {
+    await show(tester, compose([_product('mug', pictures: 2)]));
+    await tester.tap(key('store-story-picture-1'));
+    await settle(tester);
+    expect(
+      tester
+          .widget<StoryProductFrame>(find.byType(StoryProductFrame))
+          .firstPicture,
+      'https://cdn.example/mug-1.jpg',
+    );
+  });
+
+  testWidgets('the shelf that failed does not offer to add a product as if it '
+      'were empty', (tester) async {
+    shelf.fails = TimeoutException('lost');
+    await show(tester, StoreStoryScreen(business: _shop, pickFirst: true));
+    expect(find.text('We could not load your shelf.'), findsOneWidget);
+    expect(key('sale-new-product'), findsNothing);
+  });
+
   testWidgets('a product with no picture needs a photo', (tester) async {
     await show(tester, compose([_product('mug', pictures: 0)]));
     expect(find.text('Add a photo to post this'), findsOneWidget);
@@ -330,6 +385,30 @@ void main() {
       await tester.tap(find.text('Use 1 of 5'));
       await settle(tester);
       expect(find.text('Selling 1 as Corner shop'), findsOneWidget);
+    });
+
+    testWidgets('first of all, where a story is started', (tester) async {
+      await show(
+        tester,
+        StoryCameraScreen(onCaptured: (_, _, _) async => false),
+        mine: _shop,
+      );
+      expect(
+        tester.getTopLeft(find.text('Post a product')).dy,
+        lessThan(tester.getTopLeft(find.text('Take a photo')).dy),
+      );
+      await tester.tap(find.text('Post a product'));
+      await settle(tester);
+      expect(find.text('Which product?'), findsOneWidget);
+    });
+
+    testWidgets('not there without a shop', (tester) async {
+      await show(
+        tester,
+        StoryCameraScreen(onCaptured: (_, _, _) async => false),
+      );
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(find.text('Post a product'), findsNothing);
     });
 
     testWidgets('nobody without one', (tester) async {

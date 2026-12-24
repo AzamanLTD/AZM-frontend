@@ -312,6 +312,11 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
   }
 
   /// Small pictures of everything the story sells; one is chosen.
+  void _choose(StoryShopItem item) {
+    AzamanHaptics.selection();
+    setState(() => _chosen = item.id);
+  }
+
   Widget _choices(StoryShop shop, StoryShopItem? chosen) => Padding(
     padding: const EdgeInsets.only(bottom: AzSpace.md),
     child: SingleChildScrollView(
@@ -325,15 +330,11 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
                 button: true,
                 selected: item.id == chosen?.id,
                 label: [item.name, ?shop.noticeFor(item)].join(', '),
+                onTap: _busy ? null : () => _choose(item),
                 excludeSemantics: true,
                 child: GestureDetector(
                   key: ValueKey('story-shop-item-${item.id}'),
-                  onTap: _busy
-                      ? null
-                      : () {
-                          AzamanHaptics.selection();
-                          setState(() => _chosen = item.id);
-                        },
+                  onTap: _busy ? null : () => _choose(item),
                   child: Container(
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
