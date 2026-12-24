@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 import '../providers/friend_provider.dart';
 import '../providers/theme_provider.dart';
+import '../router/route_registry.dart';
 import '../services/contact_service.dart';
 import '../widgets/inbox/search_friendship.dart';
 import '../widgets/nav_transitions.dart';
@@ -35,6 +37,9 @@ void _pushFriendChat(
   );
 }
 
+Future<void> _pushVerifyNumber(BuildContext context) =>
+    context.push<void>(AzRoutes.verifyPhone);
+
 /// Find one person at a time: choose a contact, or type a number. Nothing is
 /// checked until the user does one of the two, and the address book is never
 /// uploaded. Accepted friends open their chat; anyone else gets a request.
@@ -43,11 +48,13 @@ class ContactsScreen extends ConsumerStatefulWidget {
     super.key,
     this.service,
     this.openChat = _pushFriendChat,
+    this.verifyNumber = _pushVerifyNumber,
   });
 
   /// Test seams: the app uses the shared service and the real chat screen.
   final ContactService? service;
   final OpenFriendChat openChat;
+  final Future<void> Function(BuildContext context) verifyNumber;
 
   @override
   ConsumerState<ContactsScreen> createState() => _ContactsScreenState();
@@ -72,10 +79,14 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   ContactDiscoveryResult? _result;
   bool _lastWasTyped = false;
 
+  /// Whether others can find the user by number; null until the server says.
+  bool? _ownNumberVerified;
+
   @override
   void initState() {
     super.initState();
     _loadRecent();
+    _loadOwnNumber();
   }
 
   @override
@@ -88,6 +99,22 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     final recent = await _service.getRecent();
     if (!mounted) return;
     setState(() => _recent = recent);
+  }
+
+  Future<void> _loadOwnNumber() async {
+    bool? verified;
+    try {
+      verified = await _service.ownNumberVerified();
+    } catch (_) {
+      // Unknown: the screen then says nothing about it.
+    }
+    if (!mounted) return;
+    setState(() => _ownNumberVerified = verified);
+  }
+
+  Future<void> _verifyOwnNumber() async {
+    await widget.verifyNumber(context);
+    if (mounted) await _loadOwnNumber();
   }
 
   Future<void> _check({required bool typed}) async {
@@ -233,10 +260,22 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  trailing: _personAction(m, colors),
+                  subtitle: _savedName(m, colors),
+                  // Large text wraps here instead of pushing the name out.
+                  trailing: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+                    ),
+                    child: _personAction(m, colors),
+                  ),
                 );
               }, childCount: _matched.length),
             ),
+            if (_ownNumberVerified == false)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                sliver: SliverToBoxAdapter(child: _ownNumberCard(colors)),
+              ),
           ],
         ),
       ),
@@ -302,6 +341,70 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  /// The name this phone has for the person who was picked, so the user can
+  /// tell that this is who they meant. It is never sent to Azaman.
+  Widget? _savedName(MatchedContact m, AzamanColors colors) {
+    final saved = _result?.savedName;
+    if (saved == null || saved.toLowerCase() == m.displayName.toLowerCase()) {
+      return null;
+    }
+    return Text(
+      'Saved on your phone as $saved',
+      style: TextStyle(color: colors.textSecondary, fontSize: 13),
+    );
+  }
+
+  /// Finding works both ways only when the user's own number is verified, and
+  /// sign-up lets them leave that for later. This is where they come back.
+  Widget _ownNumberCard(AzamanColors colors) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'People cannot find you by number yet',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Verify your number so people who have it can find you on Azaman. '
+            'You can turn that off in your Azaman ID.',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 13,
+              height: 1.45,
+            ),
+          ),
+          TextButton(
+            key: const Key('contacts-verify-own'),
+            onPressed: _verifyOwnNumber,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: EdgeInsets.zero,
+            ),
+            child: Text(
+              'Verify my number',
+              style: TextStyle(
+                color: colors.accent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

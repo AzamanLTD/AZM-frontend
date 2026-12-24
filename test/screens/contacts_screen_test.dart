@@ -23,16 +23,20 @@ const _friend = MatchedContact(
 );
 
 class _FakeService implements ContactService {
-  _FakeService(this.result, {this.action});
+  _FakeService(this.result, {this.action, this.ownVerified});
 
   final ContactDiscoveryResult result;
   final FriendActionResult? action;
+  bool? ownVerified;
   int picks = 0;
   int requests = 0;
   final List<String> typed = [];
 
   @override
   Future<List<RecentContact>> getRecent() async => const [];
+
+  @override
+  Future<bool?> ownNumberVerified() async => ownVerified;
 
   @override
   Future<ContactDiscoveryResult> discoverExistingMembers({
@@ -72,7 +76,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  Future<void> pump(WidgetTester tester, _FakeService service) async {
+  Future<void> pump(
+    WidgetTester tester,
+    _FakeService service, {
+    Future<void> Function()? verifyNumber,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     opened.clear();
     await tester.pumpWidget(
@@ -80,6 +88,7 @@ void main() {
         child: MaterialApp(
           home: ContactsScreen(
             service: service,
+            verifyNumber: (_) async => verifyNumber?.call(),
             openChat:
                 (
                   _, {
@@ -167,6 +176,104 @@ void main() {
       find.textContaining('We could not find that person'),
       findsOneWidget,
     );
+  });
+
+  testWidgets("a picked person shows this phone's name beside Azaman's", (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      _FakeService(
+        const ContactDiscoveryResult(
+          status: ContactDiscoveryStatus.ok,
+          matches: [_stranger],
+          savedName: 'Ama Work',
+        ),
+      ),
+    );
+    await choose(tester);
+    expect(find.text('Ama Boateng'), findsOneWidget);
+    expect(find.text('Saved on your phone as Ama Work'), findsOneWidget);
+  });
+
+  testWidgets('the same name is not said twice, nor for a typed number', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      _FakeService(
+        const ContactDiscoveryResult(
+          status: ContactDiscoveryStatus.ok,
+          matches: [_stranger],
+          savedName: 'ama boateng',
+        ),
+      ),
+    );
+    await choose(tester);
+    expect(find.text('Ama Boateng'), findsOneWidget);
+    expect(find.textContaining('Saved on your phone'), findsNothing);
+
+    await pump(tester, _FakeService(_found(_stranger)));
+    await choose(tester);
+    expect(find.textContaining('Saved on your phone'), findsNothing);
+  });
+
+  testWidgets('an unverified number can be verified from here', (tester) async {
+    final service = _FakeService(_found(_stranger), ownVerified: false);
+    await pump(
+      tester,
+      service,
+      verifyNumber: () async => service.ownVerified = true,
+    );
+    expect(find.text('People cannot find you by number yet'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('contacts-verify-own')));
+    await settle(tester);
+    // Gone because the server was asked again, not because the page opened.
+    expect(find.text('People cannot find you by number yet'), findsNothing);
+  });
+
+  testWidgets('leaving without verifying changes nothing', (tester) async {
+    await pump(tester, _FakeService(_found(_stranger), ownVerified: false));
+    await tester.tap(find.byKey(const Key('contacts-verify-own')));
+    await settle(tester);
+    expect(find.text('People cannot find you by number yet'), findsOneWidget);
+  });
+
+  testWidgets('a verified or unknown number is not mentioned', (tester) async {
+    for (final known in [true, null]) {
+      await pump(tester, _FakeService(_found(_stranger), ownVerified: known));
+      expect(find.textContaining('People cannot find you'), findsNothing);
+    }
+  });
+
+  testWidgets('it fits a small phone with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(
+      tester,
+      _FakeService(
+        const ContactDiscoveryResult(
+          status: ContactDiscoveryStatus.ok,
+          matches: [_stranger],
+          savedName: 'Ama from the market in Kumasi',
+        ),
+        ownVerified: false,
+      ),
+    );
+    await tester.ensureVisible(find.byKey(const Key('contacts-choose')));
+    await settle(tester);
+    await choose(tester);
+    for (final shown in [
+      find.text('Saved on your phone as Ama from the market in Kumasi'),
+      find.byKey(const Key('contacts-verify-own')),
+    ]) {
+      await tester.scrollUntilVisible(shown, 200);
+      expect(shown, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('closing the picker says nothing', (tester) async {
