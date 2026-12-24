@@ -16,6 +16,8 @@
 //   * While the subtree changes on every frame (a panel folding), it is drawn
 //     directly; the picture is taken once it holds still.
 //   * The image is released with the widget.
+//   * Do not put a RepaintBoundary (or another AzStill) inside: its changes
+//     stop there and the picture would not hear of them.
 // =============================================================================
 
 import 'dart:ui' as ui;

@@ -17,11 +17,11 @@
 // =============================================================================
 
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart';
 import 'package:azaman/widgets/home/balance_card_pair.dart'
     show BalanceCardGeometry;
@@ -191,24 +191,31 @@ class _FlyingCardState extends State<_FlyingCard>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        // Both faces are pictures scaled to the box: their
+                        // print is a thousand dots, too many to draw again
+                        // on every step of the journey.
                         FittedBox(
                           fit: BoxFit.fill,
                           child: SizedBox.fromSize(
                             size: start.size,
-                            child: widget.flight._face,
+                            child: AzStill(
+                              sharpness: 1.5,
+                              child: widget.flight._face,
+                            ),
                           ),
                         ),
                         if (home > 0)
                           Opacity(
                             opacity: home,
-                            child: BlankWalletCard(
-                              key: const ValueKey('flying-wallet-face'),
-                              variant: widget.flight.variant,
-                              radius: lerpDouble(
-                                25,
-                                BalanceCardGeometry.radius,
-                                t,
-                              )!,
+                            child: FittedBox(
+                              fit: BoxFit.fill,
+                              child: SizedBox.fromSize(
+                                size: end.size,
+                                child: BlankWalletCard(
+                                  key: const ValueKey('flying-wallet-face'),
+                                  variant: widget.flight.variant,
+                                ),
+                              ),
                             ),
                           ),
                       ],
