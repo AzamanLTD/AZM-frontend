@@ -47,6 +47,7 @@ import 'package:azaman/widgets/susu/susu_wheel.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SusuDashboardScreen extends ConsumerWidget {
   final String susuId;
@@ -103,9 +104,7 @@ class SusuDashboardScreen extends ConsumerWidget {
       lower: (context, tone) => detail.when(
         loading: () => Padding(
           padding: const EdgeInsets.all(48),
-          child: Center(
-            child: CircularProgressIndicator(color: tone.lower.textPrimary),
-          ),
+          child: AzLoadingRows(rows: 3, ink: tone.lower.textPrimary),
         ),
         error: (e, _) => _ErrorView(error: e, colors: colors),
         data: (susu) => Padding(
@@ -787,7 +786,7 @@ class _CycleSchedule extends ConsumerWidget {
     return cycles.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 20),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       ),
       error: (e, _) => Text(
         plainError(e),

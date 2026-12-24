@@ -23,6 +23,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class CheckInQrScreen extends ConsumerStatefulWidget {
   final String reservationId;
@@ -78,7 +79,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
           loading: () => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const AzTurning(size: 28),
               const SizedBox(height: 16),
               Text(
                 'Generating your QR code...',

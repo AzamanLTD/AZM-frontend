@@ -27,6 +27,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class InviteLandingScreen extends ConsumerStatefulWidget {
   final String token;
@@ -106,8 +107,7 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
       ),
       body: SafeArea(
         child: preview.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.warning)),
+          loading: () => AzLoadingRows(),
           error: (e, _) {
             final msg = e.toString();
             final expired =
@@ -275,14 +275,7 @@ class _PreviewBody extends StatelessWidget {
           child: ElevatedButton.icon(
             onPressed: redeeming ? null : onRedeem,
             icon: redeeming
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.black,
-                    ),
-                  )
+                ? const AzTurning(size: 16, color: Colors.black)
                 : const Icon(Icons.check_circle_outline, size: 16),
             label: Text(
               redeeming

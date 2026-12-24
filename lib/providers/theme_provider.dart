@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_page_transitions.dart';
+import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/az_sheet.dart';
 
 // ============================================================
 // AZAMAN THEME ENGINE — V5
@@ -521,6 +523,39 @@ class ThemeProvider with ChangeNotifier {
         behavior: SnackBarBehavior.floating,
         elevation: 4,
       ),
+      // Whatever still opens a plain sheet or a question box gets the same
+      // surface, corners and dimming as AzamanSheet.
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        modalBarrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.sheetTop),
+        clipBehavior: Clip.antiAlias,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.brXxl),
+        titleTextStyle: TextStyle(
+          color: c.textPrimary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          height: 1.3,
+        ),
+        contentTextStyle: TextStyle(
+          color: c.textSecondary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          height: 1.4,
+        ),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent),
       switchTheme: SwitchThemeData(
         // Accent-driven (not success-green): a switch means "on/off" for the
         // user, and the teal/amber accent is the brand's 'live/active' signal.

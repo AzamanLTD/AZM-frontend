@@ -19,6 +19,7 @@ import 'package:azaman/services/webrtc_service.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -375,7 +376,7 @@ class _VideoCallView extends StatelessWidget {
               );
             }
             return const Center(
-              child: CircularProgressIndicator(color: Colors.white),
+              child: AzTurning(size: 28, color: Colors.white),
             );
           },
         ),

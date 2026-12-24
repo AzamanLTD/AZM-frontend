@@ -29,6 +29,7 @@ import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WaiterFloorScreen extends ConsumerStatefulWidget {
   const WaiterFloorScreen({super.key, this.businessName, this.clock});
@@ -177,8 +178,7 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
         ),
       ),
       body: floor.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: lower.textPrimary)),
+        loading: () => AzLoadingRows(ink: lower.textPrimary),
         error: (e, _) => _Problem(
           colors: lower,
           text: floorErrorText(e),

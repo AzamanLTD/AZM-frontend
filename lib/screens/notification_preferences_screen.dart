@@ -20,6 +20,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class NotificationPreferencesScreen extends ConsumerStatefulWidget {
   const NotificationPreferencesScreen({super.key});
@@ -168,7 +169,7 @@ class _NotificationPreferencesScreenState
     if (_loading) {
       return Scaffold(
         backgroundColor: colors.background,
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AzLoadingRows(),
       );
     }
     return Scaffold(
@@ -191,14 +192,7 @@ class _NotificationPreferencesScreenState
           if (_saving)
             Padding(
               padding: const EdgeInsets.all(14),
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.accent,
-                ),
-              ),
+              child: AzTurning(size: 18, color: colors.accent),
             )
           else
             TextButton(

@@ -29,6 +29,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Whether the buzz plays a sound, for this session of the app.
 final shopOrdersSoundOnProvider = StateProvider<bool>((ref) => true);
@@ -252,7 +253,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
         lower: (context, tone) => orders.when(
           loading: () => const Padding(
             padding: EdgeInsets.all(40),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           ),
           error: (e, _) => Padding(
             padding: const EdgeInsets.all(24),
@@ -610,10 +611,6 @@ Future<ShopOrderView?> showShopHandoverSheet(
   return showModalBottomSheet<ShopOrderView>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: ref.read(themeProvider).colors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (ctx) => _HandoverSheet(
       order: order,
       prefill: prefill,

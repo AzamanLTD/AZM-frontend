@@ -21,6 +21,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkKitchenTab extends ConsumerStatefulWidget {
   const WorkKitchenTab({
@@ -155,7 +156,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
         if (board.tickets.isLoading && !board.tickets.hasValue)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           )
         else if (board.tickets.hasError && !board.tickets.hasValue)
           const WorkNote(
@@ -265,14 +266,7 @@ class _TicketCard extends ConsumerWidget {
               onTap: onTap,
               child: Center(
                 child: busy && primary
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: fg,
-                        ),
-                      )
+                    ? AzTurning(size: 18, color: fg)
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

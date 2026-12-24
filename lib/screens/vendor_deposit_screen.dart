@@ -9,6 +9,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VendorDepositScreen extends ConsumerStatefulWidget {
   const VendorDepositScreen({super.key});
@@ -103,7 +104,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
         ),
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          ? AzLoadingRows()
           : AzPullToRefresh(
               onRefresh: _fetchDepositData,
               color: colors.accent,

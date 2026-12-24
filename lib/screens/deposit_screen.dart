@@ -69,6 +69,8 @@ import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -950,34 +952,13 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     }
 
     if (_resolvedName != null && mounted) {
-      final colors = ref.read(themeProvider).colors;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: colors.surface,
-          title: Text(
-            'Confirm account',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: Text(
-            'Taking cash from: $_resolvedName\nIs this correct?',
-            style: TextStyle(color: colors.textSecondary),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(
-                'Cancel',
-                style: TextStyle(color: colors.textTertiary),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text('Confirm', style: TextStyle(color: colors.accent)),
-            ),
-          ],
-        ),
-      );
+      final confirmed = await AzamanConfirmSheet.show(
+context,
+title: 'Confirm account',
+message: 'Taking cash from: $_resolvedName\nIs this correct?',
+confirmLabel: 'Confirm',
+cancelLabel: 'Cancel',
+);
       if (confirmed != true) return;
     }
 
@@ -1573,9 +1554,6 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
       // page-coloured barrier, 28dp top radius.
       backgroundColor: colors.card,
       barrierColor: colors.background.withValues(alpha: 0.6),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (sheetCtx) => _PaymentSelectorSheet(
         colors: colors,
         accounts: accounts,
@@ -2544,14 +2522,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: CircularProgressIndicator(
-                color: colors.accent,
-                strokeWidth: 2.6,
-              ),
-            ),
+            AzTurning(size: 34, color: colors.accent),
             const SizedBox(height: 16),
             Text(
               'Loading your receiving address…',
@@ -2867,14 +2838,7 @@ class _PrimaryButton extends StatelessWidget {
               height: 56,
               alignment: Alignment.center,
               child: isBusy
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.onAccent,
-                      ),
-                    )
+                  ? AzTurning(color: colors.onAccent)
                   : Text(
                       label,
                       style: TextStyle(

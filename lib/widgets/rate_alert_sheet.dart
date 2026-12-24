@@ -6,6 +6,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // =============================================================================
 // AZAMAN — RATE ALERT SHEET (Phase Q12-FE)
@@ -287,15 +288,11 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                         elevation: 0,
                       ),
                       child: _isCreating
-                          ? SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                color: colors.isDark
-                                    ? Colors.black
-                                    : Colors.white,
-                                strokeWidth: 2,
-                              ),
+                          ? AzTurning(
+                              size: 18,
+                              color: colors.isDark
+                                  ? Colors.black
+                                  : Colors.white,
                             )
                           : const Text(
                               'Create Alert',
@@ -314,7 +311,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
-                  child: CircularProgressIndicator(color: colors.accent),
+                  child: AzTurning(size: 28, color: colors.accent),
                 ),
               )
             else if (alertState.alerts.isNotEmpty) ...[

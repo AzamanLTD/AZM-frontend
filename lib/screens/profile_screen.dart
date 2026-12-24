@@ -52,6 +52,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key, this.client, this.pickPhoto});
@@ -561,13 +562,9 @@ class _Upper extends StatelessWidget {
                                   ),
                                 ),
                                 child: const Center(
-                                  child: SizedBox(
-                                    width: 26,
-                                    height: 26,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                      color: Colors.white,
-                                    ),
+                                  child: AzTurning(
+                                    size: 26,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),

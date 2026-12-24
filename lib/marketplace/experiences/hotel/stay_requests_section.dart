@@ -30,6 +30,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 String _said(Object e, String fallback) =>
     e is ApiException && e.message.isNotEmpty ? e.message : fallback;
@@ -661,7 +662,7 @@ class _ExtendSheetState extends ConsumerState<_ExtendSheet> {
               style: AzText.bodyS,
             )
           else if (q == null)
-            const Center(child: CircularProgressIndicator())
+            const AzLoadingRows(rows: 3)
           else ...[
             Text(
               q.total?.label ?? 'No price set',
@@ -816,7 +817,7 @@ class _FrontDeskSheetState extends ConsumerState<_FrontDeskSheet> {
           const SizedBox(height: AzSpace.sm),
           Expanded(
             child: async.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const AzLoadingRows(),
               error: (_, _) => Center(
                 child: TextButton(
                   onPressed: () =>

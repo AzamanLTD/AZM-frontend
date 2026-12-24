@@ -108,6 +108,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum _ViewMode { list, map }
 
@@ -2275,14 +2276,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(12),
-              child: AzRiveLoader(
-                size: 44,
-                fallback: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              child: AzRiveLoader(size: 44, fallback: AzTurning()),
             ),
           );
         }
@@ -2421,14 +2415,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(12),
-              child: AzRiveLoader(
-                size: 44,
-                fallback: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              child: AzRiveLoader(size: 44, fallback: AzTurning()),
             ),
           );
         }
@@ -2631,13 +2618,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 ),
               ),
               icon: _resolvingLocation
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      size: 16,
+                      color: colors.isDark ? Colors.black : Colors.white,
                     )
                   : const Icon(Icons.location_on_outlined, size: 18),
               label: Text(

@@ -14,6 +14,7 @@ import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
 import 'package:azaman/widgets/smart_route/smart_route_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SmartRouteListScreen extends ConsumerWidget {
   const SmartRouteListScreen({super.key});
@@ -45,8 +46,7 @@ class SmartRouteListScreen extends ConsumerWidget {
         backgroundColor: colors.card,
         onRefresh: () => ref.read(smartRoutesProvider.notifier).refresh(),
         child: routesAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (e, _) => Center(child: Text(plainError(e))),
           data: (routes) {
             if (routes.isEmpty) {

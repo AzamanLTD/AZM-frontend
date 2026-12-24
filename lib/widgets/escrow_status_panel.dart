@@ -30,6 +30,7 @@ import 'package:azaman/utils/currency_math.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class EscrowStatusPanel extends ConsumerStatefulWidget {
   final SmartEscrow? escrow;
@@ -92,14 +93,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
             if (widget.isLoading)
               Padding(
                 padding: const EdgeInsets.only(right: 16),
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.textTertiary,
-                  ),
-                ),
+                child: AzTurning(size: 14, color: colors.textTertiary),
               ),
           ],
         ),

@@ -21,6 +21,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -183,9 +184,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
             child: _searchCtrl.text.trim().isNotEmpty
                 ? _buildSearchResults(colors)
                 : friends.when(
-                    loading: () => Center(
-                      child: CircularProgressIndicator(color: colors.accent),
-                    ),
+                    loading: () => AzLoadingRows(),
                     error: (e, _) => LoadFailedState(
                       title: "Couldn't load your close friends",
                       message: plainError(e),
@@ -249,7 +248,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
 
   Widget _buildSearchResults(AzamanColors colors) {
     if (_searching) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows(rows: 3);
     }
     final error = _searchError;
     if (error != null) {

@@ -24,6 +24,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ForwardDialog {
   /// Shows the forward dialog as a modal bottom sheet.
@@ -215,7 +216,7 @@ class _ForwardSheetState extends ConsumerState<_ForwardSheet> {
                       if (loaded == null)
                         const Padding(
                           padding: EdgeInsets.all(AzSpace.xxxl),
-                          child: Center(child: CircularProgressIndicator()),
+                          child: AzLoadingRows(rows: 3),
                         )
                       else ...[
                         if (loaded.incomplete)

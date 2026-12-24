@@ -25,6 +25,7 @@ import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 final lowStockProvider = FutureProvider.autoDispose
     .family<List<StockItem>, String?>(
@@ -187,7 +188,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           if (low.isLoading && !low.hasValue)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
+              child: AzLoadingRows(rows: 3),
             )
           else if (low.hasError && !low.hasValue)
             const WorkNote(

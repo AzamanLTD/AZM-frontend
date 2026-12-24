@@ -29,6 +29,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum _RewardsTab { stores, vouchers }
 
@@ -209,7 +210,7 @@ class _StoresTab extends ConsumerWidget {
     return stores.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       ),
       error: (e, _) => rewardsFailurePanel(
         e,
@@ -345,7 +346,7 @@ class _VouchersTab extends ConsumerWidget {
     return vouchers.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       ),
       error: (e, _) => rewardsFailurePanel(
         e,

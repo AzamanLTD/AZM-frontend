@@ -16,6 +16,7 @@ import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
   const StarredMessagesScreen({super.key});
@@ -85,7 +86,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
       body: AzPullToRefresh(
         onRefresh: _loadStarred,
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const AzLoadingRows()
             : _starred.isEmpty && _error != null
             ? ListView(
                 children: [

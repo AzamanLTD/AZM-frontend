@@ -32,6 +32,7 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum FloorCell { serveNow, cooking, held, bill, seated, free, other }
 
@@ -132,7 +133,7 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
     return floor.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       ),
       error: (e, _) => WorkNote(
         kind: WorkNoteKind.warning,

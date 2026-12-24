@@ -31,6 +31,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // Supported currencies — shown as horizontal pill selectors.
 const _kCurrencies = ['USDC', 'USD', 'GHS', 'USDT', 'AZM'];
@@ -279,14 +280,7 @@ class _TicketCreateSheetState extends ConsumerState<TicketCreateSheet>
                         ),
                       ),
                       child: _submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
+                          ? const AzTurning(color: Colors.white)
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [

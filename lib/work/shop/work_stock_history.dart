@@ -21,6 +21,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The first page of one store's history, by kind.
 typedef StockHistoryKey = ({String? workplaceId, StockHistoryKind kind});
@@ -205,7 +206,7 @@ class _WorkStockHistoryState extends ConsumerState<WorkStockHistory> {
         if (page.isLoading && first == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           )
         else if (page.hasError && first == null) ...[
           WorkNote(

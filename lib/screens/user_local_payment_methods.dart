@@ -20,6 +20,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -277,41 +279,22 @@ class _UserLocalPaymentMethodsScreenState
           ),
           IconButton(
             icon: Icon(Icons.delete_outline, color: colors.danger),
-            onPressed: () => _confirmDelete(id, colors),
+            onPressed: () => _confirmDelete(id),
           ),
         ],
       ),
     );
   }
 
-  void _confirmDelete(int id, AzamanColors colors) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: colors.card,
-        title: Text(
-          'Remove method?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
-          'This payment method will no longer appear in withdrawals.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('CANCEL', style: TextStyle(color: colors.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _deleteMethod(id);
-            },
-            child: Text('REMOVE', style: TextStyle(color: colors.danger)),
-          ),
-        ],
-      ),
+  Future<void> _confirmDelete(int id) async {
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'Remove method?',
+      message: 'This payment method will no longer appear in withdrawals.',
+      confirmLabel: 'Remove',
+      destructive: true,
     );
+    if (yes == true && mounted) await _deleteMethod(id);
   }
 
   IconData _typeIcon(String type) {
@@ -505,14 +488,7 @@ class _UserLocalPaymentMethodsScreenState
                             );
                           },
                     child: _isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
-                            ),
-                          )
+                        ? const AzTurning(size: 18, color: Colors.black)
                         : const Text(
                             'SAVE METHOD',
                             style: TextStyle(fontWeight: FontWeight.bold),

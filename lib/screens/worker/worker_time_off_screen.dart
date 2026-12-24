@@ -9,6 +9,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerTimeOffScreen extends ConsumerStatefulWidget {
   const WorkerTimeOffScreen({super.key});
@@ -251,14 +252,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                       ),
                     ),
                     child: _submitting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
-                            ),
-                          )
+                        ? const AzTurning(size: 18, color: Colors.black)
                         : const Text(
                             'Submit Request',
                             style: TextStyle(
@@ -283,8 +277,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
           ),
           const SizedBox(height: 12),
           timeOffAsync.when(
-            loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.accent)),
+            loading: () => AzLoadingRows(),
             error: (_, __) => TextButton(
               onPressed: () => ref.invalidate(myTimeOffProvider),
               child: const Text('Could not load requests. Try again'),

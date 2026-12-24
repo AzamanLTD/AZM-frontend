@@ -28,6 +28,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class LiabilityAcceptanceScreen extends ConsumerStatefulWidget {
   final String susuId;
@@ -131,9 +132,7 @@ class _LiabilityAcceptanceScreenState
           future: _contract,
           builder: (ctx, snap) {
             if (snap.connectionState != ConnectionState.done) {
-              return Center(
-                child: CircularProgressIndicator(color: colors.warning),
-              );
+              return AzLoadingRows(rows: 3);
             }
             if (snap.hasError || snap.data == null) {
               return _ErrorView(
@@ -336,14 +335,7 @@ class _ContractBody extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
+                          ? const AzTurning(size: 16, color: Colors.black)
                           : const Icon(Icons.check_circle_outline, size: 16),
                       label: Text(
                         busy ? 'Recording…' : 'Accept Contract',

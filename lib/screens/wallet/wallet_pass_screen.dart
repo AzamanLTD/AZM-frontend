@@ -25,6 +25,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Screen ──────────────────────────────────────────────────────────────────
 
@@ -108,7 +109,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
           ? Center(
               child: AzRiveLoader(
                 accent: colors.accent,
-                fallback: CircularProgressIndicator(color: colors.accent),
+                fallback: AzTurning(size: 28, color: colors.accent),
               ),
             )
           : _passData == null

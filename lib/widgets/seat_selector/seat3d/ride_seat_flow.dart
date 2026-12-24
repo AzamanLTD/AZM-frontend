@@ -895,7 +895,6 @@ class _Legend extends StatelessWidget {
             TextButton(
               onPressed: () => showModalBottomSheet<void>(
                 context: context,
-                backgroundColor: colors.surface,
                 builder: (_) => SafeArea(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(20),

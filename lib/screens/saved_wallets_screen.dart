@@ -48,6 +48,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
   const SavedWalletsScreen({super.key});
@@ -299,7 +300,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
           const SizedBox(height: 4),
           Expanded(
             child: _isLoading
-                ? Center(child: CircularProgressIndicator(color: colors.accent))
+                ? AzLoadingRows()
                 : _loadError != null && _wallets.isEmpty
                 ? LoadFailedState(
                     title: "Couldn't load your payout destinations",
@@ -885,14 +886,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   elevation: 0,
                 ),
                 child: _submitting
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.black,
-                        ),
-                      )
+                    ? const AzTurning(size: 18, color: Colors.black)
                     : const Text(
                         'Save',
                         style: TextStyle(fontWeight: FontWeight.w800),

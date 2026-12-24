@@ -134,7 +134,6 @@ class WorkplaceSwitcher extends ConsumerWidget {
   ) async {
     final picked = await showModalBottomSheet<Workplace>(
       context: context,
-      backgroundColor: colors.surface as Color,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(

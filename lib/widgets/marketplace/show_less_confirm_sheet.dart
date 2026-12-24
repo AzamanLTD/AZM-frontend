@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/recommendation_feedback_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Shows the confirmation dialog for "show less like this [business]".
 /// No feedback request happens before an explicit confirm.
@@ -189,11 +190,7 @@ class _ShowLessConfirmDialogState
           // Unknown state: nothing to confirm yet — checking spinner.
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 18),
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            child: AzTurning(size: 18),
           )
         else
           FilledButton(

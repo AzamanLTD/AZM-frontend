@@ -40,6 +40,8 @@ import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/escrow_status_panel.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class TicketWorkspaceScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -219,7 +221,6 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
   }
 
   Future<void> _confirmAndChange(TicketStatus target) async {
-    final colors = ref.read(themeProvider).colors;
     final notifier = ref.read(
       ticketWorkspaceProvider(widget.ticketId).notifier,
     );
@@ -228,37 +229,14 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
         : target == TicketStatus.cancelled
         ? 'cancel'
         : 'reopen';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text(
-          '${verb[0].toUpperCase()}${verb.substring(1)} ticket?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: '${verb[0].toUpperCase()}${verb.substring(1)} ticket?',
+      message:
           'You are about to $verb this ticket. ${target == TicketStatus.open ? 'Both parties will be able to post again.' : 'Posting will be locked thereafter; the ticket history is preserved.'}',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Back', style: TextStyle(color: colors.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              verb.toUpperCase(),
-              style: TextStyle(
-                color: target == TicketStatus.cancelled
-                    ? colors.danger
-                    : colors.accent,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
+      confirmLabel: '${verb[0].toUpperCase()}${verb.substring(1)} ticket',
+      cancelLabel: 'Back',
+      destructive: true,
     );
     if (ok != true) return;
     AzamanHaptics.confirm();
@@ -394,7 +372,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
             _PresenceBanner(colors: colors, friendName: widget.friendUsername),
           Expanded(
             child: state.isLoading && state.messages.isEmpty
-                ? Center(child: CircularProgressIndicator(color: colors.accent))
+                ? AzLoadingRows()
                 : state.messages.isEmpty
                 ? _EmptyState(colors: colors)
                 : ListView.builder(
@@ -1045,13 +1023,9 @@ class _InputBarState extends State<_InputBar> {
               ),
               child: IconButton(
                 icon: widget.isSending
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        ),
+                    ? AzTurning(
+                        size: 18,
+                        color: colors.isDark ? Colors.black : Colors.white,
                       )
                     : Icon(
                         Icons.send_outlined,

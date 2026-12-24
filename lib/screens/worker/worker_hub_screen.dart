@@ -20,6 +20,7 @@ import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerHubScreen extends ConsumerWidget {
   const WorkerHubScreen({super.key});
@@ -44,8 +45,7 @@ class WorkerHubScreen extends ConsumerWidget {
         ),
       ),
       body: dashAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Unable to load dashboard',

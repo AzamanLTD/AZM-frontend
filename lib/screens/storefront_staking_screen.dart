@@ -7,6 +7,8 @@ import '../storefront/providers/storefront_provider.dart';
 import '../storefront/models/storefront_models.dart';
 import '../providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class StorefrontStakingScreen extends ConsumerStatefulWidget {
   const StorefrontStakingScreen({super.key});
@@ -60,24 +62,13 @@ class _StorefrontStakingScreenState
   }
 
   Future<void> _unstake(AzmStake stake) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Request Unstake'),
-        content: Text(
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: 'Request Unstake',
+      message:
           'Unstake ${stake.amountAzm} AZM? A cooldown period applies before funds are available.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Unstake'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Unstake',
+      cancelLabel: 'Cancel',
     );
     if (confirmed != true) return;
 
@@ -207,14 +198,7 @@ class _StorefrontStakingScreenState
                         ),
                       ),
                       child: _loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
+                          ? const AzTurning(color: Colors.white)
                           : const Text(
                               'Stake Now',
                               style: TextStyle(
@@ -274,7 +258,7 @@ class _StorefrontStakingScreenState
               loading: () => const Center(
                 child: Padding(
                   padding: EdgeInsets.all(20),
-                  child: CircularProgressIndicator(),
+                  child: AzTurning(size: 28),
                 ),
               ),
               error: (e, _) =>

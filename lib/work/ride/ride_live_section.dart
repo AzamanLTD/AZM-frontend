@@ -34,6 +34,8 @@ import 'repair_journal.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 final rideStationProvider = StateProvider.autoDispose
     .family<RideLiveView?, String>((ref, id) => null);
@@ -254,7 +256,7 @@ class _Card extends StatelessWidget {
 
 const _spinner = Padding(
   padding: EdgeInsets.all(32),
-  child: Center(child: CircularProgressIndicator()),
+  child: AzLoadingRows(rows: 3),
 );
 
 Widget _warning(String key, String text) => WorkNote(
@@ -848,26 +850,15 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final service = ref.read(rideLiveServiceProvider);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('${ghsText(total)} cash received?'),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: '${ghsText(total)} cash received?',
+      message:
           'Seat ${seats.join(', ')}, ${trip.origin} to ${trip.destination} at ${_hm(trip.departureAt)}, for $name. The sale is recorded at once and cannot be undone on this phone.',
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('live-cash-no'),
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Not yet'),
-          ),
-          TextButton(
-            key: const ValueKey('live-cash-yes'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Cash received'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Cash received',
+      cancelLabel: 'Not yet',
+      confirmKey: const ValueKey('live-cash-yes'),
+      cancelKey: const ValueKey('live-cash-no'),
     );
     if (ok != true || !mounted) return;
     await desk.sell(

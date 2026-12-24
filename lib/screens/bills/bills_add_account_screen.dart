@@ -23,6 +23,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BillsAddAccountScreen extends ConsumerStatefulWidget {
   const BillsAddAccountScreen({super.key, this.categoryId});
@@ -253,12 +254,7 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
       lower: (context, tone) => _loadingBillers
           ? Padding(
               padding: const EdgeInsets.all(48),
-              child: Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: tone.lower.textPrimary,
-                ),
-              ),
+              child: AzLoadingRows(rows: 3, ink: tone.lower.textPrimary),
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),

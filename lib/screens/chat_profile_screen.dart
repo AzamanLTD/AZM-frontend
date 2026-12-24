@@ -57,6 +57,8 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class ChatProfileScreen extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -123,7 +125,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               ),
             ),
       body: state.profileLoading && profile == null
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          ? AzLoadingRows()
           : (profile == null
                 ? _ErrorRetry(
                     error: chatProfileErrorMessage(state.error),
@@ -370,10 +372,6 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final choice = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -466,39 +464,17 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Removing a friend ends the chat and the money rail between you; it is
   /// confirmed first and never silent.
   Future<void> _confirmRemove(ChatProfileResponse profile) async {
-    final colors = ref.read(themeProvider).colors;
     final name = profile.friend.username.isNotEmpty
         ? profile.friend.username
         : widget.fallbackUsername;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Remove $name?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Remove $name?',
+      message:
           'You will no longer be friends. To chat or send money again, one of you has to send a new friend request.',
-          style: TextStyle(color: colors.textSecondary, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              'Remove',
-              style: TextStyle(
-                color: colors.danger,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
+      confirmLabel: 'Remove',
+      cancelLabel: 'Cancel',
+      destructive: true,
     );
     if (ok != true || !mounted) return;
     final token = ref.read(authProvider).user?.token;
@@ -665,7 +641,7 @@ class _MediaTab extends ConsumerWidget {
     final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
 
     if (state.mediaLoading && state.mediaItems.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows();
     }
     if (state.mediaItems.isEmpty) {
       return _EmptyVault(
@@ -812,7 +788,7 @@ class _DocsLinksTab extends ConsumerWidget {
     final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
 
     if (state.docsLoading && state.docsLinkItems.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows();
     }
     if (state.docsLinkItems.isEmpty) {
       return _EmptyVault(
@@ -1059,7 +1035,7 @@ class _TicketsTab extends ConsumerWidget {
     ]..sort((a, b) => b.lastActivityAt.compareTo(a.lastActivityAt));
 
     if (state.isLoading && all.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows(rows: 3);
     }
     if (all.isEmpty) {
       return _EmptyVault(
@@ -1252,7 +1228,7 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     );
 
     if (state.receiptsLoading && state.receiptItems.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows();
     }
     if (state.receiptItems.isEmpty) {
       return _EmptyVault(
@@ -1418,14 +1394,7 @@ class _ReceiptRow extends StatelessWidget {
             IconButton(
               onPressed: isDownloading ? null : onDownload,
               icon: isDownloading
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.accent,
-                      ),
-                    )
+                  ? AzTurning(size: 16, color: colors.accent)
                   : Icon(
                       Icons.download_outlined,
                       color: colors.accent,
@@ -1638,14 +1607,7 @@ class _LoadMoreButton extends StatelessWidget {
           ),
         ),
         child: isLoading
-            ? SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.accent,
-                ),
-              )
+            ? AzTurning(size: 16, color: colors.accent)
             : Text(
                 'Load more',
                 style: TextStyle(

@@ -9,6 +9,7 @@ import 'package:azaman/widgets/peer_transfer_card.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class AzamanStoreScreen extends ConsumerStatefulWidget {
   const AzamanStoreScreen({super.key});
@@ -129,15 +130,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
 
   Widget _cardSkinSection(AzamanColors colors, CardSkinState skinState) {
     if (skinState.loading && skinState.catalog == null) {
-      return SizedBox(
-        height: 160,
-        child: Center(
-          child: CircularProgressIndicator(
-            color: colors.accent,
-            strokeWidth: 2.5,
-          ),
-        ),
-      );
+      return SizedBox(height: 160, child: AzLoadingRows(rows: 1));
     }
 
     final catalog = skinState.catalog;
@@ -366,16 +359,7 @@ class _SkinTile extends StatelessWidget {
                     color: Colors.black.withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: def.textColor,
-                      ),
-                    ),
-                  ),
+                  child: Center(child: AzTurning(color: def.textColor)),
                 ),
               ),
           ],

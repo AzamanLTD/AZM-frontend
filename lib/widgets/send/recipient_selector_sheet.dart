@@ -43,6 +43,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/send/send_party.dart' show AzSquircleAvatar;
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens the recipient selector. Returns the explicitly selected
 /// recipient (never a placeholder) or null when dismissed.
@@ -463,13 +464,7 @@ class _RecipientSelectorSheetState
                     if (_searching)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
+                        child: Center(child: AzTurning(size: 22)),
                       ),
                     if (_lookupError != null && !_searching)
                       Padding(

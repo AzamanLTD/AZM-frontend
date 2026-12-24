@@ -21,6 +21,7 @@ import 'package:azaman/marketplace/store_price.dart'
     show storeUsdcPriceOf, cediPesewas, pesewasToGhsString;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class StorefrontOrderSheet extends ConsumerStatefulWidget {
   final String businessProfileId;
@@ -438,14 +439,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
+                      ? const AzTurning(color: Colors.white)
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [

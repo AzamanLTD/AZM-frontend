@@ -141,9 +141,6 @@ class _State extends ConsumerState<PremiumChatInput> {
         context: context,
         showDragHandle: false,
         clipBehavior: Clip.antiAlias,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
         builder: (_) =>
             StickerSheet(onStickerSelected: (path, _) => picked ??= path),
       );

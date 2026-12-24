@@ -325,10 +325,6 @@ Future<SavedAddress?> showAddAddressSheet(
   return showModalBottomSheet<SavedAddress>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: colors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (ctx) => _AddAddressSheet(colors: colors, parentRef: ref),
   );
 }

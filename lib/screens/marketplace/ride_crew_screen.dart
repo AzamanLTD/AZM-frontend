@@ -32,6 +32,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 String _hm(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -163,11 +165,7 @@ class _RideCrewScreenState extends ConsumerState<RideCrewScreen> {
                     if (s.loading && s.trips.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(40),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: lower.textPrimary,
-                          ),
-                        ),
+                        child: AzLoadingRows(rows: 3, ink: lower.textPrimary),
                       )
                     else if (s.trips.isEmpty)
                       _Empty(
@@ -593,29 +591,17 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   Future<void> _step(String status) async {
     final controller = _c;
     if (status != 'BOARDING') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('${_stepLabel(status)}?'),
-          content: Text(
-            status == 'DEPARTED'
+      final ok = await AzamanConfirmSheet.show(
+context,
+title: '${_stepLabel(status)}?',
+message: status == 'DEPARTED'
                 ? 'Every passenger is told the coach has left. Passengers not on board are left behind.'
                 : 'Every passenger is told the coach has arrived.',
-          ),
-          actions: [
-            TextButton(
-              key: const Key('crew-step-no'),
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Not yet'),
-            ),
-            FilledButton(
-              key: const Key('crew-step-yes'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(_stepLabel(status)),
-            ),
-          ],
-        ),
-      );
+confirmLabel: _stepLabel(status),
+cancelLabel: 'Not yet',
+confirmKey: const Key('crew-step-yes'),
+cancelKey: const Key('crew-step-no'),
+);
       if (ok != true) return;
     }
     AzamanHaptics.commit();

@@ -76,6 +76,7 @@ import 'package:azaman/widgets/withdrawal_progress_sheet.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Mode / network enums ─────────────────────────────────────────────────────
 
@@ -1011,9 +1012,6 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       isScrollControlled: true,
       backgroundColor: colors.card,
       barrierColor: colors.background.withValues(alpha: 0.6),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (sheetCtx) => _WithdrawAccountSelectorSheet(
         colors: colors,
         accounts: accounts,
@@ -1235,16 +1233,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         if (_recentWithdrawalsExpanded && _isLoadingHistory)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Center(
-              child: SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                  color: colors.accent,
-                  strokeWidth: 2,
-                ),
-              ),
-            ),
+            child: Center(child: AzTurning(color: colors.accent)),
           ),
         if (_recentWithdrawalsExpanded &&
             _hasLoadedHistory &&
@@ -1310,14 +1299,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                         vertical: 6,
                       ),
                       child: isDownloading
-                          ? SizedBox(
-                              height: 14,
-                              width: 14,
-                              child: CircularProgressIndicator(
-                                color: colors.accent,
-                                strokeWidth: 2,
-                              ),
-                            )
+                          ? AzTurning(size: 14, color: colors.accent)
                           : Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1525,7 +1507,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           mood: AzMoneyMood.withdraw,
           skyPhase: widget.skyPhaseForCaptures,
           child: _isLoadingWallets
-              ? Center(child: CircularProgressIndicator(color: colors.accent))
+              ? AzLoadingRows()
               : SafeArea(
                   bottom: false,
                   child: PullDownDismissibleSurface(
@@ -1924,9 +1906,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         accountsAsync.when(
           loading: () => Padding(
             padding: const EdgeInsets.all(12),
-            child: Center(
-              child: CircularProgressIndicator(color: colors.accent),
-            ),
+            child: AzLoadingRows(rows: 3),
           ),
           error: (_, __) => Text(
             'Could not load saved accounts.',
@@ -2118,10 +2098,6 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     final result = await showModalBottomSheet<String?>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetContext) =>
           _ReferenceSheet(colors: colors, initial: _accountNameController.text),
     );
@@ -2661,14 +2637,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           ),
           onPressed: null,
           child: _isSubmitting
-              ? SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(
-                    color: colors.isDark ? Colors.black : Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
+              ? AzTurning(color: colors.isDark ? Colors.black : Colors.white)
               : Text(
                   _mode == _WithdrawMode.mobileMoney
                       ? 'Choose an account'

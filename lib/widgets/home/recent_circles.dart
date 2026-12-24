@@ -509,9 +509,6 @@ class RecentCircleBubble extends ConsumerWidget {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: colors.isDark ? const Color(0xFF1B2333) : colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (sheet) => SafeArea(
         top: false,
         child: Padding(

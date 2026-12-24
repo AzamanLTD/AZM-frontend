@@ -13,6 +13,7 @@ import '../widgets/story_ring.dart';
 import '../widgets/team_badge.dart';
 import 'friends/friend_chat_screen.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens an accepted friend's existing chat.
 typedef OpenFriendChat =
@@ -453,10 +454,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   /// reported: chat only for an accepted friend, a request for anyone else.
   Widget? _personAction(MatchedContact m, AzamanColors colors) {
     if (_acting.contains(m.azamanId)) {
-      return SizedBox.square(
-        dimension: 20,
-        child: CircularProgressIndicator(strokeWidth: 2, color: colors.accent),
-      );
+      return AzTurning(color: colors.accent);
     }
     Widget note(String text) =>
         Text(text, style: TextStyle(color: colors.textTertiary, fontSize: 13));

@@ -18,6 +18,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // =============================================================================
 // SAVE — the member's savings, in Home's two tones.
@@ -552,14 +553,7 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
                 ),
               ),
               child: _isSubmitting
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: primaryTextOnAccent,
-                      ),
-                    )
+                  ? AzTurning(color: primaryTextOnAccent)
                   : const Text(
                       'Create goal',
                       style: TextStyle(

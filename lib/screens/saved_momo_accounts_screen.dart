@@ -23,6 +23,8 @@ import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class SavedMomoAccountsScreen extends ConsumerWidget {
   const SavedMomoAccountsScreen({super.key});
@@ -55,8 +57,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: colors.card,
         onRefresh: () => ref.read(savedMomoProvider.notifier).refresh(),
         child: accountsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (e, _) => Center(child: Text(plainError(e))),
           data: (accounts) {
             if (accounts.isEmpty) {
@@ -224,35 +225,14 @@ class _MomoTile extends ConsumerWidget {
             ),
             onPressed: () async {
               HapticFeedback.mediumImpact();
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  backgroundColor: colors.card,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  title: Text(
-                    'Delete account?',
-                    style: TextStyle(color: colors.textPrimary),
-                  ),
-                  content: Text(
+              final ok = await AzamanConfirmSheet.show(
+                context,
+                title: 'Delete account?',
+                message:
                     'Remove "${account.nickname}" from your saved deposit addresses?',
-                    style: TextStyle(color: colors.textSecondary),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(
-                        'Delete',
-                        style: TextStyle(color: colors.danger),
-                      ),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Delete',
+                cancelLabel: 'Cancel',
+                destructive: true,
               );
               if (ok != true) return;
               try {

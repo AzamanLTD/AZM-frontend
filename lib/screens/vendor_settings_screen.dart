@@ -14,6 +14,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VendorSettingsScreen extends ConsumerStatefulWidget {
   final int pendingTradeCount;
@@ -204,9 +205,6 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       context: context,
       backgroundColor: colors.card,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final isBank = selectedMethod == 'Bank Transfer';
@@ -549,9 +547,6 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       context: context,
       backgroundColor: colors.card,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           return Padding(
@@ -1040,7 +1035,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
 
   Widget _buildTradeAccountsTab(AzamanColors colors) {
     if (_isLoadingTradeAccounts) {
-      return const Center(child: CircularProgressIndicator());
+      return const AzLoadingRows(rows: 3);
     }
     if (_tradeAccounts.isEmpty) {
       return Center(
@@ -1086,7 +1081,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
 
   Widget _buildPayoutsTab(AzamanColors colors) {
     if (_isLoadingPayouts) {
-      return const Center(child: CircularProgressIndicator());
+      return const AzLoadingRows(rows: 3);
     }
     if (_payoutDestinations.isEmpty) {
       return Center(

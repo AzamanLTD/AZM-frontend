@@ -66,6 +66,7 @@ import 'package:azaman/widgets/team_badge.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// A money or ticket flow to open as soon as the conversation shows, so an
 /// entry point outside the chat (the Recent bubbles, the chat list's action
@@ -1072,10 +1073,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                     Positioned.fill(
                       child: chatState.isLoading && chatState.messages.isEmpty
                           ? Center(
-                              child: CircularProgressIndicator(
-                                color: tone.groundInk,
-                                strokeWidth: 2,
-                              ),
+                              child: AzTurning(size: 28, color: tone.groundInk),
                             )
                           : chatState.messages.isEmpty
                           ? ChatEmptyHint(

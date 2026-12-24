@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/idempotency_key.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerEwaScreen extends ConsumerStatefulWidget {
   const WorkerEwaScreen({super.key});
@@ -117,8 +118,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: ewaAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: TextButton(
             onPressed: () => ref.invalidate(myEwaProvider),
@@ -297,14 +297,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                             ),
                           ),
                           child: _submitting
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
+                              ? const AzTurning(size: 18, color: Colors.black)
                               : const Text(
                                   'Withdraw Now',
                                   style: TextStyle(

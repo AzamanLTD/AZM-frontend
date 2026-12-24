@@ -51,6 +51,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SlideToConfirm extends StatefulWidget {
   final String text;
@@ -277,10 +278,7 @@ class SlideToConfirmState extends State<SlideToConfirm>
                       child: widget.isLoading
                           ? Padding(
                               padding: const EdgeInsets.all(16),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: onThumb,
-                              ),
+                              child: AzTurning(size: 28, color: onThumb),
                             )
                           : Icon(
                               _confirmed

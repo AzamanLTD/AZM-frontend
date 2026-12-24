@@ -43,6 +43,7 @@ import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Public entry-point. Call from the SavingsScreen goal card `onTap`.
 class SavingsGoalSheet {
@@ -451,16 +452,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
 
             if (_busy) ...[
               const SizedBox(height: 12),
-              Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.accent,
-                  ),
-                ),
-              ),
+              Center(child: AzTurning(size: 18, color: colors.accent)),
             ],
 
             if (_status == 'COMPLETED') ...[

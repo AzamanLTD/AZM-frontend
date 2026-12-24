@@ -34,6 +34,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ProofOfResidencyScreen extends ConsumerStatefulWidget {
   const ProofOfResidencyScreen({super.key});
@@ -181,14 +182,7 @@ class _ProofOfResidencyScreenState
                           ? null
                           : _upload,
                       icon: _uploading
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
+                          ? const AzTurning(size: 16, color: Colors.black)
                           : const Icon(Icons.cloud_upload_outlined, size: 16),
                       label: Text(
                         _uploading ? 'Uploading…' : 'Submit document',
@@ -514,6 +508,5 @@ class _ErrorBlock extends StatelessWidget {
 class _CenterLoader extends StatelessWidget {
   const _CenterLoader();
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator());
+  Widget build(BuildContext context) => const AzLoadingRows();
 }

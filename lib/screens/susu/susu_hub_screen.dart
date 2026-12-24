@@ -42,6 +42,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SusuHubScreen extends ConsumerWidget {
   const SusuHubScreen({super.key});
@@ -155,16 +156,7 @@ class SusuHubScreen extends ConsumerWidget {
         child: listAsync.when(
           loading: () => Padding(
             padding: const EdgeInsets.symmetric(vertical: 40),
-            child: Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: tone.lowerInk,
-                ),
-              ),
-            ),
+            child: Center(child: AzTurning(size: 22, color: tone.lowerInk)),
           ),
           error: (e, _) => _ErrorView(tone: tone),
           data: (rows) => _HubBody(rows: rows, tone: tone, myId: myId),

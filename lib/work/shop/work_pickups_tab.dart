@@ -19,6 +19,7 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkPickupsTab extends ConsumerStatefulWidget {
   const WorkPickupsTab({
@@ -157,7 +158,7 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
         if (loading)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           )
         else if (failed)
           const WorkNote(

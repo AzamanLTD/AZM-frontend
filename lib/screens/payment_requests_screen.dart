@@ -275,9 +275,6 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetContext) => _RequestDetailSheet(
         key: const ValueKey('payment-request-detail'),
         request: Map<String, dynamic>.from(request),

@@ -8,6 +8,7 @@ import 'azaman_id_config.dart';
 import 'azaman_id_repository.dart';
 import 'azaman_id_scan_result.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 // A mention is plain message text. Resolve only after a deliberate tap.
 final _tag = RegExp(
@@ -77,26 +78,13 @@ class PersonalInviteState extends ConsumerState<PersonalInvite> {
   bool pending = false;
   String? status;
   Future<void> invite() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Add ${widget.name} as a friend?'),
-        content: !widget.fromWork
-            ? const Text('They can accept or decline your friend request.')
-            : const Text(
-                'If they accept, you can chat in Personal. Your work messages stay here.',
-              ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Send friend request'),
-          ),
-        ],
-      ),
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Add ${widget.name} as a friend?',
+      message: widget.fromWork
+          ? 'If they accept, you can chat in Personal. Your work messages stay here.'
+          : 'They can accept or decline your friend request.',
+      confirmLabel: 'Send friend request',
     );
     if (ok != true || !mounted) return;
     setState(() => pending = true);
