@@ -263,16 +263,18 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
             top: 0,
             bottom: -kHomeHeaderFade,
             child: IgnorePointer(
-              child: ValueListenableBuilder<double>(
-                valueListenable: widget.scrollTint,
-                builder: (context, tint, _) {
-                  if (tint <= 0.01) return const SizedBox.shrink();
-                  return HomeHeaderFade(
-                    key: const ValueKey('home-header-surface'),
-                    color: colors.surface,
-                    tint: tint,
-                  );
-                },
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: widget.scrollTint,
+                  builder: (context, tint, _) {
+                    if (tint <= 0.01) return const SizedBox.shrink();
+                    return HomeHeaderFade(
+                      key: const ValueKey('home-header-surface'),
+                      color: colors.surface,
+                      tint: tint,
+                    );
+                  },
+                ),
               ),
             ),
           ),
