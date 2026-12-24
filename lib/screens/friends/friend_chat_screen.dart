@@ -17,6 +17,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/friend_provider.dart';
@@ -37,6 +38,10 @@ import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/safety/blocked_chat_bar.dart';
+import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
@@ -148,6 +153,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       ref
           .read(chatTrustMetricsProvider(widget.friendshipId).notifier)
           .primeIfNeeded();
+      // The chat list has not said whether they are blocked (it has not been
+      // read yet): the blocked list does.
+      if (ref.read(friendProvider).blockedByMe(widget.friendId) == null) {
+        ref.read(blockedPeopleProvider.notifier).ensureLoaded();
+      }
     });
 
     final start = widget.startAction;
@@ -745,6 +755,35 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   }
 
   // ===========================================================================
+  // BLOCK AND REPORT
+  // ===========================================================================
+
+  SafetyPerson get _friendAsPerson => SafetyPerson(
+    id: widget.friendId,
+    name: widget.friendUsername,
+    avatarUrl: _friendProfilePic,
+  );
+
+  void _openSafetyMenu() {
+    _composerFocus.unfocus();
+    showSafetyMenu(
+      context,
+      target: ReportTarget(ReportTargetType.user, '${widget.friendId}'),
+      reportWhat: _friendAsPerson.shownName,
+      person: _friendAsPerson,
+      // The composer gives way to the blocked bar, which says it.
+      announce: false,
+    );
+  }
+
+  void _reportMessage(ChatMessage message) => showReportSheet(
+    context,
+    target: ReportTarget(ReportTargetType.directMessage, message.id),
+    reportWhat: 'this message',
+    person: _friendAsPerson,
+  );
+
+  // ===========================================================================
   // TRUST BREAKDOWN POPUP (Phase UI-7)
   // ===========================================================================
 
@@ -881,6 +920,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
     final tone = ChatTone.of(ref.watch(themeProvider));
+    final blocked = ref.watch(isBlockedProvider(widget.friendId));
 
     final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
     final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
@@ -932,15 +972,16 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   imageUrl: _friendProfilePic,
                   name: widget.friendUsername,
                   size: 40,
-                  showOnlineDot: _isFriendOnline,
-                  isOnline: _isFriendOnline,
+                  showOnlineDot: _isFriendOnline && !blocked,
+                  isOnline: _isFriendOnline && !blocked,
                   heroTag: 'avatar-${widget.friendId}',
                 ),
                 title: _ChatHeaderTitle(
                   friendshipId: widget.friendshipId,
                   username: widget.friendUsername,
                   isFriendTyping:
-                      _friendTyping || chatState.typingUserIds.isNotEmpty,
+                      !blocked &&
+                      (_friendTyping || chatState.typingUserIds.isNotEmpty),
                   onTrustTapped: _showTrustBreakdown,
                 ),
                 // The profile opens from the name and avatar.
@@ -959,6 +1000,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                         ? c.accent
                         : null,
                     onTap: () => showDisappearTimerSheet(context, params),
+                  ),
+                  ChatHeaderAction(
+                    icon: HugeIconsStroke.moreVertical,
+                    tooltip: 'Report or block',
+                    onTap: _openSafetyMenu,
                   ),
                 ],
               ),
@@ -1105,7 +1151,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                             'forward-${msg.localId}',
                                           ),
                                           onForward: _forward,
-                                          child: bubble,
+                                          child: ChatSafetyScope(
+                                            onReport: _reportMessage,
+                                            child: bubble,
+                                          ),
                                         )
                                       else
                                         ChatMoneyReply(
@@ -1145,59 +1194,104 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 ),
               ),
 
-              if (chatState.typingUserIds.isNotEmpty) TypingBubble(colors: c),
+              if (chatState.typingUserIds.isNotEmpty && !blocked)
+                TypingBubble(colors: c),
 
-              PremiumChatInput(
-                focusNode: _composerFocus,
-                replyTo: replyTo?.copyWith(
-                  senderUsername: _senderNameOf(replyTo),
-                  text:
-                      replyMoney?.line(locked: moneyLocked) ??
-                      ChatMoneyEvent.of(replyTo)?.label,
-                ),
-                onClearReply: () => setState(() => _replyTo = null),
-                // Launch edition: while sending waits, Send, Request and
-                // Tickets are not offered at all.
-                onSendMoney:
-                    !LaunchEdition.externalRecords &&
-                        ref.watch(featureLockedProvider(LaunchFeature.send))
-                    ? null
-                    : () => _openSendComposer(),
-                onRequestMoney:
-                    !LaunchEdition.externalRecords &&
-                        ref.watch(featureLockedProvider(LaunchFeature.send))
-                    ? null
-                    : _openRequestModal,
-                onTickets:
-                    LaunchEdition.externalRecords ||
-                        ref.watch(featureLockedProvider(LaunchFeature.send))
-                    ? null
-                    : _openTicketSheet,
-                onSendText: (text) {
-                  ref
-                      .read(premiumChatProvider(params).notifier)
-                      .sendTextMessage(
-                        text,
-                        replyToId: replyTo?.id,
-                        // Only the kind of a money event is stored: never its
-                        // amount or its status.
-                        replyToText: replyTo == null
-                            ? null
-                            : ChatMoneyEvent.of(replyTo)?.label ??
-                                  replyTo.quoteText,
-                        replyToSenderName: replyTo == null
-                            ? null
-                            : _senderNameOf(replyTo),
-                      );
-                  setState(() => _replyTo = null);
-                },
-                onSendSticker: !params.allowsStickers
-                    ? null
-                    : (assetPath) {
-                        final sent = ref
+              if (blocked)
+                BlockedChatBar(person: _friendAsPerson, tone: tone)
+              else
+                PremiumChatInput(
+                  focusNode: _composerFocus,
+                  replyTo: replyTo?.copyWith(
+                    senderUsername: _senderNameOf(replyTo),
+                    text:
+                        replyMoney?.line(locked: moneyLocked) ??
+                        ChatMoneyEvent.of(replyTo)?.label,
+                  ),
+                  onClearReply: () => setState(() => _replyTo = null),
+                  // Launch edition: while sending waits, Send, Request and
+                  // Tickets are not offered at all.
+                  onSendMoney:
+                      !LaunchEdition.externalRecords &&
+                          ref.watch(featureLockedProvider(LaunchFeature.send))
+                      ? null
+                      : () => _openSendComposer(),
+                  onRequestMoney:
+                      !LaunchEdition.externalRecords &&
+                          ref.watch(featureLockedProvider(LaunchFeature.send))
+                      ? null
+                      : _openRequestModal,
+                  onTickets:
+                      LaunchEdition.externalRecords ||
+                          ref.watch(featureLockedProvider(LaunchFeature.send))
+                      ? null
+                      : _openTicketSheet,
+                  onSendText: (text) {
+                    ref
+                        .read(premiumChatProvider(params).notifier)
+                        .sendTextMessage(
+                          text,
+                          replyToId: replyTo?.id,
+                          // Only the kind of a money event is stored: never its
+                          // amount or its status.
+                          replyToText: replyTo == null
+                              ? null
+                              : ChatMoneyEvent.of(replyTo)?.label ??
+                                    replyTo.quoteText,
+                          replyToSenderName: replyTo == null
+                              ? null
+                              : _senderNameOf(replyTo),
+                        );
+                    setState(() => _replyTo = null);
+                  },
+                  onSendSticker: !params.allowsStickers
+                      ? null
+                      : (assetPath) {
+                          final sent = ref
+                              .read(premiumChatProvider(params).notifier)
+                              .sendSticker(
+                                assetPath,
+                                replyToId: replyTo?.id,
+                                replyToText: replyTo == null
+                                    ? null
+                                    : ChatMoneyEvent.of(replyTo)?.label ??
+                                          replyTo.quoteText,
+                                replyToSenderName: replyTo == null
+                                    ? null
+                                    : _senderNameOf(replyTo),
+                              );
+                          if (sent && replyTo != null) {
+                            setState(() => _replyTo = null);
+                          }
+                        },
+                  onSendMedia:
+                      ({
+                        required mediaUrl,
+                        required mediaType,
+                        required messageType,
+                        mimeType,
+                        size,
+                        duration,
+                        waveformPeaks,
+                        linkPreview,
+                        caption,
+                        width,
+                        height,
+                      }) {
+                        ref
                             .read(premiumChatProvider(params).notifier)
-                            .sendSticker(
-                              assetPath,
+                            .sendMediaMessage(
+                              mediaUrl: mediaUrl,
+                              mediaType: mediaType,
+                              messageType: messageType,
+                              mimeType: mimeType,
+                              size: size,
+                              duration: duration,
+                              waveformPeaks: waveformPeaks,
+                              linkPreview: linkPreview,
+                              caption: caption,
+                              width: width,
+                              height: height,
                               replyToId: replyTo?.id,
                               replyToText: replyTo == null
                                   ? null
@@ -1207,54 +1301,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   ? null
                                   : _senderNameOf(replyTo),
                             );
-                        if (sent && replyTo != null) {
+                        if (replyTo != null && mounted)
                           setState(() => _replyTo = null);
-                        }
                       },
-                onSendMedia:
-                    ({
-                      required mediaUrl,
-                      required mediaType,
-                      required messageType,
-                      mimeType,
-                      size,
-                      duration,
-                      waveformPeaks,
-                      linkPreview,
-                      caption,
-                      width,
-                      height,
-                    }) {
-                      ref
-                          .read(premiumChatProvider(params).notifier)
-                          .sendMediaMessage(
-                            mediaUrl: mediaUrl,
-                            mediaType: mediaType,
-                            messageType: messageType,
-                            mimeType: mimeType,
-                            size: size,
-                            duration: duration,
-                            waveformPeaks: waveformPeaks,
-                            linkPreview: linkPreview,
-                            caption: caption,
-                            width: width,
-                            height: height,
-                            replyToId: replyTo?.id,
-                            replyToText: replyTo == null
-                                ? null
-                                : ChatMoneyEvent.of(replyTo)?.label ??
-                                      replyTo.quoteText,
-                            replyToSenderName: replyTo == null
-                                ? null
-                                : _senderNameOf(replyTo),
-                          );
-                      if (replyTo != null && mounted)
-                        setState(() => _replyTo = null);
-                    },
-                onTypingChanged: (isTyping) => ref
-                    .read(premiumChatProvider(params).notifier)
-                    .sendTyping(isTyping),
-              ),
+                  onTypingChanged: (isTyping) => ref
+                      .read(premiumChatProvider(params).notifier)
+                      .sendTyping(isTyping),
+                ),
             ],
           ),
         ),

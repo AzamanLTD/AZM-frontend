@@ -82,14 +82,18 @@ class InboxEntry {
         ? friend['latestMessage'] as Map<String, dynamic>
         : null;
 
+    // Someone this member has blocked: the row stays and says so.
+    final blocked = friend['blockedByMe'] == true;
+
     final title =
         (f['username'] ??
                 friend['username'] ??
                 friend['friendUsername'] ??
                 'Unknown')
             .toString();
-    final preview = (latest?['content'] ?? friend['lastMessage'] ?? '')
-        .toString();
+    final preview = blocked
+        ? 'Blocked'
+        : (latest?['content'] ?? friend['lastMessage'] ?? '').toString();
     final rawAt = latest?['createdAt'] ?? friend['lastMessageTime'];
     final lastAt = rawAt is DateTime
         ? rawAt
@@ -117,6 +121,7 @@ class InboxEntry {
         };
     final isMe = latest?['isMe'] == true || latest?['isFromMe'] == true;
     final signal = switch (kind) {
+      _ when blocked => InboxSignal.none,
       'MONEY' ||
       'TRANSFER' => isMe ? InboxSignal.moneyOut : InboxSignal.moneyIn,
       'REQUEST' => InboxSignal.request,
@@ -137,7 +142,7 @@ class InboxEntry {
       friendId: friendId,
       muted: friend['muted'] == true,
       archived: friend['archived'] == true,
-      isOnline: f['isOnline'] == true,
+      isOnline: !blocked && f['isOnline'] == true,
       isVerifiedVendor: f['isVerifiedVendor'] == true,
     );
   }

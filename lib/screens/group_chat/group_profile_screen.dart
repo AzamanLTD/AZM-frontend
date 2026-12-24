@@ -19,6 +19,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
@@ -26,6 +27,8 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -62,6 +65,22 @@ class GroupProfileScreen extends ConsumerWidget {
             fontWeight: FontWeight.w800,
           ),
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('group-report'),
+            tooltip: 'Report group',
+            icon: Icon(
+              HugeIconsStroke.flag01,
+              color: colors.textPrimary,
+              size: 20,
+            ),
+            onPressed: () => showReportSheet(
+              context,
+              target: ReportTarget(ReportTargetType.group, groupId),
+              reportWhat: 'this group',
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         child: AzPullToRefresh(
@@ -153,7 +172,13 @@ class GroupProfileScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  ..._buildRoster(group, init, colors, me?.id.toString()),
+                  ..._buildRoster(
+                    context,
+                    group,
+                    init,
+                    colors,
+                    me?.id.toString(),
+                  ),
                 ],
               );
             },
@@ -164,6 +189,7 @@ class GroupProfileScreen extends ConsumerWidget {
   }
 
   List<Widget> _buildRoster(
+    BuildContext context,
     GroupSummary group,
     SusuInitiationStatus? init,
     AzamanColors colors,
@@ -262,6 +288,23 @@ class GroupProfileScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            if (!isMe)
+              if (int.tryParse('${gm.userId}') case final int memberId)
+                IconButton(
+                  key: ValueKey('member-more-$memberId'),
+                  tooltip: 'Report or block',
+                  icon: Icon(
+                    HugeIconsStroke.moreVertical,
+                    size: 18,
+                    color: colors.textTertiary,
+                  ),
+                  onPressed: () => showSafetyMenu(
+                    context,
+                    target: ReportTarget(ReportTargetType.user, '$memberId'),
+                    reportWhat: gm.username ?? 'this member',
+                    person: SafetyPerson(id: memberId, name: gm.username ?? ''),
+                  ),
+                ),
           ],
         ),
       );

@@ -29,6 +29,7 @@ import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_scan_result.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/recipient_discovery_service.dart'
     show personalQrUsername;
@@ -330,7 +331,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
         _resetScanner();
       }
     } catch (e) {
-      _showSnack('Network error sending request.');
+      _showSnack(cannotContactText(e) ?? 'Network error sending request.');
       _resetScanner();
     }
   }

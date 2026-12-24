@@ -15,6 +15,9 @@ import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
@@ -253,6 +256,37 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     ForwardDialog.show(context: context, messageId: m.id, fromContext: 'group');
   }
 
+  /// Who sent [m]. Null when the message does not say.
+  SafetyPerson? _senderOf(ChatMessage m) {
+    final id = int.tryParse(m.senderId);
+    if (id == null) return null;
+    return SafetyPerson(
+      id: id,
+      name: m.senderUsername ?? '',
+      avatarUrl: m.senderAvatar,
+    );
+  }
+
+  void _report(ChatMessage m) {
+    if (!mounted) return;
+    showReportSheet(
+      context,
+      target: ReportTarget(ReportTargetType.groupMessage, m.id),
+      reportWhat: 'this message',
+      person: _senderOf(m),
+    );
+  }
+
+  void _block(ChatMessage m) {
+    final person = _senderOf(m);
+    if (mounted && person != null) blockPerson(context, person);
+  }
+
+  bool _canBlock(ChatMessage m) {
+    final person = _senderOf(m);
+    return person != null && !ref.read(isBlockedProvider(person.id));
+  }
+
   // Legacy _send() and _sendMessage() have been removed. Sending is handled exclusively by PremiumChatInput via premiumChatProvider.
 
   @override
@@ -445,49 +479,54 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                   ChatForwardScope(
                                     key: ValueKey('forward-${msg.localId}'),
                                     onForward: _forward,
-                                    child: PremiumMessageBubble(
-                                      key: ValueKey(msg.localId),
-                                      message: msg,
-                                      joinsOlder: ChatRun.joins(msg, prevMsg),
-                                      joinsNewer: ChatRun.joins(
-                                        msg,
-                                        i > 0
-                                            ? chatState.messages[i - 1]
-                                            : null,
+                                    child: ChatSafetyScope(
+                                      onReport: _report,
+                                      onBlock: _block,
+                                      canBlock: _canBlock,
+                                      child: PremiumMessageBubble(
+                                        key: ValueKey(msg.localId),
+                                        message: msg,
+                                        joinsOlder: ChatRun.joins(msg, prevMsg),
+                                        joinsNewer: ChatRun.joins(
+                                          msg,
+                                          i > 0
+                                              ? chatState.messages[i - 1]
+                                              : null,
+                                        ),
+                                        myUserId:
+                                            int.tryParse(_myUserId ?? '0') ?? 0,
+                                        showAvatar: true,
+                                        showSenderName: true,
+                                        onReply: (m) =>
+                                            setState(() => _replyToMessage = m),
+                                        onReact: (id, emoji) => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .reactToMessage(id, emoji),
+                                        onEdit: (m) => _showEditDialog(
+                                          context,
+                                          colors,
+                                          m,
+                                          params,
+                                        ),
+                                        onDelete: (id) => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .deleteMessage(id),
+                                        onRetry: () => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .retryMessage(msg.localId),
                                       ),
-                                      myUserId:
-                                          int.tryParse(_myUserId ?? '0') ?? 0,
-                                      showAvatar: true,
-                                      showSenderName: true,
-                                      onReply: (m) =>
-                                          setState(() => _replyToMessage = m),
-                                      onReact: (id, emoji) => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .reactToMessage(id, emoji),
-                                      onEdit: (m) => _showEditDialog(
-                                        context,
-                                        colors,
-                                        m,
-                                        params,
-                                      ),
-                                      onDelete: (id) => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .deleteMessage(id),
-                                      onRetry: () => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .retryMessage(msg.localId),
                                     ),
                                   ),
                                   end,

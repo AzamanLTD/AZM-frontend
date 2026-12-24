@@ -441,6 +441,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                             ),
                           ),
                         );
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ref.read(friendProvider).error ??
+                                  'The friend request could not be sent.',
+                            ),
+                          ),
+                        );
                       }
                     },
                     child: Container(

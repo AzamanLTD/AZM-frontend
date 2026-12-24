@@ -88,6 +88,43 @@ class ChatForwardScope extends InheritedWidget {
   bool updateShouldNotify(ChatForwardScope oldWidget) => false;
 }
 
+/// Lets the messages other people sent below it be reported and, in a group,
+/// their sender be blocked. A chat that does not provide one offers neither.
+class ChatSafetyScope extends InheritedWidget {
+  const ChatSafetyScope({
+    super.key,
+    required this.onReport,
+    this.onBlock,
+    this.canBlock,
+    required super.child,
+  });
+
+  final void Function(ChatMessage message) onReport;
+
+  /// Null in a one-to-one chat, whose own menu already has Block.
+  final void Function(ChatMessage message)? onBlock;
+
+  /// Whether the sender can be blocked: false when they already are.
+  final bool Function(ChatMessage message)? canBlock;
+
+  /// Read when the menu opens, so it does not subscribe [context].
+  static ChatSafetyScope? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ChatSafetyScope>();
+
+  bool offersReport(ChatMessage m) => chatMessageCanReport(m);
+
+  bool offersBlock(ChatMessage m) =>
+      onBlock != null && chatMessageCanReport(m) && (canBlock?.call(m) ?? true);
+
+  @override
+  bool updateShouldNotify(ChatSafetyScope oldWidget) => false;
+}
+
+/// Whether [m] can be reported: something another person sent that the server
+/// holds.
+bool chatMessageCanReport(ChatMessage m) =>
+    !m.isMe && m.id.isNotEmpty && !m.isDeleted;
+
 /// What the menu offers for [message]. Pure, so it can be tested.
 @immutable
 class ChatMenuActions {
@@ -208,6 +245,7 @@ Future<bool> showChatMessageMenu(
   void Function(String messageId)? onDelete,
 }) async {
   final onForward = ChatForwardScope.maybeOf(context);
+  final safety = ChatSafetyScope.maybeOf(context);
   final shot = await ChatBubbleSnapshot.capture(
     bubbleKey,
     pixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -237,6 +275,7 @@ Future<bool> showChatMessageMenu(
       onReact: onReact,
       onReply: onReply,
       onForward: onForward,
+      safety: safety,
       onEdit: onEdit,
       onDelete: onDelete,
       onCopied: () => messenger?.showSnackBar(
@@ -264,6 +303,7 @@ class _ChatMessageMenu extends StatefulWidget {
     this.onReact,
     this.onReply,
     this.onForward,
+    this.safety,
     this.onEdit,
     this.onDelete,
   });
@@ -279,6 +319,7 @@ class _ChatMessageMenu extends StatefulWidget {
   final void Function(String messageId, String emoji)? onReact;
   final void Function(ChatMessage message)? onReply;
   final void Function(ChatMessage message)? onForward;
+  final ChatSafetyScope? safety;
   final void Function(ChatMessage message)? onEdit;
   final void Function(String messageId)? onDelete;
 
@@ -342,6 +383,8 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       if (actions.copy) _Row.copy,
       if (actions.edit) _Row.edit,
       if (actions.delete) _Row.delete,
+      if (widget.safety?.offersReport(widget.message) ?? false) _Row.report,
+      if (widget.safety?.offersBlock(widget.message) ?? false) _Row.block,
     ];
     const rowHeight = 48.0;
     final cardHeight = rows.length * rowHeight + 12;
@@ -521,6 +564,12 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       case _Row.delete:
         _close();
         widget.onDelete?.call(m.id);
+      case _Row.report:
+        _close();
+        widget.safety?.onReport(m);
+      case _Row.block:
+        _close();
+        widget.safety?.onBlock?.call(m);
     }
   }
 }
@@ -530,7 +579,9 @@ enum _Row {
   forward('Forward', HugeIconsSolid.arrowTurnForward),
   copy('Copy', HugeIconsSolid.copy01),
   edit('Edit', HugeIconsSolid.pencilEdit01),
-  delete('Delete', HugeIconsSolid.delete01);
+  delete('Delete', HugeIconsSolid.delete01),
+  report('Report', HugeIconsSolid.flag01),
+  block('Block', HugeIconsSolid.userBlock01);
 
   const _Row(this.label, this.icon);
   final String label;
@@ -552,7 +603,7 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final danger = row == _Row.delete;
+    final danger = row == _Row.delete || row == _Row.block;
     final ink = danger ? colors.danger : colors.textPrimary;
     return Semantics(
       button: true,

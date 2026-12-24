@@ -47,6 +47,7 @@ import 'package:azaman/screens/azaman_store_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/rewards/rewards_screen.dart';
+import 'package:azaman/screens/blocked_people_screen.dart';
 import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
@@ -135,6 +136,11 @@ enum SettingsDestination {
     'See where you are signed in and sign out',
     'sessions sign out remote logout phones',
   ),
+  blocked(
+    'Blocked people',
+    'See who you have blocked and unblock them',
+    'block blocked unblock report privacy people',
+  ),
   dataExport(
     'Download your data',
     'Get a copy of what Azaman holds on you',
@@ -174,6 +180,7 @@ enum SettingsDestination {
     workplace => HugeIconsStroke.userAccount,
     moneyLock => HugeIconsStroke.safe,
     devices => HugeIconsStroke.smartPhone01,
+    blocked => HugeIconsStroke.userBlock01,
     dataExport => HugeIconsStroke.cloudDownload,
     cardSkins => HugeIconsStroke.paintBrush01,
     delete => HugeIconsStroke.userRemove01,
@@ -224,6 +231,8 @@ enum SettingsDestination {
         pushWithVerticalTransition(context, const SupportScreen());
       case workplace:
         openWorkMode(context);
+      case blocked:
+        pushWithVerticalTransition(context, const BlockedPeopleScreen());
       case moneyLock:
       case devices:
       case dataExport:
@@ -719,6 +728,11 @@ class _LowerSection extends ConsumerWidget {
                 tone: tone,
                 dest: SettingsDestination.devices,
                 onTap: SettingsDestination.devices.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.blocked,
+                onTap: SettingsDestination.blocked.open,
               ),
               _NavRow(
                 tone: tone,

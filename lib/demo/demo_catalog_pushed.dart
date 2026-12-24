@@ -55,6 +55,7 @@ import 'package:azaman/screens/chat/starred_messages_screen.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
+import 'package:azaman/screens/blocked_people_screen.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
@@ -243,6 +244,13 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
         transferId: 'demo-transfer-3',
       ),
     ),
+  ),
+  _p(
+    'blocked-people',
+    'Blocked people',
+    DemoGroups.account,
+    'blocked_people_screen.dart',
+    (_) => const BlockedPeopleScreen(),
   ),
   _p(
     'person-profile',

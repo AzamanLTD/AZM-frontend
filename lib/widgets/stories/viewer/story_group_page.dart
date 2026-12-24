@@ -12,11 +12,15 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -248,6 +252,39 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   @override
   void sheetResume() => _playback.release(PauseReason.sheet);
 
+  // ── Report and block ───────────────────────────────────────────────────────
+
+  /// The story waits while the menu, or anything it opens, is up. Once the
+  /// author is blocked there is nothing left of theirs to watch.
+  Future<void> _openSafetyMenu() async {
+    final item = _playback.item;
+    final author = widget.group;
+    _playback.hold(PauseReason.sheet);
+    final outcome = await showSafetyMenu(
+      context,
+      target: ReportTarget(
+        item.linkedBizId == null
+            ? ReportTargetType.story
+            : ReportTargetType.businessStory,
+        item.id,
+      ),
+      reportWhat: 'this story',
+      person: author.authorId <= 0
+          ? null
+          : SafetyPerson(
+              id: author.authorId,
+              name: author.authorUsername,
+              avatarUrl: author.authorAvatarUrl,
+            ),
+    );
+    if (!mounted) return;
+    if (outcome == SafetyOutcome.blocked) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
+    _playback.release(PauseReason.sheet);
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -255,6 +292,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     final item = _playback.item;
     final media = _media[_playback.index];
     final travel = AzMotion.of(context).travel;
+    final isMine =
+        '${widget.group.authorId}' ==
+        ref.watch(authProvider.select((a) => a.user?.id))?.toString();
 
     return ValueListenableBuilder<double>(
       valueListenable: widget.dismissProgress,
@@ -337,58 +377,84 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                             )
                           : _ring(),
                       const SizedBox(width: AzSpace.sm),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.group.authorUsername,
-                            style: AzText.label.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            '${_playback.index + 1} of '
-                            '${widget.group.stories.length}',
-                            style: AzText.caption.copyWith(
-                              color: Colors.white.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (item.boosted) ...[
-                        const SizedBox(width: AzSpace.sm),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.amberAccent.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.bolt,
-                                color: Colors.amberAccent,
-                                size: 12,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.group.authorUsername,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AzText.label.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_playback.index + 1} of '
+                                    '${widget.group.stories.length}',
+                                    style: AzText.caption.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              SizedBox(width: 2),
-                              Text(
-                                'BOOSTED',
-                                style: TextStyle(
-                                  color: Colors.amberAccent,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
+                            ),
+                            if (item.boosted) ...[
+                              const SizedBox(width: AzSpace.sm),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amberAccent.withValues(
+                                    alpha: 0.2,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.bolt,
+                                      color: Colors.amberAccent,
+                                      size: 12,
+                                    ),
+                                    SizedBox(width: 2),
+                                    Text(
+                                      'BOOSTED',
+                                      style: TextStyle(
+                                        color: Colors.amberAccent,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
+                          ],
+                        ),
+                      ),
+                      if (!isMine)
+                        StoryChromeRegion(
+                          child: IconButton(
+                            key: const ValueKey('story-more'),
+                            tooltip: 'Report or block',
+                            icon: const Icon(
+                              HugeIconsStroke.moreVertical,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                            onPressed: _openSafetyMenu,
                           ),
                         ),
-                      ],
-                      const Spacer(),
                       // WORKSTREAM J — the close button is CHROME. The
                       // arbiter's raw opaque Listener spans the whole
                       // viewer and the header was never marked, so a

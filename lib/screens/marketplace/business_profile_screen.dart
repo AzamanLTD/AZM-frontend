@@ -83,6 +83,7 @@ import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/services/business_service.dart';
@@ -2075,6 +2076,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               tooltip: 'Share station',
               icon: const Icon(HugeIconsStroke.share01),
               onPressed: () => _shareBusiness(business),
+            ),
+            IconButton(
+              tooltip: 'Report station',
+              icon: const Icon(HugeIconsStroke.flag01),
+              onPressed: () => reportStore(context, business),
             ),
           ],
         ),

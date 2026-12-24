@@ -20,6 +20,8 @@ import 'package:azaman/azaman_id/azaman_id_screen.dart'
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_button.dart';
@@ -28,6 +30,7 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _offline = 'Could not reach Azaman. Check your connection and try again.';
 
@@ -163,9 +166,31 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
   @override
   Widget build(BuildContext context) {
     final person = _person;
+    // A number alone does not say which person the server should look at.
+    final id = person?.request['addresseeId'];
     return _SharedLinkPage(
       title: 'Add a friend',
       doodles: DoodlePage.chat,
+      actions: [
+        if (person != null && id is int)
+          Builder(
+            builder: (context) => AzFrameIconButton(
+              key: const ValueKey('shared-person-more'),
+              icon: HugeIconsStroke.moreVertical,
+              label: 'Report or block',
+              onTap: () => showSafetyMenu(
+                context,
+                target: ReportTarget(ReportTargetType.user, '$id'),
+                reportWhat: person.name,
+                person: SafetyPerson(
+                  id: id,
+                  name: person.name,
+                  avatarUrl: person.avatarUrl,
+                ),
+              ),
+            ),
+          ),
+      ],
       busy: person == null && _problem == null,
       problem: _problem,
       onRetry: _retry ? _find : null,
@@ -269,6 +294,7 @@ class _SharedLinkPage extends StatelessWidget {
   const _SharedLinkPage({
     required this.title,
     required this.doodles,
+    this.actions = const [],
     this.busy = false,
     this.problem,
     this.onRetry,
@@ -279,6 +305,7 @@ class _SharedLinkPage extends StatelessWidget {
 
   final String title;
   final DoodlePage doodles;
+  final List<Widget> actions;
   final bool busy;
 
   /// Replaces the content: the link leads to nothing.
@@ -294,6 +321,7 @@ class _SharedLinkPage extends StatelessWidget {
   Widget build(BuildContext context) => AzTwoToneFrame(
     title: title,
     doodles: doodles,
+    actions: actions,
     // A link can be the first page of the app; back then goes Home.
     showBack: true,
     onBack: () => context.canPop() ? context.pop() : context.go('/home'),
