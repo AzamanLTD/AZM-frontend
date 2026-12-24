@@ -44,6 +44,7 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/susu/susu_circle_hero.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class SusuDashboardScreen extends ConsumerWidget {
@@ -715,22 +716,22 @@ class _MembersRoster extends StatelessWidget {
                               ),
                             ),
                           ],
-                          if (m.role.toUpperCase() == 'ADMIN') ...[
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.shield_outlined,
-                              color: colors.warning,
-                              size: 12,
-                            ),
-                          ],
                         ],
                       ),
-                      Text(
-                        'Slot #${m.cycleSlot ?? '—'}',
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 10,
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Slot #${m.cycleSlot ?? '—'}',
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 10,
+                            ),
+                          ),
+                          if (m.role.toUpperCase() == 'ADMIN')
+                            GroupAdminMark(color: colors.textSecondary),
+                        ],
                       ),
                     ],
                   ),

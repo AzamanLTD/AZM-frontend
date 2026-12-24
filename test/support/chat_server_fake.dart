@@ -165,10 +165,14 @@ class FakeChatServer {
             }
           : {
               'messages': page.reversed.toList(),
+              if (person != null) 'friend': person,
               'hasMore': skip + limit < newest.length,
             },
     );
   }
+
+  /// The other person in a one-to-one chat, when the server names them.
+  Map<String, dynamic>? person;
 
   /// Call once per test file, before anything uses the app's API client.
   static void install(FakeChatServer Function() current) {

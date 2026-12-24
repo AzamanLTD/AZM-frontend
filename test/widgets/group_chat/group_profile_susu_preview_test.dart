@@ -41,6 +41,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 // ── Fixtures: the demo seed, parsed through the real factories ──────────────
 
@@ -152,6 +153,38 @@ void main() {
         matching: find.text('Next payout · Lamar · slot 2'),
       ),
       findsOneWidget,
+    );
+  });
+
+  testWidgets("a group's admin and the Azaman team are told apart", (
+    tester,
+  ) async {
+    final json = Map<String, dynamic>.of(
+      DemoSeedData.groupChats().singleWhere((g) => g['id'] == 'grp-2'),
+    );
+    json['members'] = [
+      {
+        'userId': 2,
+        'role': 'ADMIN',
+        'user': {'id': 2, 'username': 'ama', 'teamBadge': null},
+      },
+      {
+        'userId': 3,
+        'role': 'MEMBER',
+        'user': {'id': 3, 'username': 'esi', 'teamBadge': 'ADMIN'},
+      },
+    ];
+    await _pump(tester, group: GroupSummary.fromJson(json));
+    await tester.scrollUntilVisible(
+      find.text('@esi'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Group admin'), findsOneWidget);
+    expect(find.byType(TeamBadgePill), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(TeamBadgePill)).dy,
+      closeTo(tester.getCenter(find.text('@esi')).dy, 4),
     );
   });
 

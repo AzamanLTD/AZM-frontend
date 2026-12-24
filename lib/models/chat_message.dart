@@ -2,6 +2,8 @@
 // AZAMAN PREMIUM — Unified Chat Message Model
 // Used by: FriendChatScreen, TransactionChatScreen, GroupChatScreen, TicketWorkspaceScreen
 
+import 'package:azaman/widgets/team_badge.dart';
+
 double? chatAmount(Object? raw) {
   if (raw is! num && raw is! String) return null;
   final amount = double.tryParse(raw.toString());
@@ -55,6 +57,9 @@ class ChatMessage {
   final String senderId;
   final String? senderUsername;
   final String? senderAvatar;
+
+  /// The sender's Azaman team badge, as the server sent it.
+  final TeamBadge? senderBadge;
   final bool isMe;
 
   // ── Content ──────────────────────────────────────────────────────────
@@ -144,6 +149,7 @@ class ChatMessage {
     required this.senderId,
     this.senderUsername,
     this.senderAvatar,
+    this.senderBadge,
     required this.isMe,
     required this.text,
     required this.kind,
@@ -234,6 +240,9 @@ class ChatMessage {
       senderAvatar:
           json['senderAvatar']?.toString() ??
           json['sender']?['profilePictureUrl']?.toString(),
+      senderBadge: TeamBadge.parse(
+        json['senderTeamBadge'] ?? json['sender']?['teamBadge'],
+      ),
       isMe: rawSenderId == myUserId,
       text: json['content']?.toString() ?? json['text']?.toString() ?? '',
       kind: _parseKind(rawType),
@@ -485,6 +494,7 @@ class ChatMessage {
       mediaSize: mediaSize,
       mediaMimeType: mediaMimeType,
       senderAvatar: senderAvatar,
+      senderBadge: senderBadge,
       forwardedFromUser: forwardedFromUser,
       stickerAssetPath: stickerAssetPath,
       isAnimatedSticker: isAnimatedSticker,

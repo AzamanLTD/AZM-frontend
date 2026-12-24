@@ -32,6 +32,7 @@ import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -636,39 +637,31 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                         ),
                                       ),
                                       const SizedBox(width: 10),
-                                      Text(
-                                        '@${m.username ?? 'unknown'}',
-                                        style: TextStyle(
-                                          color: colors.textPrimary,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
+                                      Expanded(
+                                        child: NameWithTeamBadge(
+                                          badge: m.badge,
+                                          ink: tone.incomingInk,
+                                          paper: tone.incomingFill,
+                                          name: Text(
+                                            '@${m.username ?? 'unknown'}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: colors.textPrimary,
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                      const Spacer(),
-                                      if (m.role == 'ADMIN')
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                            vertical: 1.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.warning.withValues(
-                                              alpha: 0.10,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'ADMIN',
-                                            style: TextStyle(
-                                              color: colors.warning,
-                                              fontSize: 8,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.8,
-                                            ),
+                                      if (m.role == 'ADMIN') ...[
+                                        const SizedBox(width: 8),
+                                        GroupAdminMark(
+                                          color: tone.incomingInk.withValues(
+                                            alpha: 0.7,
                                           ),
                                         ),
+                                      ],
                                     ],
                                   ),
                                 ),

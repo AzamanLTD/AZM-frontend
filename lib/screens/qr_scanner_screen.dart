@@ -34,6 +34,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/recipient_discovery_service.dart'
     show personalQrUsername;
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
@@ -254,12 +255,17 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            '@$username',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+          NameWithTeamBadge(
+            badge: TeamBadge.parse(user['teamBadge']),
+            ink: colors.textPrimary,
+            paper: colors.surface,
+            name: Text(
+              '@$username',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(height: 6),

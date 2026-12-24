@@ -62,6 +62,7 @@ import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 
@@ -129,6 +130,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
   Timer? _typingTimer;
 
+  /// From the friends list until the chat itself answers.
+  TeamBadge? _friendBadge;
+
   // PR #165 review finding 3 — SCOPED socket listener lifecycle. The
   // chat screen stores the EXACT callbacks it registered so dispose can
   // remove ONLY them (`socket.off(event, handler)`). A bare
@@ -145,6 +149,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _friendBadge = ref.read(friendProvider).teamBadgeOf(widget.friendId);
     _loadMessages();
     _setupSocketListeners();
 
@@ -374,6 +379,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       if (friendData != null && mounted) {
         setState(() {
           _friendProfilePic = friendData['profilePictureUrl']?.toString();
+          _friendBadge = TeamBadge.parse(friendData['teamBadge']);
           _isFriendOnline = friendData['isOnline'] == true;
         });
       }
@@ -983,6 +989,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 title: _ChatHeaderTitle(
                   friendshipId: widget.friendshipId,
                   username: widget.friendUsername,
+                  badge: _friendBadge,
                   isFriendTyping:
                       !blocked &&
                       (_friendTyping || chatState.typingUserIds.isNotEmpty),
@@ -1430,12 +1437,14 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 class _ChatHeaderTitle extends ConsumerWidget {
   final String friendshipId;
   final String username;
+  final TeamBadge? badge;
   final bool isFriendTyping;
   final VoidCallback? onTrustTapped;
 
   const _ChatHeaderTitle({
     required this.friendshipId,
     required this.username,
+    required this.badge,
     required this.isFriendTyping,
     this.onTrustTapped,
   });
@@ -1473,6 +1482,16 @@ class _ChatHeaderTitle extends ConsumerWidget {
                   color: colors.accent,
                   size: 14,
                 ),
+              ),
+            ],
+            if (badge case final badge?) ...[
+              const SizedBox(width: 6),
+              TeamBadgePill(
+                badge,
+                ink: colors.textPrimary,
+                paper:
+                    ChatToneScope.maybeOf(context)?.headerFill ??
+                    colors.background,
               ),
             ],
           ],
