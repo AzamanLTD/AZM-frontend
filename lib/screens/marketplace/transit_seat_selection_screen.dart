@@ -28,6 +28,7 @@ import 'package:azaman/marketplace/experiences/transit/transit_boarding.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/money_refusal_copy.dart';
 import 'package:azaman/widgets/marketplace/transit_boarding_pass.dart';
+import 'package:azaman/widgets/marketplace/transit/ask_operator.dart';
 import 'package:azaman/widgets/marketplace/transit/journey_thread.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/seat_selector/transit_hold_ring.dart';
@@ -787,6 +788,28 @@ class _TransitSeatSelectionScreenState
           style: TextStyle(color: colors.textPrimary),
         ),
         actions: [
+          if (!widget.sharedPreview &&
+              trip != null &&
+              canAskOperator(
+                businessId: trip.businessProfileId,
+                tripId: trip.id,
+                operatorName: trip.operatorName,
+              ))
+            IconButton(
+              key: const ValueKey('ride-ask-operator'),
+              tooltip: 'Ask the operator',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              onPressed: () => askOperator(
+                context,
+                businessId: trip.businessProfileId,
+                tripId: trip.id,
+                operatorName: trip.operatorName!,
+                origin: trip.origin,
+                destination: trip.destination,
+                departureAt: trip.departureAt,
+              ),
+              icon: const Icon(HugeIconsStroke.message01),
+            ),
           // Only a public preview can be shared. Keep an active checkout private.
           if (previewOnly && share != null)
             IconButton(
