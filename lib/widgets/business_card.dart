@@ -170,13 +170,20 @@ class BusinessCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              _BookmarkButton(business: business),
+              _BookmarkButton(
+                business: business,
+                alignment: Alignment.topRight,
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              RatingStars(rating: business.averageRating, size: 14),
+              RatingStars(
+                rating: business.averageRating,
+                size: 14,
+                showNumber: false,
+              ),
               const SizedBox(width: 6),
               Text(
                 business.averageRating.toStringAsFixed(1),
@@ -327,7 +334,11 @@ class BusinessCard extends ConsumerWidget {
                   const SizedBox(height: 5),
                   Row(
                     children: [
-                      RatingStars(rating: business.averageRating, size: 12),
+                      RatingStars(
+                        rating: business.averageRating,
+                        size: 12,
+                        showNumber: false,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         business.averageRating.toStringAsFixed(1),
@@ -451,7 +462,12 @@ class BusinessCard extends ConsumerWidget {
 class _BookmarkButton extends ConsumerWidget {
   final BusinessProfile business;
   final double size;
-  const _BookmarkButton({required this.business, this.size = 20});
+  final Alignment alignment;
+  const _BookmarkButton({
+    required this.business,
+    this.size = 20,
+    this.alignment = Alignment.center,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -460,6 +476,7 @@ class _BookmarkButton extends ConsumerWidget {
     return AzIconTap(
       label: 'Save ${business.businessName}',
       selected: isSaved,
+      alignment: alignment,
       onTap: () {
         AzamanHaptics.toggle();
         toggleBusinessSaved(context, ref, business);

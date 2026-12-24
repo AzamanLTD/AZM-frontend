@@ -17,6 +17,7 @@ class AzIconTap extends StatelessWidget {
     required this.child,
     this.selected,
     this.minSize = 44,
+    this.alignment = Alignment.center,
   });
 
   /// What it does, in a few words: "Close", "Save Corner Kitchen".
@@ -31,6 +32,10 @@ class AzIconTap extends StatelessWidget {
   /// The smallest side of the tap target. Apple asks for 44. Pass null only
   /// where the parent already gives the child that much room.
   final double? minSize;
+
+  /// Where a small picture sits in its target, so an icon at the edge of a
+  /// card stays on that edge.
+  final AlignmentGeometry alignment;
 
   final Widget child;
 
@@ -52,7 +57,12 @@ class AzIconTap extends StatelessWidget {
             ? child
             : ConstrainedBox(
                 constraints: BoxConstraints(minWidth: min, minHeight: min),
-                child: Center(widthFactor: 1, heightFactor: 1, child: child),
+                child: Align(
+                  alignment: alignment,
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: child,
+                ),
               ),
       ),
     );

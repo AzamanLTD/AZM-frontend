@@ -152,6 +152,7 @@ class MerchantCard extends ConsumerWidget {
                         AzIconTap(
                           label: 'Save ${business.businessName}',
                           selected: saved,
+                          alignment: Alignment.centerRight,
                           onTap: () {
                             AzamanHaptics.toggle();
                             toggleBusinessSaved(context, ref, business);
