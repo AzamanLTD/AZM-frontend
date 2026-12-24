@@ -24,6 +24,10 @@ class StoryItem {
   /// never sent (Overhaul 05 §1, backend services/storyService.js feed map).
   final int? durationSecondsProvided;
 
+  /// Who posted it, when that is known for this story alone. The stories of
+  /// one business can come from several people.
+  final int? postedBy;
+
   /// Set when this is a story from this phone that the feed does not carry
   /// yet. It has no server id or address: [mediaUrl] is empty.
   final PendingStory? pending;
@@ -40,8 +44,26 @@ class StoryItem {
     required this.seen,
     required this.createdAt,
     this.durationSecondsProvided,
+    this.postedBy,
     this.pending,
   });
+
+  /// The same story, now seen.
+  StoryItem asSeen() => StoryItem(
+    id: id,
+    mediaUrl: mediaUrl,
+    thumbnailUrl: thumbnailUrl,
+    mediaType: mediaType,
+    caption: caption,
+    linkedBizId: linkedBizId,
+    durationSeconds: durationSeconds,
+    boosted: boosted,
+    seen: true,
+    createdAt: createdAt,
+    durationSecondsProvided: durationSecondsProvided,
+    postedBy: postedBy,
+    pending: pending,
+  );
 
   factory StoryItem.fromPending(PendingStory story) => StoryItem(
     id: story.id,
@@ -229,6 +251,7 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
             seen: false,
             createdAt: s.createdAt,
             durationSecondsProvided: null,
+            postedBy: int.tryParse(s.userId),
           ),
         )
         .toList(),

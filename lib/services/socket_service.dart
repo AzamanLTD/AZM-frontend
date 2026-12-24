@@ -52,6 +52,11 @@ class SocketService {
   final _supportUpdates = StreamController<void>.broadcast();
   Stream<void> get supportUpdates => _supportUpdates.stream;
 
+  final _storyDeletions = StreamController<String>.broadcast();
+
+  /// The id of each story its author deletes, as it happens.
+  Stream<String> get storyDeletions => _storyDeletions.stream;
+
   final Set<void Function(Map<String, dynamic>)> _newNotificationListeners =
       <void Function(Map<String, dynamic>)>{};
   final Set<void Function(Map<String, dynamic>)>
@@ -521,6 +526,11 @@ class SocketService {
           _dispatchMapListeners(_tradeUpdateListeners, data, 'trade_update'),
     );
     socket.on('biz_new_message', (_) => _supportUpdates.add(null));
+    socket.on('story_deleted', (data) {
+      if (data is Map && data['storyId'] != null) {
+        _storyDeletions.add('${data['storyId']}');
+      }
+    });
     socket.on('market_update', (_) => _safeVoidCallback(_onMarketUpdate));
     socket.on(
       'new_notification',

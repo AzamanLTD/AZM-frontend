@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/api_client.dart';
+import '../services/socket_service.dart';
 import '../models/story_model.dart';
 import '../screens/story_publish.dart';
 import '../services/story_outbox.dart';
@@ -47,12 +48,19 @@ final storyGroupsProvider = Provider.autoDispose<List<StoryGroup>>((ref) {
   );
 });
 
+/// The ids of stories their authors delete while the app is open.
+final storyDeletionsProvider = Provider<Stream<String>>(
+  (ref) => ref.watch(socketServiceProvider).storyDeletions,
+);
+
 final storyFeedProvider =
     StateNotifierProvider.autoDispose<
       StoryFeedNotifier,
       AsyncValue<List<StoryGroup>>
     >((ref) {
       final feed = StoryFeedNotifier()..load();
+      final deletions = ref.watch(storyDeletionsProvider).listen(feed.forget);
+      ref.onDispose(deletions.cancel);
       feed.addListener((state) {
         final groups = state.valueOrNull;
         if (groups == null) return;
@@ -69,6 +77,10 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
 
   int _loads = 0;
 
+  /// Deleted while this feed was open. A feed asked for just before the
+  /// deletion may still carry one, and must not bring it back.
+  final Set<String> _gone = {};
+
   /// Stories already on screen stay there while newer ones are fetched, and
   /// when fetching them fails.
   Future<void> load() async {
@@ -81,12 +93,41 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       final groups = (body['groups'] as List? ?? [])
           .map((g) => StoryGroup.fromJson(g as Map<String, dynamic>))
           .toList();
-      if (current()) state = AsyncValue.data(groups);
+      if (current()) state = AsyncValue.data(_without(groups));
     } catch (e, st) {
       if (!current()) return;
       state = AsyncError<List<StoryGroup>>(e, st).copyWithPrevious(state);
     }
   }
+
+  /// The server said this story is deleted: it leaves its ring, and a ring
+  /// with nothing left leaves the row.
+  void forget(String storyId) {
+    if (!mounted || !_gone.add(storyId)) return;
+    final groups = state.valueOrNull;
+    if (groups != null) state = AsyncValue.data(_without(groups));
+  }
+
+  List<StoryGroup> _without(List<StoryGroup> groups) => [
+    for (final group in groups)
+      if (!group.stories.any((s) => _gone.contains(s.id)))
+        group
+      else if (group.stories.any((s) => !_gone.contains(s.id)))
+        _regrouped(group, [
+          for (final s in group.stories)
+            if (!_gone.contains(s.id)) s,
+        ]),
+  ];
+
+  static StoryGroup _regrouped(StoryGroup g, List<StoryItem> stories) =>
+      StoryGroup(
+        authorId: g.authorId,
+        authorUsername: g.authorUsername,
+        authorAvatarUrl: g.authorAvatarUrl,
+        isBoosted: g.isBoosted,
+        hasUnseen: stories.any((s) => !s.seen),
+        stories: stories,
+      );
 
   Future<void> markViewed(String storyId) async {
     try {
@@ -97,32 +138,9 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       state = AsyncValue.data(
         groups
             .map(
-              (g) => StoryGroup(
-                authorId: g.authorId,
-                authorUsername: g.authorUsername,
-                authorAvatarUrl: g.authorAvatarUrl,
-                isBoosted: g.isBoosted,
-                hasUnseen: g.stories.any((s) => s.id != storyId && !s.seen),
-                stories: g.stories
-                    .map(
-                      (s) => s.id == storyId
-                          ? StoryItem(
-                              id: s.id,
-                              mediaUrl: s.mediaUrl,
-                              mediaType: s.mediaType,
-                              caption: s.caption,
-                              linkedBizId: s.linkedBizId,
-                              durationSeconds: s.durationSeconds,
-                              boosted: s.boosted,
-                              seen: true,
-                              createdAt: s.createdAt,
-                              durationSecondsProvided:
-                                  s.durationSecondsProvided,
-                            )
-                          : s,
-                    )
-                    .toList(),
-              ),
+              (g) => _regrouped(g, [
+                for (final s in g.stories) s.id == storyId ? s.asSeen() : s,
+              ]),
             )
             .toList(),
       );

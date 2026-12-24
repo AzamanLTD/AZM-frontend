@@ -1,0 +1,121 @@
+// =============================================================================
+// What a person does to one story, over HTTP.
+//
+//   DELETE /api/stories/:id           delete my own
+//   GET    /api/stories/:id/viewers   who has seen my own
+//
+// Nothing here answers "done" before the server has. A server that does not
+// have a route yet is told apart from a refusal, so the screen can leave the
+// thing out instead of showing it broken.
+// =============================================================================
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/services/api_client.dart';
+
+/// A step that did not happen, in words for the person.
+class StoryActionFailure implements Exception {
+  const StoryActionFailure(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Somebody who opened a story.
+class StoryViewer {
+  const StoryViewer({
+    required this.id,
+    required this.name,
+    this.avatarUrl,
+    this.viewedAt,
+    this.reaction,
+  });
+
+  final int id;
+  final String name;
+  final String? avatarUrl;
+  final DateTime? viewedAt;
+  final String? reaction;
+
+  static StoryViewer? fromJson(Object? json) {
+    if (json is! Map || json['id'] is! num) return null;
+    final shown = json['displayName']?.toString().trim() ?? '';
+    return StoryViewer(
+      id: (json['id'] as num).toInt(),
+      name: shown.isEmpty ? json['username']?.toString() ?? '' : shown,
+      avatarUrl: json['profilePictureUrl']?.toString(),
+      viewedAt: DateTime.tryParse('${json['viewedAt']}')?.toLocal(),
+      reaction: json['reaction']?.toString(),
+    );
+  }
+}
+
+/// Everybody who opened a story. [people] holds the latest of [total].
+typedef StoryViewers = ({int total, List<StoryViewer> people});
+
+/// True when the server has no such route, which older servers answer without
+/// a reason of their own.
+bool _routeMissing(ApiException e) =>
+    e.statusCode == 404 && (e.code == null || e.code == 'NOT_FOUND');
+
+class StoryActions {
+  const StoryActions(this._api);
+
+  final ApiClient _api;
+
+  static const _unconfirmed =
+      'We could not confirm that your story was deleted. Check your '
+      'connection and try again.';
+
+  /// Deletes the member's own story for everyone. Completes only when the
+  /// server confirmed it; asking twice is safe.
+  Future<void> delete(String storyId) async {
+    try {
+      final res = await _api.delete('/stories/$storyId');
+      final body = jsonDecode(res.body);
+      if (body is Map && body['success'] == true) return;
+    } on ApiException catch (e) {
+      if (e.code != null && e.statusCode < 500) {
+        throw StoryActionFailure(e.message);
+      }
+    } catch (_) {
+      // No answer, or one that cannot be read: nothing is claimed.
+    }
+    throw const StoryActionFailure(_unconfirmed);
+  }
+
+  /// Who has seen the member's own story, or null when this server cannot say.
+  Future<StoryViewers?> viewers(String storyId) async {
+    try {
+      final res = await _api.get('/stories/$storyId/viewers');
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      if (body is! Map || body['viewers'] is! List || body['total'] is! num) {
+        return null;
+      }
+      return (
+        total: (body['total'] as num).toInt(),
+        people: [
+          for (final row in body['viewers'] as List) ?StoryViewer.fromJson(row),
+        ],
+      );
+    } on ApiException catch (e) {
+      if (_routeMissing(e)) return null;
+      rethrow;
+    }
+  }
+}
+
+final storyActionsProvider = Provider<StoryActions>(
+  (ref) => StoryActions(ref.watch(apiClientProvider)),
+);
+
+/// Who has seen one of the member's own stories; null when the server cannot
+/// say. Asked again each time the story is opened.
+final storyViewersProvider = FutureProvider.autoDispose
+    .family<StoryViewers?, String>(
+      (ref, storyId) => ref.watch(storyActionsProvider).viewers(storyId),
+    );

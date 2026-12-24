@@ -33,6 +33,7 @@ import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
 import 'package:azaman/widgets/stories/viewer/story_media_controller.dart';
+import 'package:azaman/widgets/stories/viewer/story_own_controls.dart';
 import 'package:azaman/widgets/stories/viewer/story_playback_controller.dart';
 import 'package:azaman/widgets/stories/viewer/story_product_tray.dart';
 import 'package:azaman/widgets/stories/viewer/story_progress_bar.dart';
@@ -112,6 +113,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   /// True while an unposted story of the member's own holds playback.
   bool _waitingForDecision = false;
+
+  /// The server is being asked to delete the story on screen.
+  bool _deleting = false;
 
   bool get _isActive => widget.activeIndex.value == widget.myIndex;
 
@@ -321,6 +325,32 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     _playback.release(PauseReason.sheet);
   }
 
+  // ── My own story ───────────────────────────────────────────────────────────
+
+  /// The server's id for [item], or null while the server does not have it.
+  String? _serverId(StoryItem item) {
+    final pending = item.pending;
+    if (pending == null) return item.id;
+    return ref.watch(storyOutboxProvider).find(pending.id)?.storyId;
+  }
+
+  Future<void> _openOwnMenu(String storyId) async {
+    _playback.hold(PauseReason.sheet);
+    final deleted = await showOwnStoryMenu(
+      context,
+      storyId: storyId,
+      onDeleting: (asking) {
+        if (mounted) setState(() => _deleting = asking);
+      },
+    );
+    if (!mounted) return;
+    if (deleted) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
+    _playback.release(PauseReason.sheet);
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -329,8 +359,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     final media = _media[_playback.index];
     final travel = AzMotion.of(context).travel;
     final isMine =
-        '${widget.group.authorId}' ==
+        '${item.postedBy ?? widget.group.authorId}' ==
         ref.watch(authProvider.select((a) => a.user?.id))?.toString();
+    final ownId = isMine ? _serverId(item) : null;
 
     return ValueListenableBuilder<double>(
       valueListenable: widget.dismissProgress,
@@ -494,6 +525,21 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                             onPressed: _openSafetyMenu,
                           ),
                         ),
+                      if (ownId != null)
+                        StoryChromeRegion(
+                          child: IconButton(
+                            key: const ValueKey('story-own-more'),
+                            tooltip: 'Story options',
+                            icon: const Icon(
+                              HugeIconsStroke.moreVertical,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                            onPressed: _deleting
+                                ? null
+                                : () => _openOwnMenu(ownId),
+                          ),
+                        ),
                       // WORKSTREAM J — the close button is CHROME. The
                       // arbiter's raw opaque Listener spans the whole
                       // viewer and the header was never marked, so a
@@ -589,6 +635,13 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                           onResume: () => _playback.release(PauseReason.sheet),
                         ),
                       ),
+                    if (ownId != null)
+                      StoryViewsChip(
+                        key: ValueKey('story-views-$ownId'),
+                        storyId: ownId,
+                        onPause: () => _playback.hold(PauseReason.sheet),
+                        onResume: () => _playback.release(PauseReason.sheet),
+                      ),
                     if (item.pending != null)
                       StoryPendingNote(
                         key: ValueKey('story-pending-${item.id}'),
@@ -610,6 +663,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
               ),
             ),
           ),
+          if (_deleting)
+            const Positioned.fill(
+              child: StoryChromeRegion(child: StoryDeletingVeil()),
+            ),
         ],
       ),
     );
