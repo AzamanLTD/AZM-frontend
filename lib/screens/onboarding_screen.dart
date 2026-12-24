@@ -54,6 +54,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _selectedUseCase;
   bool _isCompleting = false;
 
+  static const _sell = 'Business';
+
   /// The goals offered while the launch edition is on: only what the app
   /// opens with. Nothing here needs a licence.
   static const List<_UseCase> _launchUseCases = <_UseCase>[
@@ -84,7 +86,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
     _UseCase(
       icon: HugeIconsStroke.store01,
-      label: 'Business',
+      label: _sell,
       desc: 'Take orders and payments',
     ),
   ];
@@ -104,7 +106,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
     _UseCase(
       icon: HugeIconsStroke.store01,
-      label: 'Business',
+      label: _sell,
       desc: 'Take payments',
     ),
   ];
@@ -116,11 +118,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     try {
       // The injected client, not the global singleton: same request, but the
       // completion contract is reachable from a test without a live server.
+      // Selling is not a kind of shop: the server knows the five it can show
+      // first and refuses any other word.
+      final sells = useCase == _sell;
       await ref.read(apiClientProvider).post('/users/onboarding/complete', {
-        'primaryUseCase': useCase,
+        'primaryUseCase': sells ? null : useCase,
       });
       if (!mounted) return;
-      _goToPhoneStep();
+      _goToPhoneStep(sells: sells);
     } catch (_) {
       // A failed completion call is NOT a completed setup. Telling the person
       // they are set up when the server never heard about it is the defect
@@ -142,7 +147,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   /// After setup the next real step is the phone number, not a deposit form.
-  void _goToPhoneStep() => context.go(AzRoutes.verifyPhone);
+  /// Someone who came to sell goes on from there to opening their business.
+  void _goToPhoneStep({required bool sells}) => context.go(
+    sells ? AzRoutes.verifyPhoneThenOpenBusiness : AzRoutes.verifyPhone,
+  );
 
   @override
   Widget build(BuildContext context) {
