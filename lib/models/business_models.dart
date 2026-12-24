@@ -1342,12 +1342,18 @@ class InvoiceLineItem {
   final double unitPriceUsdc;
   final double lineTotalUsdc;
 
+  /// A cedi bill's exact figures ("45.00"); null on a USDC bill.
+  final String? unitPriceGhs;
+  final String? lineTotalGhs;
+
   const InvoiceLineItem({
     required this.id,
     required this.description,
     required this.quantity,
     required this.unitPriceUsdc,
     required this.lineTotalUsdc,
+    this.unitPriceGhs,
+    this.lineTotalGhs,
   });
 
   factory InvoiceLineItem.fromJson(Map<String, dynamic> json) {
@@ -1358,6 +1364,8 @@ class InvoiceLineItem {
       // Backend column is `unitPrice` / `lineTotal` (Decimal, no Usdc suffix).
       unitPriceUsdc: _toDouble(json['unitPrice'] ?? json['unitPriceUsdc']),
       lineTotalUsdc: _toDouble(json['lineTotal'] ?? json['lineTotalUsdc']),
+      unitPriceGhs: _ghs2dp(json['unitPriceGhs']),
+      lineTotalGhs: _ghs2dp(json['lineTotalGhs']),
     );
   }
 }
@@ -1369,12 +1377,16 @@ class InvoiceTaxLine {
   final double value;
   final double amountUsdc;
 
+  /// A cedi bill's exact tax ("6.75"); null on a USDC bill.
+  final String? amountGhs;
+
   const InvoiceTaxLine({
     required this.id,
     required this.label,
     required this.type,
     required this.value,
     required this.amountUsdc,
+    this.amountGhs,
   });
 
   bool get isPercentage => type.toUpperCase() == 'PERCENTAGE';
@@ -1387,6 +1399,7 @@ class InvoiceTaxLine {
       type: (json['type'] ?? 'PERCENTAGE').toString(),
       value: _toDouble(json['value']),
       amountUsdc: _toDouble(json['computedAmount'] ?? json['amountUsdc']),
+      amountGhs: _ghs2dp(json['computedAmountGhs']),
     );
   }
 }
@@ -1457,6 +1470,16 @@ class BusinessInvoice {
   final String? locationAddress;
   final String? tableLabel;
 
+  /// 'GHS' on a bill in cedis: then the *Ghs figures carry the money and the
+  /// *Usdc ones are zero. Null or 'USDC' on an older bill.
+  final String? currency;
+  final String? subtotalGhs;
+  final String? tipGhs;
+  final String? billTotalGhs;
+  final String? customerPaidGhs;
+
+  bool get isGhs => currency == 'GHS';
+
   const BusinessInvoice({
     required this.id,
     required this.businessProfileId,
@@ -1486,6 +1509,11 @@ class BusinessInvoice {
     this.locationLabel,
     this.locationAddress,
     this.tableLabel,
+    this.currency,
+    this.subtotalGhs,
+    this.tipGhs,
+    this.billTotalGhs,
+    this.customerPaidGhs,
   });
 
   factory BusinessInvoice.fromJson(Map<String, dynamic> json) {
@@ -1535,8 +1563,22 @@ class BusinessInvoice {
       locationLabel: loc['label']?.toString(),
       locationAddress: loc['address']?.toString(),
       tableLabel: table['label']?.toString(),
+      currency: json['currency']?.toString().toUpperCase(),
+      subtotalGhs: _ghs2dp(json['subtotalGhs']),
+      tipGhs: _ghs2dp(json['tipGhs']),
+      billTotalGhs: _ghs2dp(json['billTotalGhs']),
+      customerPaidGhs: _ghs2dp(json['customerPaidGhs']),
     );
   }
+}
+
+/// A cedi column as exact text. The server's decimals may drop trailing
+/// zeros ("120", "45.5"), so they are put back; anything else is unknown.
+String? _ghs2dp(Object? raw) {
+  final m = RegExp(
+    r'^(\d+)(?:\.(\d{1,2}))?$',
+  ).firstMatch('${raw ?? ''}'.trim());
+  return m == null ? null : '${m[1]}.${(m[2] ?? '').padRight(2, '0')}';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -227,17 +227,19 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                         color: colors.divider,
                       ),
                     ),
-                    _Row(
-                      colors: colors,
-                      secondary: true,
-                      icon: Icons.payments_outlined,
-                      label: 'Currency',
-                      status: _Status(
-                        ref.watch(currencyProvider).name.toUpperCase(),
-                        colors.textSecondary,
+                    // Cedi is the only currency at launch: nothing to choose.
+                    if (!ref.watch(launchEditionProvider))
+                      _Row(
+                        colors: colors,
+                        secondary: true,
+                        icon: Icons.payments_outlined,
+                        label: 'Currency',
+                        status: _Status(
+                          ref.watch(currencyProvider).name.toUpperCase(),
+                          colors.textSecondary,
+                        ),
+                        onTap: () => _pickCurrency(colors),
                       ),
-                      onTap: () => _pickCurrency(colors),
-                    ),
                     _Row(
                       colors: colors,
                       secondary: true,

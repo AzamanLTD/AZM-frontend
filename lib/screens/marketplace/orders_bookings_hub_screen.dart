@@ -43,6 +43,8 @@ import 'package:azaman/screens/storefront_order_history_screen.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart'
     show nativeAmountTextProvider;
@@ -153,6 +155,11 @@ List<HubTask> hubTasks({
   /// How a USDC-native bill is shown (cedi first for a cedi customer). Left
   /// null, the bill reads in its own USDC.
   ResolvedNativeAmount Function(double usdc)? billAmount,
+
+  /// Set while the app takes no payments (the launch edition). A bill then
+  /// says who to pay instead of "Pay", and an earlier order that could only
+  /// be paid in the app is not a task.
+  EditionMoney? payDirect,
 }) {
   final out = <HubTask>[];
   for (final t in trips.where((t) => t.awaitsBoardingAnswer)) {
@@ -179,7 +186,7 @@ List<HubTask> hubTasks({
   }
   for (final o in orders) {
     final payment = StoreOrderPayment.fromOrder(o);
-    if (payment == null) continue;
+    if (payment == null || payDirect != null) continue;
     out.add(
       HubTask(
         kind: HubTaskKind.payOrder,
@@ -250,10 +257,13 @@ List<HubTask> hubTasks({
     out.add(
       HubTask(
         kind: HubTaskKind.payTab,
-        title: 'Pay ${t.money(t.grandTotal)}',
+        title: payDirect == null
+            ? 'Pay ${t.money(t.grandTotal)}'
+            : 'Bill ready · ${payDirect.tab(t, t.grandTotal)}',
         detail:
             '${t.businessName.isEmpty ? 'Your table' : t.businessName}'
-            '${t.tableLabel != null ? ' · table ${t.tableLabel}' : ''} · bill ready',
+            '${t.tableLabel != null ? ' · table ${t.tableLabel}' : ''}'
+            ' · ${payDirect == null ? 'bill ready' : 'pay at the table'}',
         tab: HubTab.bills,
         route: AzRoutes.dineInTab(t.id),
         id: t.id,
@@ -264,10 +274,20 @@ List<HubTask> hubTasks({
     out.add(
       HubTask(
         kind: HubTaskKind.payBill,
-        title: _billTitle(i.billTotalUsdc, billAmount),
+        title: payDirect != null
+            ? 'Bill · ${payDirect.billTotal(i)}'
+            : i.isGhs
+            ? 'Pay ${AzMoney.ghsExact(i.billTotalGhs) ?? 'a bill'}'
+            : _billTitle(i.billTotalUsdc, billAmount),
         detail:
-            '${i.businessName ?? 'A bill'} · ${i.invoiceRef}'
-            '${_billNote(i.billTotalUsdc, billAmount)}',
+            [
+              i.businessName ?? 'A bill',
+              i.invoiceRef,
+              if (payDirect != null) 'pay the business',
+            ].join(' · ') +
+            (payDirect != null || i.isGhs
+                ? ''
+                : _billNote(i.billTotalUsdc, billAmount)),
         tab: HubTab.bills,
         route: '/business-market/invoices/${i.id}',
         id: i.id,
@@ -362,6 +382,9 @@ class _OrdersBookingsHubScreenState
         preference: ref.watch(currencyProvider),
         snapshot: ref.watch(fxRateProvider).valueOrNull,
       ),
+      payDirect: ref.watch(launchEditionProvider)
+          ? ref.watch(editionMoneyProvider)
+          : null,
     );
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final labels = [
@@ -1126,13 +1149,14 @@ class MyBillsView extends ConsumerWidget {
 
 /// A table tab: the running total while eating, "Pay" once the bill is
 /// ready. Opens the tab itself (order more, see items, pay).
-class _TableTabTile extends StatelessWidget {
+class _TableTabTile extends ConsumerWidget {
   const _TableTabTile({required this.tab, required this.colors});
   final DineInTab tab;
   final AzamanColors colors;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = ref.watch(editionMoneyProvider).tab(tab, tab.grandTotal);
     final ready = tab.status == 'FINALIZED';
     final where = [
       if (tab.businessName.isNotEmpty) tab.businessName,
@@ -1180,9 +1204,9 @@ class _TableTabTile extends StatelessWidget {
                 ),
               ),
               Text(
-                ready
-                    ? 'Pay ${tab.money(tab.grandTotal)}'
-                    : tab.money(tab.grandTotal),
+                ready && !ref.watch(launchEditionProvider)
+                    ? 'Pay $total'
+                    : total,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontWeight: FontWeight.w800,
@@ -1205,6 +1229,7 @@ class _BillTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final money = ref.watch(nativeAmountTextProvider);
+    final edition = ref.watch(editionMoneyProvider);
     final unpaid = invoice.status == InvoiceStatus.sent;
     final label = switch (invoice.status) {
       InvoiceStatus.sent => 'Unpaid',
@@ -1255,7 +1280,9 @@ class _BillTile extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    money(invoice.billTotalUsdc),
+                    invoice.isGhs || edition.cediOnly
+                        ? edition.billTotal(invoice)
+                        : money(invoice.billTotalUsdc),
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w700,

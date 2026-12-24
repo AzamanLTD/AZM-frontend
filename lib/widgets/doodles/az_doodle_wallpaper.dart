@@ -26,6 +26,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
@@ -68,7 +69,17 @@ final class DoodleMark extends DoodleGlyph {
 }
 
 /// The glyphs each page draws.
-List<DoodleGlyph> doodlePack(DoodlePage page) => switch (page) {
+///
+/// [cediOnly] is the launch edition, where cedi is the only currency.
+List<DoodleGlyph> doodlePack(DoodlePage page, {bool cediOnly = false}) => [
+  for (final glyph in _doodlePack(page))
+    if (cediOnly && glyph is DoodleWord && glyph.word == 'USDC')
+      const DoodleWord('Cedi')
+    else
+      glyph,
+];
+
+List<DoodleGlyph> _doodlePack(DoodlePage page) => switch (page) {
   DoodlePage.home => const [
     DoodleMark(),
     DoodleWord('Azaman'),
@@ -249,6 +260,7 @@ class AzDoodleWallpaper extends StatelessWidget {
         textDirection: Directionality.of(context),
         thinBottom: fadeBottom,
         originY: originY,
+        cediOnly: launchEditionOn(context),
       ),
       child: const SizedBox.expand(),
     );
@@ -290,7 +302,10 @@ class DoodlePainter extends CustomPainter {
     required this.textDirection,
     this.thinBottom = 0,
     this.originY = 0,
+    this.cediOnly = false,
   });
+
+  final bool cediOnly;
 
   final DoodlePage page;
   final DoodleSeason season;
@@ -315,7 +330,7 @@ class DoodlePainter extends CustomPainter {
     // Glyphs near an edge are turned and nudged; never let them draw over
     // whatever sits above or beside the wallpaper.
     canvas.clipRect(Offset.zero & size);
-    final pack = doodlePack(page);
+    final pack = doodlePack(page, cediOnly: cediOnly);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
     final firstRow = math.max(0, (originY / cell).floor() - 1);

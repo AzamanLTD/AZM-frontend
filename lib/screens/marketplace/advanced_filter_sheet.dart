@@ -2,17 +2,16 @@
 // ADVANCED FILTER SHEET — Flutter V3 Marketplace Sprint (2026-06-21)
 //
 // Modal bottom sheet opened from the marketplace home's Filter button. Lets
-// the user refine by price range, minimum rating, verified-only, delivery
+// the user refine by minimum rating, verified-only, delivery
 // availability and physical-location presence. Returns a MarketplaceFilters
 // on Apply (or null on dismiss); Reset clears everything.
 //
 // Note: the backend /search endpoint currently filters on category + verified
-// + query; the remaining facets (price, rating, delivery, location) are applied
+// + query; the remaining facets (rating, delivery, location) are applied
 // client-side over the loaded results, so this sheet drives both.
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -21,16 +20,12 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 class MarketplaceFilters {
-  final double? minPrice;
-  final double? maxPrice;
   final int minRating; // 0 = any
   final bool verifiedOnly;
   final bool deliveryAvailable;
   final bool hasPhysicalLocation;
 
   const MarketplaceFilters({
-    this.minPrice,
-    this.maxPrice,
     this.minRating = 0,
     this.verifiedOnly = false,
     this.deliveryAvailable = false,
@@ -38,8 +33,6 @@ class MarketplaceFilters {
   });
 
   bool get isEmpty =>
-      minPrice == null &&
-      maxPrice == null &&
       minRating == 0 &&
       !verifiedOnly &&
       !deliveryAvailable &&
@@ -81,8 +74,6 @@ class AdvancedFilterSheet extends ConsumerStatefulWidget {
 }
 
 class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
-  late final TextEditingController _minCtrl;
-  late final TextEditingController _maxCtrl;
   late int _minRating;
   late bool _verifiedOnly;
   late bool _delivery;
@@ -91,23 +82,10 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
   @override
   void initState() {
     super.initState();
-    _minCtrl = TextEditingController(
-      text: widget.initial.minPrice?.toStringAsFixed(0) ?? '',
-    );
-    _maxCtrl = TextEditingController(
-      text: widget.initial.maxPrice?.toStringAsFixed(0) ?? '',
-    );
     _minRating = widget.initial.minRating;
     _verifiedOnly = widget.initial.verifiedOnly;
     _delivery = widget.initial.deliveryAvailable;
     _location = widget.initial.hasPhysicalLocation;
-  }
-
-  @override
-  void dispose() {
-    _minCtrl.dispose();
-    _maxCtrl.dispose();
-    super.dispose();
   }
 
   void _apply() {
@@ -115,8 +93,6 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
     Navigator.pop(
       context,
       MarketplaceFilters(
-        minPrice: double.tryParse(_minCtrl.text.trim()),
-        maxPrice: double.tryParse(_maxCtrl.text.trim()),
         minRating: _minRating,
         verifiedOnly: _verifiedOnly,
         deliveryAvailable: _delivery,
@@ -128,8 +104,6 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
   void _reset() {
     AzamanHaptics.toggle();
     setState(() {
-      _minCtrl.clear();
-      _maxCtrl.clear();
       _minRating = 0;
       _verifiedOnly = false;
       _delivery = false;
@@ -162,16 +136,6 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
                 ),
               ),
               const SizedBox(height: 20),
-              _label(colors, 'Price range (USDC)'),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: _priceField(colors, _minCtrl, 'Min')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _priceField(colors, _maxCtrl, 'Max')),
-                ],
-              ),
-              const SizedBox(height: 16),
               Text(
                 'Minimum Rating',
                 style: TextStyle(
@@ -297,41 +261,6 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _label(AzamanColors colors, String text) => Text(
-    text.toUpperCase(),
-    style: TextStyle(
-      color: colors.textTertiary,
-      fontSize: 10,
-      fontWeight: FontWeight.w800,
-      letterSpacing: 0.8,
-    ),
-  );
-
-  Widget _priceField(
-    AzamanColors colors,
-    TextEditingController ctrl,
-    String hint,
-  ) {
-    return TextField(
-      controller: ctrl,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-      ],
-      style: TextStyle(color: colors.textPrimary),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(color: colors.textTertiary),
-        filled: true,
-        fillColor: colors.card,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-      ),
     );
   }
 

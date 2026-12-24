@@ -311,7 +311,7 @@ class _AccentContextPreview extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    '1,284.50 USDC',
+                    'GH₵ 1,284.50',
                     style: TextStyle(
                       color: colors.textSecondary,
                       fontSize: 12,

@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -52,6 +53,10 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
 
   String get _invoiceRef => widget.invoice.invoiceRef;
 
+  String _show(double usdc, String? ghs) => ref
+      .read(editionMoneyProvider)
+      .amount(usdc: usdc, ghs: ghs, isGhs: widget.invoice.isGhs);
+
   String _shareText() {
     final inv = widget.invoice;
     final buf = StringBuffer();
@@ -61,17 +66,17 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
     buf.writeln('---');
     for (final item in inv.lineItems) {
       buf.writeln(
-        '${item.description}  ${AzMoney.amount(item.lineTotalUsdc)} USDC',
+        '${item.description}  ${_show(item.lineTotalUsdc, item.lineTotalGhs)}',
       );
     }
     if (inv.taxLines.isNotEmpty) {
       buf.writeln('---');
       for (final tax in inv.taxLines) {
-        buf.writeln('${tax.label}  ${AzMoney.amount(tax.amountUsdc)} USDC');
+        buf.writeln('${tax.label}  ${_show(tax.amountUsdc, tax.amountGhs)}');
       }
     }
     buf.writeln('---');
-    buf.writeln('Total: ${AzMoney.amount(inv.billTotalUsdc)} USDC');
+    buf.writeln('Total: ${_show(inv.billTotalUsdc, inv.billTotalGhs)}');
     if (inv.paidAt != null) {
       buf.writeln('Paid: ${inv.paidAt.toString()}');
     }
@@ -110,6 +115,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final inv = widget.invoice;
+    final money = ref.watch(editionMoneyProvider);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -188,32 +194,39 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
                   const SizedBox(height: 10),
                   Divider(color: colors.divider, thickness: 1.5),
                   const SizedBox(height: 8),
-                  _totalRow(colors, 'Subtotal', inv.subtotalUsdc),
-                  if (inv.tipUsdc > 0) _totalRow(colors, 'Tip', inv.tipUsdc),
+                  _totalRow(
+                    colors,
+                    'Subtotal',
+                    _show(inv.subtotalUsdc, inv.subtotalGhs),
+                  ),
+                  if (inv.tipUsdc > 0 ||
+                      (double.tryParse(inv.tipGhs ?? '') ?? 0) > 0)
+                    _totalRow(colors, 'Tip', _show(inv.tipUsdc, inv.tipGhs)),
                   _totalRow(
                     colors,
                     'Total',
-                    inv.billTotalUsdc,
+                    money.billTotal(inv),
                     emphasize: true,
                   ),
                   // D2 merchant honesty: cedi context for the settled
                   // USDC total — a labelled live estimate, or nothing.
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: AmountEntryEquivalent(
-                      amountUsdc: inv.billTotalUsdc,
-                      // Settlement wording only where the DTO proves it:
-                      // a paid status, or a recorded paid amount with a
-                      // settlement timestamp. Otherwise the receipt stays
-                      // denominated-only — no implied settlement.
-                      railNote:
-                          (inv.status == InvoiceStatus.paid ||
-                              (inv.customerPaidUsdc != null &&
-                                  inv.paidAt != null))
-                          ? 'settled in USDC'
-                          : 'denominated in USDC',
+                  if (!money.cediOnly && !inv.isGhs)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: AmountEntryEquivalent(
+                        amountUsdc: inv.billTotalUsdc,
+                        // Settlement wording only where the DTO proves it:
+                        // a paid status, or a recorded paid amount with a
+                        // settlement timestamp. Otherwise the receipt stays
+                        // denominated-only — no implied settlement.
+                        railNote:
+                            (inv.status == InvoiceStatus.paid ||
+                                (inv.customerPaidUsdc != null &&
+                                    inv.paidAt != null))
+                            ? 'settled in USDC'
+                            : 'denominated in USDC',
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 20),
 
                   // QR Code
@@ -342,14 +355,14 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
                   style: TextStyle(color: colors.textPrimary, fontSize: 13),
                 ),
                 Text(
-                  '${item.quantity} × ${AzMoney.amount(item.unitPriceUsdc)}',
+                  '${item.quantity} × ${ref.read(editionMoneyProvider).cediOnly || widget.invoice.isGhs ? _show(item.unitPriceUsdc, item.unitPriceGhs) : AzMoney.amount(item.unitPriceUsdc)}',
                   style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
               ],
             ),
           ),
           Text(
-            '${AzMoney.amount(item.lineTotalUsdc)} USDC',
+            _show(item.lineTotalUsdc, item.lineTotalGhs),
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 13,
@@ -372,7 +385,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
             style: TextStyle(color: colors.textSecondary, fontSize: 12),
           ),
           Text(
-            '${AzMoney.amount(tax.amountUsdc)} USDC',
+            _show(tax.amountUsdc, tax.amountGhs),
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 12,
@@ -387,7 +400,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
   Widget _totalRow(
     AzamanColors colors,
     String label,
-    double value, {
+    String value, {
     bool emphasize = false,
   }) {
     return Padding(
@@ -404,7 +417,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
             ),
           ),
           Text(
-            '${AzMoney.amount(value)} USDC',
+            value,
             style: TextStyle(
               color: emphasize ? colors.textPrimary : colors.textSecondary,
               fontSize: 13,

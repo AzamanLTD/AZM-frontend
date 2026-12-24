@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// The user's global preferred display currency.
@@ -42,8 +43,12 @@ class CurrencyNotifier extends StateNotifier<DisplayCurrency> {
   /// a *fresh* vs *deliberate* state can await [ready].
   Future<void>? _ready;
 
-  CurrencyNotifier() : super(DisplayCurrency.ghs) {
-    _ready = _load();
+  /// The launch edition speaks cedis only: an earlier USDC choice stays
+  /// stored but is not followed, and no new one is taken.
+  final bool cediOnly;
+
+  CurrencyNotifier({this.cediOnly = false}) : super(DisplayCurrency.ghs) {
+    _ready = cediOnly ? Future.value() : _load();
   }
 
   Future<void> get ready => _ready ?? Future.value();
@@ -65,6 +70,7 @@ class CurrencyNotifier extends StateNotifier<DisplayCurrency> {
   }
 
   Future<void> set(DisplayCurrency c) async {
+    if (cediOnly) return;
     if (state != c) state = c;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefKey, c.name);
@@ -103,5 +109,5 @@ class CurrencyNotifier extends StateNotifier<DisplayCurrency> {
 
 final currencyProvider =
     StateNotifierProvider<CurrencyNotifier, DisplayCurrency>(
-      (ref) => CurrencyNotifier(),
+      (ref) => CurrencyNotifier(cediOnly: ref.watch(launchEditionProvider)),
     );

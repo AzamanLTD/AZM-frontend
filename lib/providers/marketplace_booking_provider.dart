@@ -131,6 +131,7 @@ class BookingActionNotifier extends StateNotifier<BookingActionState> {
       // the in-service disposition.
       state = BookingActionState(
         error: e.toString(),
+        errorCode: e is ApiException ? e.code : null,
         failureClass: MarketplaceBookingService.classifyTransitBookingFailure(
           e,
         ),

@@ -12,7 +12,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/utils/edition_money.dart';
+import 'package:azaman/widgets/marketplace/pay_direct_note.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -223,7 +226,18 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         const SizedBox(height: 12),
         _totals(colors, inv),
         const SizedBox(height: 16),
-        if (inv.status == InvoiceStatus.sent) _paymentSection(colors, inv),
+        if (inv.status == InvoiceStatus.sent)
+          // The server refuses in-app payment in the launch edition.
+          ref.watch(launchEditionProvider)
+              ? PayDirectNote(
+                  key: const ValueKey('invoice-pay-direct'),
+                  title: 'Pay the business',
+                  text:
+                      'Pay ${inv.businessName ?? 'them'} directly, in cash or '
+                      'by MoMo. Azaman does not take this payment.',
+                  colors: colors,
+                )
+              : _paymentSection(colors, inv),
         if (inv.status == InvoiceStatus.paid) _paidReceipt(colors, inv),
         if (inv.status == InvoiceStatus.voided) _voidedNotice(colors),
         const SizedBox(height: 24),
@@ -323,6 +337,14 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   }
 
   Widget _lineItems(AzamanColors colors, BusinessInvoice inv) {
+    final money = ref.watch(editionMoneyProvider);
+    String unit(InvoiceLineItem item) => money.cediOnly || inv.isGhs
+        ? money.amount(
+            usdc: item.unitPriceUsdc,
+            ghs: item.unitPriceGhs,
+            isGhs: inv.isGhs,
+          )
+        : AzMoney.amount(item.unitPriceUsdc);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -350,7 +372,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                           ),
                         ),
                         Text(
-                          '${item.quantity} × ${AzMoney.amount(item.unitPriceUsdc)}',
+                          '${item.quantity} × ${unit(item)}',
                           style: TextStyle(
                             color: colors.textTertiary,
                             fontSize: 11,
@@ -360,7 +382,11 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                     ),
                   ),
                   Text(
-                    '${AzMoney.amount(item.lineTotalUsdc)} USDC',
+                    money.amount(
+                      usdc: item.lineTotalUsdc,
+                      ghs: item.lineTotalGhs,
+                      isGhs: inv.isGhs,
+                    ),
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 13.5,
@@ -381,6 +407,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   }
 
   Widget _totals(AzamanColors colors, BusinessInvoice inv) {
+    final money = ref.watch(editionMoneyProvider);
+    String show(double usdc, String? ghs) =>
+        money.amount(usdc: usdc, ghs: ghs, isGhs: inv.isGhs);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -390,34 +419,52 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       ),
       child: Column(
         children: [
-          _totalRow(colors, 'Subtotal', inv.subtotalUsdc),
+          _totalRow(
+            colors,
+            'Subtotal',
+            show(inv.subtotalUsdc, inv.subtotalGhs),
+          ),
           for (final tax in inv.taxLines)
             _totalRow(
               colors,
               '${tax.label} (${tax.isPercentage ? '${tax.value.toStringAsFixed(1)}%' : 'flat'})',
-              tax.amountUsdc,
+              show(tax.amountUsdc, tax.amountGhs),
             ),
-          if (inv.tipUsdc > 0) _totalRow(colors, 'Tip', inv.tipUsdc),
+          if (inv.tipUsdc > 0 || (double.tryParse(inv.tipGhs ?? '') ?? 0) > 0)
+            _totalRow(colors, 'Tip', show(inv.tipUsdc, inv.tipGhs)),
           Divider(color: colors.divider, height: 18),
-          _totalRow(colors, 'Bill total', inv.billTotalUsdc, emphasize: true),
+          _totalRow(
+            colors,
+            'Bill total',
+            money.billTotal(inv),
+            emphasize: true,
+          ),
           // D2 merchant honesty: the bill is settled USDC-native; a live
           // labelled GHS estimate gives cedi context. Never a guess when
           // the rate is stale — the line is simply absent.
-          Align(
-            alignment: Alignment.centerRight,
-            child: AmountEntryEquivalent(
-              amountUsdc: inv.billTotalUsdc,
-              // The totals breakdown renders in every status, so the
-              // rail note must follow the DTO's own evidence: an unpaid
-              // (sent) bill is payable, a paid one has settled, a
-              // voided one is denominated-only.
-              railNote: switch (inv.status) {
-                InvoiceStatus.paid => 'settled in USDC',
-                InvoiceStatus.sent => 'payable in USDC',
-                _ => 'denominated in USDC',
-              },
+          if (money.estimates(isGhs: inv.isGhs))
+            Text(
+              "An estimate at today's rate. Ask the business for the exact "
+              'amount.',
+              textAlign: TextAlign.right,
+              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+            )
+          else if (!inv.isGhs)
+            Align(
+              alignment: Alignment.centerRight,
+              child: AmountEntryEquivalent(
+                amountUsdc: inv.billTotalUsdc,
+                // The totals breakdown renders in every status, so the
+                // rail note must follow the DTO's own evidence: an unpaid
+                // (sent) bill is payable, a paid one has settled, a
+                // voided one is denominated-only.
+                railNote: switch (inv.status) {
+                  InvoiceStatus.paid => 'settled in USDC',
+                  InvoiceStatus.sent => 'payable in USDC',
+                  _ => 'denominated in USDC',
+                },
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -426,7 +473,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   Widget _totalRow(
     AzamanColors colors,
     String label,
-    double value, {
+    String value, {
     bool emphasize = false,
   }) {
     return Padding(
@@ -443,7 +490,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
             ),
           ),
           Text(
-            '${AzMoney.amount(value)} USDC',
+            value,
             style: TextStyle(
               color: emphasize ? colors.textPrimary : colors.textSecondary,
               fontSize: 13,
@@ -588,6 +635,13 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   }
 
   Widget _paidReceipt(AzamanColors colors, BusinessInvoice inv) {
+    final paid = ref
+        .watch(editionMoneyProvider)
+        .amount(
+          usdc: inv.customerPaidUsdc ?? inv.billTotalUsdc,
+          ghs: inv.customerPaidGhs ?? inv.billTotalGhs,
+          isGhs: inv.isGhs,
+        );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -609,7 +663,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'You paid ${AzMoney.amount(inv.customerPaidUsdc ?? inv.billTotalUsdc)} USDC',
+            'You paid $paid',
             style: TextStyle(color: colors.textSecondary, fontSize: 13),
           ),
           if (inv.paidAt != null)

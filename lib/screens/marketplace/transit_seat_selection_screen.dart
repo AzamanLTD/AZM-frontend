@@ -12,6 +12,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
@@ -30,6 +31,8 @@ import 'package:azaman/widgets/marketplace/transit/journey_thread.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/seat_selector/transit_hold_ring.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -50,9 +53,10 @@ import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 
-// The existing booking route debits a wallet. Keep it out of every release
-// and launch preview until Ride has its own external proof and ticket contract.
-final _previewSeatsOnly = Provider<bool>(
+// The wallet checkout stays out of every release and out of the launch edition.
+// There the seats are reserved with no payment in the request (the server
+// keeps them for a while) and the passenger pays the operator, as Stay does.
+final _reserveOnly = Provider<bool>(
   (ref) => kReleaseMode || ref.watch(launchEditionProvider),
 );
 
@@ -164,6 +168,10 @@ class _TransitSeatSelectionScreenState
       if (!mounted || (state.error == null && state.result == null)) return;
       final colors = ref.read(themeProvider.select((t) => t.colors));
       final error = state.error;
+      if (error != null && ref.read(_reserveOnly)) {
+        _showNotReserved(state);
+        return;
+      }
       if (error != null) {
         // §r42 failure presentation (deep-dive step 2 taxonomy, transit
         // variant): an UNPROVEN outcome (transport loss, 5xx, 408/425,
@@ -310,6 +318,9 @@ class _TransitSeatSelectionScreenState
         pending: !confirmed,
         paidTotalUsdc: result.paidTotalUsdc,
         paidTotalGhs: result.paidTotalGhs,
+        payOperator: !confirmed && !result.paid && ref.read(_reserveOnly),
+        fareGhs: result.totalFareGhs,
+        heldUntil: result.heldUntil,
         ticketBookingId: confirmed && result.bookingId.isNotEmpty
             ? result.bookingId
             : null,
@@ -388,7 +399,7 @@ class _TransitSeatSelectionScreenState
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
-    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return '\u2014';
+    if ((widget.sharedPreview || ref.read(_reserveOnly))) return '\u2014';
     final fare = seat?.fare ?? availability.fareUsdc;
     return fare > 0 ? transitFareLabel(fare) : '—';
   }
@@ -411,7 +422,7 @@ class _TransitSeatSelectionScreenState
         setState(() => _activeHold = null);
         _activeHoldGeneration = null;
         if (next.isNotEmpty &&
-            !(widget.sharedPreview || ref.read(_previewSeatsOnly))) {
+            !(widget.sharedPreview || ref.read(_reserveOnly))) {
           // The server replaces this passenger's earlier hold on the trip.
           _placeHold(next, generation);
         } else {
@@ -588,7 +599,7 @@ class _TransitSeatSelectionScreenState
   /// asked once ([withSecondFactor] follows the server if the account needs
   /// the other one); the result or the failure lands in the booking state.
   Future<void> _pay(TransitPaymentQuote quote) async {
-    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return;
+    if ((widget.sharedPreview || ref.read(_reserveOnly))) return;
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty) return;
     final names = selected
@@ -623,6 +634,67 @@ class _TransitSeatSelectionScreenState
     );
   }
 
+  /// Reserves the seats with no payment in the request. They are shown as
+  /// reserved only when the server answers with the booking.
+  Future<void> _reserve() async {
+    if (widget.sharedPreview || !ref.read(_reserveOnly)) return;
+    final selected = ref.read(selectedSeatsProvider);
+    if (selected.isEmpty || ref.read(bookingActionProvider).isLoading) return;
+    AzamanHaptics.selection();
+    final names = selected
+        .map((id) => _passengerNames[id]?.text.trim() ?? '')
+        .toList(growable: false);
+    await ref
+        .read(bookingActionProvider.notifier)
+        .bookSeats(
+          tripId: widget.tripId,
+          seatIds: selected.toList(growable: false),
+          passengerNames: names.any((name) => name.isNotEmpty) ? names : null,
+          operationType: _bookingActionId,
+          ref: _bookingRef,
+        );
+  }
+
+  /// Why the seats are not reserved, or that nobody knows yet. Never money
+  /// wording: no payment was part of the request.
+  void _showNotReserved(BookingActionState state) {
+    final colors = ref.read(themeProvider.select((t) => t.colors));
+    final code = state.errorCode;
+    final said = state.error!.replaceFirst('MarketplaceBookingException: ', '');
+    // Closing the check, or not passing it, stops before anything is sent.
+    final stopped =
+        said == const SecondFactorCancelled().message ||
+        code == SecondFactorCodes.passwordRequired ||
+        code == SecondFactorCodes.authenticatorRequired;
+    final String message;
+    if (stopped) {
+      message = 'Your seats are not reserved. The check was not finished.';
+    } else {
+      switch (state.failureClass) {
+        case TransitBookingFailureClass.definitivePreEconomic:
+        case TransitBookingFailureClass.domainConflict:
+          // Someone else has a seat, or the trip changed: show the seats as
+          // they are now.
+          ref.invalidate(seatAvailabilityProvider(widget.tripId));
+          ref.read(selectedSeatsProvider.notifier).state = <String>{};
+          _seatController.clearSelection();
+          message = 'Your seats are not reserved. $said';
+        case TransitBookingFailureClass.rateLimited:
+          message = 'Too many tries. Wait a moment, then reserve again.';
+        case TransitBookingFailureClass.authenticationRequired:
+          message = 'Your seats are not reserved. Sign in again, then retry.';
+        case TransitBookingFailureClass.ambiguousOrUnknown:
+        case null:
+          message =
+              'We could not tell if your seats are reserved. Check your trips, '
+              'or reserve the same seats again. You will not get two bookings.';
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: colors.danger),
+    );
+  }
+
   void _addMoney() {
     if (!mounted) return;
     context.push('/deposit');
@@ -640,7 +712,7 @@ class _TransitSeatSelectionScreenState
     final seat3dCatalogue = catalogue.valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
-    final previewOnly = widget.sharedPreview || ref.watch(_previewSeatsOnly);
+    final previewOnly = widget.sharedPreview || ref.watch(_reserveOnly);
     final live = availabilityAsync.asData?.value;
     final share =
         trip == null ||
@@ -849,14 +921,25 @@ class _TransitSeatSelectionScreenState
                                 muted: colors.textSecondary,
                               ),
                               const SizedBox(height: 6),
-                              Text(
-                                'Seat preview only. This seat is not reserved. Contact the operator to arrange your trip. Do not send payment from this screen.',
-                                key: const ValueKey('ride-seat-preview'),
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 13,
+                              if (widget.sharedPreview)
+                                _SharedPreviewNote(
+                                  colors: colors,
+                                  onOpen: () => context.push(
+                                    '/marketplace/transit/${widget.tripId}/seats',
+                                  ),
+                                )
+                              else
+                                _ReserveActions(
+                                  colors: colors,
+                                  seats: selected.length,
+                                  priced: totalGhs != null,
+                                  busy: booking.isLoading,
+                                  onReserve: _reserve,
+                                  onNames: () =>
+                                      _editPassengerNames(selected, colors),
+                                  operatorId: trip?.businessProfileId,
+                                  operatorName: trip?.operatorName,
                                 ),
-                              ),
                             ],
                           ),
                         ),
@@ -930,6 +1013,161 @@ class _TransitSeatSelectionScreenState
       ),
     ),
   );
+}
+
+/// A seat plan opened from a shared link never reserves. It says so and leads
+/// to the trip itself.
+class _SharedPreviewNote extends StatelessWidget {
+  const _SharedPreviewNote({required this.colors, required this.onOpen});
+
+  final AzamanColors colors;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Seat preview only. This seat is not reserved.',
+        key: const ValueKey('ride-seat-preview'),
+        style: TextStyle(color: colors.textSecondary, fontSize: 13),
+      ),
+      const SizedBox(height: 10),
+      SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: FilledButton(
+          key: const ValueKey('ride-open-trip'),
+          onPressed: onOpen,
+          child: const Text('Open the trip to reserve'),
+        ),
+      ),
+    ],
+  );
+}
+
+/// The phone number the operator publishes. A trip carries only the
+/// operator's profile id and name, so their public entry is found by name and
+/// taken only when the id matches.
+final _operatorPhoneProvider = FutureProvider.autoDispose
+    .family<String?, (String, String)>((ref, operator) async {
+      final (id, name) = operator;
+      final found = await ref
+          .watch(businessServiceProvider)
+          .searchBusinesses(q: name);
+      for (final business in found.businesses) {
+        if (business.id == id) return business.phoneNumber?.trim();
+      }
+      return null;
+    });
+
+/// Reserve now, pay the operator.
+class _ReserveActions extends ConsumerWidget {
+  const _ReserveActions({
+    required this.colors,
+    required this.seats,
+    required this.priced,
+    required this.busy,
+    required this.onReserve,
+    required this.onNames,
+    required this.operatorId,
+    required this.operatorName,
+  });
+
+  final AzamanColors colors;
+  final int seats;
+
+  /// Whether every chosen seat has a cedi fare. Without one the passenger
+  /// would reserve at an unknown price.
+  final bool priced;
+  final bool busy;
+  final VoidCallback onReserve;
+  final VoidCallback onNames;
+  final String? operatorId;
+  final String? operatorName;
+
+  Future<void> _call(BuildContext context, String phone) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
+      );
+    } catch (_) {
+      // No dialler on this device: the number is shown below.
+    }
+    if (opened || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Could not open the dialler. Call $phone')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = operatorId ?? '';
+    final name = operatorName?.trim() ?? '';
+    final phone = id.isEmpty || name.isEmpty
+        ? null
+        : ref.watch(_operatorPhoneProvider((id, name))).valueOrNull;
+    // Kept to one short note and one row, so the seats stay in reach on a
+    // small phone.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          priced
+              ? 'Not reserved yet. You pay the operator, not Azaman.'
+              : 'No cedi fare yet. Ask the operator for the price.',
+          key: const ValueKey('ride-seat-preview'),
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            if (priced)
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('ride-reserve'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: busy ? null : onReserve,
+                  child: Text(
+                    busy
+                        ? 'Reserving…'
+                        : seats == 1
+                        ? 'Reserve seat'
+                        : 'Reserve $seats seats',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            if (priced)
+              IconButton(
+                tooltip: 'Passenger names',
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                onPressed: busy ? null : onNames,
+                icon: Icon(HugeIconsStroke.user, color: colors.textPrimary),
+              ),
+            if (phone != null && phone.isNotEmpty)
+              IconButton(
+                key: const ValueKey('ride-call-operator'),
+                tooltip: 'Call the operator',
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                onPressed: () => _call(context, phone),
+                icon: Icon(HugeIconsStroke.call, color: colors.textPrimary),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// The trip in two lines: the route once, then who runs it, on what and when.

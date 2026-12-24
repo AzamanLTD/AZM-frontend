@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/experience/demo/demo_guard.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/marketplace_relevance_provider.dart';
@@ -107,6 +108,7 @@ Future<void> _pumpDeck(
   bool reduceMotion = false,
   bool preview = false,
   double? height,
+  bool susuOpen = true,
 }) async {
   await tester.binding.setSurfaceSize(_surfaceSize);
   await tester.pumpWidget(
@@ -115,6 +117,7 @@ Future<void> _pumpDeck(
         susuListProvider.overrideWith(() => _FakeSusuListNotifier(susu)),
         marketplaceResumeProvider.overrideWithValue(intent),
         marketplaceRelevanceProvider.overrideWithValue(relevance),
+        launchEditionServerProvider.overrideWith((ref) => !susuOpen),
       ],
       child: MaterialApp(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
@@ -174,6 +177,14 @@ void main() {
       expect(find.byType(HomeReminderDeck), findsOneWidget);
     },
   );
+  testWidgets('while Susu waits, nobody is told to join one', (tester) async {
+    await _pumpDeck(tester, susuOpen: false);
+    expect(
+      find.text('Browse the marketplace to get started'),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('susu'), findsNothing);
+  });
   testWidgets('§4 — no legitimate signal: the honest PLACEHOLDER renders '
       '(the slot is never blank; no fabricated content, no chevron, '
       'nothing draggable)', (tester) async {

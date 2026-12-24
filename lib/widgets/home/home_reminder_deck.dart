@@ -47,6 +47,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsProperties;
@@ -552,6 +553,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
               key: const ValueKey('reminder-deck-placeholder'),
               height: _bandH,
               child: _PlaceholderDeck(
+                susuWaits: ref.watch(featureLockedProvider(LaunchFeature.susu)),
                 colors: colors,
                 cardVariant: ref.watch(themeProvider).cardVariant,
                 cardH: _cardH,
@@ -1046,6 +1048,7 @@ class _FanSlot {
 /// nothing shuffles, no chevron: there is nothing to open yet.
 class _PlaceholderDeck extends StatelessWidget {
   const _PlaceholderDeck({
+    required this.susuWaits,
     required this.colors,
     required this.cardVariant,
     required this.cardH,
@@ -1057,11 +1060,16 @@ class _PlaceholderDeck extends StatelessWidget {
   final double cardH;
   final double fan;
 
-  static const _placeholder = HomeReminderCardData(
+  /// Susu is not open yet, so nobody is told to join one.
+  final bool susuWaits;
+
+  HomeReminderCardData get _placeholder => HomeReminderCardData(
     id: 'placeholder',
     eyebrow: 'REMINDERS',
     title: 'Your reminders will appear here',
-    subtitle: 'Join a susu or browse the marketplace to get started',
+    subtitle: susuWaits
+        ? 'Browse the marketplace to get started'
+        : 'Join a susu or browse the marketplace to get started',
     icon: Icons.notifications_none_rounded,
   );
 

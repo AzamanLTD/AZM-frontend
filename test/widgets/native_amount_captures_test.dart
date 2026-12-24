@@ -37,6 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/models/susu_model.dart';
@@ -770,6 +771,10 @@ void main() {
         await _capture(
           tester,
           name: 'merchant_receipt_${e.key}_$mode',
+          // The full edition, where a bill can be paid in USDC.
+          extraOverrides: [
+            launchEditionServerProvider.overrideWith((ref) => false),
+          ],
           child: ReceiptScreen(
             invoice: _capInvoice(),
             businessName: 'Makola Trading Co.',
@@ -794,6 +799,10 @@ void main() {
         await _capture(
           tester,
           name: 'merchant_invoice_${e.key}_$mode',
+          // The full edition, where a bill can be paid in USDC.
+          extraOverrides: [
+            launchEditionServerProvider.overrideWith((ref) => false),
+          ],
           child: InvoiceDetailScreen(
             invoiceId: 'inv_cap2',
             service: _CapInvoiceService(),
