@@ -24,7 +24,10 @@ import 'package:azaman/utils/azaman_haptics.dart';
 
 class AzToggle extends StatelessWidget {
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null while the choice cannot change (it is being saved, or there is no
+  /// connection): the control stays readable and takes no tap.
+  final ValueChanged<bool>? onChanged;
   final AzamanColors colors;
 
   /// Optional semantic label for screen readers (e.g. 'Push Notifications').
@@ -49,14 +52,18 @@ class AzToggle extends StatelessWidget {
       const Duration(milliseconds: 220),
     );
 
+    final change = onChanged;
+    void toggle() {
+      AzamanHaptics.toggle();
+      change!(!value);
+    }
+
     return Semantics(
       label: semanticLabel,
+      enabled: change != null,
       button: false,
       toggled: value,
-      onTap: () {
-        AzamanHaptics.toggle();
-        onChanged(!value);
-      },
+      onTap: change == null ? null : toggle,
       child: GestureDetector(
         // 48dp-height hit field — the visual control rides centered.
         behavior: HitTestBehavior.opaque,
@@ -67,10 +74,9 @@ class AzToggle extends StatelessWidget {
         // activation goes through the Semantics.onTap above; pointer
         // and semantic paths are disjoint, so a real tap cannot toggle
         // twice.
-        onTap: () {
-          AzamanHaptics.toggle();
-          onChanged(!value);
-        },
+        // One thing for a screen reader, not a second one with no name.
+        excludeFromSemantics: true,
+        onTap: change == null ? null : toggle,
         child: SizedBox(
           width: _trackWidth + 4,
           height: 48,
