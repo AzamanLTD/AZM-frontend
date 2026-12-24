@@ -23,6 +23,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/business_hours.dart';
+import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/nearby_business_row.dart';
 import 'package:azaman/widgets/marketplace/nearby_map_markers.dart';
@@ -708,11 +709,19 @@ class _NearbyMapState extends ConsumerState<NearbyMap>
 
 /// The shared picture cache, decoded at pin size. Null when the picture cannot
 /// be loaded; the pin then shows the category's icon.
-Future<ui.Image?> loadPinPhoto(String url, int width) {
+Future<ui.Image?> loadPinPhoto(String url, int width) async {
+  final sized = sizedPictureUrl(url, width);
+  final photo = await _pinPhoto(sized, width);
+  // The sized copy could not be fetched: the original may still be there.
+  return photo == null && sized != url ? _pinPhoto(url, width) : photo;
+}
+
+Future<ui.Image?> _pinPhoto(String url, int width) {
   final done = Completer<ui.Image?>();
   final stream = CachedNetworkImageProvider(
     url,
     maxWidth: width,
+    headers: kPictureHeaders,
   ).resolve(ImageConfiguration.empty);
   late final ImageStreamListener listener;
   void finish(ui.Image? image) {

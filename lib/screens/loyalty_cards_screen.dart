@@ -10,6 +10,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -562,10 +563,12 @@ class _BizAvatar extends StatelessWidget {
             clipper: const ShapeBorderClipper(shape: shape),
             child: logoUrl == null
                 ? fallback
-                : Image.network(
-                    logoUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => fallback,
+                : AzamanNetworkImage(
+                    imageUrl: logoUrl,
+                    width: 40,
+                    height: 40,
+                    placeholder: (_, __) => fallback,
+                    errorWidget: (_, __, ___) => fallback,
                   ),
           ),
         ),

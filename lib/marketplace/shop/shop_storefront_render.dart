@@ -20,7 +20,9 @@
 // arrows and no motion. Failed renders fall back to painted shelves.
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:azaman/utils/picture_size.dart';
 
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -382,13 +384,38 @@ class ShopProductSpin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final urls = photoUrls.where((u) => u.trim().isNotEmpty).toList();
-    return AzRenderTurntable(
-      key: const ValueKey('shop-product-spin'),
-      frames: [for (final u in urls) NetworkImage(u)],
+    final across =
+        MediaQuery.sizeOf(context).width *
+        MediaQuery.devicePixelRatioOf(context);
+    AzRenderTurntable turntable(
+      List<String> photos, {
+      required Widget fallback,
+      Key? key,
+    }) => AzRenderTurntable(
+      key: key,
+      frames: [
+        for (final (i, photo) in photos.indexed)
+          ResizeImage(
+            NetworkImage(
+              photo,
+              headers: photo == urls[i] ? null : kPictureHeaders,
+            ),
+            width: across.round(),
+          ),
+      ],
       initialFrame: 0,
       accent: accent,
       fallback: fallback,
       semanticLabel: '$productName, ${urls.length} photos to turn through',
+    );
+    final sized = [for (final u in urls) sizedPictureUrl(u, across)];
+    return turntable(
+      sized,
+      key: const ValueKey('shop-product-spin'),
+      // Sized copies that cannot be fetched give way to the originals.
+      fallback: listEquals(sized, urls)
+          ? fallback
+          : turntable(urls, fallback: fallback),
     );
   }
 }

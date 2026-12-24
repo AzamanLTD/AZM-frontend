@@ -11,11 +11,12 @@
 
 import 'dart:io' show File;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show ImageProvider;
 import 'package:video_player/video_player.dart';
 
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/utils/picture_size.dart';
 
 /// Kind sniffing for a feed that does not send `mediaType`.
 enum StoryMediaKind { image, video }
@@ -115,8 +116,10 @@ class StoryMediaController extends ChangeNotifier {
 
   /// Image provider handed to the cache widget; a single construction point
   /// so tests can observe what the page will paint.
-  CachedNetworkImageProvider get imageProvider =>
-      CachedNetworkImageProvider(item.mediaUrl);
+  /// [pixelWidth] is the width the page asks for, so the one kept ready is the
+  /// one it shows.
+  ImageProvider imageProvider(num pixelWidth) =>
+      sizedPictureProvider(item.mediaUrl, pixelWidth);
 
   @override
   void dispose() {
