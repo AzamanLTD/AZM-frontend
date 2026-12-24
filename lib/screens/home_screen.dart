@@ -120,7 +120,15 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   // PASS A3 — how deep the CURRENT drag sits in the armed plateau
   // (forward or reverse). Feeds the heading's lock-in cue; zero while
   // no drag is live and during snaps.
-  double _handoffArmedDepth = 0;
+  final ValueNotifier<double> _handoffArmedDepth = ValueNotifier<double>(0);
+
+  /// The hand-off's movement. Only the parts that move listen to it; the page
+  /// itself is never rebuilt by the finger (it is a large tree, and doing so
+  /// on every frame is what made the pull to Recent stutter).
+  late final Listenable _handoffMotion = Listenable.merge([
+    _handoff,
+    _handoffArmedDepth,
+  ]);
   bool _handoffArmedHapticFired = false;
 
   // UX-CORRECTION §6 + PASS B5 — the Recent Activity doorway sits LOW in
@@ -198,7 +206,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     super.initState();
 
     _handoff.addListener(() {
-      if (mounted) setState(() {});
+      _recentOpen.value = _handoff.value > 0.999;
       // The handoff fully collapsed: the parked peek is meaningless at
       // rest. Re-measure on the next session (the deck may have changed).
       if (_handoff.value <= 0.001) _peekSet = false;
@@ -246,11 +254,21 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     _headerTint.dispose();
     _scrollOffset.dispose();
     _recentCueShown.dispose();
+    _handoffArmedDepth.dispose();
+    _recentOpen.dispose();
     _handoff.dispose();
     super.dispose();
   }
 
   bool get _reduceMotion => !AzMotion.of(context).travel;
+
+  /// The hand-off has finished: Recent owns the screen.
+  /// Changes only when the hand-off arrives or leaves, not on its way.
+  final ValueNotifier<bool> _recentOpen = ValueNotifier<bool>(false);
+
+  /// §7: the deck peek band, only meaningful mid-handoff or committed.
+  double get _peekBand =>
+      (_peekSet && _peekPx > 0) ? ActivityRestGeometry.peekBand : 0.0;
 
   void _scheduleDoorwayGapMeasurement() {
     // TASK-B — stable first-frame geometry. The layout probes are
@@ -573,7 +591,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     if (!_scrollHandoffActive) return;
     _scrollHandoffActive = false;
     _handoffDragPx = 0;
-    _handoffArmedDepth = 0;
+    _handoffArmedDepth.value = 0;
     _handoffArmedHapticFired = false;
     if (_reduceMotion) {
       _handoff.value = 0;
@@ -587,7 +605,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     _scrollHandoffActive = false;
     final progress = ActivityHandoffPhysics.progressFor(_handoffDragPx);
     _handoffDragPx = 0;
-    _handoffArmedDepth = 0;
+    _handoffArmedDepth.value = 0;
     if (ActivityHandoffPhysics.commits(progress)) {
       // Released inside the armed plateau: the activity surface SNAPS
       // into focus (pass A2 — a strong, controlled settle) and the deck
@@ -615,7 +633,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
       AzamanHaptics.threshold();
       _handoffArmedHapticFired = true;
     }
-    _handoffArmedDepth = depth;
+    _handoffArmedDepth.value = depth;
   }
 
   void _commitActivityHandoff() {
@@ -661,7 +679,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   }
 
   void _onActivityPullEnd(bool commits) {
-    _handoffArmedDepth = 0;
+    _handoffArmedDepth.value = 0;
     _handoffArmedHapticFired = false;
     if (commits) {
       // Released past the armed point: a deliberate snap back to Home
@@ -714,8 +732,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     Widget lower(Widget child) =>
         HomePanelScope(colors: lowerColors, child: child);
     final reduceMotion = _reduceMotion;
-    final t = _handoff.value;
-    final walletGone = t > 0.999;
 
     // HOME FIT — the air between the blocks follows the screen height:
     // tight on a compact phone so the reminder deck and the top of Recent
@@ -734,11 +750,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     if (!_doorwayGapSettled || _doorwayGap < _doorwayGapMin) {
       _doorwayGap = _doorwayGapMin;
     }
-    // §7: the deck peek band — only meaningful mid-handoff or committed.
-    final peekBand = (_peekSet && _peekPx > 0)
-        ? ActivityRestGeometry.peekBand
-        : 0.0;
-
     // PR 1a — the status bar follows the mode, like the upper panel.
     final overlay = colors.isDark
         ? SystemUiOverlayStyle.light
@@ -758,9 +769,13 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
               // of Home's lower part, never a blank page.
               Positioned.fill(
                 child: IgnorePointer(
-                  child: ColoredBox(
-                    color: lowerFill,
-                    child: const PrintField(child: SizedBox.expand()),
+                  // The wallet's finish is thousands of small marks: drawn
+                  // once, then left alone while everything above it moves.
+                  child: RepaintBoundary(
+                    child: ColoredBox(
+                      color: lowerFill,
+                      child: const PrintField(child: SizedBox.expand()),
+                    ),
                   ),
                 ),
               ),
@@ -772,8 +787,12 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                 right: 0,
                 height: MediaQuery.paddingOf(context).top,
                 child: IgnorePointer(
-                  child: Opacity(
-                    opacity: (1 - t).clamp(0.0, 1.0),
+                  child: AnimatedBuilder(
+                    animation: _handoff,
+                    builder: (_, tone) => Opacity(
+                      opacity: (1 - _handoff.value).clamp(0.0, 1.0),
+                      child: tone,
+                    ),
                     child: ColoredBox(color: panelFill),
                   ),
                 ),
@@ -789,17 +808,30 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                     // the activity surface as visible context ("there is still a
                     // layer above Activity"). At rest (t == 0) the clip is the
                     // full height — zero cost, no visual change.
-                    IgnorePointer(
-                      ignoring: walletGone,
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _recentOpen,
+                      builder: (_, gone, wallet) =>
+                          IgnorePointer(ignoring: gone, child: wallet),
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final fullH = constraints.maxHeight;
                           _visibleBandHeight = fullH;
-                          final clipH = fullH - (fullH - peekBand) * t;
-                          return ClipRect(
-                            clipper: _TopBandClipper(height: clipH),
-                            child: Transform.translate(
-                              offset: Offset(0, -_peekPx * t),
+                          return AnimatedBuilder(
+                            animation: _handoff,
+                            builder: (_, wallet) {
+                              final t = _handoff.value;
+                              final clipH = fullH - (fullH - _peekBand) * t;
+                              return ClipRect(
+                                clipper: _TopBandClipper(height: clipH),
+                                child: Transform.translate(
+                                  offset: Offset(0, -_peekPx * t),
+                                  child: wallet,
+                                ),
+                              );
+                            },
+                            // Its own layer, so the slide moves a finished
+                            // picture instead of drawing the page again.
+                            child: RepaintBoundary(
                               child: NotificationListener<ScrollNotification>(
                                 onNotification: _onHomeScrollNotification,
                                 child: AzPullToRefresh(
@@ -832,75 +864,80 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           // The panel publishes its own colours so
                                           // light mode draws light-on-dark here
                                           // without touching the global theme.
-                                          _HomeUpperPanel(
-                                            fill: panelFill,
+                                          // Each block below keeps its own
+                                          // layer: a scroll step moves finished
+                                          // pictures, it draws nothing again.
+                                          RepaintBoundary(
+                                            child: _HomeUpperPanel(
+                                              fill: panelFill,
 
-                                            colors: panelColors,
-                                            themeData: panelTheme,
-                                            scrollOffset: _scrollOffset,
-                                            reduceMotion: reduceMotion,
-                                            bottomPad: fit(
-                                              AzSpace.xxs,
-                                              AzSpace.lg,
-                                            ),
-                                            children: [
-                                              // The header is a PINNED band above
-                                              // the scroll view; the panel reserves
-                                              // its height plus the rhythm (none on
-                                              // a compact phone: the band already
-                                              // ends a few px under the icons).
-                                              SizedBox(
-                                                height:
-                                                    HomePersistentHeader.bandHeightFor(
-                                                      squeeze,
-                                                    ) +
-                                                    fit(0, AzSpace.md),
+                                              colors: panelColors,
+                                              themeData: panelTheme,
+                                              scrollOffset: _scrollOffset,
+                                              reduceMotion: reduceMotion,
+                                              bottomPad: fit(
+                                                AzSpace.xxs,
+                                                AzSpace.lg,
                                               ),
+                                              children: [
+                                                // The header is a PINNED band above
+                                                // the scroll view; the panel reserves
+                                                // its height plus the rhythm (none on
+                                                // a compact phone: the band already
+                                                // ends a few px under the icons).
+                                                SizedBox(
+                                                  height:
+                                                      HomePersistentHeader.bandHeightFor(
+                                                        squeeze,
+                                                      ) +
+                                                      fit(0, AzSpace.md),
+                                                ),
 
-                                              // Block 1 — the typewriter greeting.
-                                              _stage(
-                                                1,
-                                                const AzTypewriterHeading(),
-                                                reduceMotion,
-                                              ),
-
-                                              // Between the greeting and the
-                                              // cards: the deck window already
-                                              // keeps the lifted card's headroom
-                                              // above the Visa strip, so a compact
-                                              // phone adds nothing more and tucks
-                                              // 10dp of that headroom under the
-                                              // greeting (a lifted card's top
-                                              // stops level with its bottom).
-                                              SizedBox(
-                                                height: fit(0, AzSpace.md),
-                                              ),
-
-                                              // Block 2 — the balance hero + the
-                                              // pull-reveal Visa deck. OWNER
-                                              // REQUIREMENT (2026-10-30): the cards
-                                              // stay tucked in the pouch while money
-                                              // is locked; the gate lives inside the
-                                              // cards (masked figures, refused
-                                              // reveals), so the geometry is kept.
-                                              _RaiseInto(
-                                                by: fit(_deckHeadroomTuck, 0),
-                                                child: _stage(
-                                                  2,
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal:
-                                                              AzSpace.lg + 10,
-                                                        ),
-                                                    child: _DeckHost(
-                                                      key: _deckKey,
-                                                    ),
-                                                  ),
+                                                // Block 1 — the typewriter greeting.
+                                                _stage(
+                                                  1,
+                                                  const AzTypewriterHeading(),
                                                   reduceMotion,
                                                 ),
-                                              ),
-                                            ],
+
+                                                // Between the greeting and the
+                                                // cards: the deck window already
+                                                // keeps the lifted card's headroom
+                                                // above the Visa strip, so a compact
+                                                // phone adds nothing more and tucks
+                                                // 10dp of that headroom under the
+                                                // greeting (a lifted card's top
+                                                // stops level with its bottom).
+                                                SizedBox(
+                                                  height: fit(0, AzSpace.md),
+                                                ),
+
+                                                // Block 2 — the balance hero + the
+                                                // pull-reveal Visa deck. OWNER
+                                                // REQUIREMENT (2026-10-30): the cards
+                                                // stay tucked in the pouch while money
+                                                // is locked; the gate lives inside the
+                                                // cards (masked figures, refused
+                                                // reveals), so the geometry is kept.
+                                                _RaiseInto(
+                                                  by: fit(_deckHeadroomTuck, 0),
+                                                  child: _stage(
+                                                    2,
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal:
+                                                                AzSpace.lg + 10,
+                                                          ),
+                                                      child: _DeckHost(
+                                                        key: _deckKey,
+                                                      ),
+                                                    ),
+                                                    reduceMotion,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
 
                                           // PR 1a: the lower, light area begins.
@@ -909,15 +946,17 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           SizedBox(height: fit(0, AzSpace.md)),
 
                                           // Block 3 — Save / P2P / Susu modules.
-                                          _stage(
-                                            3,
-                                            KeyedSubtree(
-                                              key: _walletModulesKey,
-                                              child: lower(
-                                                const WalletModulesRow(),
+                                          RepaintBoundary(
+                                            child: _stage(
+                                              3,
+                                              KeyedSubtree(
+                                                key: _walletModulesKey,
+                                                child: lower(
+                                                  const WalletModulesRow(),
+                                                ),
                                               ),
+                                              reduceMotion,
                                             ),
-                                            reduceMotion,
                                           ),
 
                                           // The reminder deck keeps its place below the modules (owner
@@ -928,29 +967,31 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                                 fit(AzSpace.sm, AzSpace.xxl) -
                                                 AzSpace.xs * squeeze,
                                           ),
-                                          _stage(
-                                            4,
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: AzSpace.lg,
-                                                  ),
-                                              child: KeyedSubtree(
-                                                key: _reminderDeckKey,
-                                                child: lower(
-                                                  HomeReminderDeck(
-                                                    previewOnTap: ref.watch(
-                                                      homeExternalRecordsProvider,
+                                          RepaintBoundary(
+                                            child: _stage(
+                                              4,
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: AzSpace.lg,
                                                     ),
-                                                    height:
-                                                        HomeReminderDeck
-                                                            .naturalBand +
-                                                        _deckFill,
+                                                child: KeyedSubtree(
+                                                  key: _reminderDeckKey,
+                                                  child: lower(
+                                                    HomeReminderDeck(
+                                                      previewOnTap: ref.watch(
+                                                        homeExternalRecordsProvider,
+                                                      ),
+                                                      height:
+                                                          HomeReminderDeck
+                                                              .naturalBand +
+                                                          _deckFill,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
+                                              reduceMotion,
                                             ),
-                                            reduceMotion,
                                           ),
 
                                           // UX-CORRECTION §6 + PASS B5: the
@@ -977,36 +1018,44 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           // transform applied to the visual doorway.
                                           _LayoutMarker(
                                             key: _doorwayKey,
-                                            child: _stage(
-                                              5,
-                                              lower(
-                                                // Hidden while it is parked
-                                                // above the nav (see
-                                                // _updateRecentCue).
-                                                ValueListenableBuilder<bool>(
-                                                  valueListenable:
-                                                      _recentCueShown,
-                                                  builder:
-                                                      (
-                                                        context,
-                                                        parked,
-                                                        child,
-                                                      ) => Opacity(
-                                                        opacity:
-                                                            parked && t == 0
-                                                            ? 0
-                                                            : 1,
-                                                        child: child,
-                                                      ),
-                                                  child: RecentActivityDoorway(
-                                                    onOpen: _enterActivity,
-                                                    progress: t,
-                                                    armed: _handoffArmedDepth,
-                                                    reduceMotion: reduceMotion,
+                                            child: RepaintBoundary(
+                                              child: _stage(
+                                                5,
+                                                lower(
+                                                  // Hidden while it is parked
+                                                  // above the nav (see
+                                                  // _updateRecentCue).
+                                                  AnimatedBuilder(
+                                                    animation:
+                                                        Listenable.merge([
+                                                          _handoffMotion,
+                                                          _recentCueShown,
+                                                        ]),
+                                                    builder: (context, _) => Opacity(
+                                                      opacity:
+                                                          _recentCueShown
+                                                                  .value &&
+                                                              _handoff.value ==
+                                                                  0
+                                                          ? 0
+                                                          : 1,
+                                                      child:
+                                                          RecentActivityDoorway(
+                                                            onOpen:
+                                                                _enterActivity,
+                                                            progress:
+                                                                _handoff.value,
+                                                            armed:
+                                                                _handoffArmedDepth
+                                                                    .value,
+                                                            reduceMotion:
+                                                                reduceMotion,
+                                                          ),
+                                                    ),
                                                   ),
                                                 ),
+                                                reduceMotion,
                                               ),
-                                              reduceMotion,
                                             ),
                                           ),
                                         ],
@@ -1027,23 +1076,35 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                     // deck visible above it; the heading then sits a further
                     // structural inset into the surface, so the committed state
                     // reads as a layer pulled over Home.
-                    IgnorePointer(
-                      ignoring: !walletGone,
-                      child: Transform.translate(
-                        offset: Offset(0, (240 + peekBand) * (1 - t)),
-                        child: Opacity(
-                          opacity: t,
-                          child: Padding(
-                            padding: EdgeInsets.only(top: peekBand),
-                            child: lower(
-                              HomeActivitySurface(
-                                onClose: _collapseActivity,
-                                active: walletGone,
-                                headingProgress: t,
-                                armedCue: _handoffArmedDepth,
-                                onTopPullUpdate: _onActivityPullUpdate,
-                                onTopPullEnd: _onActivityPullEnd,
+                    AnimatedBuilder(
+                      animation: _handoff,
+                      builder: (_, surface) {
+                        final t = _handoff.value;
+                        return IgnorePointer(
+                          ignoring: !_recentOpen.value,
+                          child: Transform.translate(
+                            offset: Offset(0, (240 + _peekBand) * (1 - t)),
+                            child: Opacity(
+                              opacity: t,
+                              child: Padding(
+                                padding: EdgeInsets.only(top: _peekBand),
+                                child: surface,
                               ),
+                            ),
+                          ),
+                        );
+                      },
+                      child: RepaintBoundary(
+                        child: lower(
+                          ValueListenableBuilder<bool>(
+                            valueListenable: _recentOpen,
+                            builder: (_, open, _) => HomeActivitySurface(
+                              onClose: _collapseActivity,
+                              active: open,
+                              handoff: _handoff,
+                              armedDepth: _handoffArmedDepth,
+                              onTopPullUpdate: _onActivityPullUpdate,
+                              onTopPullEnd: _onActivityPullEnd,
                             ),
                           ),
                         ),
@@ -1057,12 +1118,17 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                       left: 0,
                       right: 0,
                       bottom: navBandClearance(context),
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: _recentCueShown,
-                        builder: (context, shown, _) {
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([
+                          _recentCueShown,
+                          _handoff,
+                        ]),
+                        builder: (context, _) {
                           // Built only while shown, so it never doubles the
                           // Recent button for screen readers or finders.
-                          if (!shown || t != 0) return const SizedBox.shrink();
+                          if (!_recentCueShown.value || _handoff.value != 0) {
+                            return const SizedBox.shrink();
+                          }
                           return TweenAnimationBuilder<double>(
                             tween: Tween(begin: 0, end: 1),
                             duration: reduceMotion
@@ -1131,10 +1197,12 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                         data: panelTheme,
                         child: HomePanelScope(
                           colors: panelColors,
-                          child: HomePersistentHeader(
-                            onOpenSettings: widget.onOpenSettings,
-                            handoff: _handoff,
-                            scrollTint: _headerTint,
+                          child: RepaintBoundary(
+                            child: HomePersistentHeader(
+                              onOpenSettings: widget.onOpenSettings,
+                              handoff: _handoff,
+                              scrollTint: _headerTint,
+                            ),
                           ),
                         ),
                       ),
@@ -1308,7 +1376,7 @@ class _HomeUpperPanel extends StatelessWidget {
                 fadeBottom: fadeInside,
               ),
             ),
-            body,
+            RepaintBoundary(child: body),
           ],
         ),
       ),

@@ -14,7 +14,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 /// Today, Yesterday, This week or Earlier.
 String notificationDayLabel(DateTime dt, DateTime now) {
   final today = DateTime(now.year, now.month, now.day);
-  final date = DateTime(dt.year, dt.month, dt.day);
+  final at = dt.toLocal();
+  final date = DateTime(at.year, at.month, at.day);
   final days = today.difference(date).inDays;
   if (days <= 0) return 'Today';
   if (days == 1) return 'Yesterday';
@@ -30,33 +31,57 @@ const List<String> notificationDayOrder = [
   'Earlier',
 ];
 
-/// A heading for one day's rows.
+/// A heading for a part of the list: a day, or "Happening now".
 class NotificationDayHeading extends StatelessWidget {
   const NotificationDayHeading({
     super.key,
     required this.label,
     required this.color,
+    this.note,
+    this.noteColor,
   });
 
   final String label;
   final Color color;
 
+  /// A quiet word at the end of the line, such as "5 new".
+  final String? note;
+  final Color? noteColor;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-      child: Semantics(
-        header: true,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
-            decoration: TextDecoration.none,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            ),
           ),
-        ),
+          if (note != null)
+            Text(
+              note!,
+              style: TextStyle(
+                color: noteColor ?? color,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.none,
+              ),
+            ),
+        ],
       ),
     );
   }

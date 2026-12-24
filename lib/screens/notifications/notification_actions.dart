@@ -45,7 +45,7 @@ class NotificationActionRunner {
         ref.read(notificationProvider.notifier).markAsRead(n.id);
       case NotificationSwipeAction.dismiss:
       case NotificationSwipeAction.delete:
-        await _remove(n, a == NotificationSwipeAction.delete);
+        await _remove(n);
       case NotificationSwipeAction.decline:
         await _decline(n);
       case NotificationSwipeAction.mute:
@@ -57,16 +57,51 @@ class NotificationActionRunner {
   /// Removes the notification on the server (a soft dismissal). The list
   /// drops the row at once and puts it back if the server refuses; the
   /// message is only ever about what the server said.
-  Future<void> _remove(AppNotification n, bool delete) async {
+  Future<void> _remove(AppNotification n) async {
     AzamanHaptics.warn();
     final ok = await ref
         .read(notificationProvider.notifier)
         .deleteNotification(n.id);
-    say(
-      ok
-          ? (delete ? 'Notification deleted' : 'Notification dismissed')
-          : "Couldn't remove that. It is back in your list.",
-    );
+    say(ok ? 'Cleared' : "Couldn't remove that. It is back in your list.");
+  }
+
+  /// Runs [a] for several messages from one chat, newest first.
+  Future<void> runAll(
+    List<AppNotification> items,
+    NotificationSwipeAction a,
+  ) async {
+    switch (a) {
+      case NotificationSwipeAction.dismiss:
+      case NotificationSwipeAction.delete:
+        AzamanHaptics.warn();
+        final notifier = ref.read(notificationProvider.notifier);
+        final answers = await Future.wait([
+          for (final n in items) notifier.deleteNotification(n.id),
+        ]);
+        final kept = answers.where((ok) => !ok).length;
+        say(
+          kept == 0
+              ? 'Cleared'
+              : "Couldn't remove $kept of ${items.length}. "
+                    '${kept == 1 ? 'It is' : 'They are'} back in your list.',
+        );
+      case NotificationSwipeAction.markRead:
+        for (final n in items.where((n) => !n.isRead)) {
+          await run(n, a);
+        }
+      default:
+        if (a.opens) markOlderRead(items);
+        await run(items.first, a);
+    }
+  }
+
+  /// Opening a chat shows every message in it, so the ones under the newest
+  /// are read too.
+  void markOlderRead(List<AppNotification> items) {
+    final notifier = ref.read(notificationProvider.notifier);
+    for (final n in items.skip(1)) {
+      if (!n.isRead) notifier.markAsRead(n.id);
+    }
   }
 
   Future<void> _decline(AppNotification n) async {

@@ -388,11 +388,22 @@ class DoodlePainter extends CustomPainter {
         canvas.translate(x, y);
         canvas.rotate(turn);
         if (shrink != 1.0) canvas.scale(shrink);
-        paintDoodleGlyph(canvas, glyph, color, textDirection);
+        paintDoodleGlyph(
+          canvas,
+          glyph,
+          color,
+          textDirection,
+          laidOut: _laidOut,
+        );
         canvas.restore();
       }
     }
   }
+
+  /// The few glyphs of the pack, laid out once. The wallpaper draws again on
+  /// every step of a fold (its panel changes height), and laying out forty
+  /// pieces of text each time was most of the cost.
+  final Map<String, TextPainter> _laidOut = {};
 
   @override
   bool shouldRepaint(DoodlePainter old) =>
@@ -405,15 +416,18 @@ class DoodlePainter extends CustomPainter {
 
 final Path _doodleMark = azLogoPath();
 
-/// Draws one glyph centred on the canvas's origin.
+/// Draws one glyph centred on the canvas's origin. A painter that draws the
+/// same few glyphs many times keeps them in [laidOut].
 void paintDoodleGlyph(
   Canvas canvas,
   DoodleGlyph glyph,
   Color color,
-  TextDirection textDirection,
-) {
+  TextDirection textDirection, {
+  Map<String, TextPainter>? laidOut,
+}) {
+  final kept = laidOut ?? <String, TextPainter>{};
   void text(String text, TextStyle style) {
-    final tp = TextPainter(
+    final tp = kept['${style.fontFamily}/$text'] ??= TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: textDirection,
     )..layout();
