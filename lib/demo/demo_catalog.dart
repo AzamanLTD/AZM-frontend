@@ -195,14 +195,6 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
-    'reset-password',
-    'Reset a password',
-    DemoGroups.start,
-    AzRoutes.resetPassword,
-    AzRoutes.resetPassword,
-    files: ['reset_password_screen.dart'],
-  ),
-  _r(
     'onboarding',
     'Onboarding',
     DemoGroups.start,
