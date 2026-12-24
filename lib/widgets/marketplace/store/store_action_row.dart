@@ -139,21 +139,26 @@ class _RoundIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? colors.accentSurface : colors.softSurface,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(
-              icon,
-              size: 20,
-              color: active ? colors.accent : colors.textSecondary,
+    return Semantics(
+      container: true,
+      button: true,
+      selected: active,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? colors.accentSurface : colors.softSurface,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(
+                icon,
+                size: 20,
+                color: active ? colors.accent : colors.textSecondary,
+              ),
             ),
           ),
         ),

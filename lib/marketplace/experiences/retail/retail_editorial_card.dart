@@ -17,6 +17,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class RetailEditorialCard extends StatelessWidget {
   final BusinessProduct product;
@@ -84,8 +85,9 @@ class RetailEditorialCard extends StatelessWidget {
                       ),
                     if (onToggleSave != null)
                       Positioned(
-                        top: AzSpace.sm,
-                        right: AzSpace.sm,
+                        // A 44 target around the 32 disc, which keeps its place.
+                        top: AzSpace.sm - 6,
+                        right: AzSpace.sm - 6,
                         child: _SaveDot(
                           saved: saved,
                           colors: colors,
@@ -151,20 +153,21 @@ class _SaveDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: colors.surface.withValues(alpha: .9),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () {
-          AzamanHaptics.toggle();
-          onTap();
-        },
+    return AzIconTap(
+      label: 'Save',
+      selected: saved,
+      onTap: () {
+        AzamanHaptics.toggle();
+        onTap();
+      },
+      child: Material(
+        color: colors.surface.withValues(alpha: .9),
+        shape: const CircleBorder(),
         child: SizedBox(
           width: 32,
           height: 32,
           child: Icon(
-            saved ? HugeIconsSolid.bookmark02 : HugeIconsSolid.bookmark01,
+            saved ? HugeIconsSolid.bookmark02 : HugeIconsStroke.bookmark02,
             size: 16,
             color: saved ? colors.accent : colors.textSecondary,
           ),

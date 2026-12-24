@@ -899,6 +899,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -1197,6 +1198,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
             ),
           ),
           IconButton(
+            tooltip: 'Remove $provider $address',
             icon: Icon(Icons.delete_outline, color: colors.danger),
             onPressed: () {
               HapticFeedback.lightImpact();

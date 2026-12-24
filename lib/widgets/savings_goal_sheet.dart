@@ -734,6 +734,7 @@ class _AmountPromptSheetState extends ConsumerState<_AmountPromptSheet> {
             // re-use it as the confirmed callback. Adds a `commit` haptic
             // on the actual fire so the user feels the moment value moves.
             SlideToConfirm(
+              readersMayConfirm: true,
               key: _slideKey,
               text: widget.ctaLabel,
               backgroundColor: colors.card,

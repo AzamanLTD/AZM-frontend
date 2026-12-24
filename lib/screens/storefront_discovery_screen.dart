@@ -158,6 +158,7 @@ class _StorefrontDiscoveryScreenState
                 ),
                 suffixIcon: _search != null
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: Icon(
                           Icons.close,
                           color: colors.textSecondary,

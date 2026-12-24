@@ -85,6 +85,7 @@ class _RoundUpSettingsScreenState extends ConsumerState<RoundUpSettingsScreen> {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(
             HugeIconsStroke.arrowLeft01,
             size: 20,
