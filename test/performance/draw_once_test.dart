@@ -27,6 +27,21 @@ RenderAzStill _still(WidgetTester tester, [Finder? within]) =>
           : find.descendant(of: within, matching: find.byType(AzStill)),
     );
 
+class _Dots extends CustomPainter {
+  const _Dots();
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (double y = 4; y < size.height - 4; y += 7) {
+      for (double x = 4; x < size.width - 4; x += 7) {
+        canvas.drawCircle(Offset(x, y), 1.6, Paint());
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dots old) => false;
+}
+
 class _Counter extends CustomPainter {
   _Counter(this.colour, this.draws);
   final Color colour;
@@ -125,6 +140,38 @@ void main() {
       }
 
       expect(_worst(await shot(true), await shot(false)), lessThanOrEqualTo(2));
+    });
+
+    testWidgets('is as crisp when it starts between two screen pixels', (
+      tester,
+    ) async {
+      Future<ByteData> shot(bool still) async {
+        const key = ValueKey('shot');
+        const drawing = CustomPaint(painter: _Dots());
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: RepaintBoundary(
+              key: key,
+              child: Padding(
+                // Half and a third of a screen pixel at three to one.
+                padding: const EdgeInsets.fromLTRB(
+                  20 + .5 / 3,
+                  10 + 1 / 9,
+                  0,
+                  0,
+                ),
+                child: still ? const AzStill(child: drawing) : drawing,
+              ),
+            ),
+          ),
+        );
+        return _pixels(tester, find.byKey(key), 3);
+      }
+
+      final picture = await shot(true);
+      expect(_still(tester).showsPicture, isTrue);
+      expect(_worst(picture, await shot(false)), lessThanOrEqualTo(12));
     });
   });
 

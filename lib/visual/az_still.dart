@@ -15,6 +15,8 @@
 //   * A change (theme, size, content) draws the picture again.
 //   * While the subtree changes on every frame (a panel folding), it is drawn
 //     directly; the picture is taken once it holds still.
+//   * The picture starts on a whole screen pixel, so at rest it is as crisp as
+//     live drawing.
 //   * The image is released with the widget, drawn again when the app comes
 //     back from the background, and let go when memory runs low (AzPictures).
 //   * Do not put a RepaintBoundary (or another AzStill) inside: its changes
@@ -115,6 +117,31 @@ class RenderAzStill extends RenderProxyBox {
         : scheduler.currentFrameTimeStamp;
   }
 
+  /// How far this box starts past a whole screen pixel, in logical pixels. An
+  /// image that starts between two pixels would be smoothed over both. Zero
+  /// when the box is turned or scaled: it is smoothed there anyway.
+  Offset get _pastPixel {
+    final at = getTransformTo(null).storage;
+    final onlyMoved =
+        at[0] == 1 &&
+        at[5] == 1 &&
+        at[15] == 1 &&
+        at[1] == 0 &&
+        at[4] == 0 &&
+        at[3] == 0 &&
+        at[7] == 0 &&
+        at[12].isFinite &&
+        at[13].isFinite;
+    if (!onlyMoved) return Offset.zero;
+    double past(double logical) {
+      final v = logical * _pixelRatio;
+      final rest = v - v.floorToDouble();
+      return rest < 1e-3 || rest > 1 - 1e-3 ? 0 : rest / _pixelRatio;
+    }
+
+    return Offset(past(at[12]), past(at[13]));
+  }
+
   // This box is a repaint boundary, so it is only asked to paint when the
   // subtree, its size or the pixel ratio changed: the old picture is stale.
   @override
@@ -137,14 +164,16 @@ class RenderAzStill extends RenderProxyBox {
       return;
     }
 
+    final past = _pastPixel;
+    final frame = -past & (size + past);
     final still = OffsetLayer();
-    final recording = PaintingContext(still, Offset.zero & size);
+    final recording = PaintingContext(still, frame);
     super.paint(recording, Offset.zero);
     // ignore: invalid_use_of_protected_member
     recording.stopRecordingIfNeeded();
     final ui.Image picture;
     try {
-      picture = still.toImageSync(Offset.zero & size, pixelRatio: _pixelRatio);
+      picture = still.toImageSync(frame, pixelRatio: _pixelRatio);
     } catch (error) {
       // No image could be made here: draw as usual.
       debugPrint('[AzStill] drawn live: $error');
@@ -157,7 +186,8 @@ class RenderAzStill extends RenderProxyBox {
     context.canvas.drawImageRect(
       picture,
       Rect.fromLTWH(0, 0, picture.width.toDouble(), picture.height.toDouble()),
-      offset & Size(picture.width / _pixelRatio, picture.height / _pixelRatio),
+      (offset - past) &
+          Size(picture.width / _pixelRatio, picture.height / _pixelRatio),
       Paint()..filterQuality = FilterQuality.low,
     );
   }
