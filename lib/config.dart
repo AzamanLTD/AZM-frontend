@@ -132,7 +132,9 @@ class AppConfig {
       case 'prod':
         return 'https://azm-backend-9o0b.onrender.com';
       case 'staging':
-        return 'https://staging-api.azaman.app';
+        // There is no staging server. A build that wants one names it with
+        // API_HOST; it never falls back to an address we do not own.
+        throw StateError('Set API_HOST for a staging build.');
       case 'dev':
       default:
         return 'http://localhost:3000';

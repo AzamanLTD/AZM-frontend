@@ -52,7 +52,7 @@ class QrScannerScreen extends ConsumerStatefulWidget {
     : pickUsername = true,
       pickTable = false;
 
-  /// pickTable mode: a restaurant table's code (`https://azaman.app/t/…`).
+  /// pickTable mode: a restaurant table's code (`https://azaman.me/t/…`).
   /// Pops with the table's token; any other code is refused.
   const QrScannerScreen.pickTable({super.key})
     : pickUsername = false,

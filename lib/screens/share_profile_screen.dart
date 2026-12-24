@@ -14,7 +14,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 
+import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -28,6 +30,7 @@ class ShareProfileScreen extends ConsumerWidget {
     final auth = ref.watch(authProvider);
     final username = auth.user?.username ?? 'unknown';
     final qrData = 'azaman://user/$username';
+    final number = normalizeAzamanNumber(auth.user?.azamanId);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -187,7 +190,8 @@ class ShareProfileScreen extends ConsumerWidget {
                     Clipboard.setData(
                       ClipboardData(
                         text:
-                            'Add me on Azaman! My username: @$username\nhttps://azaman.me',
+                            'Add me on Azaman! My username: @$username\n'
+                            '${number == null ? kAzamanLinkBase : azamanIdShareLink(number)}',
                       ),
                     );
                     HapticFeedback.mediumImpact();

@@ -629,6 +629,42 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['azm_auction_screen.dart'],
   ),
 
+  // ── Shared links ─────────────────────────────────────────────────────────
+  _r(
+    'link-person',
+    'A shared Azaman ID',
+    DemoGroups.chat,
+    '/id/:number',
+    '/id/AZM-000234567',
+    files: ['shared_link_screen.dart'],
+  ),
+  _r(
+    'link-username',
+    'A scanned username code',
+    DemoGroups.chat,
+    '/user/:username',
+    '/user/Bella',
+    files: ['shared_link_screen.dart'],
+  ),
+  _r(
+    'link-table',
+    'Eat: a scanned table code',
+    DemoGroups.eat,
+    '/t/:token',
+    '/t/demo-table-code-0001',
+    files: ['shared_link_screen.dart'],
+    hint: 'The demo has no table behind this code, so opening it is refused.',
+  ),
+  _r(
+    'link-table-app',
+    'Eat: a table code from the app',
+    DemoGroups.eat,
+    '/table/:token',
+    '/table/demo-table-code-0001',
+    files: ['shared_link_screen.dart'],
+    hint: 'The demo has no table behind this code, so opening it is refused.',
+  ),
+
   // ── Eat, Stay and Ride entrances ─────────────────────────────────────────
   _r(
     'dine-in-tab',

@@ -91,7 +91,7 @@ class _GhostBanWrapperState extends ConsumerState<GhostBanWrapper> {
   Future<void> _openAppealEmail() async {
     final uri = Uri(
       scheme: 'mailto',
-      path: 'appeals@azaman.io',
+      path: 'support@azaman.me',
       queryParameters: {
         'subject': 'Ghost Ban Appeal - ${widget.banStatus.name.toUpperCase()}',
         'body':

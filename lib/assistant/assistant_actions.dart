@@ -453,6 +453,22 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'this request.',
       );
 
+    // A shared Azaman ID or name, and a code on a table.
+    case 'id':
+    case 'user':
+      return AssistantPage._(
+        'Shared profile',
+        'Check that this is the person you know before you add them.',
+        [_chats, _marketplace],
+      );
+    case 't':
+    case 'table':
+      return AssistantPage._(
+        'Your table',
+        'Opens the menu and the bill of the table whose code you scanned.',
+        [_eat, _orders],
+      );
+
     case 'home':
       return AssistantPage._(
         'Home',
