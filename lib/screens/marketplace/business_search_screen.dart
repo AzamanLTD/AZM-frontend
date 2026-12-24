@@ -28,6 +28,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/business_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 enum _Sort { topRated, mostPopular, newest }
 
@@ -237,7 +238,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                     color: colors.textTertiary,
                   ),
                   suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? GestureDetector(
+                      ? AzIconTap(
+                          label: 'Clear search',
                           onTap: () {
                             _searchCtrl.clear();
                             setState(() => _hasSearched = false);

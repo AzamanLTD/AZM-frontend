@@ -246,6 +246,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
                     onTap: _busy ? null : _find,
                     child: const Icon(
                       HugeIconsStroke.search01,
+                      semanticLabel: 'Find in stock',
                       color: Colors.white,
                     ),
                   ),

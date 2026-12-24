@@ -209,16 +209,24 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
               children: [
                 Expanded(
                   flex: 3,
-                  child: GestureDetector(
-                    onTap: _goPrevious,
-                    behavior: HitTestBehavior.translucent,
+                  child: Semantics(
+                    button: true,
+                    label: 'Previous story',
+                    child: GestureDetector(
+                      onTap: _goPrevious,
+                      behavior: HitTestBehavior.translucent,
+                    ),
                   ),
                 ),
                 Expanded(
                   flex: 7,
-                  child: GestureDetector(
-                    onTap: _goNext,
-                    behavior: HitTestBehavior.translucent,
+                  child: Semantics(
+                    button: true,
+                    label: 'Next story',
+                    child: GestureDetector(
+                      onTap: _goNext,
+                      behavior: HitTestBehavior.translucent,
+                    ),
                   ),
                 ),
               ],

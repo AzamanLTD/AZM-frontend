@@ -30,6 +30,7 @@ import 'package:azaman/utils/business_hours.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class BusinessCard extends ConsumerWidget {
   final BusinessProfile business;
@@ -143,27 +144,34 @@ class BusinessCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  business.businessName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      business.businessName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      business.categoryLabel,
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 12,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
               _BookmarkButton(business: business),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            business.categoryLabel,
-            style: TextStyle(color: colors.textTertiary, fontSize: 12),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 8),
           Row(
@@ -449,7 +457,9 @@ class _BookmarkButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isSaved = isBusinessSaved(ref, business);
     final colors = ref.watch(themeProvider).colors;
-    return GestureDetector(
+    return AzIconTap(
+      label: 'Save ${business.businessName}',
+      selected: isSaved,
       onTap: () {
         AzamanHaptics.toggle();
         toggleBusinessSaved(context, ref, business);
@@ -457,7 +467,7 @@ class _BookmarkButton extends ConsumerWidget {
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
         child: Icon(
-          isSaved ? Icons.bookmark_outline : Icons.bookmark_outline,
+          isSaved ? Icons.bookmark : Icons.bookmark_outline,
           key: ValueKey(isSaved),
           size: size,
           color: isSaved ? colors.accent : colors.textTertiary,
