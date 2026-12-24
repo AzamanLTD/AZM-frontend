@@ -80,6 +80,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_vertical_accent.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_motion_host.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
