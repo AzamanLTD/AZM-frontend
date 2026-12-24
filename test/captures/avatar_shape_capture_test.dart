@@ -36,9 +36,13 @@ void main() {
           body: ListView(
             padding: EdgeInsets.zero,
             children: [
-              const AzProfileHeader(name: 'Ama Serwaa', seed: 3, handle: '@ama'),
+              const AzProfileHeader(
+                name: 'Ama Serwaa',
+                seed: 3,
+                handle: '@ama',
+              ),
               const SizedBox(height: 16),
-              for (final (name, when) in const [
+              for (final (name, day) in const [
                 ('Kofi Mensah', 'Yesterday, 18:20'),
                 ('Efua Boateng', 'Monday, 09:05'),
               ])
@@ -53,7 +57,7 @@ void main() {
                     ),
                   ),
                   title: Text(name),
-                  subtitle: Text(when),
+                  subtitle: Text(day),
                 ),
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -61,7 +65,7 @@ void main() {
                   review: BusinessReview(
                     id: 'r1',
                     businessProfileId: 'b1',
-                    reviewerId: 'u1',
+                    reviewerId: 1,
                     rating: 5,
                     sourceType: 'ORDER',
                     createdAt: DateTime.now().subtract(const Duration(days: 2)),
