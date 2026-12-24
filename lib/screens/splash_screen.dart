@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'dart:convert';
+import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/services/version_gate_service.dart';
@@ -69,19 +69,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     _revealFloorTimer = Timer(floor + const Duration(milliseconds: 900), () {
       if (!_revealFloorDone.isCompleted) _revealFloorDone.complete();
     });
-  }
-
-  Future<bool> _checkOnboardingStatus() async {
-    try {
-      final apiClient = ApiClient();
-      final response = await apiClient.get('/users/onboarding');
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final completed = data['data']?['completed'] ?? true;
-        return !completed;
-      }
-    } catch (_) {}
-    return false;
   }
 
   /// §9 startup audit: the branding floor used to run SERIALLY before the
@@ -181,8 +168,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     }
 
     // Version gate (only for non-demo mode)
-    final versionResult = await versionGateService
-        .check(AppConfig.appVersion)
+    final versionResult = await VersionGateService.installedVersion()
+        .then(versionGateService.check)
         .timeout(
           const Duration(seconds: 4),
           onTimeout: () => VersionGateResult.noUpdate(),
@@ -226,16 +213,27 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         final userRole = await _storage.read(key: 'user_role') ?? 'user';
 
         if (userId != null && token != null) {
-          final status = await auth.setSessionFromLogin(
-            User(
-              id: userId,
-              username: 'Loading…',
-              email: '',
-              token: token,
-              role: userRole,
-            ),
+          final stored = User(
+            id: userId,
+            username: '',
+            email: '',
+            token: token,
+            role: userRole,
           );
+          // Already known to be out of reach: do not wait a second time.
+          final status = auth.sessionUnconfirmed
+              ? AuthStatus.authenticated
+              : await auth.setSessionFromLogin(stored);
           if (!mounted) return;
+          if (status == AuthStatus.authenticated && auth.sessionUnconfirmed) {
+            // No network or a server fault. The person is still signed in:
+            // open the app on the stored session, with the offline strip. The
+            // shell checks the session again (SessionReconfirm).
+            await auth.resumeStoredSession(stored);
+            if (!mounted) return;
+            await _exitTo(AzRoutes.shell);
+            return;
+          }
 
           switch (status) {
             case AuthStatus.authenticated:
@@ -247,7 +245,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 ref.read(themeProvider).loadFromBackend(),
                 ref.read(settingsProvider).loadFromBackend(),
                 ref.read(platformConfigProvider.notifier).refresh(),
-                _checkOnboardingStatus(),
+                accountNeedsSetup(ref.read(apiClientProvider)),
               ]);
               if (!mounted) return;
               final needsOnboarding = results[3] == true;

@@ -14,6 +14,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
@@ -26,6 +29,8 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/legal_links.dart';
 import 'package:azaman/services/sso_gateway.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -69,6 +74,22 @@ Future<void> _pumpLogin(
   );
   if (settle) await tester.pump(const Duration(milliseconds: 700));
 }
+
+/// The server says how far setup got. Sign-in asks before it leaves the page.
+Override _setup({required bool completed}) {
+  FlutterSecureStorage.setMockInitialValues({});
+  return apiClientProvider.overrideWithValue(
+    ApiClient(
+      client: MockClient(
+        (request) async => request.url.path == '/api/users/onboarding'
+            ? http.Response('{"data":{"completed":$completed}}', 200)
+            : http.Response('{}', 404),
+      ),
+    ),
+  );
+}
+
+Override _setupDone() => _setup(completed: true);
 
 /// Pins the visual tier, so the test does not depend on the benchmark.
 Override _tier(AzTier tier) => azTierControllerProvider.overrideWith(
@@ -432,7 +453,10 @@ void main() {
       addTearDown(router.dispose);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [ssoServiceProvider.overrideWithValue(_SuccessService())],
+          overrides: [
+            ssoServiceProvider.overrideWithValue(_SuccessService()),
+            _setupDone(),
+          ],
           child: MaterialApp.router(
             routerConfig: router,
             builder: (context, child) => MediaQuery(
@@ -511,6 +535,7 @@ void main() {
                     ? _RecordingSsoService()
                     : _SuccessService(),
               ),
+              _setupDone(),
             ],
             child: MaterialApp.router(routerConfig: router),
           ),
@@ -572,6 +597,65 @@ void main() {
       expect(find.byType(TextFormField), findsNothing);
     },
   );
+
+  for (final (completed, label) in [(false, 'Setup'), (true, 'Home')]) {
+    testWidgets('sign-in with setup completed=$completed opens $label', (
+      tester,
+    ) async {
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, __) => const LoginScreen()),
+          GoRoute(path: AzRoutes.shell, builder: (_, __) => const Text('Home')),
+          GoRoute(
+            path: AzRoutes.onboarding,
+            builder: (_, __) => const Text('Setup'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ssoServiceProvider.overrideWithValue(_SuccessService()),
+            _setup(completed: completed),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login-continue-google')));
+      await tester.pump();
+      await tester.pump(WelcomeCardFlight.patience);
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      WelcomeCardFlight.claim();
+    });
+  }
+
+  testWidgets('the terms and the privacy policy open from the page', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    LegalLinks.openOverride = (uri) async {
+      opened.add('$uri');
+      return opened.length == 1;
+    };
+    addTearDown(() => LegalLinks.openOverride = null);
+    await _pumpLogin(tester);
+    for (final key in ['legal-privacy', 'legal-terms']) {
+      final link = find.byKey(Key(key));
+      await tester.ensureVisible(link);
+      expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+      await tester.tap(link);
+      await tester.pump();
+    }
+    expect(opened, [
+      'https://azaman.tech/privacy',
+      'https://azaman.tech/terms',
+    ]);
+    // The second one could not open: the person gets the address.
+    expect(find.textContaining('azaman.tech/terms'), findsOneWidget);
+  });
 
   testWidgets('the deck gives its room back while the keyboard is up', (
     tester,

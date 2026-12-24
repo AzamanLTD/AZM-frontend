@@ -23,7 +23,7 @@
 // Two-tone like the rest of the app (AzTwoToneFrame): the question sits on the
 // upper tone with the marketplace doodles, the choices on the lower tone. While
 // the launch edition is on, the goals offered are the ones the app opens with
-// (Eat, Shop, Stay, Ride and running a business); Remittances and
+// (Eat, Shop, Stay, Ride, Fuel and running a business); Remittances and
 // Susu wait with the licence, so they are not offered. With the edition off the
 // original four goals are back, exactly as they were.
 //
@@ -76,6 +76,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       icon: HugeIconsStroke.taxi,
       label: 'Ride',
       desc: 'Book a seat on a trip',
+    ),
+    _UseCase(
+      icon: HugeIconsStroke.fuelStation,
+      label: 'Fuel',
+      desc: 'Find a station and its prices',
     ),
     _UseCase(
       icon: HugeIconsStroke.store01,

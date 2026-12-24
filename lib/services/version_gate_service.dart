@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:azaman/services/api_client.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:azaman/config.dart';
 
 // =============================================================================
 // AZAMAN — VERSION GATE SERVICE (Phase Q15-FE)
 //
-// Calls GET /health (no auth) and inspects the `versionGate` field.
+// Calls GET /health at the server root (no auth) and inspects the `versionGate` field.
 // If the backend signals a minimum version newer than the running client,
 // the splash screen blocks with a "Force Update" screen.
 // =============================================================================
@@ -28,6 +30,29 @@ class VersionGateResult {
 }
 
 class VersionGateService {
+  VersionGateService({http.Client? client}) : _client = client;
+
+  final http.Client? _client;
+
+  /// The server answers health checks at its root, not under /api.
+  static Uri get healthUri => Uri.parse('${AppConfig.baseUrl}/health');
+
+  /// The version the store installed. The build constant is only a fallback:
+  /// its default is not the version on the store, so a gate that trusted it
+  /// would let every old copy through.
+  static Future<String> installedVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform().timeout(
+        const Duration(seconds: 1),
+      );
+      final version = info.version.trim();
+      if (version.isNotEmpty) return version;
+    } catch (e) {
+      debugPrint('[VersionGate] installed version unknown: $e');
+    }
+    return AppConfig.appVersion;
+  }
+
   /// Check the /health endpoint and compare the backend's minVersion
   /// against the client's current version.
   ///
@@ -37,7 +62,11 @@ class VersionGateService {
   ///   - The client version is >= minVersion
   Future<VersionGateResult> check(String clientVersion) async {
     try {
-      final response = await apiClient.get('/health', requireAuth: false);
+      final client = _client;
+      final response = client == null
+          ? await http.get(healthUri)
+          : await client.get(healthUri);
+      if (response.statusCode != 200) return VersionGateResult.noUpdate();
 
       final data = jsonDecode(response.body);
       final versionGate = data['versionGate'];

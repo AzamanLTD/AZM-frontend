@@ -31,6 +31,7 @@ import 'package:flutter/foundation.dart';
 import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/services/deposit_continuations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -66,6 +67,14 @@ class AuthProvider with ChangeNotifier {
   /// before the change cannot put the old picture back.
   int _pictureRevision = 0;
   bool _isDisposed = false;
+
+  /// True when the app was opened on the stored session because the server
+  /// could not be reached. [confirmSession] clears it.
+  bool _sessionUnconfirmed = false;
+
+  /// Whether the server has answered for this identity since it signed in.
+  bool _profileConfirmed = false;
+  bool get sessionUnconfirmed => _sessionUnconfirmed;
 
   User? get user => _user;
   AuthStatus get status => _status;
@@ -124,6 +133,8 @@ class AuthProvider with ChangeNotifier {
     // the last confirmed figure so a transient refresh failure does not
     // blank the card.
     final previousIdentity = _user?.id;
+    _sessionUnconfirmed = false;
+    if (previousIdentity != loginUser.id) _profileConfirmed = false;
     if (previousIdentity != loginUser.id) SocketService.instance.disconnect();
     _user = loginUser;
     if (previousIdentity != null && previousIdentity != loginUser.id) {
@@ -192,6 +203,9 @@ class AuthProvider with ChangeNotifier {
       _status = AuthStatus.authenticated;
       AuthGuard.isAuthenticated = true;
       _error = null;
+      _sessionUnconfirmed = false;
+      _profileConfirmed = true;
+      unawaited(_saveSessionProfile(_user!));
       if (ref != null) {
         SocketService.instance.disconnect();
         SocketService.instance.initWithRef(ref!);
@@ -223,8 +237,9 @@ class AuthProvider with ChangeNotifier {
         _status = AuthStatus.profileNotFound;
         AuthGuard.isAuthenticated = false;
         _error = 'Profile not found. Please complete registration.';
-      } else if (e.statusCode == 401) {
-        debugPrint('[Auth] JWT rejected — clearing session.');
+      } else if (e is! SessionUnconfirmedException &&
+          ApiClient.sessionRefusedBy(e.statusCode)) {
+        debugPrint('[Auth] session refused — clearing it.');
         SocketService.instance.disconnect();
         await _api.clearAuthData();
         if (generation != _hydrationGeneration) return;
@@ -233,7 +248,9 @@ class AuthProvider with ChangeNotifier {
         _resetBalanceStateForIdentityBoundary();
         _status = AuthStatus.unauthenticated;
         AuthGuard.isAuthenticated = false;
-        _error = 'Session expired. Please log in again.';
+        _error = e.code == 'BANNED'
+            ? 'This account is blocked. Contact support for help.'
+            : 'Session expired. Please log in again.';
       } else {
         // FINAL PASS §7 — transient failure (network / 5xx / timeout /
         // temporary parsing): an otherwise-authenticated session must NOT
@@ -247,6 +264,7 @@ class AuthProvider with ChangeNotifier {
         );
         _status = AuthStatus.authenticated;
         AuthGuard.isAuthenticated = true;
+        _markUnconfirmed();
         _error = 'Profile refresh unavailable. Showing last known data.';
       }
     } catch (e) {
@@ -258,24 +276,101 @@ class AuthProvider with ChangeNotifier {
       );
       _status = AuthStatus.authenticated;
       AuthGuard.isAuthenticated = true;
+      _markUnconfirmed();
       _error = 'Could not refresh profile. Check your connection.';
     } finally {
       _publish();
     }
   }
 
+  /// A blip after a good answer is only a missed refresh. Without any answer
+  /// yet, the session still has to be checked.
+  void _markUnconfirmed() {
+    if (!_profileConfirmed && !AppConfig.demoMode) _sessionUnconfirmed = true;
+  }
+
+  static const _storage = FlutterSecureStorage();
+  static const _profileKey = 'session_profile';
+
+  /// Keeps who is signed in (never a balance) for opening without a network.
+  Future<void> _saveSessionProfile(User user) async {
+    if (AppConfig.demoMode) return;
+    try {
+      await _storage.write(
+        key: _profileKey,
+        value: jsonEncode({
+          'id': user.id,
+          'username': user.username,
+          'displayName': user.displayName,
+          'profilePictureUrl': user.profilePictureUrl,
+          'azamanId': user.azamanId,
+        }),
+      );
+    } catch (e) {
+      debugPrint('[Auth] could not keep the session profile: $e');
+    }
+  }
+
+  /// Opens the app on the stored session while the server cannot be reached.
+  /// No balance is claimed: it stays unresolved until the server answers.
+  Future<void> resumeStoredSession(User stored) async {
+    final session = ++_sessionGeneration;
+    _hydrationGeneration++;
+    var user = stored;
+    try {
+      final raw = await _storage.read(key: _profileKey);
+      final kept = raw == null ? null : jsonDecode(raw);
+      if (kept is Map<String, dynamic> && kept['id'] == stored.id) {
+        user = User(
+          id: stored.id,
+          username: kept['username']?.toString() ?? '',
+          displayName: kept['displayName']?.toString(),
+          profilePictureUrl: kept['profilePictureUrl']?.toString(),
+          azamanId: kept['azamanId']?.toString(),
+          email: stored.email,
+          token: stored.token,
+          role: stored.role,
+        );
+      }
+    } catch (e) {
+      debugPrint('[Auth] could not read the session profile: $e');
+    }
+    if (session != _sessionGeneration) return;
+    _user = user;
+    _profileConfirmed = false;
+    _sessionUnconfirmed = true;
+    _status = AuthStatus.authenticated;
+    AuthGuard.isAuthenticated = true;
+    _error = 'Could not refresh profile. Check your connection.';
+    _publish();
+  }
+
+  /// Asks the server again about a session opened without it. Returns false
+  /// only when the server refused it.
+  Future<bool> confirmSession() async {
+    if (!_sessionUnconfirmed || _status == AuthStatus.loading) return true;
+    await fetchUserDetails();
+    if (_user == null) return false;
+    if (!_sessionUnconfirmed) unawaited(syncFcmToken());
+    return true;
+  }
+
+  /// False only when there is no stored session or the server refused it.
+  /// When the server cannot be reached the answer is true and
+  /// [sessionUnconfirmed] is set.
   Future<bool> checkAuthStatus() async {
     final session = _sessionGeneration;
-    final ok = await _api.isAuthenticated();
+    final check = await _api.checkSession();
     if (session != _sessionGeneration) return _user != null;
+    final ok = check != SessionCheck.refused;
+    _sessionUnconfirmed = check == SessionCheck.unreachable;
     if (!ok) {
       SocketService.instance.disconnect();
       _hydrationGeneration++;
       _user = null;
       // IDENTITY BOUNDARIES — the stored identity no longer checks out
-      // (token/user gone, or the check request itself failed and
-      // isAuthenticated returned false). This is a session end: the
-      // balance surface must reset and the epoch must bump, because a
+      // (token/user gone, or the server refused it). This is a session end:
+      // the balance surface must reset and the epoch must bump, because a
       // later setSessionFromLogin finds `_user == null` and its
       // different-user guard will NOT reset — a new user whose hydration
       // fails must never render this user's confirmed figure.
@@ -289,6 +384,9 @@ class AuthProvider with ChangeNotifier {
       // repopulate the previous user's state.
       try {
         await Future.wait([
+          // A refused session must not reopen at the next start without a
+          // network, so its credentials go too.
+          _api.clearAuthData(),
           if (ref != null)
             ref!.read(launcherDraftsProvider.notifier).clearForLogout(),
           if (ref != null)

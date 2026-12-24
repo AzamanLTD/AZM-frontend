@@ -55,6 +55,7 @@ import 'package:azaman/screens/share_profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/services/biometric_service.dart';
+import 'package:azaman/services/legal_links.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -911,6 +912,19 @@ class _LowerSection extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.shield01,
+                title: 'Privacy policy',
+                onTap: (context) =>
+                    LegalLinks.open(context, LegalLinks.privacy),
+              ),
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.file01,
+                title: 'Terms',
+                onTap: (context) => LegalLinks.open(context, LegalLinks.terms),
               ),
               _InfoOrNavRow(
                 tone: tone,

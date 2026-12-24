@@ -9,7 +9,10 @@ import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/account_setup_check.dart';
+import 'package:azaman/services/api_client.dart' show apiClientProvider;
 import 'package:azaman/services/sso_service.dart';
+import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/widgets/home/welcome_card_flight.dart';
@@ -534,6 +537,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
         ),
+        const LegalLinksLine(),
       ],
     );
   }
@@ -601,7 +605,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             color: colors.accentSurface,
             shape: BoxShape.circle,
           ),
-          child: Icon(HugeIconsStroke.mic01, size: 36, color: colors.accent),
+          child: Icon(HugeIconsStroke.ticket01, size: 36, color: colors.accent),
         ),
         const SizedBox(height: 24),
         _heading(colors, 'Referral code', size: 32),
@@ -719,7 +723,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
 
       if (!mounted) return;
+      final setup = accountNeedsSetup(ref.read(apiClientProvider));
       await _applyWelcomeCard();
+      final needsSetup = await setup;
       if (!mounted) return;
       final colors = ref.read(themeProvider).colors;
       // ONE NAVIGATION AUTHORITY: go to the router-owned shell. The
@@ -735,6 +741,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           behavior: SnackBarBehavior.floating,
         ),
       );
+      // The same question the start-up page asks: a new account goes to setup
+      // now, not at the second launch.
+      if (needsSetup) {
+        context.go(AzRoutes.onboarding);
+        return;
+      }
       _sendCardHome();
       context.go(AzRoutes.shell);
     } on SsoCancelledException {

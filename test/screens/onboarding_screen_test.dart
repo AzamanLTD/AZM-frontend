@@ -291,6 +291,7 @@ void main() {
         'Shop',
         'Stay',
         'Ride',
+        'Fuel',
         'Business',
       ]) {
         expect(find.text(offered), findsOneWidget);
@@ -317,7 +318,7 @@ void main() {
 
       await tester.tap(find.text('Stay'));
       await tester.pumpAndSettle();
-      // Five choices and the header: the button is a short scroll away.
+      // Six choices and the header: the button is a short scroll away.
       await tester.ensureVisible(
         find.widgetWithText(ElevatedButton, 'Continue'),
       );
@@ -332,7 +333,14 @@ void main() {
 
     testWidgets('every choice is at least 48dp tall', (tester) async {
       await _pump(tester, recorder: _Recorder(), launchEdition: true);
-      for (final label in <String>['Eat', 'Shop', 'Stay', 'Ride', 'Business']) {
+      for (final label in <String>[
+        'Eat',
+        'Shop',
+        'Stay',
+        'Ride',
+        'Fuel',
+        'Business',
+      ]) {
         final card = find.ancestor(
           of: find.text(label),
           matching: find.byType(AzFrameCard),

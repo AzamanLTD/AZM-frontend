@@ -29,7 +29,12 @@ class ApiClient {
   }
 
   int? _refreshSession;
-  Future<bool>? _refreshFuture;
+  Future<_Refresh>? _refreshFuture;
+
+  /// The refusals a new access token can answer. The server sends
+  /// TOKEN_STALE when the account's rights changed since the token was made
+  /// and expects the client to refresh, exactly as for an expired token.
+  static const _refreshable = {'TOKEN_EXPIRED', 'TOKEN_STALE'};
 
   static String get baseUrl => AppConfig.apiUrl;
 
@@ -42,9 +47,14 @@ class ApiClient {
     } on ApiException catch (e) {
       if (session == _session &&
           e.statusCode == 401 &&
-          e.code == 'TOKEN_EXPIRED') {
-        final refreshed = await _tryRefreshToken();
-        if (refreshed && session == _session) return await makeRequest();
+          _refreshable.contains(e.code)) {
+        final refresh = await _tryRefreshToken();
+        if (session == _session) {
+          if (refresh == _Refresh.renewed) return await makeRequest();
+          if (refresh == _Refresh.unreachable) {
+            throw SessionUnconfirmedException(e);
+          }
+        }
       }
       rethrow;
     }
@@ -739,7 +749,7 @@ class ApiClient {
     );
   }
 
-  Future<bool> _tryRefreshToken() async {
+  Future<_Refresh> _tryRefreshToken() async {
     final session = _session;
     if (_refreshSession == session && _refreshFuture != null) {
       return _refreshFuture!;
@@ -750,11 +760,11 @@ class ApiClient {
     });
   }
 
-  Future<bool> _doRefresh(int session) async {
+  Future<_Refresh> _doRefresh(int session) async {
     try {
       final refreshToken = await _storage.read(key: 'refresh_token');
       if (session != _session || refreshToken == null || refreshToken.isEmpty) {
-        return false;
+        return _Refresh.refused;
       }
       final response = await _client
           .post(
@@ -765,19 +775,21 @@ class ApiClient {
           .timeout(const Duration(seconds: 15));
       if (await _storage.read(key: 'refresh_token') != refreshToken ||
           session != _session) {
-        return false;
+        return _Refresh.refused;
       }
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final newAccess = (body['accessToken'] ?? body['token'])?.toString();
         final newRefresh = body['refreshToken']?.toString();
-        if (newAccess == null || newAccess.isEmpty) return false;
+        if (newAccess == null || newAccess.isEmpty) {
+          return _Refresh.unreachable;
+        }
         await _storage.write(key: 'auth_token', value: newAccess);
-        if (session != _session) return false;
+        if (session != _session) return _Refresh.refused;
         if (newRefresh != null && newRefresh.isNotEmpty) {
           await _storage.write(key: 'refresh_token', value: newRefresh);
         }
-        if (session != _session) return false;
+        if (session != _session) return _Refresh.refused;
         try {
           await SocketService.instance.forceReconnect();
         } catch (e) {
@@ -786,26 +798,47 @@ class ApiClient {
         debugPrint(
           '[ApiClient] Token silently refreshed and socket auth rotated.',
         );
-        return true;
+        return _Refresh.renewed;
       }
+      // Only a refusal ends the session. A busy or broken server (429, 5xx)
+      // has said nothing about it, so the stored session stays.
+      if (!sessionRefusedBy(response.statusCode)) return _Refresh.unreachable;
       await clearAuthData();
-      return false;
+      return _Refresh.refused;
     } catch (e) {
       debugPrint('[ApiClient] Token refresh error: $e');
-      return false;
+      return _Refresh.unreachable;
     }
   }
 
-  Future<bool> isAuthenticated() async {
+  /// Whether an answer means "this session is not allowed".
+  static bool sessionRefusedBy(int statusCode) =>
+      statusCode == 401 || statusCode == 403;
+
+  /// Asks the server about the stored session at start-up.
+  ///
+  /// Only the server can refuse it. No network, a slow line or a server fault
+  /// is [SessionCheck.unreachable]: the person stays signed in. [limit] keeps
+  /// a line that never answers from holding the start-up page.
+  Future<SessionCheck> checkSession({
+    Duration limit = const Duration(seconds: 8),
+  }) async {
     final token = await _storage.read(key: 'auth_token');
     final userId = await _storage.read(key: 'user_id');
-    if (token == null || userId == null) return false;
+    if (token == null || userId == null) return SessionCheck.refused;
     try {
-      await get('/auth/me/$userId');
-      return true;
+      await get('/auth/me/$userId').timeout(limit);
+      return SessionCheck.confirmed;
+    } on SessionUnconfirmedException {
+      return SessionCheck.unreachable;
+    } on ApiException catch (e) {
+      if (sessionRefusedBy(e.statusCode)) return SessionCheck.refused;
+      // The account is gone: the profile read that follows says so.
+      if (e.statusCode == 404) return SessionCheck.confirmed;
+      return SessionCheck.unreachable;
     } catch (e) {
-      debugPrint('[ApiClient] isAuthenticated check failed: $e');
-      return false;
+      debugPrint('[ApiClient] Session check could not reach the server: $e');
+      return SessionCheck.unreachable;
     }
   }
 
@@ -849,8 +882,24 @@ class ApiClient {
       _storage.delete(key: 'refresh_token'),
       _storage.delete(key: 'user_id'),
       _storage.delete(key: 'user_role'),
+      _storage.delete(key: 'session_profile'),
     ]);
   }
+}
+
+/// How a token refresh ended.
+enum _Refresh { renewed, refused, unreachable }
+
+/// The start-up answer about the stored session.
+enum SessionCheck {
+  /// The server knows this session.
+  confirmed,
+
+  /// There is no stored session, or the server refused it.
+  refused,
+
+  /// Nobody could say: no network, a slow line or a server fault.
+  unreachable,
 }
 
 /// The caller's durable retry handle for ONE operation flow.
@@ -919,6 +968,19 @@ class ApiException implements Exception {
   String toString() => errors != null && errors!.isNotEmpty
       ? '$message: ${errors!.join(', ')}'
       : message;
+}
+
+/// The access token has run out and the server could not be reached for a new
+/// one. The request failed, but the session itself was never refused.
+class SessionUnconfirmedException extends ApiException {
+  SessionUnconfirmedException(ApiException cause)
+    : super(
+        message: cause.message,
+        statusCode: cause.statusCode,
+        errors: cause.errors,
+        code: cause.code,
+        body: cause.body,
+      );
 }
 
 final ApiClient apiClient = ApiClient();
