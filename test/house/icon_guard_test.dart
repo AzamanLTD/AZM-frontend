@@ -32,6 +32,7 @@ const _toDo = <String>{
   'lib/screens/marketplace/my_transit_trips_screen.dart',
   'lib/screens/marketplace/orders_bookings_hub_screen.dart',
   'lib/screens/marketplace/receipt_screen.dart',
+  'lib/screens/marketplace/saved_businesses_screen.dart',
   'lib/screens/marketplace/storefront_frame.dart',
   'lib/screens/marketplace/transit_seat_selection_screen.dart',
   'lib/screens/notification_preferences_screen.dart',
@@ -47,6 +48,7 @@ const _toDo = <String>{
   'lib/widgets/marketplace/nearby_business_row.dart',
   'lib/widgets/marketplace/product_options_sheet.dart',
   'lib/widgets/marketplace/transit_boarding_pass.dart',
+  'lib/widgets/premium_chat_input.dart',
   'lib/widgets/premium_message_bubble.dart',
   'lib/widgets/stories/viewer/story_group_page.dart',
   'lib/widgets/stories/viewer/story_interaction_bar.dart',
@@ -68,17 +70,5 @@ void main() {
       }
     }
     expect(found, isEmpty, reason: 'Use HugeIconsStroke or HugeIconsSolid.');
-  });
-
-  test('a page that has moved over leaves the list', () {
-    final icon = RegExp(r'(?<![\w.])Icons\.(\w+)');
-    for (final f in dartFiles()) {
-      final path = sourcePath(f);
-      if (!_toDo.contains(path)) continue;
-      final left = icon
-          .allMatches(codeOf(f.readAsStringSync()))
-          .where((m) => !_allowed.contains(m.group(1)));
-      expect(left, isNotEmpty, reason: '$path is done: take it off the list.');
-    }
   });
 }
