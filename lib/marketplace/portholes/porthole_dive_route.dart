@@ -22,6 +22,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
@@ -33,7 +34,7 @@ Duration portholeDiveDuration(AzTier tier) => switch (tier) {
   AzTier.still => const Duration(milliseconds: 160),
 };
 
-class PortholeDiveRoute<T> extends PageRouteBuilder<T> {
+class PortholeDiveRoute<T> extends AzPageRoute<T> {
   PortholeDiveRoute({
     required this.vertical,
     required this.origin,
@@ -43,7 +44,6 @@ class PortholeDiveRoute<T> extends PageRouteBuilder<T> {
   }) : super(
          transitionDuration: portholeDiveDuration(tier),
          reverseTransitionDuration: portholeDiveDuration(tier),
-         opaque: true,
          pageBuilder: (context, _, _) => builder(context),
          transitionsBuilder: (context, anim, _, child) =>
              _dive(context, anim, child, vertical, origin, tier, isDark),

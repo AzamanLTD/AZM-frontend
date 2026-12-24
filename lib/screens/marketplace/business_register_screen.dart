@@ -30,6 +30,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 // A focused set of country codes (ISO 3166-1 alpha-2). Extend as needed.
 const _kCountries = <String, String>{
@@ -186,7 +187,30 @@ class _BusinessRegisterScreenState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [
+      _nameCtrl,
+      _descCtrl,
+      _vehicleTypeCtrl,
+      _vehiclePlateCtrl,
+      _routeInfoCtrl,
+      _cuisineTypeCtrl,
+      _diningStyleCtrl,
+      _openingHoursCtrl,
+      _roomTypesCtrl,
+      _amenitiesCtrl,
+      _checkInTimeCtrl,
+      _websiteCtrl,
+      _emailCtrl,
+      _phoneCtrl,
+      _addressCtrl,
+    ],
+    changed: _logoFile != null,
+    sending: _submitting,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final existing = ref.watch(myBusinessProvider).profile;
 

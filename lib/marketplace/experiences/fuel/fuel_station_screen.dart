@@ -29,6 +29,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/marketplace/experiences/fuel/fuel_art.dart';
 import 'package:azaman/marketplace/experiences/fuel/fuel_clock.dart';
 import 'package:azaman/marketplace/experiences/fuel/fuel_dial.dart';
@@ -74,7 +75,7 @@ Future<void> openFuelStation(
   required AzTier tier,
 }) {
   return Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
+    AzPageRoute<void>(
       transitionDuration: AzMotion.duration(
         context,
         const Duration(milliseconds: 360),

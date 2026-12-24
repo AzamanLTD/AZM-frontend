@@ -9,10 +9,12 @@
 //   pushWithHorizontalTransition(context, screen) — for peer-level pushes
 //   pushWithScaledTransition(context, screen)    — for modal-like sheets
 //
-// All respect reduced-motion (instant transition when disabled).
+// All respect reduced-motion (instant transition when disabled), and all of
+// them can be left with the platform's back gesture (AzPageRoute).
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 
 /// Vertical shared-axis transition for drill-down navigation
@@ -65,16 +67,15 @@ Future<T?> pushWithScaledTransition<T extends Object?>(
 
 enum NavAxis { vertical, horizontal, scaled }
 
-class _SharedAxisRoute<T> extends PageRouteBuilder<T> {
+class _SharedAxisRoute<T> extends AzPageRoute<T> {
   final Widget child;
   final NavAxis axis;
 
   _SharedAxisRoute({
     required this.child,
     required this.axis,
-    bool fullscreenDialog = false,
+    super.fullscreenDialog,
   }) : super(
-         fullscreenDialog: fullscreenDialog,
          transitionDuration: MotionTokens.standard,
          reverseTransitionDuration: MotionTokens.fast,
          pageBuilder: (context, animation, secondaryAnimation) => child,

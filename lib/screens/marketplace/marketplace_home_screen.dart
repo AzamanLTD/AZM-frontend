@@ -105,6 +105,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:azaman/router/back_layers.dart';
 
 enum _ViewMode { list, map }
 
@@ -653,12 +654,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       return;
     }
     // In-place modes unwind from the inside out: Mix first, then the
-    // committed search, then the system default.
+    // committed search, then the map, then the system default.
     if (_mixActive) {
       _toggleMixMode();
       return;
     }
-    if (_searchActive) _clearSearch();
+    if (_searchActive) {
+      _clearSearch();
+      return;
+    }
+    // Nothing is open over the map: back returns to the list.
+    _setViewMode(_ViewMode.list);
   }
 
   /// Items side of Places | Items: the items feed limited to this entrance's
@@ -870,7 +876,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // Back semantics (correction H): the marketplace root is ONE result
     // screen. A committed search clears first; otherwise the system back
     // does its normal thing.
-    final canPop = !searchActive && !_mixActive && !_tripsOpen;
+    final backCloses =
+        searchActive || _mixActive || _tripsOpen || _viewMode == _ViewMode.map;
     final showHub =
         _hubRoot &&
         ref.watch(
@@ -879,12 +886,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         _viewMode == _ViewMode.list &&
         !_nearYouActive;
 
-    return PopScope(
-      canPop: canPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleBack();
-      },
+    return AzBackLayer(
+      active: backCloses,
+      onBack: _handleBack,
       child: Scaffold(
         key: const ValueKey('marketplace-two-tone'),
         backgroundColor: lowerFill,
