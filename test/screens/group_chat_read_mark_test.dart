@@ -68,6 +68,10 @@ class _SeededChat extends PremiumChatNotifier {
   _SeededChat(super.ref, super.params, this.count);
   final int count;
 
+  /// There is no server here to read missed messages from.
+  @override
+  Future<void> catchUp() async {}
+
   @override
   Future<void> loadMessages({bool loadMore = false}) async {
     if (loadMore) return;
@@ -174,8 +178,10 @@ void main() {
     });
   }
 
-  ScrollPosition position(WidgetTester tester) =>
-      tester.widget<ListView>(find.byType(ListView)).controller!.position;
+  ScrollPosition position(WidgetTester tester) => tester
+      .widget<CustomScrollView>(find.byType(CustomScrollView))
+      .controller!
+      .position;
 
   chatTest('opening a group marks its newest message once', (tester) async {
     await open(tester);
@@ -227,7 +233,8 @@ void main() {
     await settle(tester);
     expect(socket.marks, ['m40']);
 
-    position(tester).jumpTo(0);
+    // What arrived meanwhile lies below the place the member was reading.
+    position(tester).jumpTo(position(tester).minScrollExtent);
     await settle(tester);
     expect(socket.marks, ['m40', 'n1']);
   });

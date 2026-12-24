@@ -136,6 +136,28 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   int _friendPage = 1;
   String? _groupCursor;
 
+  /// Everything the server had up to this moment is in [state]; null until
+  /// the first page has loaded.
+  DateTime? _syncedTo;
+
+  /// The connection dropped since [_syncedTo], so messages that arrive now may
+  /// follow others this phone never received.
+  bool _gap = false;
+  bool _catchingUp = false;
+  bool _catchUpAgain = false;
+  int _catchUpTries = 0;
+  Timer? _catchUpTimer;
+
+  /// Older history could not be read, which is not the same as its end.
+  bool _olderUnread = false;
+
+  /// Moves on when history is dropped, so a page asked for before is ignored.
+  int _historyEpoch = 0;
+
+  /// The most pages read to close one gap. A longer absence starts again from
+  /// the newest messages, and the older ones load on scroll.
+  static const _maxCatchUpPages = 6;
+
   /// Stickers whose send was tried and not confirmed, by localId.
   final Map<String, _StickerAttempt> _stickerAttempts = {};
 
@@ -176,6 +198,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _rebindSocket() {
     _unsubscribeFromSocket();
+    _gap = true;
     if (!mounted ||
         SocketService.instance.rawSocket == null ||
         _ref.read(authProvider).user?.id.toString() != _cachedUserId) {
@@ -248,6 +271,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void dispose() {
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
+    _catchUpTimer?.cancel();
     SocketService.instance.socketChanges.removeListener(_rebindSocket);
     for (final timer in _ackTimers.values) {
       timer.cancel();
@@ -267,41 +291,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true);
+    final epoch = _historyEpoch;
+    final page = loadMore ? _nextFriendPage : 1;
+    if (!loadMore) _gap = false;
     try {
       final res = await apiClient.get(_messagesEndpoint(loadMore: loadMore));
       if (!mounted) return;
       if (res.statusCode != 200) throw Exception('Load failed');
       final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final rawList = (body['messages'] ?? body['data'] ?? []) as List;
-      final loaded = rawList
-          .map(
-            (j) => ChatMessage.fromJson(
-              j as Map<String, dynamic>,
-              myUserId: _myUserId,
-              initialStatus: MessageStatus.read,
-            ),
-          )
-          .toList();
+      if (epoch != _historyEpoch) {
+        state = state.copyWith(isLoading: false);
+        return;
+      }
+      final loaded = _parseRows(body);
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
       // (friend-chat endpoint returns chronological; group-chat returns DESC.)
       // Pages may overlap when a message arrives between two reads, and a
       // message sent or received while history loads is not in the answer, so
       // the two lists are joined instead of one replacing the other.
-      final held = loadMore
-          ? state.messages
-          : state.messages
-                .where((m) => !loaded.any((l) => _sameMessage(l, m)))
-                .toList();
-      final merged = [
-        ...held,
-        ...loaded.where((l) => !held.any((m) => _sameMessage(l, m))),
-      ];
-      merged.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      // Filter out messages that have already expired (disappearing messages)
-      merged.removeWhere((m) => m.isExpired);
-      _friendPage = loadMore ? _friendPage + 1 : 1;
+      final merged = _joined(state.messages, loaded);
+      _friendPage = page;
       _groupCursor = body['nextCursor']?.toString();
+      _olderUnread = false;
+      if (!loadMore) _syncedThrough(loaded);
       state = state.copyWith(
         messages: merged,
         hasMore: _params.context == ChatContext.group
@@ -311,24 +324,184 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
     } catch (e) {
       if (!mounted) return;
+      if (loadMore) {
+        _olderUnread = true;
+      } else {
+        _gap = true;
+      }
       state = state.copyWith(
         isLoading: false,
         hasMore: false,
         errorMessage: e.toString(),
       );
+    } finally {
+      if (mounted && _catchUpAgain) unawaited(catchUp());
     }
+  }
+
+  // ── CATCH UP (after a break) ────────────────────────────────────────────
+  /// Brings in what was missed while the phone was offline or in the
+  /// background, and the current state of what is already shown (ticks, edits,
+  /// deletions). Older history, the paging position and messages still being
+  /// sent stay as they are, and nothing on screen shows as loading.
+  Future<void> catchUp() async {
+    if (!mounted) return;
+    if (state.isLoading || _catchingUp) {
+      _catchUpAgain = true;
+      return;
+    }
+    _catchUpAgain = false;
+    _catchUpTimer?.cancel();
+    final from = _syncedTo;
+    final group = _params.context == ChatContext.group;
+    if (from == null || (!group && _params.context != ChatContext.friend)) {
+      return loadMessages();
+    }
+
+    _catchingUp = true;
+    _gap = false;
+    try {
+      final rows = <ChatMessage>[];
+      String? cursor;
+      var page = 0;
+      var more = true;
+      var reached = false;
+      while (more && !reached && page < _maxCatchUpPages) {
+        page++;
+        final res = await apiClient.get(_pageEndpoint(page, cursor));
+        if (!mounted) return;
+        if (res.statusCode != 200) throw Exception('Load failed');
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        final loaded = _parseRows(body);
+        rows.addAll(loaded);
+        cursor = body['nextCursor']?.toString();
+        more = group ? cursor != null : body['hasMore'] == true;
+        reached = loaded.any((m) => !m.timestamp.isAfter(from));
+      }
+
+      var held = state.messages;
+      if (more && !reached) {
+        // Away for longer than this: the older messages held here do not join
+        // on to the new ones, so they go and load again on scroll.
+        final oldest = rows
+            .map((m) => m.timestamp)
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+        held = held
+            .where((m) => m.id.isEmpty || !m.timestamp.isBefore(oldest))
+            .toList();
+        _historyEpoch++;
+        _friendPage = page;
+        _groupCursor = cursor;
+        _olderUnread = true;
+      }
+      _syncedThrough(rows);
+      _catchUpTries = 0;
+      state = state.copyWith(
+        messages: _joined(held, rows),
+        hasMore: state.hasMore || _olderUnread,
+      );
+      _olderUnread = false;
+    } catch (_) {
+      if (!mounted) return;
+      _syncedTo = from;
+      _gap = true;
+      // The network often answers a moment after the app comes back.
+      if (_catchUpTries < 3) {
+        _catchUpTimer = Timer(Duration(seconds: 3 << _catchUpTries++), catchUp);
+      }
+    } finally {
+      _catchingUp = false;
+      if (mounted && _catchUpAgain) unawaited(catchUp());
+    }
+  }
+
+  /// The connection is back: read what it missed.
+  void _onReconnected() {
+    _catchUpTries = 0;
+    unawaited(catchUp());
+  }
+
+  /// [state] now holds everything up to the newest of [rows].
+  void _syncedThrough(List<ChatMessage> rows) {
+    var newest = _syncedTo ?? DateTime.fromMillisecondsSinceEpoch(0);
+    for (final m in rows) {
+      if (m.timestamp.isAfter(newest)) newest = m.timestamp;
+    }
+    _syncedTo = newest;
+  }
+
+  List<ChatMessage> _parseRows(Map<String, dynamic> body) => [
+    for (final row in (body['messages'] ?? body['data'] ?? []) as List)
+      // Without a status the server only says that it has the message.
+      ChatMessage.fromJson(
+        row as Map<String, dynamic>,
+        myUserId: _myUserId,
+        initialStatus: MessageStatus.sent,
+      ),
+  ];
+
+  /// [held] and the server's [rows] as one list, newest first, each message
+  /// once.
+  List<ChatMessage> _joined(List<ChatMessage> held, List<ChatMessage> rows) {
+    final merged = [...held];
+    for (final row in rows) {
+      final i = merged.indexWhere((m) => _sameMessage(m, row));
+      if (i < 0) {
+        merged.add(row);
+      } else {
+        merged[i] = _refreshed(merged[i], row);
+      }
+    }
+    merged.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    // Filter out messages that have already expired (disappearing messages)
+    merged.removeWhere((m) => m.isExpired);
+    return merged;
+  }
+
+  /// [held] as the server has it now. It keeps its localId, so its bubble
+  /// stays the same bubble, and a tick never goes back: the server does not
+  /// store "delivered", so its row may say less than this phone was told.
+  ChatMessage _refreshed(ChatMessage held, ChatMessage row) {
+    if (held.id.isEmpty) {
+      _cancelAckTimer(held.localId);
+      _stickerAttempts.remove(held.localId);
+    }
+    final known = held.id.isNotEmpty && held.status.index > row.status.index
+        ? held.status
+        : row.status;
+    final keepsPreview = row.linkPreview == null && held.linkPreview != null;
+    return row.copyWith(
+      localId: held.localId,
+      status: known == MessageStatus.failed ? row.status : known,
+      linkPreview: keepsPreview ? held.linkPreview : null,
+      kind: keepsPreview ? held.kind : null,
+    );
   }
 
   static bool _sameMessage(ChatMessage a, ChatMessage b) =>
       (a.id.isNotEmpty && a.id == b.id) ||
       (a.localId.isNotEmpty && a.localId == b.localId);
 
+  /// The friend route pages by position, and every newer message moves older
+  /// ones along. Counting what is held skips the pages it already covers.
+  int get _nextFriendPage {
+    final held = state.messages.where((m) => m.id.isNotEmpty).length ~/ 50 + 1;
+    return held > _friendPage + 1 ? held : _friendPage + 1;
+  }
+
+  String _pageEndpoint(int page, String? cursor) =>
+      _params.context == ChatContext.group
+      ? '/group-chats/${_params.contextId}/messages'
+            '${cursor == null ? '?' : '?cursor=$cursor&'}limit=50'
+      : '/friends/chat/${_params.contextId}/messages'
+            '${page == 1 ? '?' : '?page=$page&'}limit=50';
+
   String _messagesEndpoint({bool loadMore = false}) {
     final before = loadMore ? state.messages.lastOrNull?.id : null;
     final b = before != null ? '?before=$before&limit=50' : '?limit=50';
     switch (_params.context) {
       case ChatContext.friend:
-        final page = loadMore ? '?page=${_friendPage + 1}&limit=50' : b;
+        final page = loadMore ? '?page=$_nextFriendPage&limit=50' : b;
         return '/friends/chat/${_params.contextId}/messages$page';
       case ChatContext.trade:
         return '/chat/messages/${_params.contextId}$b';
@@ -1054,17 +1227,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final ctxId = data['contextId']?.toString() ?? '';
       if (ctxId != _params.contextId) return;
-      final updated = state.messages.map((m) {
-        if (m.isMe &&
-            m.id.isNotEmpty &&
-            (m.status == MessageStatus.sent ||
-                m.status == MessageStatus.delivered)) {
-          m.status = MessageStatus.read;
-        }
-        return m;
-      }).toList();
-      state = state.copyWith(messages: updated);
+      _markOwnRead();
     });
+    // The same news from the direct-message read route.
+    if (_params.context == ChatContext.friend) {
+      _onSocket('friend_messages_read', (data) {
+        if (data is! Map) return;
+        if (data['friendshipId']?.toString() != _params.contextId ||
+            data['readBy']?.toString() == _myUserId) {
+          return;
+        }
+        _markOwnRead();
+      });
+    }
     _onSocket('message_read', (data) {
       if (data is! Map) return;
       final id = data['id']?.toString() ?? '';
@@ -1114,13 +1289,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             state.messages.any((m) => m.localId == localId)) {
           return;
         }
+        if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
         state = state.copyWith(messages: [incoming, ...state.messages]);
-        // Auto-mark as read if this is our own chat screen. A group is
-        // marked by its screen instead (markGroupReadUpTo), which knows
+        // Auto-mark as read if this is our own chat screen. A friend chat
+        // and a group are marked by their screen instead, which knows
         // whether the message was really seen.
-        if (_params.context != ChatContext.group) _markRead();
+        if (_params.context != ChatContext.group &&
+            _params.context != ChatContext.friend) {
+          _markRead();
+        }
       });
     }
+
+    _onSocket('disconnect', (_) => _gap = true);
 
     // A mark sent just before the connection dropped may be lost. Forget it and
     // refresh, so the group screen checks again what is on show.
@@ -1130,6 +1311,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         state = state.copyWith(errorMessage: state.errorMessage);
       });
     }
+    _onSocket('connect', (_) => _onReconnected());
 
     // reaction_updated
     _onSocket('reaction_updated', (data) {
@@ -1333,6 +1515,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       'context': _params.context.name,
       'contextId': _params.contextId,
     });
+  }
+
+  /// The other person has read everything the server has from this member.
+  void _markOwnRead() {
+    state = state.copyWith(
+      messages: [
+        for (final m in state.messages)
+          m.isMe &&
+                  m.id.isNotEmpty &&
+                  (m.status == MessageStatus.sent ||
+                      m.status == MessageStatus.delivered)
+              ? m.copyWith(status: MessageStatus.read)
+              : m,
+      ],
+    );
   }
 
   // ── INTERNAL HELPERS ─────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/socket_service.dart';
 
 class GroupMember {
   final String id;
@@ -139,6 +140,13 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     _ownerId = userId;
     _generation++;
     if (userId == null) return const [];
+    _followConnection();
+    SocketService.instance.socketChanges.addListener(_followConnection);
+    ref.onDispose(() {
+      SocketService.instance.socketChanges.removeListener(_followConnection);
+      _offConnect?.call();
+      _offConnect = null;
+    });
     if (previousOwner != null && previousOwner != userId) {
       // Riverpod carries the previous value through loading and error
       // states. Replace it, or the last member's groups would show here.
@@ -174,6 +182,32 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     final next = await AsyncValue.guard(_fetch);
     if (generation != _generation) return;
     state = next;
+  }
+
+  /// Reads the list again after a break (the connection came back, or the app
+  /// did). The list on screen stays until the new one is here, and stays if
+  /// the read fails.
+  Future<void> catchUp() async {
+    if (state.isLoading) return;
+    final generation = _generation;
+    try {
+      final next = await _fetch();
+      if (generation == _generation) state = AsyncValue.data(next);
+    } catch (_) {
+      // Unknown: what is shown is still the last list the server gave.
+    }
+  }
+
+  void Function()? _offConnect;
+
+  void _followConnection() {
+    _offConnect?.call();
+    _offConnect = null;
+    final off = SocketService.instance.rawSocket?.on(
+      'connect',
+      (_) => catchUp(),
+    );
+    if (off != null) _offConnect = () => (off as dynamic)();
   }
 
   Future<GroupSummary> create({

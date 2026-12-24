@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
@@ -112,7 +114,22 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _queueReadCheck();
+    if (state != AppLifecycleState.resumed) return;
+    _queueReadCheck();
+    // Messages can be missed while the phone keeps the app in the background,
+    // with or without a dropped connection.
+    unawaited(
+      ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.group,
+                contextId: widget.groupId,
+              ),
+            ).notifier,
+          )
+          .catchUp(),
+    );
   }
 
   @override
@@ -385,28 +402,17 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             );
                           }
 
-                          return ListView.builder(
-                            key: _listKey,
+                          return ChatMessageList(
+                            scrollKey: _listKey,
                             controller: _scrollController,
-                            reverse: true,
+                            messages: chatState.messages,
+                            hasMore: chatState.hasMore,
+                            tone: tone,
                             physics: const BouncingScrollPhysics(),
                             // The top gap clears the floating Recap pill, so the oldest card
                             // is never drawn under it.
                             padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
-                            itemCount:
-                                chatState.messages.length +
-                                (chatState.hasMore ? 1 : 0),
                             itemBuilder: (context, i) {
-                              if (i == chatState.messages.length) {
-                                return const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                );
-                              }
                               final msg = chatState.messages[i];
                               // Marks where this message ends; no size.
                               final end = SizedBox.shrink(
