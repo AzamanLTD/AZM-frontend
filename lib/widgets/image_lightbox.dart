@@ -15,6 +15,7 @@ import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/services/screen_turning.dart';
 
 class ImageLightbox extends StatefulWidget {
   final List<String> urls;
@@ -47,7 +48,8 @@ class ImageLightbox extends StatefulWidget {
   State<ImageLightbox> createState() => _ImageLightboxState();
 }
 
-class _ImageLightboxState extends State<ImageLightbox> with HideAssistant<ImageLightbox> {
+class _ImageLightboxState extends State<ImageLightbox>
+    with HideAssistant<ImageLightbox>, ScreenMayTurn {
   late final PageController _ctrl;
   late int _current;
 

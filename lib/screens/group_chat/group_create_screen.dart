@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class GroupCreateScreen extends ConsumerStatefulWidget {
   const GroupCreateScreen({super.key});
@@ -56,7 +57,13 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_name, _desc],
+    sending: _busy,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -65,7 +72,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           'New Group',

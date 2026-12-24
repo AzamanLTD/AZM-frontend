@@ -29,6 +29,7 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
@@ -1713,7 +1714,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final colors = ref.read(themeProvider).colors;
     AzamanHaptics.nav();
     Navigator.of(context).push(
-      PageRouteBuilder(
+      AzPageRoute<void>(
         transitionDuration: const Duration(milliseconds: 420),
         pageBuilder: (_, animation, secondaryAnimation) =>
             _catalogRouteScaffold(business, colors),

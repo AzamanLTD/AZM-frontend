@@ -28,6 +28,7 @@ import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -50,6 +51,7 @@ typedef _Person = ({
   String name,
   String? detail,
   String? avatarUrl,
+  TeamBadge? badge,
   Map<String, Object> request,
 });
 
@@ -110,6 +112,7 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
       name: p.name ?? '—',
       detail: formatAzamanNumber(p.number),
       avatarUrl: p.avatarUrl,
+      badge: p.badge,
       request: {'addresseeAzamanId': number},
     );
   }
@@ -132,6 +135,7 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
         name: '${u['username']}',
         detail: null,
         avatarUrl: u['profilePictureUrl']?.toString(),
+        badge: TeamBadge.parse(u['teamBadge']),
         request: {'addresseeId': id},
       );
     }
@@ -207,7 +211,7 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              _Heading(person.name, tone),
+              _Heading(person.name, tone, badge: person.badge),
               if (person.detail != null) _Body(person.detail!, tone),
             ],
       action: person == null || _sent
@@ -382,22 +386,36 @@ class _SharedLinkPage extends StatelessWidget {
 }
 
 class _Heading extends StatelessWidget {
-  const _Heading(this.text, this.tone);
+  const _Heading(this.text, this.tone, {this.badge});
   final String text;
   final AzTwoTone tone;
+  final TeamBadge? badge;
 
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
-    child: Text(
-      text,
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 22,
-        height: 1.25,
-        fontWeight: FontWeight.w800,
-        color: tone.upper.textPrimary,
-      ),
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 22,
+            height: 1.25,
+            fontWeight: FontWeight.w800,
+            color: tone.upper.textPrimary,
+          ),
+        ),
+        if (badge case final badge?)
+          TeamBadgePill(
+            badge,
+            ink: tone.upper.textPrimary,
+            paper: tone.upperFill,
+          ),
+      ],
     ),
   );
 }

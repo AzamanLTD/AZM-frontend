@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/services/contact_service.dart';
 import 'package:azaman/widgets/inbox/search_friendship.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 const _stranger = MatchedContact(
   azamanId: 'AZM-000000042',
@@ -23,17 +24,23 @@ const _friend = MatchedContact(
 );
 
 class _FakeService implements ContactService {
-  _FakeService(this.result, {this.action, this.ownVerified});
+  _FakeService(
+    this.result, {
+    this.action,
+    this.ownVerified,
+    this.recent = const [],
+  });
 
   final ContactDiscoveryResult result;
   final FriendActionResult? action;
   bool? ownVerified;
+  final List<RecentContact> recent;
   int picks = 0;
   int requests = 0;
   final List<String> typed = [];
 
   @override
-  Future<List<RecentContact>> getRecent() async => const [];
+  Future<List<RecentContact>> getRecent() async => recent;
 
   @override
   Future<bool?> ownNumberVerified() async => ownVerified;
@@ -122,6 +129,51 @@ void main() {
     expect(find.text('Add friend'), findsNothing);
     await tester.tap(find.byTooltip('Chat with Ama Boateng'));
     expect(opened, ['f-1/ama/42']);
+  });
+
+  testWidgets('someone from Azaman is marked, found by number or recent', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(
+      tester,
+      _FakeService(
+        _found(
+          const MatchedContact(
+            azamanId: 'AZM-000000042',
+            displayName: 'Ama Serwaa Boateng Mensah',
+            badge: TeamBadge.dev,
+          ),
+        ),
+        recent: [
+          RecentContact(
+            friendshipId: 'f-2',
+            userId: '43',
+            username: 'esi',
+            updatedAt: DateTime(2026, 12, 1),
+            badge: TeamBadge.admin,
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Admin'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Chat with esi, Azaman admin'),
+      findsOneWidget,
+    );
+    await choose(tester);
+    await tester.scrollUntilVisible(
+      find.text('Dev'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Dev'), findsOneWidget);
+    expect(find.text('Ama Serwaa Boateng Mensah'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
   });
 
   testWidgets('a stranger gets a request, never a chat', (tester) async {

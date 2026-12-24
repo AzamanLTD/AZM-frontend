@@ -21,6 +21,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class BillsAddAccountScreen extends ConsumerStatefulWidget {
   const BillsAddAccountScreen({super.key, this.categoryId});
@@ -215,7 +216,14 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_identifier, _alias],
+    changed: _reminderDay != null,
+    sending: _saving,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final colors = tone.lower;
     final isDemo = ref.watch(billsGatewayProvider).isDemo;
@@ -224,7 +232,7 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
       showBack: true,
       onBack: () {
         if (context.canPop()) {
-          context.pop();
+          Navigator.maybePop(context);
         } else {
           context.go(AzRoutes.bills);
         }
