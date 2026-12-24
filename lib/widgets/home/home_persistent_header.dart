@@ -229,10 +229,8 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     // button sits between them, beside the bell; it is a zero-size box while
     // presence is off, so the band is unchanged then.
     final controls = Padding(
-      // The bell's 44 target reaches 2 further out than its picture did, so
-      // the picture keeps its place.
       padding: EdgeInsets.fromLTRB(
-        14,
+        16,
         8 - HomePersistentHeader._squeezeTrim * HomeFit.of(context).squeeze,
         16,
         4,
