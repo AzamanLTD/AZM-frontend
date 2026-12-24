@@ -8,11 +8,13 @@
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
@@ -69,7 +71,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = plainError(e);
         _loading = false;
       });
     }

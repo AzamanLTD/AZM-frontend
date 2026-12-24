@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/trade_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -517,7 +520,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
             content: Text(
               ok
                   ? 'Trade account saved'
-                  : 'Failed to save — ${responseData.body}',
+                  : 'Not saved. Check the details and try again.',
             ),
             backgroundColor: ok
                 ? colorsSuccess(context)
@@ -531,7 +534,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Network error: $e'),
+            content: Text(plainError(e)),
             backgroundColor: colorsDanger(context),
           ),
         );
@@ -544,6 +547,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
 
     bool isWeb3 = false;
     String selectedProvider = 'MTN MoMo';
+    String selectedNetwork = 'TRC20';
     final nicknameCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
@@ -691,7 +695,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: 'TRC20',
+                      initialValue: selectedNetwork,
                       decoration: InputDecoration(
                         labelText: 'Network',
                         labelStyle: TextStyle(color: colors.textTertiary),
@@ -709,7 +713,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                             (n) => DropdownMenuItem(value: n, child: Text(n)),
                           )
                           .toList(),
-                      onChanged: (_) {},
+                      onChanged: (val) {
+                        if (val != null) {
+                          setSheet(() => selectedNetwork = val);
+                        }
+                      },
                     ),
                   ] else ...[
                     _buildField(
@@ -772,7 +780,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                         isWeb3: isWeb3,
                         address: addressCtrl.text.trim(),
                         phone: phoneCtrl.text.trim(),
-                        provider: selectedProvider,
+                        provider: isWeb3 ? selectedNetwork : selectedProvider,
                       );
                     },
                     child: const Text(
@@ -824,7 +832,13 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
         if (ok) _fetchPayoutDestinations();
       }
     } catch (e) {
-      debugPrint('savePayoutDestination error: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Not saved. ${plainError(e)}'),
+          backgroundColor: colorsDanger(context),
+        ),
+      );
     }
   }
 

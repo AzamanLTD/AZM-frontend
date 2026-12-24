@@ -9,10 +9,13 @@
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -369,9 +372,13 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -398,9 +405,13 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -462,7 +473,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

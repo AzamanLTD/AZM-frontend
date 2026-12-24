@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/proof_of_residency_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -82,7 +83,9 @@ class _ProofOfResidencyScreenState
         _pickedName = f.name;
       });
     } catch (e) {
-      setState(() => _localError = 'Could not open file picker: $e');
+      setState(
+        () => _localError = 'Could not open your files. ${plainError(e)}',
+      );
     }
   }
 
@@ -108,7 +111,7 @@ class _ProofOfResidencyScreenState
       setState(() => _localError = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _localError = 'Upload failed: $e');
+      setState(() => _localError = 'Not uploaded. ${plainError(e)}');
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -148,7 +151,7 @@ class _ProofOfResidencyScreenState
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
                 const SizedBox(height: 80),
-                _ErrorBlock(error: e.toString(), colors: colors),
+                _ErrorBlock(error: plainError(e), colors: colors),
               ],
             ),
             data: (state) => ListView(

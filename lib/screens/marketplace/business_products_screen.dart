@@ -14,7 +14,9 @@ import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/product_card.dart';
 
 class BusinessProductsScreen extends ConsumerStatefulWidget {
@@ -40,6 +42,9 @@ class _BusinessProductsScreenState
   final List<BusinessProduct> _products = [];
   BusinessProfile? _business;
   bool _loading = true;
+
+  /// Why the list could not be loaded; null when it was.
+  String? _error;
   bool _loadingMore = false;
   bool _hasMore = false;
   String? _cursor;
@@ -48,9 +53,7 @@ class _BusinessProductsScreenState
   void initState() {
     super.initState();
     _scrollCtrl.addListener(_onScroll);
-    _service.getBusinessByBizId(widget.bizId).then((b) {
-      if (mounted) setState(() => _business = b);
-    });
+    _loadBusiness();
     _loadInitial();
   }
 
@@ -58,6 +61,24 @@ class _BusinessProductsScreenState
   void dispose() {
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadBusiness() async {
+    try {
+      final business = await _service.getBusinessByBizId(widget.bizId);
+      if (mounted) setState(() => _business = business);
+    } catch (e) {
+      debugPrint('[BusinessProducts] business not loaded: $e');
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    if (_business == null) _loadBusiness();
+    _loadInitial();
   }
 
   Future<void> _loadInitial() async {
@@ -72,8 +93,12 @@ class _BusinessProductsScreenState
         _cursor = page.nextCursor;
         _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = plainError(e);
+      });
     }
   }
 
@@ -132,6 +157,12 @@ class _BusinessProductsScreenState
       ),
       body: _loading
           ? _shimmerGrid(colors)
+          : _error != null
+          ? LoadFailedState(
+              title: "Couldn't load the products",
+              message: _error!,
+              onRetry: _retry,
+            )
           : _products.isEmpty
           ? const AzamanEmptyState(
               icon: Icons.shopping_bag_outlined,

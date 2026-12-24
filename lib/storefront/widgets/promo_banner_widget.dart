@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:azaman/router/route_registry.dart';
+
 import '../models/storefront_models.dart';
 
 class PromoBannerWidget extends StatelessWidget {
@@ -64,16 +68,21 @@ class PromoBannerWidget extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          ElevatedButton(
-            onPressed: () {},
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: Theme.of(context).colorScheme.primary,
-              elevation: 0,
+          // With no store to open there is no button.
+          if (business.bizId case final bizId? when bizId.isNotEmpty) ...[
+            const SizedBox(width: 12),
+            ElevatedButton(
+              onPressed: () => context.push(
+                AzRoutes.businessProducts(bizId, name: business.name),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Theme.of(context).colorScheme.primary,
+                elevation: 0,
+              ),
+              child: Text(ctaText),
             ),
-            child: Text(ctaText),
-          ),
+          ],
         ],
       ),
     );

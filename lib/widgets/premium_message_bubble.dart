@@ -794,8 +794,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                           ),
                                           // A photo's or file's caption,
                                           // under it (it was never drawn).
+                                          // A file's name is its title.
                                           if (msg.text.trim().isNotEmpty &&
-                                              msg.kind != MessageKind.link)
+                                              msg.kind != MessageKind.link &&
+                                              !(msg.kind ==
+                                                      MessageKind.document &&
+                                                  documentName(msg.text) !=
+                                                      null))
                                             Padding(
                                               padding: const EdgeInsets.only(
                                                 top: 6,

@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/ticket_provider.dart';
 import 'package:azaman/services/ticket_service.dart';
@@ -131,7 +132,7 @@ class _TicketCreateSheetState extends ConsumerState<TicketCreateSheet>
       final colors = ref.read(themeProvider).colors;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not create ticket: $e'),
+          content: Text('Ticket not created. ${plainError(e)}'),
           backgroundColor: colors.danger,
         ),
       );

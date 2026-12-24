@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -378,7 +379,10 @@ class FriendProvider with ChangeNotifier {
       debugPrint('FriendProvider.sendRequest error: $e');
       error =
           cannotContactText(e) ??
-          'The friend request could not be sent. Try again.';
+          plainError(
+            e,
+            fallback: 'The friend request could not be sent. Try again.',
+          );
       notifyListeners();
       return false;
     }

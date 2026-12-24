@@ -40,6 +40,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/widgets/load_failed_state.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/saved_momo_provider.dart';
 import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -75,7 +77,10 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
   }
 
   Future<void> _fetchSavedWallets() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       // Master Sprint v2 (2026-05-27): merge entries from both backing
       // tables so this single screen shows every saved address —
@@ -138,10 +143,17 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
           _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = plainError(e);
+      });
     }
   }
+
+  /// Why the list could not be loaded; null when it was.
+  String? _loadError;
 
   bool _isValidPayoutWallet(dynamic w) {
     final network = (w['network'] ?? '').toString().toUpperCase();
@@ -232,8 +244,15 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
           );
         }
       }
-    } catch (_) {
-      /* swallow */
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Not removed. ${plainError(e)}'),
+          backgroundColor: colors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -289,6 +308,12 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
           Expanded(
             child: _isLoading
                 ? Center(child: CircularProgressIndicator(color: colors.accent))
+                : _loadError != null && _wallets.isEmpty
+                ? LoadFailedState(
+                    title: "Couldn't load your payout destinations",
+                    message: _loadError!,
+                    onRetry: _fetchSavedWallets,
+                  )
                 : TabBarView(
                     controller: _tabController,
                     children: [
@@ -638,7 +663,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
         _showError(body['message']?.toString() ?? 'Failed to save.');
       }
     } catch (e) {
-      _showError('Network error: $e');
+      _showError(plainError(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -1048,7 +1073,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   if (context.mounted) {
                     ScaffoldMessenger.of(
                       context,
-                    ).showSnackBar(SnackBar(content: Text(e.toString())));
+                    ).showSnackBar(SnackBar(content: Text(plainError(e))));
                   }
                 }
               },

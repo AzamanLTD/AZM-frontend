@@ -13,6 +13,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/azm_reward_service.dart';
 
 // ─── State ───────────────────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ class AzmRewardNotifier extends StateNotifier<AzmRewardState> {
       );
     } catch (e) {
       debugPrint('[AzmRewardNotifier] refresh error: $e');
-      state = state.copyWith(loading: false, error: e.toString());
+      state = state.copyWith(loading: false, error: plainError(e));
     }
   }
 

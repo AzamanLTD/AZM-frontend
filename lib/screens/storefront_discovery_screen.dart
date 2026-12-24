@@ -15,6 +15,8 @@ import '../storefront/providers/storefront_provider.dart';
 import '../storefront/services/storefront_tracking_service.dart';
 import '../providers/theme_provider.dart';
 import 'storefront_screen.dart';
+
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -254,7 +256,7 @@ class _StorefrontDiscoveryScreenState
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        err.toString(),
+                        plainError(err),
                         style: TextStyle(
                           fontSize: 13,
                           color: colors.textSecondary,

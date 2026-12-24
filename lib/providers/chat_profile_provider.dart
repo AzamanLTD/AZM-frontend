@@ -16,6 +16,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 
 class ChatProfileState {
@@ -133,7 +134,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
         mediaLoading: false,
         docsLoading: false,
         receiptsLoading: false,
-        error: e.toString(),
+        error: plainError(e),
       );
     }
   }
@@ -144,7 +145,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
       final p = await _service.getProfile(friendshipId);
       state = state.copyWith(profile: p, profileLoading: false);
     } catch (e) {
-      state = state.copyWith(profileLoading: false, error: e.toString());
+      state = state.copyWith(profileLoading: false, error: plainError(e));
     }
   }
 
@@ -154,7 +155,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
       final r = await _service.getMedia(friendshipId);
       state = state.copyWith(mediaItems: r.items, mediaLoading: false);
     } catch (e) {
-      state = state.copyWith(mediaLoading: false, error: e.toString());
+      state = state.copyWith(mediaLoading: false, error: plainError(e));
     }
   }
 
@@ -164,7 +165,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
       final r = await _service.getDocsAndLinks(friendshipId);
       state = state.copyWith(docsLinkItems: r.items, docsLoading: false);
     } catch (e) {
-      state = state.copyWith(docsLoading: false, error: e.toString());
+      state = state.copyWith(docsLoading: false, error: plainError(e));
     }
   }
 
@@ -180,7 +181,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
         receiptsLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(receiptsLoading: false, error: e.toString());
+      state = state.copyWith(receiptsLoading: false, error: plainError(e));
     }
   }
 
@@ -207,7 +208,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
         receiptsLoadingMore: false,
       );
     } catch (e) {
-      state = state.copyWith(receiptsLoadingMore: false, error: e.toString());
+      state = state.copyWith(receiptsLoadingMore: false, error: plainError(e));
     }
   }
 
@@ -242,7 +243,7 @@ class ChatProfileNotifier extends StateNotifier<ChatProfileState> {
       state = state.copyWith(
         profile: originalProfile,
         nicknameUpdating: false,
-        error: e.toString(),
+        error: plainError(e),
       );
     }
   }

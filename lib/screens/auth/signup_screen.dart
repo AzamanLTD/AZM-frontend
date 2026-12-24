@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+
 import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/services/account_setup_check.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -118,7 +121,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         status == AuthStatus.authenticated ? AzRoutes.shell : AzRoutes.login,
       );
     } on ApiException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.toString());
+      if (mounted) setState(() => _errorMessage = plainError(e));
     } catch (e) {
       if (mounted) {
         setState(() => _errorMessage = 'Network error. Please try again.');

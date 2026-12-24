@@ -2,6 +2,7 @@
 // Storefront Provider — Riverpod State Management
 // =============================================================================
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/storefront_models.dart';
@@ -69,7 +70,7 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
       final layout = await _service.getDraft();
       state = state.copyWith(layout: layout, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -89,7 +90,7 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
     } catch (e) {
       state = state.copyWith(
         isSaving: false,
-        error: e.toString(),
+        error: plainError(e),
         hasConflict:
             StorefrontService.classifyStorefrontFailure(e) ==
             StorefrontFailureClass.domainConflict,
@@ -109,7 +110,7 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
     } catch (e) {
       state = state.copyWith(
         isPublishing: false,
-        error: e.toString(),
+        error: plainError(e),
         hasConflict:
             StorefrontService.classifyStorefrontFailure(e) ==
             StorefrontFailureClass.domainConflict,
@@ -129,7 +130,7 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: plainError(e),
         hasConflict:
             StorefrontService.classifyStorefrontFailure(e) ==
             StorefrontFailureClass.domainConflict,
@@ -148,7 +149,7 @@ class DraftLayoutNotifier extends StateNotifier<DraftLayoutState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: plainError(e),
         hasConflict:
             StorefrontService.classifyStorefrontFailure(e) ==
             StorefrontFailureClass.domainConflict,

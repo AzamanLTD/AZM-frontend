@@ -1,5 +1,7 @@
 import 'order_comparison.dart';
 import 'owner_routes.dart';
+
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/work/ride/ride_live_section.dart' show RideFleetView;
 import 'package:azaman/work/ride/ride_live_data.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -1241,7 +1243,7 @@ class _BusinessDashboardScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Delete failed: $e'),
+            content: Text('Not deleted. ${plainError(e)}'),
             backgroundColor: ref.read(themeProvider).colors.danger,
           ),
         );
@@ -1373,7 +1375,7 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Save failed: $e'),
+          content: Text('Not saved. ${plainError(e)}'),
           backgroundColor: ref.read(themeProvider).colors.danger,
         ),
       );
@@ -1658,7 +1660,7 @@ class _KybSubmitSheetState extends ConsumerState<_KybSubmitSheet> {
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Submit failed: $e'),
+          content: Text('Not sent. ${plainError(e)}'),
           backgroundColor: ref.read(themeProvider).colors.danger,
         ),
       );

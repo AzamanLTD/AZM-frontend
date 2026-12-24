@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
@@ -1016,7 +1017,7 @@ class _TransitSeatSelectionScreenState
           ),
           const SizedBox(height: 8),
           Text(
-            error.toString().replaceFirst('MarketplaceBookingException: ', ''),
+            plainError(error),
             textAlign: TextAlign.center,
             style: TextStyle(color: colors.textSecondary, fontSize: 12),
           ),

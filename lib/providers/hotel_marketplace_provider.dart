@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/services/api_client.dart';
@@ -62,7 +63,7 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
         rooms: detail.rooms,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -105,7 +106,7 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
       // lifecycle — the class can never contradict armed/retired state.
       state = state.copyWith(
         isBooking: false,
-        error: e.toString(),
+        error: plainError(e),
         bookingFailureClass:
             HotelMarketplaceService.classifyHotelReservationFailure(e),
       );

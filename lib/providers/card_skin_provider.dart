@@ -14,6 +14,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/azm_spend_service.dart';
 
 class CardSkinState {
@@ -68,7 +69,7 @@ class CardSkinNotifier extends StateNotifier<CardSkinState> {
       state = CardSkinState(catalog: catalog, loading: false);
     } catch (e) {
       debugPrint('[CardSkinNotifier] refresh error: $e');
-      state = state.copyWith(loading: false, error: e.toString());
+      state = state.copyWith(loading: false, error: plainError(e));
     }
   }
 
@@ -86,7 +87,7 @@ class CardSkinNotifier extends StateNotifier<CardSkinState> {
       return true;
     } catch (e) {
       debugPrint('[CardSkinNotifier] purchase error: $e');
-      state = state.copyWith(clearPending: true, error: e.toString());
+      state = state.copyWith(clearPending: true, error: plainError(e));
       return false;
     }
   }
@@ -112,7 +113,7 @@ class CardSkinNotifier extends StateNotifier<CardSkinState> {
       return true;
     } catch (e) {
       debugPrint('[CardSkinNotifier] equip error: $e');
-      state = state.copyWith(clearPending: true, error: e.toString());
+      state = state.copyWith(clearPending: true, error: plainError(e));
       return false;
     }
   }

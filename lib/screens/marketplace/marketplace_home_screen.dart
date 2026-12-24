@@ -21,8 +21,10 @@ import 'ride_search_screen.dart';
 // is no inline accordion in the feed.
 // =============================================================================
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/router/top_route_observer.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -504,7 +506,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       if (!mounted) return;
       setState(() {
         _resolvingLocation = false;
-        _locationError = e.toString();
+        _locationError = plainError(e);
       });
     }
   }

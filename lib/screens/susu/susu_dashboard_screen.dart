@@ -32,6 +32,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -787,7 +788,7 @@ class _CycleSchedule extends ConsumerWidget {
         child: Center(child: CircularProgressIndicator()),
       ),
       error: (e, _) => Text(
-        e.toString(),
+        plainError(e),
         style: TextStyle(color: colors.danger, fontSize: 11),
       ),
       data: (rows) {
@@ -1068,9 +1069,9 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
                       } catch (e) {
                         if (mounted) {
                           setState(() => _enabled = !v); // revert
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text(e.toString())));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(plainError(e))),
+                          );
                         }
                       } finally {
                         if (mounted) setState(() => _busy = false);

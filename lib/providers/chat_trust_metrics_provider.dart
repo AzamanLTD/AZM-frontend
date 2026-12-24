@@ -26,6 +26,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 
 class ChatTrustMetricsState {
@@ -80,7 +81,7 @@ class ChatTrustMetricsNotifier extends StateNotifier<ChatTrustMetricsState> {
       state = ChatTrustMetricsState(metrics: metrics, isLoading: false);
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 }

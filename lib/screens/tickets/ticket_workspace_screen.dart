@@ -15,7 +15,9 @@
 // Media bubble rendering reuses `ChatMediaBubble` (Phase UI-3).
 // =============================================================================
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/chat_message.dart' show chatAmount;
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -206,7 +208,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Voice note failed: $e'),
+            content: Text('Voice note not sent. ${plainError(e)}'),
             backgroundColor: colors.danger,
           ),
         );

@@ -9,10 +9,12 @@
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -156,7 +158,7 @@ class _NotificationPreferencesScreenState
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
+        ).showSnackBar(SnackBar(content: Text('Not saved. ${plainError(e)}')));
       }
     }
     setState(() => _saving = false);

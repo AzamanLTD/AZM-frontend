@@ -16,6 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/azm_auction_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -117,9 +119,13 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'bid', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -139,7 +145,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -202,7 +208,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
                   ),
                 ],
               ),
-              error: (e, _) => Text(e.toString()),
+              error: (e, _) => Text(plainError(e)),
               data: (state) {
                 if (state == null) {
                   return Text(
@@ -643,7 +649,7 @@ class _PromotedStrip extends ConsumerWidget {
     final ads = ref.watch(promotedAdsProvider);
     return ads.when(
       loading: () => const SizedBox(height: 60),
-      error: (e, _) => Text(e.toString()),
+      error: (e, _) => Text(plainError(e)),
       data: (list) {
         if (list.isEmpty) {
           return Container(

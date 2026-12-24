@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
@@ -98,7 +99,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Download failed: $e'),
+          content: Text('Not downloaded. ${plainError(e)}'),
           backgroundColor: ref.read(themeProvider).colors.danger,
           behavior: SnackBarBehavior.floating,
         ),

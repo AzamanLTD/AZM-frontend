@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/vendor_analytics_service.dart';
 
 // =============================================================================
@@ -62,7 +63,7 @@ class VendorAnalyticsNotifier extends ChangeNotifier {
       _hasFetched = true;
       _error = null;
     } catch (e) {
-      _error = e.toString();
+      _error = plainError(e);
       debugPrint('[VendorAnalyticsProvider] fetch error: $e');
     } finally {
       _isLoading = false;

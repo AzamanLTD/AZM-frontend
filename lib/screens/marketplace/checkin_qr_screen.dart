@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -98,10 +99,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  err.toString().replaceFirst(
-                    'MarketplaceBookingException: ',
-                    '',
-                  ),
+                  plainError(err),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colors.textSecondary),
                 ),

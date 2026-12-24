@@ -7,6 +7,7 @@
 // =============================================================================
 
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -14,6 +15,7 @@ import 'package:video_player/video_player.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -102,7 +104,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Save failed: $e'),
+            content: Text('Not saved. ${plainError(e)}'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -132,7 +134,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Share failed: $e'),
+            content: Text('Not shared. ${plainError(e)}'),
             behavior: SnackBarBehavior.floating,
           ),
         );

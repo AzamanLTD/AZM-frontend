@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/widgets/marketplace/pay_direct_note.dart';
@@ -79,7 +81,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = plainError(e);
         _loading = false;
       });
     }
@@ -144,7 +146,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           _slideKey.currentState?.reset();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Payment failed: $e'),
+              content: Text(moneyOutFailureText(e, action: 'payment')),
               backgroundColor: ref.read(themeProvider).colors.danger,
               behavior: SnackBarBehavior.floating,
             ),

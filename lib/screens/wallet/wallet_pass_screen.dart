@@ -13,9 +13,11 @@
 
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -78,7 +80,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -212,7 +214,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Failed: $e')));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/trade_account_provider.dart';
@@ -549,7 +550,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
         setState(() => _screenshot = picked);
       }
     } catch (e) {
-      _showError('Failed to pick image: $e');
+      _showError('Could not open the picture. ${plainError(e)}');
     }
   }
 
@@ -575,7 +576,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
       _showError('Screenshot upload failed (${res.statusCode}).');
       return null;
     } catch (e) {
-      _showError('Screenshot upload error: $e');
+      _showError('Screenshot not uploaded. ${plainError(e)}');
       return null;
     } finally {
       if (mounted) setState(() => _isUploadingScreenshot = false);

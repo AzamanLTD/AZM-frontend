@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+
 import 'dart:io';
 import 'dart:convert';
+
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -559,7 +562,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed: ${response.body}'),
+              content: Text('Not sent. Try again.'),
               backgroundColor: Colors.red,
             ),
           );
@@ -571,7 +574,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
         );
       }
     }
@@ -604,7 +607,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed: ${response.body}'),
+              content: Text('Not sent. Try again.'),
               backgroundColor: Colors.red,
             ),
           );
@@ -616,7 +619,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
         );
       }
     }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
@@ -47,7 +48,7 @@ class GroupListScreen extends ConsumerWidget {
         child: groupsAsync.when(
           loading: () =>
               Center(child: CircularProgressIndicator(color: colors.accent)),
-          error: (e, _) => Center(child: Text(e.toString())),
+          error: (e, _) => Center(child: Text(plainError(e))),
           data: (groups) {
             if (groups.isEmpty) {
               return ListView(

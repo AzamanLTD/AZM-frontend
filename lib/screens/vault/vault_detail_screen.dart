@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/models/currency_catalog.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -166,7 +167,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       body: vaultAsync.when(
         loading: () =>
             Center(child: CircularProgressIndicator(color: colors.accent)),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(child: Text(plainError(e))),
         data: (v) {
           if (v == null) return const Center(child: Text('Vault not found'));
           final isActive = v.status == 'ACTIVE';
@@ -250,7 +251,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                     child: CircularProgressIndicator(color: colors.accent),
                   ),
                 ),
-                error: (e, _) => Text(e.toString()),
+                error: (e, _) => Text(plainError(e)),
                 data: (list) => list.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.all(12),

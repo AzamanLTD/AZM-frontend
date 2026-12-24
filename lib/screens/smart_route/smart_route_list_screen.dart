@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/smart_route_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
@@ -46,7 +47,7 @@ class SmartRouteListScreen extends ConsumerWidget {
         child: routesAsync.when(
           loading: () =>
               Center(child: CircularProgressIndicator(color: colors.accent)),
-          error: (e, _) => Center(child: Text(e.toString())),
+          error: (e, _) => Center(child: Text(plainError(e))),
           data: (routes) {
             if (routes.isEmpty) {
               return ListView(
