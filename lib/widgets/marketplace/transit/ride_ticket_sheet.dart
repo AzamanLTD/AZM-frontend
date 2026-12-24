@@ -18,6 +18,7 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
+import 'package:azaman/widgets/marketplace/transit/ask_operator.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
 /// Opens the ticket for [trip]. [onBoardingQr] runs after the sheet closes.
@@ -179,6 +180,32 @@ class RideTicketSheet extends StatelessWidget {
                       icon: const Icon(HugeIconsStroke.qrCode, size: 20),
                       label: const Text('Show boarding QR'),
                     ),
+                  ),
+                ],
+                if (canAskOperator(
+                  businessId: trip.businessProfileId,
+                  tripId: trip.tripId,
+                  operatorName: trip.operatorName,
+                )) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const ValueKey('ride-ticket-ask'),
+                    style: OutlinedButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: colors.textPrimary,
+                    ),
+                    onPressed: () => askOperator(
+                      context,
+                      businessId: trip.businessProfileId!,
+                      tripId: trip.tripId!,
+                      operatorName: trip.operatorName!,
+                      origin: trip.origin,
+                      destination: trip.destination,
+                      departureAt: trip.departureAt,
+                    ),
+                    icon: const Icon(HugeIconsStroke.message01, size: 20),
+                    label: const Text('Ask the operator'),
                   ),
                 ],
               ],

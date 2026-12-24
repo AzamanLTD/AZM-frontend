@@ -5,6 +5,8 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/config.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/safety/safety_service.dart'
+    show kCannotContactCode, kCannotContactMessage;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -23,6 +25,8 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required this.product,
   }) : businessId = null,
        name = null,
+       tripId = null,
+       tripLabel = null,
        canReply = true;
   const ProductQuestionScreen.support({
     super.key,
@@ -30,8 +34,25 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.name,
     required this.canReply,
   }) : business = null,
+       tripId = null,
+       tripLabel = null,
        product = null;
+
+  /// A passenger asks a coach operator about a trip. The first message names
+  /// the trip to the operator; what follows is the ordinary conversation.
+  const ProductQuestionScreen.trip({
+    super.key,
+    required String this.businessId,
+    required String this.name,
+    required String this.tripId,
+    required String this.tripLabel,
+  }) : business = null,
+       product = null,
+       canReply = true;
   final String? businessId, name;
+
+  /// The trip asked about, and how the passenger sees it named.
+  final String? tripId, tripLabel;
   final bool canReply;
   final BusinessProfile? business;
   final BusinessProduct? product;
@@ -72,6 +93,15 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
   bool _check = false;
   String? _error;
 
+  /// The trip was named to the operator, so messages go to the conversation.
+  bool _tripNamed = false;
+
+  /// Why the server takes no message here. It stands in for the composer.
+  String? _stopped;
+
+  bool get _isTrip => widget.tripId != null;
+  bool get _namesTrip => _isTrip && !_tripNamed;
+
   @override
   void initState() {
     super.initState();
@@ -100,7 +130,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
     if (AppConfig.demoMode) {
       setState(() {
         _history = [];
-        _error = 'Preview only. Drafts stay here and are not sent to a shop.';
+        _error =
+            'Preview only. Drafts stay here and are not sent to '
+            '${_isTrip ? 'an operator' : 'a shop'}.';
       });
       return;
     }
@@ -115,11 +147,14 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
       final id = widget.businessId ?? widget.business!.id;
       final response = send
           ? await api.post(
-              widget.product == null
+              _namesTrip
+                  ? '/direct-messages/trip-question'
+                  : widget.product == null
                   ? '/direct-messages/my-thread'
                   : '/direct-messages/product-question',
               {
                 'businessId': id,
+                if (_namesTrip) 'tripId': widget.tripId,
                 if (widget.product != null) 'productId': widget.product!.id,
                 'text': text,
               },
@@ -139,6 +174,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
       if (send) {
         final message = _read(body['message']);
         if (!message.mine) throw const FormatException();
+        _tripNamed = true;
         _history = [..._history!, message];
         _draft.clear();
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -153,7 +189,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
       if (!mounted) return;
       final code = e is ApiException ? e.statusCode : 0;
       if (send && (code < 400 || code >= 500 || code == 408)) _check = true;
+      final refusal = _refusal(e, send: send);
       _error = switch (code) {
+        _ when refusal != null => _stopped == null ? refusal : null,
         403 => 'You cannot ask this shop a question from this account.',
         404 => 'This shop or item is no longer available.',
         409 => 'An older conversation with this shop cannot be continued here.',
@@ -175,6 +213,36 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
         }
       }
     }
+  }
+
+  /// The words for a refusal that names its reason, or null. One that no
+  /// other message can get past is kept in [_stopped].
+  String? _refusal(Object e, {required bool send}) {
+    if (e is! ApiException) return null;
+    if (e.code == kCannotContactCode) {
+      return _stopped = _isTrip
+          ? 'You cannot contact this operator.'
+          : kCannotContactMessage;
+    }
+    if (!_isTrip) return null;
+    switch (e.code) {
+      case 'TRIP_CLOSED':
+        // Nobody can ask about it any more, but a conversation already open
+        // with this operator goes on.
+        _tripNamed = _history?.isNotEmpty ?? false;
+        if (!_tripNamed) _stopped = e.message;
+        return e.message;
+      case 'TRIP_NOT_FOUND' || 'OWN_BUSINESS' || 'SUPPORT_THREAD_AMBIGUOUS':
+        return _stopped = e.message;
+      case null || 'NOT_FOUND' when e.statusCode == 404 && send:
+        // A server that does not have this yet.
+        return _stopped =
+            'Messages to operators are not available yet. Your question was '
+            'not sent.';
+    }
+    return e.statusCode == 403 || e.statusCode == 404
+        ? 'You cannot message this operator right now.'
+        : null;
   }
 
   @override
@@ -204,6 +272,23 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
         top: false,
         child: Column(
           children: [
+            if (_isTrip)
+              Padding(
+                padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'About ${widget.tripLabel}',
+                    maxLines: compact ? 1 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
             if (widget.product != null)
               Padding(
                 padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 16),
@@ -273,15 +358,22 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            widget.product == null
+                            _isTrip
+                                ? 'The operator reads your question with the trip you ask about. Replies appear here.'
+                                : widget.product == null
                                 ? 'No messages yet.'
                                 : 'Questions and replies for all your items from this shop appear here.',
                             style: TextStyle(color: c.textSecondary),
                           ),
                           if (_draft.text.isEmpty)
                             for (final prompt in [
-                              'Is this available for pickup?',
-                              'What options are in stock?',
+                              if (_isTrip) ...[
+                                'Where do I board?',
+                                'How much luggage can I bring?',
+                              ] else ...[
+                                'Is this available for pickup?',
+                                'What options are in stock?',
+                              ],
                             ])
                               Align(
                                 alignment: Alignment.centerLeft,
@@ -384,7 +476,18 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                       ),
                     ),
                   if (_busy && history != null) const LinearProgressIndicator(),
-                  if (!widget.canReply)
+                  if (_stopped != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          _stopped!,
+                          style: TextStyle(color: c.textPrimary),
+                        ),
+                      ),
+                    )
+                  else if (!widget.canReply)
                     const Padding(
                       padding: EdgeInsets.all(16),
                       child: Text('Replies are unavailable for this business.'),
@@ -405,7 +508,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                               style: TextStyle(color: c.textPrimary),
                               decoration: InputDecoration(
                                 counterText: '',
-                                hintText: widget.product == null
+                                hintText: _namesTrip
+                                    ? 'Ask about this trip'
+                                    : widget.product == null
                                     ? 'Reply to $shop'
                                     : 'Ask about this item',
                                 filled: true,
@@ -419,7 +524,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                           ),
                           const SizedBox(width: 6),
                           IconButton.filled(
-                            tooltip: widget.product == null
+                            tooltip: widget.product == null && !_namesTrip
                                 ? 'Send reply'
                                 : 'Send question',
                             style: IconButton.styleFrom(

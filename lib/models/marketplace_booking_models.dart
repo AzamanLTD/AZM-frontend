@@ -905,6 +905,11 @@ class TransitBookingSummary {
   final String? amountGhs;
   final String? feeGhs;
 
+  /// The trip and the operator's business, to ask them about it. Null when
+  /// the server sent none (a booking without a trip).
+  final String? tripId;
+  final String? businessProfileId;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -930,6 +935,8 @@ class TransitBookingSummary {
     this.currency,
     this.amountGhs,
     this.feeGhs,
+    this.tripId,
+    this.businessProfileId,
   });
 
   /// Whether the booking carries a cedi fare.
@@ -1006,6 +1013,9 @@ class TransitBookingSummary {
       currency: text(json['currency'])?.toUpperCase(),
       amountGhs: _ghsTwoDp(json['amountGhs']),
       feeGhs: _ghsTwoDp(json['feeGhs']),
+      tripId: text(json['tripId']),
+      businessProfileId:
+          text(json['businessProfileId']) ?? text(business?['id']),
     );
   }
 }

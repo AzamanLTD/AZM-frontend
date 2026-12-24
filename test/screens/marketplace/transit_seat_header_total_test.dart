@@ -144,6 +144,17 @@ void main() {
     await _close(tester, container);
   });
 
+  testWidgets('the operator can be asked before a seat is chosen', (
+    tester,
+  ) async {
+    final container = await _open(tester, cedi: true);
+    final ask = tester.getRect(find.byTooltip('Ask the operator'));
+    expect(ask.shortestSide, greaterThanOrEqualTo(48));
+    expect(find.text('Choose your seat'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _close(tester, container);
+  });
+
   testWidgets('the total adds up the chosen seats at their own fares', (
     tester,
   ) async {
