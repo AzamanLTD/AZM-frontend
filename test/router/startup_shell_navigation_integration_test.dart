@@ -62,7 +62,7 @@ import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/screens/splash_screen.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
-import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/wallet/convert_screen.dart';
 import 'package:azaman/screens/marketplace/saved_businesses_screen.dart';
 import 'package:azaman/services/business_service.dart';
@@ -456,7 +456,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byType(SettingsScreen), findsOneWidget);
 
-      // The appearance row is a REAL control: it leads to the theme picker.
+      // The appearance row is a REAL control: it leads to light and dark.
       // It can sit below the fold, so scroll it into view first.
       await tester.scrollUntilVisible(
         find.text('Appearance and motion'),
@@ -470,20 +470,15 @@ void main() {
       await tester.tap(find.text('Appearance and motion').last);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Theme').last, warnIfMissed: false);
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump(const Duration(milliseconds: 300));
       expect(
-        find.byType(ThemePickerScreen),
+        find.byType(AppearanceScreen),
         findsOneWidget,
-        reason: 'the real Theme control opened the theme picker',
+        reason: 'the row opened the page that holds light and dark',
       );
+      expect(find.text('Match phone'), findsWidgets);
 
-      // System back dismisses the picker; the settings surface below must
-      // still be there, surviving past the 2s defect window.
-      await tester.binding.handlePopRoute();
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump(const Duration(seconds: 1));
+      // System back leaves the page; the settings surface below must still
+      // be there, surviving past the 2s defect window.
       await tester.binding.handlePopRoute();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(seconds: 2));

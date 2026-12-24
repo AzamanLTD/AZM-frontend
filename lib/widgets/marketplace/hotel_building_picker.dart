@@ -33,6 +33,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_crate.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// One floor of the building: its number (null for rooms with no floor
 /// recorded) and its rooms in number order.
@@ -309,10 +310,9 @@ class _RoomDoor extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    child: AzFitText(
                       room.roomNumber,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      largeLines: 1,
                       style: AzText.title.copyWith(
                         color: ink,
                         fontWeight: FontWeight.w800,
@@ -326,16 +326,14 @@ class _RoomDoor extends StatelessWidget {
                   ),
                 ],
               ),
-              Text(
+              AzFitText(
                 room.displayType,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                largeLines: 1,
                 style: AzText.caption.copyWith(color: colors.textSecondary),
               ),
-              Text(
+              AzFitText(
                 open ? (price?.short ?? 'No price') : 'Closed',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                largeLines: 1,
                 style: AzText.caption.copyWith(
                   color: ink,
                   fontWeight: FontWeight.w700,
