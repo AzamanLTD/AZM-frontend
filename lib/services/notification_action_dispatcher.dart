@@ -154,6 +154,12 @@ abstract final class NotificationActionDispatcher {
 
     final action = _actionOf(payload);
 
+    // Seats reserved on the owner's own coach: their business notifications,
+    // not their own trips.
+    if (action == 'TRANSIT_BOOKING_NEW') {
+      return const NotificationAction.navigable('/business/notifications');
+    }
+
     if (action != null && action.startsWith('TRANSIT_')) {
       // A seat held at the station counter is paid from the departures; every
       // other trip notice is about a trip the passenger already has.

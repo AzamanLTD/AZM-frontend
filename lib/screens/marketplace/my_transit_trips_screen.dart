@@ -10,6 +10,8 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/expiry_countdown.dart';
 import 'package:azaman/utils/order_expiry.dart';
+import 'package:azaman/utils/held_until.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -189,7 +191,12 @@ class _TripCard extends StatelessWidget {
   final bool busy;
 
   String get _statusLabel => switch (trip.status.toUpperCase()) {
-    'CONFIRMED' => 'Paid · ready to board',
+    'CONFIRMED' =>
+      trip.isPaidToOperator
+          ? 'Paid to the operator · ready to board'
+          : trip.owesOperator
+          ? 'Confirmed · pay the operator'
+          : 'Paid · ready to board',
     'PENDING' => 'Reserved · not paid',
     'IN_PROGRESS' =>
       trip.boardedByIdCheck ? 'On board · ID checked' : 'On board',
@@ -310,13 +317,38 @@ class _TripCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (trip.status.toUpperCase() == 'PENDING' && trip.expiresAt != null)
+          if (trip.owesOperator)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: ExpiryCountdown(
-                expiresAt: trip.expiresAt,
-                label: 'Seat held for',
-                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              child: Text(
+                'Still to pay the operator: '
+                '${AzMoney.ghsExact(trip.amountGhs) ?? '—'}',
+                key: ValueKey('my-trip-owed-${trip.id}'),
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: AzText.tabular,
+                ),
+              ),
+            ),
+          if (trip.status.toUpperCase() == 'PENDING' && trip.expiresAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    heldUntilText(context, trip.expiresAt!),
+                    key: ValueKey('my-trip-held-${trip.id}'),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                  ExpiryCountdown(
+                    expiresAt: trip.expiresAt,
+                    label: 'Time left',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                ],
               ),
             ),
           if (trip.status.toUpperCase() == 'CANCELLED' &&
@@ -324,7 +356,13 @@ class _TripCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                cancelReasonText(trip.cancelReason, booking: true)!,
+                // Seats are paid to the operator, so only they know whether
+                // the money came: this never says it did not.
+                trip.cancelReason == 'UNPAID_TIMEOUT' &&
+                        trip.payment == 'UNPAID'
+                    ? 'Released because the operator did not confirm in '
+                          'time. If you already paid them, contact them.'
+                    : cancelReasonText(trip.cancelReason, booking: true)!,
                 key: ValueKey('my-trip-cancel-reason-${trip.id}'),
                 style: TextStyle(color: colors.textSecondary, fontSize: 12),
               ),

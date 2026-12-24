@@ -522,6 +522,54 @@ void main() {
         {'route': '/marketplace/business/checkin', 'reservationId': 'r1'},
         '/marketplace/business/checkin',
       ),
+      'coach seats, passenger: confirmed': (
+        {
+          'route': '/bookings?tab=trips',
+          'action': 'OPEN_TRANSIT_TRIPS',
+          'type': 'TRANSIT_BOOKING_CONFIRMED',
+          'bookingId': 'b1',
+          'bookingRef': 'TRN-1',
+          'tripId': 't1',
+        },
+        '/bookings?tab=trips',
+      ),
+      'coach seats, passenger: ending': (
+        {
+          'route': '/bookings?tab=trips',
+          'action': 'OPEN_TRANSIT_TRIPS',
+          'type': 'TRANSIT_RESERVATION_ENDING',
+          'bookingId': 'b1',
+          'bookingRef': 'TRN-1',
+          'tripId': 't1',
+        },
+        '/bookings?tab=trips',
+      ),
+      'coach seats, passenger: released': (
+        {
+          'route': '/bookings?tab=trips',
+          'action': 'OPEN_TRANSIT_TRIPS',
+          'type': 'BOOKING_RELEASED',
+          'bookingId': 'b1',
+          'bookingRef': 'TRN-1',
+          'tripId': 't1',
+        },
+        '/bookings?tab=trips',
+      ),
+      'coach seats reserved, operator': (
+        {
+          'route': '/business/notifications',
+          'action': 'VIEW_BUSINESS_ORDER',
+          'type': 'TRANSIT_BOOKING_NEW',
+          'bookingId': 'b1',
+          'bookingRef': 'TRN-1',
+          'tripId': 't1',
+        },
+        '/business/notifications',
+      ),
+      'coach seats reserved, operator, type only': (
+        {'type': 'TRANSIT_BOOKING_NEW', 'bookingId': 'b1'},
+        '/business/notifications',
+      ),
       'coach boarding': (
         {
           'route': '/marketplace/transit/my-trips',

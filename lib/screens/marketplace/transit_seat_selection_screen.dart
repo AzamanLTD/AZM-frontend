@@ -115,6 +115,16 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
       _TransitSeatSelectionScreenState();
 }
 
+/// Why the server would not reserve free seats for this passenger. Its own
+/// sentence is shown as written.
+const _reserveRefusals = {
+  'TOO_LATE_TO_RESERVE',
+  'RESERVATION_SEAT_LIMIT',
+  'RESERVATION_LIMIT',
+  'RESERVED_TOO_OFTEN',
+  'OWN_TRIP',
+};
+
 class _TransitSeatSelectionScreenState
     extends ConsumerState<TransitSeatSelectionScreen> {
   late final SeatSelectorController _seatController;
@@ -295,6 +305,7 @@ class _TransitSeatSelectionScreenState
       final total = result.totalFare;
 
       ref.invalidate(seatAvailabilityProvider(widget.tripId));
+      ref.invalidate(myTransitBookingsProvider);
       // Invalidate every outstanding hold generation BEFORE clearing state,
       // so any in-flight hold result (and its expiry) is dead on arrival.
       ++_holdGeneration;
@@ -673,6 +684,12 @@ class _TransitSeatSelectionScreenState
       switch (state.failureClass) {
         case TransitBookingFailureClass.definitivePreEconomic:
         case TransitBookingFailureClass.domainConflict:
+          if (_reserveRefusals.contains(code)) {
+            // The seats are free; this passenger may not reserve them now.
+            // The server's sentence says why and what to do.
+            message = said;
+            break;
+          }
           // Someone else has a seat, or the trip changed: show the seats as
           // they are now.
           ref.invalidate(seatAvailabilityProvider(widget.tripId));

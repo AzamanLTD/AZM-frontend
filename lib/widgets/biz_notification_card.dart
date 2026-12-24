@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -109,7 +110,10 @@ class BizNotificationCard extends ConsumerWidget {
                   const SizedBox(height: 3),
                   Text(
                     notification.body,
-                    maxLines: 2,
+                    // A coach reservation says what to collect and by when.
+                    maxLines: notification.type == 'TRANSIT_BOOKING_NEW'
+                        ? 6
+                        : 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.textTertiary,
@@ -151,6 +155,8 @@ class BizNotificationCard extends ConsumerWidget {
         return (Icons.cancel_outlined, colors.textTertiary);
       case 'KYB_STATUS_CHANGED':
         return (Icons.shield_outlined, colors.warning);
+      case 'TRANSIT_BOOKING_NEW':
+        return (HugeIconsStroke.bus01, colors.warning);
       case 'INVOICE_PAID':
         return (Icons.receipt_outlined, colors.success);
       default:

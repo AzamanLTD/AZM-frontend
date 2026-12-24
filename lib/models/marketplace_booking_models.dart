@@ -561,7 +561,8 @@ class TransitPassengerBooking {
   final List<String> seatIds;
   final double amountUsdc;
 
-  /// HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
+  /// HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID; CASH for a counter ticket
+  /// and PAID_DIRECT for a fare the operator recorded as paid to them.
   final String payment;
   final PassengerIdCard? passenger;
   final String? boardingMethod;
@@ -591,8 +592,14 @@ class TransitPassengerBooking {
     this.boardingClosesAt,
   });
 
+  /// Paid to the operator themselves, not through Azaman.
+  bool get isPaidToOperator => payment == 'PAID_DIRECT' || payment == 'CASH';
+
   bool get isPaid =>
-      payment == 'HELD' || payment == 'PAID_OUT' || payment == 'REPORTED';
+      payment == 'HELD' ||
+      payment == 'PAID_OUT' ||
+      payment == 'REPORTED' ||
+      isPaidToOperator;
   bool get isWaiting => status.toUpperCase() == 'CONFIRMED';
   bool get isOnBoard => status.toUpperCase() == 'IN_PROGRESS';
 
@@ -717,7 +724,9 @@ class BookSeatResult {
       paidTotalGhs: payment == null ? null : _ghsOrNull(payment['totalGhs']),
       paidFeeGhs: payment == null ? null : _ghsOrNull(payment['feeGhs']),
       totalFareGhs: _ghsOrNull(json['totalFareGhs']),
-      heldUntil: DateTime.tryParse('${booking['expiresAt'] ?? ''}'),
+      heldUntil: DateTime.tryParse(
+        '${json['heldUntil'] ?? booking['expiresAt'] ?? ''}',
+      ),
     );
   }
 }
@@ -876,7 +885,8 @@ class TransitBookingSummary {
   /// When the passenger confirmed an ID-check boarding ("That was me").
   final DateTime? boardingConfirmedAt;
 
-  /// Where the fare is: HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
+  /// Where the fare is: HELD, PAID_OUT, REPORTED, REFUNDED, UNPAID, or
+  /// PAID_DIRECT when the operator recorded that it was paid to them.
   final String? payment;
 
   /// Where the coach is (boarding, late, on the road, arrived), from the
@@ -943,7 +953,13 @@ class TransitBookingSummary {
     'IN_PROGRESS',
   }.contains(status.toUpperCase());
 
-  /// Paid and waiting to board: the boarding QR applies.
+  /// The operator recorded the fare as paid to them. Azaman never held it.
+  bool get isPaidToOperator => payment == 'PAID_DIRECT';
+
+  /// The seats are kept and the passenger still pays the operator.
+  bool get owesOperator => payment == 'UNPAID' && isLive;
+
+  /// Confirmed and waiting to board: the boarding QR applies.
   bool get canShowBoardingQr => status.toUpperCase() == 'CONFIRMED';
 
   bool get boardedByIdCheck => boardingMethod == 'ID_CHECK';

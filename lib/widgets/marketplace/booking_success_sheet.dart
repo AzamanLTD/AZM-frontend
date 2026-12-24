@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/held_until.dart';
 import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
@@ -233,8 +234,8 @@ class BookingSuccessSheet extends ConsumerWidget {
             const SizedBox(height: 10),
             Text(
               payOperator
-                  ? 'Pay the operator directly, not in the app. They confirm '
-                        'your seats.'
+                  ? 'Not paid yet. Pay the operator directly, not in the '
+                        'app. They confirm your seats.'
                   : 'The operator confirms your seats. No charge has been taken.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: colors.textSecondary),
@@ -242,8 +243,7 @@ class BookingSuccessSheet extends ConsumerWidget {
             if (heldUntil != null) ...[
               const SizedBox(height: 6),
               Text(
-                'Held until '
-                '${TimeOfDay.fromDateTime(heldUntil!.toLocal()).format(context)}. '
+                '${heldUntilText(context, heldUntil!)}. '
                 'If the operator has not confirmed by then, the seats go back '
                 'on sale.',
                 key: const ValueKey('booking-held-until'),
