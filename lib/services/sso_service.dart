@@ -144,19 +144,47 @@ class SsoCancelledException implements Exception {
   String toString() => 'SSO cancelled for ${provider.name}.';
 }
 
-/// Generic failure during the SSO exchange (network, server rejection,
-/// invalid token, etc.). Carries a user-facing message.
+/// The email inside an id token, so a person can see which address they are
+/// signing in with. Nothing is decided from it: the server checks the token.
+@visibleForTesting
+String? emailInIdToken(String token) {
+  final parts = token.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final claims = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    final email = claims is Map ? claims['email'] : null;
+    return email is String && email.contains('@') ? email : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// The provider signed the person in, and the server asks for something the
+/// Azaman account already has before it opens it: see connect_account_sheet.
 class SsoProofRequired implements Exception {
   const SsoProofRequired({
     required this.password,
     required this.authenticator,
     required this.resume,
+    this.provider = SsoProvider.google,
+    this.email,
   });
+
+  /// Which button the person pressed.
+  final SsoProvider provider;
+
+  /// The address the provider signed them in with, to show them and nothing
+  /// else. Null when it is not known.
+  final String? email;
   final bool password;
   final bool authenticator;
   final Future<SsoResult> Function(String password, String code) resume;
 }
 
+/// Generic failure during the SSO exchange (network, server rejection,
+/// invalid token, etc.). Carries a user-facing message.
 class SsoException implements Exception {
   final String message;
   final int? statusCode;
@@ -245,6 +273,10 @@ class SsoService {
         final password = e.code != 'SSO_TOTP_REQUIRED';
         final authenticator = e.code != 'SSO_LINK_REQUIRED';
         throw SsoProofRequired(
+          provider: body['provider'] == SsoProvider.apple.wire
+              ? SsoProvider.apple
+              : SsoProvider.google,
+          email: emailInIdToken('${body['idToken']}'),
           password: password,
           authenticator: authenticator,
           resume: (value, code) => _exchange(ref, {

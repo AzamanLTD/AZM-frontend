@@ -433,6 +433,12 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Set up your account',
         'Follow the steps on this page to finish setting up.',
       );
+    case 'reset-password':
+      return _setup(
+        'Reset your password',
+        'Ask for a link or a code on this page, then choose a new password. '
+            'Never share the link or the code with anyone.',
+      );
     case 'verify-phone':
       return _setup(
         'Verify your phone',
