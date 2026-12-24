@@ -36,6 +36,7 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/susu/initiate_susu_sheet.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
 import 'package:azaman/widgets/susu/verification_chip.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 
 class GroupProfileScreen extends ConsumerWidget {
@@ -249,17 +250,19 @@ class GroupProfileScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (isMe) ...[const SizedBox(width: 6), _youTag(colors)],
-                      if (gm.role == 'ADMIN') ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.shield_outlined,
-                          color: colors.warning,
-                          size: 12,
+                      if (gm.badge case final badge?) ...[
+                        const SizedBox(width: 6),
+                        TeamBadgePill(
+                          badge,
+                          ink: colors.textPrimary,
+                          paper: colors.card,
                         ),
                       ],
+                      if (isMe) ...[const SizedBox(width: 6), _youTag(colors)],
                     ],
                   ),
+                  if (gm.role == 'ADMIN')
+                    GroupAdminMark(color: colors.textSecondary),
                   if (showChips && proj != null) ...[
                     const SizedBox(height: 6),
                     Row(

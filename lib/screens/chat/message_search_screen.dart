@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/team_badge.dart';
 
 class MessageSearchScreen extends ConsumerStatefulWidget {
   final String? conversationId;
@@ -195,11 +196,16 @@ class _SearchResultItem extends StatelessWidget {
       title: Row(
         children: [
           Expanded(
-            child: Text(
-              senderName,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: NameWithTeamBadge(
+              badge: TeamBadge.parse(message['senderTeamBadge']),
+              ink: Theme.of(context).colorScheme.onSurface,
+              paper: Theme.of(context).colorScheme.surface,
+              name: Text(
+                senderName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
           if (createdAt != null) ...[

@@ -26,6 +26,7 @@ import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Callback typedef for swipe-to-reply gesture.
@@ -670,12 +671,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                 left: 10,
                                 bottom: 3,
                               ),
-                              child: Text(
-                                msg.senderUsername ?? '',
-                                style: TextStyle(
-                                  color: tone.groundSoftInk,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                              child: NameWithTeamBadge(
+                                badge: msg.senderBadge,
+                                ink: tone.groundInk,
+                                paper: tone.groundFill,
+                                name: Text(
+                                  msg.senderUsername ?? '',
+                                  style: TextStyle(
+                                    color: tone.groundSoftInk,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),

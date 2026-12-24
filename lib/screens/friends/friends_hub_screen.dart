@@ -54,6 +54,7 @@ import 'package:azaman/widgets/stories/story_rail_slot.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart'
     show StoryRailMetrics, StoryRailStrip, StoryPersonActions;
 import 'package:azaman/screens/chat_profile_screen.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
@@ -370,13 +371,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  user['username'] ?? 'Unknown',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
+                NameWithTeamBadge(
+                  badge: TeamBadge.parse(user['teamBadge']),
+                  ink: colors.textPrimary,
+                  paper: colors.surface,
+                  name: Text(
+                    user['username'] ?? 'Unknown',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1320,13 +1326,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          user['username'] ?? 'Unknown',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                            letterSpacing: -0.2,
+                        NameWithTeamBadge(
+                          badge: TeamBadge.parse(user['teamBadge']),
+                          ink: colors.textPrimary,
+                          paper: tone.lowerFill,
+                          name: Text(
+                            user['username'] ?? 'Unknown',
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              letterSpacing: -0.2,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 1),
@@ -1957,15 +1968,20 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      username,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 17,
-                        letterSpacing: -0.3,
+                    NameWithTeamBadge(
+                      badge: TeamBadge.parse(requester['teamBadge']),
+                      ink: colors.textPrimary,
+                      paper: colors.softSurface,
+                      name: Text(
+                        username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 17,
+                          letterSpacing: -0.3,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),

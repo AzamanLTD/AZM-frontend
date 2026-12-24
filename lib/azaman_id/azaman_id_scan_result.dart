@@ -1,5 +1,5 @@
 // What a scan of someone's Azaman ID shows: the public details the server's
-// lookup returns (name, photo and Azaman number) and nothing more. The lookup
+// lookup returns (name, photo, Azaman number and team badge) and nothing more. The lookup
 // does not send the person's identity-check answer or handle, so the card says
 // so with a dash instead of guessing.
 import 'package:flutter/material.dart';
@@ -9,6 +9,7 @@ import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// The plain words for a failed lookup.
@@ -47,13 +48,18 @@ class AzamanIdScanResult extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      person.name ?? '—',
-                      key: const ValueKey('azaman-id-scan-name'),
-                      style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                    NameWithTeamBadge(
+                      badge: person.badge,
+                      ink: c.textPrimary,
+                      paper: c.background,
+                      name: Text(
+                        person.name ?? '—',
+                        key: const ValueKey('azaman-id-scan-name'),
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),
