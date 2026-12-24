@@ -13,12 +13,15 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
 import '../../theme/nav_band_clearance.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -130,7 +133,7 @@ class _BusinessRegisterScreenState
       setState(() => _uploadingLogo = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Logo upload failed: $e'),
+          content: Text('Logo not uploaded. ${plainError(e)}'),
           backgroundColor: ref.read(themeProvider).colors.danger,
         ),
       );
@@ -175,7 +178,7 @@ class _BusinessRegisterScreenState
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Registration failed: $e'),
+          content: Text('Not registered yet. ${plainError(e)}'),
           backgroundColor: ref.read(themeProvider).colors.danger,
         ),
       );

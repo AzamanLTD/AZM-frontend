@@ -17,6 +17,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/ticket_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -107,7 +108,7 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -240,7 +241,7 @@ class TicketWorkspaceNotifier extends StateNotifier<TicketWorkspaceState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -258,7 +259,7 @@ class TicketWorkspaceNotifier extends StateNotifier<TicketWorkspaceState> {
         isSending: false,
       );
     } catch (e) {
-      state = state.copyWith(isSending: false, error: e.toString());
+      state = state.copyWith(isSending: false, error: plainError(e));
     }
   }
 
@@ -303,7 +304,7 @@ class TicketWorkspaceNotifier extends StateNotifier<TicketWorkspaceState> {
       );
       state = state.copyWith(ticket: updated);
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: plainError(e));
     }
   }
 

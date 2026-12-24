@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -28,6 +29,7 @@ import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
@@ -317,9 +319,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Payment failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(moneyOutFailureText(e, action: 'payment'))),
+        );
       }
     }
   }
@@ -391,7 +393,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              error.toString(),
+              plainError(error),
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.textSecondary),
             ),

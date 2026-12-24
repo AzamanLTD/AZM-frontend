@@ -461,7 +461,7 @@ class _StorefrontAction extends StatelessWidget {
         // payment screen with a made-up amount.
         return const FilledButton.tonal(
           onPressed: null,
-          child: Text('In-store payment coming soon'),
+          child: Text('Pay at the counter'),
         );
     }
   }

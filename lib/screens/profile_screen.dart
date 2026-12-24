@@ -32,6 +32,7 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
@@ -268,9 +269,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         setState(() => _isUploadingAvatar = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Could not update photo: ${e.toString().replaceFirst("Exception: ", "")}',
-            ),
+            content: Text('Could not update photo: ${plainError(e)}'),
             backgroundColor: colors.danger,
           ),
         );

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/rate_alert_service.dart';
 
 // =============================================================================
@@ -43,7 +44,7 @@ class RateAlertNotifier extends ChangeNotifier {
       _hasFetched = true;
       _error = null;
     } catch (e) {
-      _error = e.toString();
+      _error = plainError(e);
       debugPrint('[RateAlertProvider] fetchAlerts error: $e');
     } finally {
       _isLoading = false;
@@ -68,7 +69,7 @@ class RateAlertNotifier extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = plainError(e);
       notifyListeners();
       return false;
     }
@@ -82,7 +83,7 @@ class RateAlertNotifier extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = plainError(e);
       notifyListeners();
       return false;
     }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
 import 'dart:async';
 import 'dart:io';
+
 import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -71,7 +73,8 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
       } else {
         // This will print the exact reason the server rejected it!
         debugPrint("SERVER REJECTED UPLOAD: ${response.body}");
-        _showError("Upload failed: ${response.body}");
+        debugPrint('[UploadProof] ${response.body}');
+        _showError('Not uploaded. Try again.');
       }
     } catch (e) {
       _showError("Connection error. Try again.");

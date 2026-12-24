@@ -836,7 +836,6 @@ class _LowerSection extends ConsumerWidget {
                 tone: tone,
                 icon: HugeIconsStroke.translate,
                 title: 'Language',
-                subtitle: 'English — more languages are on the roadmap',
                 trailingText: 'English',
               ),
             ],

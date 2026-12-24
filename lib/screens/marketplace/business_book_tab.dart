@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -144,7 +145,11 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
             if (!context.mounted) return;
             AzamanHaptics.warn();
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Could not add ${product.name}: $error')),
+              SnackBar(
+                content: Text(
+                  'Could not add ${product.name}. ${plainError(error)}',
+                ),
+              ),
             );
           }),
         );
@@ -244,9 +249,9 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
           bottom: 84,
           child: RestaurantTrayRail(
             label: 'Open order tray',
-            onOpen: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const CartScreen.external())),
+            onOpen: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const CartScreen.external()),
+            ),
           ),
         ),
       ],

@@ -42,6 +42,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -238,9 +239,9 @@ Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
     await OpenFilex.open(file.path);
   } catch (e) {
     if (ctx.mounted) {
-      ScaffoldMessenger.of(
-        ctx,
-      ).showSnackBar(SnackBar(content: Text('Could not open: $e')));
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(content: Text('Could not open it. ${plainError(e)}')),
+      );
     }
   }
 }
@@ -789,6 +790,15 @@ class _Waveform extends StatelessWidget {
 // DOCUMENT
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// The file name a document message carries as its caption, or null when the
+/// caption is ordinary text ("Menu: example.com/menu").
+String? documentName(String? caption) {
+  final text = caption?.trim() ?? '';
+  return RegExp(r'^[^\n/\\:]{1,200}\.[A-Za-z0-9]{1,8}$').hasMatch(text)
+      ? text
+      : null;
+}
+
 class _DocumentBubble extends StatelessWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
@@ -796,7 +806,10 @@ class _DocumentBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final filename = payload.url?.split('/').last ?? 'Document';
+    final filename =
+        documentName(payload.caption) ??
+        payload.url?.split('/').last ??
+        'Document';
     final size = _formatBytes(payload.size);
     return GestureDetector(
       onTap: () {

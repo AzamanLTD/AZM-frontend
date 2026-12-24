@@ -33,6 +33,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/launcher_exit_prompt.dart';
@@ -823,10 +824,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       }
     }
     _showSnack(
-      moneyOutFailureText(
-        error,
-        action: 'withdrawal',
-      ),
+      moneyOutFailureText(error, action: 'withdrawal'),
       isError: error is! SecondFactorCancelled,
       notice: error is SecondFactorCancelled,
     );
@@ -1370,7 +1368,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
+            content: Text(plainError(e)),
             backgroundColor: colors.danger,
           ),
         );
@@ -1534,98 +1532,102 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           mood: AzMoneyMood.withdraw,
           skyPhase: widget.skyPhaseForCaptures,
           child: _isLoadingWallets
-            ? Center(child: CircularProgressIndicator(color: colors.accent))
-            : SafeArea(
-                bottom: false,
-                child: PullDownDismissibleSurface(
-                  onDismiss: _attemptClose,
-                  // Mid-flight: the pull is refused. The operation is
-                  // resolved by the response (or the durable recovery
-                  // path on the next open), never by a silent drag-away.
-                  canDismiss: () => !_isSubmitting,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final compact = constraints.maxHeight < 620;
-                      final bottomInset = MediaQuery.of(context).padding.bottom;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // The rail choice (MoMo | Crypto) is the stage's
-                          // context pill, between the corner buttons.
-                          _WithdrawHeader(
-                            colors: colors,
-                            busy: _isSubmitting,
-                            onClose: _attemptClose,
-                            center: _buildModeToggle(colors),
-                          ),
-                          _buildAmountComposition(
-                            colors,
-                            balanceLabel,
-                            compact,
-                          ),
-                          Expanded(
-                            child: PageView(
-                              key: const ValueKey('withdraw-mode-pages'),
-                              controller: _modePageController,
-                              onPageChanged: (index) {
-                                if (_isSubmitting) return;
-                                setState(() {
-                                  final next = index == 0
-                                      ? _WithdrawMode.mobileMoney
-                                      : _WithdrawMode.cryptoWallet;
-                                  if (next != _mode) {
-                                    _resetAmountForNewUnit();
-                                    _restoreAmountFor(next);
-                                  }
-                                  _mode = next;
-                                });
-                              },
-                              children: [
-                                _buildMomoPage(colors),
-                                _buildCryptoPage(colors),
-                              ],
+              ? Center(child: CircularProgressIndicator(color: colors.accent))
+              : SafeArea(
+                  bottom: false,
+                  child: PullDownDismissibleSurface(
+                    onDismiss: _attemptClose,
+                    // Mid-flight: the pull is refused. The operation is
+                    // resolved by the response (or the durable recovery
+                    // path on the next open), never by a silent drag-away.
+                    canDismiss: () => !_isSubmitting,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact = constraints.maxHeight < 620;
+                        final bottomInset = MediaQuery.of(
+                          context,
+                        ).padding.bottom;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // The rail choice (MoMo | Crypto) is the stage's
+                            // context pill, between the corner buttons.
+                            _WithdrawHeader(
+                              colors: colors,
+                              busy: _isSubmitting,
+                              onClose: _attemptClose,
+                              center: _buildModeToggle(colors),
                             ),
-                          ),
-                          AzStageLower(
-                            child: Builder(
-                              builder: (lowerContext) {
-                                final skin = AzStageSkin.maybeOf(lowerContext);
-                                final lowerColors = skin == null
-                                    ? colors
-                                    : AzStageSkin.adaptLower(colors, skin);
-                                return Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 28,
-                                      ),
-                                      child: AmountKeypad(
-                                        onKey: _onKeypadKey,
-                                        enabled: !_isSubmitting,
-                                        rowHeight: compact ? 46 : 54,
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        20,
-                                        12,
-                                        20,
-                                        12 + bottomInset,
-                                      ),
-                                      child: _buildSubmitButton(lowerColors),
-                                    ),
-                                  ],
-                                );
-                              },
+                            _buildAmountComposition(
+                              colors,
+                              balanceLabel,
+                              compact,
                             ),
-                          ),
-                        ],
-                      );
-                    },
+                            Expanded(
+                              child: PageView(
+                                key: const ValueKey('withdraw-mode-pages'),
+                                controller: _modePageController,
+                                onPageChanged: (index) {
+                                  if (_isSubmitting) return;
+                                  setState(() {
+                                    final next = index == 0
+                                        ? _WithdrawMode.mobileMoney
+                                        : _WithdrawMode.cryptoWallet;
+                                    if (next != _mode) {
+                                      _resetAmountForNewUnit();
+                                      _restoreAmountFor(next);
+                                    }
+                                    _mode = next;
+                                  });
+                                },
+                                children: [
+                                  _buildMomoPage(colors),
+                                  _buildCryptoPage(colors),
+                                ],
+                              ),
+                            ),
+                            AzStageLower(
+                              child: Builder(
+                                builder: (lowerContext) {
+                                  final skin = AzStageSkin.maybeOf(
+                                    lowerContext,
+                                  );
+                                  final lowerColors = skin == null
+                                      ? colors
+                                      : AzStageSkin.adaptLower(colors, skin);
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 28,
+                                        ),
+                                        child: AmountKeypad(
+                                          onKey: _onKeypadKey,
+                                          enabled: !_isSubmitting,
+                                          rowHeight: compact ? 46 : 54,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          20,
+                                          12,
+                                          20,
+                                          12 + bottomInset,
+                                        ),
+                                        child: _buildSubmitButton(lowerColors),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
         ),
       ),
     );
@@ -1653,17 +1655,32 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (_entryIsCedi) ...[
-                  Text(balanceLabel, style: AzStageType.unit(colors.textSecondary, size: compact ? 18 : 22)),
+                  Text(
+                    balanceLabel,
+                    style: AzStageType.unit(
+                      colors.textSecondary,
+                      size: compact ? 18 : 22,
+                    ),
+                  ),
                   const SizedBox(width: 10),
                 ],
                 OdometerNumber(
                   value: _amountDisplay,
-                  style: AzStageType.amount(colors.textPrimary, size: compact ? 48 : 60),
+                  style: AzStageType.amount(
+                    colors.textPrimary,
+                    size: compact ? 48 : 60,
+                  ),
                   semanticsLabel: '$balanceLabel $_amountDisplay',
                 ),
                 if (!_entryIsCedi) ...[
                   const SizedBox(width: 10),
-                  Text(balanceLabel, style: AzStageType.unit(colors.textSecondary, size: compact ? 18 : 22)),
+                  Text(
+                    balanceLabel,
+                    style: AzStageType.unit(
+                      colors.textSecondary,
+                      size: compact ? 18 : 22,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -1683,7 +1700,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                     ? AzMoney.ghs(_availableInEntryUnit!)
                     : '${AzMoney.amount(_availableInEntryUnit!)} USDC',
                 key: const ValueKey('withdraw-available'),
-                style: AzStageType.line(colors.textSecondary).copyWith(fontWeight: FontWeight.w600),
+                style: AzStageType.line(
+                  colors.textSecondary,
+                ).copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(width: 10),
               // Max — fills the composition with the full balance; never
@@ -1695,7 +1714,10 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                   behavior: HitTestBehavior.opaque,
                   onTap: _isSubmitting ? null : _setMax,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: colors.softSurface,
                       borderRadius: BorderRadius.circular(999),
@@ -1703,7 +1725,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                     child: Text(
                       'Max',
                       style: TextStyle(
-                        color: _isSubmitting ? colors.textTertiary : colors.textPrimary,
+                        color: _isSubmitting
+                            ? colors.textTertiary
+                            : colors.textPrimary,
                         fontWeight: FontWeight.w700,
                         fontSize: 12.5,
                       ),
@@ -3383,7 +3407,9 @@ class _WithdrawHeader extends StatelessWidget {
           AzStageRoundButton(
             icon: Icons.close,
             onTap: enabled ? onClose : null,
-            semanticsLabel: enabled ? 'Close Withdraw' : 'Withdrawal in progress',
+            semanticsLabel: enabled
+                ? 'Close Withdraw'
+                : 'Withdrawal in progress',
           ),
           const SizedBox(width: 10),
           Expanded(child: Center(child: center)),

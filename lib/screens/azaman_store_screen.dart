@@ -118,7 +118,6 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
             const SizedBox(height: 16),
             _cardSkinSection(colors, skinState),
             const SizedBox(height: 32),
-            _comingSoonSection(colors),
           ],
         ),
       ),
@@ -287,94 +286,6 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
       ),
-    );
-  }
-
-  // ── Coming soon (unchanged) ──────────────────────────────────────────────
-
-  Widget _comingSoonSection(AzamanColors colors) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'MORE COMING SOON',
-            style: TextStyle(
-              color: colors.accent,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-          _expectItem(
-            Icons.auto_awesome,
-            'Profile Decorations',
-            'Unique rings & badges',
-            colors,
-          ),
-          const SizedBox(height: 12),
-          _expectItem(
-            Icons.palette_outlined,
-            'Design Your Own Skin',
-            'Spend AZM on a custom card design',
-            colors,
-          ),
-          const SizedBox(height: 12),
-          _expectItem(
-            Icons.card_giftcard_outlined,
-            'Gift Cards',
-            'Send store items to friends',
-            colors,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _expectItem(
-    IconData icon,
-    String title,
-    String subtitle,
-    dynamic colors,
-  ) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: colors.accent.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 16, color: colors.accent),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                subtitle,
-                style: TextStyle(color: colors.textTertiary, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

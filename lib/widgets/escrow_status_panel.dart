@@ -16,6 +16,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -429,7 +430,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not raise dispute: $e'),
+            content: Text('Problem not reported. ${plainError(e)}'),
             backgroundColor: colors.danger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -522,7 +523,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not update terms: $e'),
+            content: Text('Terms not changed. ${plainError(e)}'),
             backgroundColor: colors.danger,
             behavior: SnackBarBehavior.floating,
           ),

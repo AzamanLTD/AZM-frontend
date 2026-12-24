@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/saved_momo_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/momo_network.dart';
@@ -55,7 +56,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         child: accountsAsync.when(
           loading: () =>
               Center(child: CircularProgressIndicator(color: colors.accent)),
-          error: (e, _) => Center(child: Text(e.toString())),
+          error: (e, _) => Center(child: Text(plainError(e))),
           data: (accounts) {
             if (accounts.isEmpty) {
               return Center(
@@ -259,7 +260,7 @@ class _MomoTile extends ConsumerWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(
                     context,
-                  ).showSnackBar(SnackBar(content: Text(e.toString())));
+                  ).showSnackBar(SnackBar(content: Text(plainError(e))));
                 }
               }
             },
@@ -323,7 +324,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -364,7 +365,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

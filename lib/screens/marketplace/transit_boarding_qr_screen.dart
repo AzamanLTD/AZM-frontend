@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
@@ -67,12 +68,7 @@ class TransitBoardingQrScreen extends ConsumerWidget {
                 Text(
                   // The backend's own words: when the window opens, or that it
                   // closed. Nothing is invented here.
-                  e is ApiException
-                      ? e.message
-                      : e.toString().replaceFirst(
-                          'MarketplaceBookingException: ',
-                          '',
-                        ),
+                  e is ApiException ? e.message : plainError(e),
                   key: const ValueKey('boarding-qr-unavailable'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colors.textPrimary, fontSize: 15),

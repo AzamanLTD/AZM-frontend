@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +17,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -95,18 +98,34 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
     }
     setState(() => _searching = true);
     try {
-      final res = await apiClient.get('/contacts?q=$query');
-      if (res.statusCode != 200) return;
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      // Only friends can be added, and the server has no search over them, so
+      // the friend list is read once and searched here.
+      final friends = _friends ??= await _loadFriends();
+      if (!mounted || _searchCtrl.text.trim() != query) return;
+      final wanted = query.toLowerCase();
       setState(() {
-        _searchResults = (body['data'] as List? ?? [])
-            .map((c) => c as Map<String, dynamic>)
+        _searchError = null;
+        _searchResults = friends
+            .where((f) => '${f['username']}'.toLowerCase().contains(wanted))
             .toList();
       });
-    } catch (_) {
+    } catch (e) {
+      if (mounted) setState(() => _searchError = plainError(e));
     } finally {
-      setState(() => _searching = false);
+      if (mounted) setState(() => _searching = false);
     }
+  }
+
+  List<Map<String, dynamic>>? _friends;
+  String? _searchError;
+
+  Future<List<Map<String, dynamic>>> _loadFriends() async {
+    final res = await apiClient.get('/friends');
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return [
+      for (final row in body['friends'] as List? ?? const [])
+        if (row case {'friend': final Map<String, dynamic> friend}) friend,
+    ];
   }
 
   @override
@@ -166,11 +185,10 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
                     loading: () => Center(
                       child: CircularProgressIndicator(color: colors.accent),
                     ),
-                    error: (_, __) => Center(
-                      child: Text(
-                        'Failed to load',
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
+                    error: (e, _) => LoadFailedState(
+                      title: "Couldn't load your close friends",
+                      message: plainError(e),
+                      onRetry: ref.read(closeFriendsProvider.notifier).load,
                     ),
                     data: (list) => _buildFriendsList(list, colors),
                   ),
@@ -230,6 +248,14 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
   Widget _buildSearchResults(AzamanColors colors) {
     if (_searching) {
       return Center(child: CircularProgressIndicator(color: colors.accent));
+    }
+    final error = _searchError;
+    if (error != null) {
+      return LoadFailedState(
+        title: "Couldn't load your friends",
+        message: error,
+        onRetry: _search,
+      );
     }
     if (_searchResults.isEmpty) {
       return Center(

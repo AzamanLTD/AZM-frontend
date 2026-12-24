@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -148,11 +149,8 @@ class _TransferModalState extends ConsumerState<TransferModal> {
         // A send that got no answer may have gone through: the same
         // transfer retries under the same key and cannot move twice.
         _error = _isSendMode
-            ? moneyOutFailureText(
-                e,
-                action: 'transfer',
-              )
-            : e.toString().replaceAll('Exception: ', '');
+            ? moneyOutFailureText(e, action: 'transfer')
+            : plainError(e);
       });
     }
   }

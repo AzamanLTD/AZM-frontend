@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/savings_overview_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -418,9 +419,13 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'transfer', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

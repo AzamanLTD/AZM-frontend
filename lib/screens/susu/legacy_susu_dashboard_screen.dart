@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -51,7 +52,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
       body: susuAsync.when(
         loading: () =>
             Center(child: CircularProgressIndicator(color: colors.accent)),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) => Center(child: Text(plainError(e))),
         data: (susu) {
           if (susu == null) return const Center(child: Text('Susu not found'));
           // Match user id to int (backend returns int) — auth user.id is String|int.

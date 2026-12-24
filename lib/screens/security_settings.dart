@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 
@@ -263,7 +265,7 @@ class _SecuritySettingsScreenState
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Network error: $e'),
+            content: Text(plainError(e)),
             backgroundColor: ref.read(themeProvider).colors.danger,
             behavior: SnackBarBehavior.floating,
           ),
@@ -432,7 +434,7 @@ class _SecuritySettingsScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Network error: $e'),
+          content: Text(plainError(e)),
           backgroundColor: ref.read(themeProvider).colors.danger,
           behavior: SnackBarBehavior.floating,
         ),
@@ -543,7 +545,7 @@ class _SecuritySettingsScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Network error: $e'),
+          content: Text(plainError(e)),
           backgroundColor: ref.read(themeProvider).colors.danger,
           behavior: SnackBarBehavior.floating,
         ),
@@ -818,7 +820,7 @@ class _SecuritySettingsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Export failed: $e',
+              'Not exported. ${plainError(e)}',
               style: TextStyle(
                 color: ref.watch(themeProvider).colors.textPrimary,
               ),

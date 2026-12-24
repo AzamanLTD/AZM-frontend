@@ -7,6 +7,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/api_client.dart';
@@ -287,9 +288,7 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
       final result = await _svc.verifyCheckInToken(token);
       state = CheckInActionState(result: result);
     } catch (e) {
-      state = CheckInActionState(
-        error: e.toString().replaceFirst('MarketplaceBookingException: ', ''),
-      );
+      state = CheckInActionState(error: plainError(e));
     }
   }
 
@@ -306,9 +305,7 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
       state = CheckInActionState(result: result);
     } catch (e) {
       state = CheckInActionState(
-        error: e is ApiException
-            ? e.message
-            : e.toString().replaceFirst('MarketplaceBookingException: ', ''),
+        error: e is ApiException ? e.message : plainError(e),
       );
     }
   }
@@ -319,9 +316,7 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
       final result = await _svc.searchByAzamanId(azamanId);
       state = CheckInActionState(searchResult: result);
     } catch (e) {
-      state = CheckInActionState(
-        error: e.toString().replaceFirst('MarketplaceBookingException: ', ''),
-      );
+      state = CheckInActionState(error: plainError(e));
     }
   }
 
@@ -340,9 +335,7 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
     } catch (e) {
       state = CheckInActionState(
         searchResult: search,
-        error: e is ApiException
-            ? e.message
-            : e.toString().replaceFirst('MarketplaceBookingException: ', ''),
+        error: e is ApiException ? e.message : plainError(e),
       );
     }
   }
@@ -353,9 +346,7 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
       final result = await _svc.directCheckIn(reservationId);
       state = CheckInActionState(result: result);
     } catch (e) {
-      state = CheckInActionState(
-        error: e.toString().replaceFirst('MarketplaceBookingException: ', ''),
-      );
+      state = CheckInActionState(error: plainError(e));
     }
   }
 

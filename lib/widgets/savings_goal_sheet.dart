@@ -30,6 +30,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -184,7 +186,10 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
         _toast(body['message']?.toString() ?? 'Deposit failed.', error: true);
       }
     } catch (e) {
-      _toast('Network error: $e', error: true);
+      _toast(
+        moneyOutFailureText(e, action: 'deposit', sameKeyRetry: false),
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -255,7 +260,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
         _toast(body['message']?.toString() ?? 'Action failed.', error: true);
       }
     } catch (e) {
-      _toast('Network error: $e', error: true);
+      _toast(plainError(e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

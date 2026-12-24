@@ -6,7 +6,10 @@
 // Socket integration for live messaging and typing indicators.
 // =============================================================================
 
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -611,9 +614,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             };
           }
         });
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to send message: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Message not sent. ${plainError(e)}')),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -824,7 +827,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to fulfill transfer: $e')),
+          SnackBar(content: Text(moneyOutFailureText(e, action: 'transfer'))),
         );
       }
     }
@@ -840,7 +843,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to decline transfer: $e')),
+          SnackBar(content: Text('Not declined. ${plainError(e)}')),
         );
       }
     }
@@ -1105,7 +1108,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   final showDateHeader =
                                       prevMsg == null ||
                                       msgDate.day != prevMsg.timestamp.day ||
-                                      msgDate.month != prevMsg.timestamp.month;
+                                      msgDate.month !=
+                                          prevMsg.timestamp.month ||
+                                      msgDate.year != prevMsg.timestamp.year;
 
                                   // Nothing is sent to someone they blocked;
                                   // an unsent message can still be deleted.

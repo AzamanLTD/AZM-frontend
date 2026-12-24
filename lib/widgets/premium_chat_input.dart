@@ -6,9 +6,12 @@
 // =============================================================================
 
 import 'dart:async';
+
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
+
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -242,6 +245,9 @@ class _State extends ConsumerState<PremiumChatInput> {
         messageType: 'DOCUMENT',
         mimeType: r.mimeType,
         size: r.size,
+        // The message has no field of its own for a file name; it travels as
+        // the caption (see documentName).
+        caption: r.filename ?? result.files.first.name,
       );
     } catch (e) {
       if (mounted) {

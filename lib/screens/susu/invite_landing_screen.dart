@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
@@ -68,9 +69,9 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
       ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not accept invite: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Invite not accepted. ${plainError(e)}')),
+      );
     } finally {
       if (mounted) setState(() => _redeeming = false);
     }
@@ -384,7 +385,7 @@ class _ErrorView extends StatelessWidget {
               expired
                   ? 'This single-use link has expired or already been '
                         'redeemed. Ask the inviter to send a new one.'
-                  : error.toString(),
+                  : plainError(error),
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),

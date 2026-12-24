@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -92,7 +93,7 @@ class GroupProfileScreen extends ConsumerWidget {
           },
           child: groupAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text(e.toString())),
+            error: (e, _) => Center(child: Text(plainError(e))),
             data: (group) {
               if (group == null) {
                 return const Center(child: Text('Group not found'));
@@ -393,7 +394,7 @@ class GroupProfileScreen extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainError(e))));
       }
     }
   }
@@ -645,7 +646,7 @@ class _InitiationSummary extends ConsumerWidget {
                     if (context.mounted) {
                       ScaffoldMessenger.of(
                         context,
-                      ).showSnackBar(SnackBar(content: Text(e.toString())));
+                      ).showSnackBar(SnackBar(content: Text(plainError(e))));
                     }
                   }
                 },

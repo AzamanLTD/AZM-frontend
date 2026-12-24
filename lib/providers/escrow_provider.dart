@@ -13,6 +13,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/services/escrow_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -68,7 +69,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       final escrow = await _service.getEscrowForTicket(_ticketId);
       state = state.copyWith(escrow: escrow, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -126,7 +127,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       state = state.copyWith(escrow: updated, isDisputing: false);
       AzamanHaptics.warn();
     } catch (e) {
-      state = state.copyWith(isDisputing: false, error: e.toString());
+      state = state.copyWith(isDisputing: false, error: plainError(e));
       rethrow;
     }
   }
@@ -139,7 +140,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       state = state.copyWith(escrow: updated);
       AzamanHaptics.commit();
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: plainError(e));
       rethrow;
     }
   }

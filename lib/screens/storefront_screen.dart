@@ -33,6 +33,8 @@ import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
 import 'marketplace/cart_screen.dart';
+
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/marketplace/store_price.dart'
     show cediPesewas, storeUsdcPriceOf;
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -313,7 +315,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       body: renderAsync.when(
         loading: () => const StorefrontSkeleton(),
         error: (err, stack) => _ErrorState(
-          error: err.toString(),
+          error: plainError(err),
           onRetry: () => ref.invalidate(
             storefrontRenderProvider(widget.businessProfileId),
           ),

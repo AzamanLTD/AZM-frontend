@@ -13,6 +13,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
@@ -345,7 +346,7 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                                         ).showSnackBar(
                                           SnackBar(
                                             content: Text(
-                                              'Could not share: $e',
+                                              'Not shared. ${plainError(e)}',
                                             ),
                                           ),
                                         );

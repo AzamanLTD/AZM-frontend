@@ -29,10 +29,12 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:azaman/assistant/menu_lookup.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -300,7 +302,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = plainError(e);
       });
     }
   }
@@ -644,7 +646,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (mounted) {
         setState(() => _isFollowing = wasFollowing);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
         );
       }
     } finally {

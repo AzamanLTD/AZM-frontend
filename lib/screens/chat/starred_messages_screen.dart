@@ -9,6 +9,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
@@ -25,22 +27,30 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
   List<Map<String, dynamic>> _starred = [];
   bool _isLoading = true;
 
+  /// Why the list could not be loaded; null when it was.
+  String? _error;
+
   @override
   void initState() {
     super.initState();
     _loadStarred();
   }
 
-  void _loadStarred() async {
+  Future<void> _loadStarred() async {
     try {
       final results = await MessageActionService.getStarredMessages();
       if (mounted)
         setState(() {
           _starred = results;
           _isLoading = false;
+          _error = null;
         });
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = plainError(e);
+      });
     }
   }
 
@@ -57,8 +67,12 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
     try {
       await MessageActionService.toggleStar(context: context, messageId: id);
     } catch (e) {
-      // Revert on failure
-      if (mounted) setState(() => _starred.insert(index, msg));
+      // Revert on failure, and say so: the star came back.
+      if (!mounted) return;
+      setState(() => _starred.insert(index.clamp(0, _starred.length), msg));
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        SnackBar(content: Text('Still starred. ${plainError(e)}')),
+      );
     }
   }
 
@@ -67,9 +81,23 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Starred Messages')),
       body: AzPullToRefresh(
-        onRefresh: () async => _loadStarred(),
+        onRefresh: _loadStarred,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
+            : _starred.isEmpty && _error != null
+            ? ListView(
+                children: [
+                  const SizedBox(height: 60),
+                  LoadFailedState(
+                    title: "Couldn't load your starred messages",
+                    message: _error!,
+                    onRetry: () {
+                      setState(() => _isLoading = true);
+                      _loadStarred();
+                    },
+                  ),
+                ],
+              )
             : _starred.isEmpty
             ? ListView(
                 children: [

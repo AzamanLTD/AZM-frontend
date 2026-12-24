@@ -12,6 +12,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/azm_spend_service.dart';
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ class AzmSpendNotifier extends StateNotifier<AzmSpendState> {
       state = AzmSpendState(options: options, loading: false);
     } catch (e) {
       debugPrint('[AzmSpendNotifier] refresh error: $e');
-      state = state.copyWith(loading: false, error: e.toString());
+      state = state.copyWith(loading: false, error: plainError(e));
     }
   }
 
@@ -118,7 +119,7 @@ class AzmSpendNotifier extends StateNotifier<AzmSpendState> {
       return result;
     } catch (e) {
       debugPrint('[AzmSpendNotifier] applyFeeDiscount error: $e');
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: plainError(e));
       return null;
     }
   }
@@ -159,7 +160,7 @@ class AzmSpendNotifier extends StateNotifier<AzmSpendState> {
       return result;
     } catch (e) {
       debugPrint('[AzmSpendNotifier] boostAd error: $e');
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: plainError(e));
       return null;
     }
   }

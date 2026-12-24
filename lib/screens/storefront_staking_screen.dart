@@ -1,5 +1,8 @@
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../storefront/providers/storefront_provider.dart';
 import '../storefront/models/storefront_models.dart';
 import '../providers/theme_provider.dart';
@@ -44,9 +47,13 @@ class _StorefrontStakingScreenState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Stake failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'stake', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -89,9 +96,13 @@ class _StorefrontStakingScreenState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Unstake failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(e, action: 'unstake', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -272,7 +283,7 @@ class _StorefrontStakingScreenState
                 ),
               ),
               error: (e, _) =>
-                  Text('Error: $e', style: TextStyle(color: colors.danger)),
+                  Text(plainError(e), style: TextStyle(color: colors.danger)),
             ),
 
             const SizedBox(height: 20),

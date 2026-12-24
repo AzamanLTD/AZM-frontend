@@ -15,6 +15,7 @@
 // hold filter state); reviews + products-by-bizId are one-shot FutureProviders.
 // =============================================================================
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -74,7 +75,7 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
       state = state.copyWith(
         isLoading: false,
         hasLoaded: true,
-        error: e.toString(),
+        error: plainError(e),
       );
     }
   }
@@ -214,7 +215,7 @@ class BusinessSearchNotifier extends StateNotifier<BusinessSearchState> {
       );
     } catch (e) {
       if (!mounted || generation != _generation) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -246,7 +247,10 @@ class BusinessSearchNotifier extends StateNotifier<BusinessSearchState> {
       // untouched; only the inline tail retry becomes visible. Retrying
       // calls loadMore() again with the SAME nextCursor, so results are
       // never dropped or duplicated.
-      state = state.copyWith(isLoadingMore: false, loadMoreError: e.toString());
+      state = state.copyWith(
+        isLoadingMore: false,
+        loadMoreError: plainError(e),
+      );
     }
   }
 
@@ -382,7 +386,7 @@ class NearbySearchNotifier extends StateNotifier<NearbySearchState> {
       );
     } catch (e) {
       if (!mounted || generation != _generation) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -412,7 +416,7 @@ class NearbySearchNotifier extends StateNotifier<NearbySearchState> {
       );
     } catch (e) {
       if (!mounted || generation != _generation) return;
-      state = state.copyWith(isLoadingMore: false, error: e.toString());
+      state = state.copyWith(isLoadingMore: false, error: plainError(e));
     }
   }
 
@@ -524,7 +528,7 @@ class MyInvoicesNotifier extends StateNotifier<MyInvoicesState> {
       );
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -547,7 +551,7 @@ class MyInvoicesNotifier extends StateNotifier<MyInvoicesState> {
       );
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoadingMore: false, error: e.toString());
+      state = state.copyWith(isLoadingMore: false, error: plainError(e));
     }
   }
 }
@@ -617,7 +621,7 @@ class MyOrdersNotifier extends StateNotifier<MyOrdersState> {
       );
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -637,7 +641,7 @@ class MyOrdersNotifier extends StateNotifier<MyOrdersState> {
       );
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoadingMore: false, error: e.toString());
+      state = state.copyWith(isLoadingMore: false, error: plainError(e));
     }
   }
 }

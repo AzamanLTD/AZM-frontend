@@ -13,6 +13,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/trade_account_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -80,7 +81,7 @@ class TradeAccountNotifier extends StateNotifier<TradeAccountState> {
       );
     } catch (e) {
       debugPrint('TradeAccountProvider refresh error: $e');
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: plainError(e));
     }
   }
 
@@ -119,7 +120,7 @@ class TradeAccountNotifier extends StateNotifier<TradeAccountState> {
       return newAccount;
     } catch (e) {
       debugPrint('TradeAccountProvider addAccount error: $e');
-      state = state.copyWith(isAdding: false, error: e.toString());
+      state = state.copyWith(isAdding: false, error: plainError(e));
       return null;
     }
   }
@@ -138,7 +139,7 @@ class TradeAccountNotifier extends StateNotifier<TradeAccountState> {
       return true;
     } catch (e) {
       debugPrint('TradeAccountProvider deleteAccount error: $e');
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: plainError(e));
       return false;
     }
   }

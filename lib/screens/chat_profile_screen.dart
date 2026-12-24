@@ -29,6 +29,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
@@ -1003,9 +1004,9 @@ class _DocLinkRow extends StatelessWidget {
       await OpenFilex.open(file.path);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not open: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open it. ${plainError(e)}')),
+        );
       }
     }
   }
@@ -1233,7 +1234,7 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Download failed: $e'),
+            content: Text('Not downloaded. ${plainError(e)}'),
             backgroundColor: colors.danger,
           ),
         );
