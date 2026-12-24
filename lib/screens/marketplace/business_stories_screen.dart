@@ -6,6 +6,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BusinessStoriesScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -165,7 +166,7 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
                     backgroundColor: colors.accent,
                     radius: 16,
                     fallback: Icon(
-                      Icons.storefront_outlined,
+                      HugeIconsStroke.store01,
                       size: 16,
                       color: colors.background,
                     ),
@@ -185,7 +186,7 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
                   ),
                   IconButton(
                     icon: const Icon(
-                      Icons.close_rounded,
+                      HugeIconsStroke.cancel01,
                       color: Colors.white,
                       size: 22,
                     ),

@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:azaman/providers/vendor_analytics_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // =============================================================================
 // AZAMAN — VENDOR ANALYTICS SCREEN (Phase Q16-FE)
@@ -188,7 +189,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Trades',
                   value: summary.totalTrades.toString(),
-                  icon: Icons.swap_horiz,
+                  icon: HugeIconsStroke.arrowDataTransferHorizontal,
                 ),
               ),
               const SizedBox(width: 10),
@@ -197,7 +198,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Volume',
                   value: _formatCurrency(summary.totalVolume),
-                  icon: Icons.bar_chart,
+                  icon: HugeIconsStroke.barChart,
                 ),
               ),
               const SizedBox(width: 10),
@@ -206,7 +207,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Revenue',
                   value: _formatCurrency(summary.totalRevenue),
-                  icon: Icons.analytics_outlined,
+                  icon: HugeIconsStroke.analytics01,
                 ),
               ),
             ],
@@ -220,7 +221,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Avg Time',
                   value: '${summary.avgCompletionMinutes.toStringAsFixed(1)}m',
-                  icon: Icons.access_time,
+                  icon: HugeIconsStroke.clock01,
                 ),
               ),
               const SizedBox(width: 10),
@@ -229,7 +230,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Dispute Rate',
                   value: '${summary.disputeRate.toStringAsFixed(1)}%',
-                  icon: Icons.gavel,
+                  icon: HugeIconsStroke.legalHammer,
                   valueColor: summary.disputeRate > 5
                       ? colors.danger
                       : summary.disputeRate > 2
@@ -714,7 +715,7 @@ class _ErrorState extends StatelessWidget {
       child: Column(
         children: [
           const SizedBox(height: 40),
-          Icon(Icons.analytics_outlined, size: 56, color: colors.textTertiary),
+          Icon(HugeIconsStroke.analytics01, size: 56, color: colors.textTertiary),
           const SizedBox(height: 16),
           Text(
             'Failed to Load Analytics',
@@ -733,7 +734,7 @@ class _ErrorState extends StatelessWidget {
           const SizedBox(height: 24),
           ElevatedButton.icon(
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh, size: 18),
+            icon: const Icon(HugeIconsStroke.refresh, size: 18),
             label: const Text('Retry'),
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.accent,

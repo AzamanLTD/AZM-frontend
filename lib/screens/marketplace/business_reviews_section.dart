@@ -3,6 +3,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Extracted from business_profile_screen.dart to reduce its size.
 /// Displays business reviews with rating distribution and individual review cards.
@@ -31,7 +32,7 @@ class BusinessReviewsSection extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            Icon(Icons.reviews_outlined, size: 40, color: colors.textTertiary),
+            Icon(HugeIconsStroke.starSquare, size: 40, color: colors.textTertiary),
             const SizedBox(height: 8),
             Text(
               'No reviews yet',
@@ -70,7 +71,7 @@ class BusinessReviewsSection extends StatelessWidget {
                     children: List.generate(
                       5,
                       (i) => Icon(
-                        i < avg.round() ? Icons.star : Icons.star_border,
+                        i < avg.round() ? HugeIconsSolid.star : HugeIconsStroke.star,
                         size: 14,
                         color: Colors.amber,
                       ),
@@ -83,7 +84,7 @@ class BusinessReviewsSection extends StatelessWidget {
                 ],
               ),
               const Spacer(),
-              Icon(Icons.reviews, color: colors.accent, size: 20),
+              Icon(HugeIconsStroke.starSquare, color: colors.accent, size: 20),
             ],
           ),
         ),
@@ -118,7 +119,7 @@ class BusinessReviewsSection extends StatelessWidget {
                   style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
                 const SizedBox(width: 4),
-                const Icon(Icons.star, size: 12, color: Colors.amber),
+                const Icon(HugeIconsSolid.star, size: 12, color: Colors.amber),
                 const SizedBox(width: 8),
                 Expanded(
                   child: ClipRRect(
@@ -183,7 +184,7 @@ class BusinessReviewsSection extends StatelessWidget {
                       children: List.generate(
                         5,
                         (i) => Icon(
-                          i < r.rating ? Icons.star : Icons.star_border,
+                          i < r.rating ? HugeIconsSolid.star : HugeIconsStroke.star,
                           size: 12,
                           color: Colors.amber,
                         ),

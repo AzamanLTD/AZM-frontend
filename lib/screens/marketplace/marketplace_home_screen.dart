@@ -1558,8 +1558,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             ),
             child: Row(
               children: [
-                _viewSeg(Icons.view_agenda_outlined, _ViewMode.list, colors),
-                _viewSeg(Icons.location_on_outlined, _ViewMode.map, colors),
+                _viewSeg(HugeIconsStroke.viewAgenda, _ViewMode.list, colors),
+                _viewSeg(HugeIconsStroke.location01, _ViewMode.map, colors),
               ],
             ),
           ),
@@ -1989,7 +1989,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
-                          Icons.close_rounded,
+                          HugeIconsStroke.cancel01,
                           size: 14,
                           color: colors.textSecondary,
                         ),
@@ -2225,7 +2225,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           const SizedBox(height: 60),
           AzamanEmptyState(
             key: const Key('marketplace-nearby-failure'),
-            icon: Icons.wifi_off_outlined,
+            icon: HugeIconsStroke.wifiDisconnected01,
             title: 'Couldn\'t load nearby businesses',
             subtitle: 'Check your connection and try again.',
             actionLabel: 'Retry',
@@ -2245,7 +2245,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             const SizedBox(height: 60),
             AzamanEmptyState(
               key: const Key('marketplace-nearby-location-error'),
-              icon: Icons.location_disabled_outlined,
+              icon: HugeIconsStroke.locationOffline01,
               title: 'Location unavailable',
               subtitle:
                   'Turn on location services or grant permission to see '
@@ -2262,7 +2262,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           const SizedBox(height: 60),
           AzamanEmptyState(
             key: const Key('marketplace-nearby-empty'),
-            icon: Icons.near_me_outlined,
+            icon: HugeIconsStroke.navigation03,
             title: 'No businesses nearby yet',
             subtitle: _selectedCategory != null
                 ? 'No ${_categoryLabel(_selectedCategory)} within range — '
@@ -2330,7 +2330,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           const SizedBox(height: 60),
           AzamanEmptyState(
             key: const Key('marketplace-search-failure'),
-            icon: Icons.wifi_off_outlined,
+            icon: HugeIconsStroke.wifiDisconnected01,
             title: 'Couldn\'t load businesses',
             subtitle: 'Check your connection and try again.',
             actionLabel: 'Retry',
@@ -2420,7 +2420,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                     key: const Key('marketplace-load-more-retry'),
                     onPressed: () =>
                         ref.read(businessSearchProvider.notifier).loadMore(),
-                    icon: const Icon(Icons.refresh, size: 16),
+                    icon: const Icon(HugeIconsStroke.refresh, size: 16),
                     label: const Text('Couldn\'t load more — retry'),
                   ),
                 ),
@@ -2598,7 +2598,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.location_on_outlined,
+                HugeIconsStroke.location01,
                 size: 36,
                 color: colors.accent,
               ),
@@ -2639,7 +2639,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       size: 16,
                       color: colors.isDark ? Colors.black : Colors.white,
                     )
-                  : const Icon(Icons.location_on_outlined, size: 18),
+                  : const Icon(HugeIconsStroke.location01, size: 18),
               label: Text(
                 _resolvingLocation ? 'Locating...' : 'Use my location',
                 style: const TextStyle(fontWeight: FontWeight.w700),

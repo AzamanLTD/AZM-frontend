@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// All available shortcuts the user can pin to their HQ drawer
 class HQShortcut {
@@ -42,38 +43,38 @@ class SettingsProvider with ChangeNotifier {
     HQShortcut(
       id: 'deposit',
       label: 'Deposit',
-      icon: Icons.account_balance_wallet_outlined,
+      icon: HugeIconsStroke.wallet01,
       order: 0,
     ),
     HQShortcut(
       id: 'withdraw',
       label: 'Withdraw',
-      icon: Icons.send_outlined,
+      icon: HugeIconsStroke.sent,
       order: 1,
     ),
-    HQShortcut(id: 'history', label: 'History', icon: Icons.history, order: 2),
+    HQShortcut(id: 'history', label: 'History', icon: HugeIconsStroke.transactionHistory, order: 2),
     HQShortcut(
       id: 'stats',
       label: 'Stats',
-      icon: Icons.analytics_outlined,
+      icon: HugeIconsStroke.analytics01,
       order: 3,
     ),
     HQShortcut(
       id: 'savings',
       label: 'Savings',
-      icon: Icons.savings_outlined,
+      icon: HugeIconsStroke.piggyBank,
       order: 5,
     ),
     HQShortcut(
       id: 'support',
       label: 'Support',
-      icon: Icons.headset_mic_outlined,
+      icon: HugeIconsStroke.headset,
       order: 6,
     ),
     HQShortcut(
       id: 'settings',
       label: 'Settings',
-      icon: Icons.settings_outlined,
+      icon: HugeIconsStroke.settings02,
       order: 8,
     ),
   ];

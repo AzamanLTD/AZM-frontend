@@ -16,6 +16,7 @@ import 'package:azaman/screens/call/call_screen.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_resolve_transition.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // Provider for call history
 final callHistoryProvider = FutureProvider<List<dynamic>>((ref) async {
@@ -54,7 +55,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
         title: const Text('Calls'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.call_rounded),
+            icon: const Icon(HugeIconsStroke.call),
             onPressed: () => _showNewCallDialog(context),
           ),
         ],
@@ -92,7 +93,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.error_outline, size: 48, color: Colors.grey),
+              const Icon(HugeIconsStroke.alertCircle, size: 48, color: Colors.grey),
               const SizedBox(height: 12),
               Text(
                 'Failed to load calls',
@@ -113,7 +114,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.phone_outlined,
+                    HugeIconsStroke.call,
                     size: 64,
                     color: Theme.of(context).disabledColor,
                   ),
@@ -164,7 +165,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
             controller: controller,
             decoration: const InputDecoration(
               labelText: 'Enter username or Azaman ID',
-              prefixIcon: Icon(Icons.person_outline),
+              prefixIcon: Icon(HugeIconsStroke.user),
             ),
           ),
           actions: [
@@ -254,16 +255,16 @@ class _CallHistoryItem extends StatelessWidget {
     IconData statusIcon;
     Color statusColor;
     if (status == 'MISSED') {
-      statusIcon = Icons.call_received_rounded;
+      statusIcon = HugeIconsStroke.arrowDownLeft01;
       statusColor = Colors.red;
     } else if (status == 'REJECTED') {
-      statusIcon = Icons.call_received_rounded;
+      statusIcon = HugeIconsStroke.arrowDownLeft01;
       statusColor = Colors.orange;
     } else if (isOutgoing) {
-      statusIcon = Icons.call_made_rounded;
+      statusIcon = HugeIconsStroke.arrowUpRight01;
       statusColor = Colors.green;
     } else {
-      statusIcon = Icons.call_received_rounded;
+      statusIcon = HugeIconsStroke.arrowDownLeft01;
       statusColor = Colors.green;
     }
 
@@ -308,7 +309,7 @@ class _CallHistoryItem extends StatelessWidget {
       ),
       trailing: IconButton(
         icon: Icon(
-          isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+          isVideo ? HugeIconsStroke.video01 : HugeIconsStroke.call,
           color: Theme.of(context).colorScheme.primary,
         ),
         onPressed: () {

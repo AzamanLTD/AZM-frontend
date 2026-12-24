@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Reply Provider ───────────────────────────────────────────────────────────
 
@@ -72,7 +73,7 @@ class ReplyPreviewBar extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
                 child: Icon(
-                  Icons.close,
+                  HugeIconsStroke.cancel01,
                   size: 18,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

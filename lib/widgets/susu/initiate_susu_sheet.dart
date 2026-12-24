@@ -26,6 +26,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class InitiateSusuSheet extends ConsumerStatefulWidget {
   final String groupId;
@@ -265,7 +266,7 @@ class _InitiateSusuSheetState extends ConsumerState<InitiateSusuSheet> {
                   onPressed: _busy ? null : _submit,
                   icon: _busy
                       ? const AzTurning(size: 16, color: Colors.black)
-                      : const Icon(Icons.rocket_launch_outlined, size: 16),
+                      : const Icon(HugeIconsStroke.rocket01, size: 16),
                   label: Text(
                     _busy ? 'Initiating…' : 'Initiate Susu',
                     style: const TextStyle(

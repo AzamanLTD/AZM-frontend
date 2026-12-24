@@ -16,6 +16,7 @@ import 'package:azaman/providers/saved_momo_provider.dart';
 import 'package:azaman/router/transitions.dart';
 import 'package:azaman/screens/deposit_screen.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class _FakeSavedMomo extends SavedMomoNotifier {
   _FakeSavedMomo(this.accounts);
@@ -217,7 +218,7 @@ void main() {
       expect(find.text('Kwame Mensah'), findsWidgets);
       expect(find.text('Ama Boateng'), findsOneWidget);
       // The preselected (primary) row carries the check.
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.tick02), findsOneWidget);
     });
 
     testWidgets('switching the selection persists across sheet open/close', (
@@ -248,7 +249,7 @@ void main() {
       await tester.tap(find.text('Ama Boateng'));
       await _settleSheet(tester);
       expect(find.text('Payment method'), findsOneWidget);
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.tick02), findsOneWidget);
     });
 
     testWidgets('closing the sheet via its X keeps the current selection '
@@ -261,7 +262,7 @@ void main() {
       await _settleSheet(tester);
       // The sheet's close affordance (the second Icons.close — the first
       // is the surface header's).
-      await tester.tap(find.byIcon(Icons.close).last);
+      await tester.tap(find.byIcon(HugeIconsStroke.cancel01).last);
       await _settleSheet(tester);
 
       expect(find.text('Payment method'), findsNothing);

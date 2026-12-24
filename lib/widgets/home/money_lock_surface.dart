@@ -18,6 +18,7 @@ import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LockedMoneySurface extends ConsumerStatefulWidget {
   const LockedMoneySurface({
@@ -95,7 +96,7 @@ class _LockedMoneySurfaceState extends ConsumerState<LockedMoneySurface>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.lock_outline, size: 22, color: colors.mutedAccent),
+                Icon(HugeIconsStroke.lockKey, size: 22, color: colors.mutedAccent),
                 const SizedBox(height: 8),
                 Text(
                   widget.message,

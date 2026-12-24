@@ -22,6 +22,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -445,13 +446,13 @@ class _CallControls extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _ControlButton(
-            icon: Icons.close_rounded,
+            icon: HugeIconsStroke.cancel01,
             label: 'Reject',
             color: Colors.red,
             onPressed: onReject,
           ),
           _ControlButton(
-            icon: Icons.call_rounded,
+            icon: HugeIconsStroke.call,
             label: 'Accept',
             color: const Color(0xFF2ECC71),
             onPressed: onAccept,
@@ -466,7 +467,7 @@ class _CallControls extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _ControlButton(
-          icon: audioEnabled ? Icons.mic_rounded : Icons.mic_off_rounded,
+          icon: audioEnabled ? HugeIconsStroke.mic01 : HugeIconsStroke.micOff01,
           label: audioEnabled ? 'Mute' : 'Unmute',
           color: Colors.white,
           active: !audioEnabled,
@@ -475,8 +476,8 @@ class _CallControls extends StatelessWidget {
         if (isVideoCall)
           _ControlButton(
             icon: videoEnabled
-                ? Icons.videocam_rounded
-                : Icons.videocam_off_rounded,
+                ? HugeIconsStroke.video01
+                : HugeIconsStroke.videoOff,
             label: videoEnabled ? 'Video On' : 'Video Off',
             color: Colors.white,
             active: !videoEnabled,
@@ -484,15 +485,15 @@ class _CallControls extends StatelessWidget {
           ),
         _ControlButton(
           icon: speakerEnabled
-              ? Icons.volume_up_rounded
-              : Icons.volume_off_rounded,
+              ? HugeIconsStroke.volumeHigh
+              : HugeIconsStroke.volumeOff,
           label: 'Speaker',
           color: Colors.white,
           active: speakerEnabled,
           onPressed: onToggleSpeaker,
         ),
         _ControlButton(
-          icon: Icons.call_end_rounded,
+          icon: HugeIconsStroke.callEnd01,
           label: 'End',
           color: Colors.red,
           onPressed: onEndCall,

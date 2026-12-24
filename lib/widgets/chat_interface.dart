@@ -19,6 +19,7 @@ import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ChatInterface extends ConsumerStatefulWidget {
   final io.Socket socket;
@@ -168,27 +169,27 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
   Widget _statusTicks(String? status, AzamanColors colors) {
     if (status == 'sending') {
       return Icon(
-        Icons.access_time,
+        HugeIconsStroke.clock01,
         size: 13,
         color: colors.textTertiary.withValues(alpha: 0.6),
       );
     }
     if (status == 'failed') {
-      return Icon(Icons.error_outline, size: 13, color: colors.danger);
+      return Icon(HugeIconsStroke.alertCircle, size: 13, color: colors.danger);
     }
     if (status == 'read') {
-      return Icon(Icons.check_circle_outline, size: 13, color: colors.accent);
+      return Icon(HugeIconsStroke.checkmarkCircle02, size: 13, color: colors.accent);
     }
     if (status == 'delivered') {
       return Icon(
-        Icons.check_circle_outline,
+        HugeIconsStroke.checkmarkCircle02,
         size: 13,
         color: colors.textTertiary,
       );
     }
     // sent or anything else
     return Icon(
-      Icons.check_circle_outline,
+      HugeIconsStroke.checkmarkCircle02,
       size: 13,
       color: colors.textTertiary,
     );
@@ -384,17 +385,17 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
 
     if (isGranted) {
       accentColor = const Color(0xFF02C076);
-      icon = Icons.check_circle_outline;
+      icon = HugeIconsStroke.checkmarkCircle02;
       title = 'Time Extended';
       subtitle = '+$addedMinutes minutes added to the timer';
     } else if (isRequest && status == 'APPROVED') {
       accentColor = const Color(0xFF02C076);
-      icon = Icons.check_circle_outline;
+      icon = HugeIconsStroke.checkmarkCircle02;
       title = isVendor ? 'Fulfilled' : 'Request Approved';
       subtitle = '+$addedMinutes minutes granted';
     } else if (isRequest && status == 'DECLINED') {
       accentColor = const Color(0xFFEF4444);
-      icon = Icons.cancel_outlined;
+      icon = HugeIconsStroke.cancelCircle;
       title = isVendor ? 'Cancelled' : 'Request Declined';
       subtitle = isVendor
           ? 'You declined this request'
@@ -402,7 +403,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
     } else {
       // PENDING request
       accentColor = const Color(0xFFFFB800);
-      icon = Icons.access_time;
+      icon = HugeIconsStroke.clock01;
       title = isVendor
           ? 'Time Extension Requested'
           : 'Awaiting Vendor Response';
@@ -665,7 +666,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                part == 3 ? Icons.error_outline : Icons.alarm,
+                part == 3 ? HugeIconsStroke.alertCircle : HugeIconsStroke.alarmClock,
                 color: baseColor,
                 size: 18,
               ),
@@ -735,7 +736,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                urgency >= 3 ? Icons.error_outline : Icons.error_outline,
+                urgency >= 3 ? HugeIconsSolid.alertCircle : HugeIconsStroke.alertCircle,
                 color: baseColor,
                 size: 20,
               ),
@@ -814,7 +815,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.wifi, color: colors.warning, size: 18),
+              Icon(HugeIconsStroke.wifi01, color: colors.warning, size: 18),
               const SizedBox(width: 8),
               Text(
                 'VENDOR OFFLINE',
@@ -892,7 +893,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.check_circle_outline,
+                      HugeIconsStroke.checkmarkCircle02,
                       size: 14,
                       color: colors.isDark ? Colors.black : Colors.white,
                     ),
@@ -930,7 +931,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(Icons.gavel, size: 14, color: colors.accent),
+              Icon(HugeIconsStroke.legalHammer, size: 14, color: colors.accent),
               const SizedBox(width: 4),
               Text(
                 'Admin Intervention',
@@ -968,7 +969,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, color: colors.danger, size: 16),
+              Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 16),
               const SizedBox(width: 5),
               Text(
                 "SYSTEM ADMIN",
@@ -1076,7 +1077,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.person_outline,
+                              HugeIconsStroke.user,
                               size: 12,
                               color: isMe ? metaColor : colors.textSecondary,
                             ),
@@ -1122,7 +1123,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                             width: 200,
                             color: colors.background,
                             child: Icon(
-                              Icons.image_outlined,
+                              HugeIconsStroke.image01,
                               color: colors.textTertiary,
                               size: 36,
                             ),
@@ -1254,12 +1255,12 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
               colors: c,
               items: [
                 LiquidDropdownItem(
-                  icon: Icons.image_outlined,
+                  icon: HugeIconsStroke.image01,
                   label: 'Image',
                   onTap: widget.onPickGallery,
                 ),
                 LiquidDropdownItem(
-                  icon: Icons.folder_outlined,
+                  icon: HugeIconsStroke.folder01,
                   label: 'Document',
                   onTap: () {},
                 ),
@@ -1310,7 +1311,7 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
                       color: c.isDark ? Colors.black : Colors.white,
                     )
                   : Icon(
-                      Icons.send_outlined,
+                      HugeIconsStroke.sent,
                       color: _hasText
                           ? (c.isDark ? Colors.black : Colors.white)
                           : (c.isDark ? Colors.black45 : Colors.white60),
@@ -1379,7 +1380,7 @@ class VendorPayeeDetails extends ConsumerWidget {
           Row(
             children: [
               Icon(
-                Icons.account_balance_wallet_outlined,
+                HugeIconsStroke.wallet01,
                 size: 16,
                 color: colors.accent,
               ),
@@ -1448,7 +1449,7 @@ class VendorPayeeDetails extends ConsumerWidget {
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
-                  icon: const Icon(Icons.copy_outlined, size: 16),
+                  icon: const Icon(HugeIconsStroke.copy01, size: 16),
                   label: const Text(
                     'Copy Tag',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
@@ -1481,7 +1482,7 @@ class VendorPayeeDetails extends ConsumerWidget {
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
-                    icon: const Icon(Icons.share_outlined, size: 16),
+                    icon: const Icon(HugeIconsStroke.share01, size: 16),
                     label: Text(
                       'Open ${_appLabel(paymentMethod)}',
                       style: const TextStyle(
@@ -1500,7 +1501,7 @@ class VendorPayeeDetails extends ConsumerWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, size: 14, color: colors.textTertiary),
+                Icon(HugeIconsStroke.informationCircle, size: 14, color: colors.textTertiary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(

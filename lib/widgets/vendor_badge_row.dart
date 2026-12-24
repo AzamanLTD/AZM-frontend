@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/services/vendor_badge_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // =============================================================================
 // AZAMAN — VENDOR BADGE ROW (Phase Q13-FE)
@@ -132,19 +133,19 @@ class _BadgeChip extends StatelessWidget {
   IconData _getIconData(String iconName) {
     switch (iconName) {
       case 'verified':
-        return Icons.check_circle_outline;
+        return HugeIconsStroke.checkmarkCircle02;
       case 'trending_up':
-        return Icons.analytics_outlined;
+        return HugeIconsStroke.analytics01;
       case 'bolt':
-        return Icons.bolt_outlined;
+        return HugeIconsStroke.flash;
       case 'shield':
-        return Icons.shield_outlined;
+        return HugeIconsStroke.shield01;
       case 'diamond':
-        return Icons.diamond_outlined;
+        return HugeIconsStroke.diamond01;
       case 'star':
-        return Icons.star_outline;
+        return HugeIconsStroke.star;
       default:
-        return Icons.military_tech_outlined;
+        return HugeIconsStroke.medal01;
     }
   }
 }

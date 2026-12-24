@@ -18,6 +18,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/product_card.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BusinessProductsScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -165,7 +166,7 @@ class _BusinessProductsScreenState
             )
           : _products.isEmpty
           ? const AzamanEmptyState(
-              icon: Icons.shopping_bag_outlined,
+              icon: HugeIconsStroke.shoppingBag01,
               title: 'No products yet',
               subtitle: 'This business hasn\'t listed any products.',
             )

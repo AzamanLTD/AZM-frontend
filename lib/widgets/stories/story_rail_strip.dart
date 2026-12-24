@@ -125,24 +125,24 @@ class StoryRailStrip extends ConsumerWidget {
             // message right. Unavailable directions are dimmed.
             dial: {
               AzDialDirection.up: AzHoldDialAction(
-                icon: Icons.auto_awesome_rounded,
+                icon: HugeIconsStroke.sparkles,
                 label: 'New stories',
                 onSelect: unseen == null
                     ? null
                     : () => onOpenGroup([unseen], 0),
               ),
               AzDialDirection.down: AzHoldDialAction(
-                icon: Icons.history_rounded,
+                icon: HugeIconsStroke.transactionHistory,
                 label: 'Seen stories',
                 onSelect: seen == null ? null : () => onOpenGroup([seen], 0),
               ),
               AzDialDirection.left: AzHoldDialAction(
-                icon: Icons.person_outline_rounded,
+                icon: HugeIconsStroke.user,
                 label: 'Profile',
                 onSelect: reach ? () => personActions!.openProfile(g) : null,
               ),
               AzDialDirection.right: AzHoldDialAction(
-                icon: Icons.chat_bubble_outline_rounded,
+                icon: HugeIconsStroke.message01,
                 label: 'Message',
                 onSelect: reach ? () => personActions!.message(g) : null,
               ),

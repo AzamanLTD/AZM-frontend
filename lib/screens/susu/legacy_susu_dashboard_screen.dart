@@ -21,6 +21,7 @@ import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LegacySusuDashboardScreen extends ConsumerWidget {
   final String susuGroupId;
@@ -39,7 +40,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -91,7 +92,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.gavel, size: 16),
+                  icon: const Icon(HugeIconsStroke.legalHammer, size: 16),
                   label: const Text(
                     'Read Contract & Sign',
                     style: TextStyle(fontWeight: FontWeight.w800),
@@ -169,7 +170,7 @@ class _Hero extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.account_balance_outlined,
+                HugeIconsStroke.bank,
                 color: colors.warning,
                 size: 18,
               ),

@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Screen ──────────────────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.error_outline, size: 64, color: colors.danger),
+                  Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
                   const SizedBox(height: 16),
                   Text(
                     'Failed to generate pass',
@@ -134,7 +135,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
                   children: [
                     _PlatformChip(
                       label: 'Apple',
-                      icon: Icons.phone_iphone,
+                      icon: HugeIconsStroke.smartPhone01,
                       selected: _platform == 'apple',
                       colors: colors,
                       onTap: () => _generatePass('apple'),
@@ -142,7 +143,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
                     const SizedBox(width: 8),
                     _PlatformChip(
                       label: 'Google',
-                      icon: Icons.android,
+                      icon: HugeIconsStroke.android,
                       selected: _platform == 'google',
                       colors: colors,
                       onTap: () => _generatePass('google'),
@@ -477,7 +478,7 @@ class _PassPreview extends StatelessWidget {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Icon(
-                      Icons.qr_code_2,
+                      HugeIconsStroke.qrCode,
                       size: 80,
                       color: Colors.black,
                     ),
@@ -531,7 +532,7 @@ class _AppleWalletButton extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: onTap,
-        icon: const Icon(Icons.wallet, size: 20),
+        icon: const Icon(HugeIconsStroke.wallet01, size: 20),
         label: const Text(
           'Add to Apple Wallet',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -560,7 +561,7 @@ class _GoogleWalletButton extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: onTap,
-        icon: const Icon(Icons.account_balance_wallet, size: 20),
+        icon: const Icon(HugeIconsStroke.wallet01, size: 20),
         label: const Text(
           'Save to Google Wallet',
           style: TextStyle(fontWeight: FontWeight.w700),

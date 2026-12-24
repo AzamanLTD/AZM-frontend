@@ -9,6 +9,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/idempotency_key.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class WorkerEwaScreen extends ConsumerStatefulWidget {
   const WorkerEwaScreen({super.key});
@@ -342,7 +343,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                     child: Row(
                       children: [
                         Icon(
-                          Icons.bolt,
+                          HugeIconsStroke.flash,
                           color: colors.accentSecondary,
                           size: 20,
                         ),

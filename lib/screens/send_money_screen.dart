@@ -2140,7 +2140,7 @@ class _UnknownBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.help_outline, size: 18, color: colors.danger),
+          Icon(HugeIconsStroke.helpCircle, size: 18, color: colors.danger),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

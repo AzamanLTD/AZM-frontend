@@ -33,6 +33,7 @@ import 'package:azaman/services/home_summary_service.dart';
 import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/rate_alert_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── In-memory rate history (Phase G + Phase H review pass) ─────────────────
 //
@@ -190,7 +191,7 @@ class _GhsHeroCard extends StatelessWidget {
                     border: Border.all(color: colors.divider),
                   ),
                   child: Icon(
-                    Icons.swap_horiz,
+                    HugeIconsStroke.arrowDataTransferHorizontal,
                     size: 14,
                     color: colors.textTertiary,
                   ),
@@ -393,7 +394,7 @@ class _RateAlertRow extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  Icons.notifications_outlined,
+                  HugeIconsStroke.notification01,
                   size: 17,
                   color: colors.textPrimary,
                 ),
@@ -492,7 +493,7 @@ class _AlertChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isAbove ? Icons.analytics_outlined : Icons.analytics_outlined,
+            isAbove ? HugeIconsSolid.analytics01 : HugeIconsStroke.analytics01,
             size: 12,
             color: chipColor,
           ),

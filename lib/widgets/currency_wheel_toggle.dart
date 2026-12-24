@@ -31,6 +31,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Which direction the roller strips along. Horizontal is the default and
 /// stays the presentation for existing callers (display surfaces, Card
@@ -231,7 +232,7 @@ class _CurrencyWheelToggleState extends ConsumerState<CurrencyWheelToggle>
             child: Row(
               children: [
                 if (i == widget.selectedIndex)
-                  Icon(Icons.check, size: 18, color: colors.accent)
+                  Icon(HugeIconsStroke.tick02, size: 18, color: colors.accent)
                 else
                   const SizedBox(width: 18),
                 const SizedBox(width: 10),

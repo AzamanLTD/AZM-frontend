@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CategoryFilterPanel extends ConsumerWidget {
   final List<String> selectedCategories;
@@ -16,19 +17,19 @@ class CategoryFilterPanel extends ConsumerWidget {
     {
       'value': 'FOOD_BEVERAGE',
       'label': 'Restaurants',
-      'icon': Icons.restaurant,
+      'icon': HugeIconsStroke.restaurant01,
       'color': Color(0xFFF97316),
     },
     {
       'value': 'REAL_ESTATE',
       'label': 'Hotels',
-      'icon': Icons.hotel,
+      'icon': HugeIconsStroke.hotel01,
       'color': Color(0xFF8B5CF6),
     },
     {
       'value': 'LOGISTICS',
       'label': 'Transit',
-      'icon': Icons.directions_bus,
+      'icon': HugeIconsStroke.bus01,
       'color': Color(0xFF3B82F6),
     },
   ];
@@ -37,49 +38,49 @@ class CategoryFilterPanel extends ConsumerWidget {
     {
       'value': 'RETAIL',
       'label': 'Retail',
-      'icon': Icons.shopping_bag,
+      'icon': HugeIconsStroke.shoppingBag01,
       'color': Color(0xFF10B981),
     },
     {
       'value': 'HEALTH_WELLNESS',
       'label': 'Health',
-      'icon': Icons.local_hospital,
+      'icon': HugeIconsStroke.hospital01,
       'color': Color(0xFFEF4444),
     },
     {
       'value': 'TECHNOLOGY',
       'label': 'Technology',
-      'icon': Icons.computer,
+      'icon': HugeIconsStroke.computer,
       'color': Color(0xFF6366F1),
     },
     {
       'value': 'ENTERTAINMENT',
       'label': 'Entertainment',
-      'icon': Icons.movie,
+      'icon': HugeIconsStroke.film01,
       'color': Color(0xFFEC4899),
     },
     {
       'value': 'EDUCATION',
       'label': 'Education',
-      'icon': Icons.school,
+      'icon': HugeIconsStroke.school01,
       'color': Color(0xFF14B8A6),
     },
     {
       'value': 'FINANCIAL_SERVICES',
       'label': 'Finance',
-      'icon': Icons.account_balance,
+      'icon': HugeIconsStroke.bank,
       'color': Color(0xFF64748B),
     },
     {
       'value': 'FREELANCE_SERVICES',
       'label': 'Services',
-      'icon': Icons.handyman,
+      'icon': HugeIconsStroke.tools,
       'color': Color(0xFFA855F7),
     },
     {
       'value': 'OTHER',
       'label': 'Other',
-      'icon': Icons.category,
+      'icon': HugeIconsStroke.dashboardSquare01,
       'color': Color(0xFF7B7B9A),
     },
   ];
@@ -123,7 +124,7 @@ class CategoryFilterPanel extends ConsumerWidget {
                     const Spacer(),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
-                      icon: Icon(Icons.close, color: colors.textSecondary),
+                      icon: Icon(HugeIconsStroke.cancel01, color: colors.textSecondary),
                     ),
                   ],
                 ),

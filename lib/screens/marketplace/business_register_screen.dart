@@ -34,6 +34,7 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // A focused set of country codes (ISO 3166-1 alpha-2). Extend as needed.
 const _kCountries = <String, String>{
@@ -365,7 +366,7 @@ class _BusinessRegisterScreenState
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.desktop_windows_outlined,
+                HugeIconsStroke.computer,
                 size: 17,
                 color: colors.accent,
               ),
@@ -394,7 +395,7 @@ class _BusinessRegisterScreenState
                 ],
               ),
             ),
-            Icon(Icons.open_in_new, size: 18, color: colors.textTertiary),
+            Icon(HugeIconsStroke.linkSquare02, size: 18, color: colors.textTertiary),
           ],
         ),
       ),
@@ -431,7 +432,7 @@ class _BusinessRegisterScreenState
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.camera_alt_outlined,
+                          HugeIconsStroke.camera01,
                           color: colors.textTertiary,
                           size: 24,
                         ),

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class RatingStars extends ConsumerWidget {
   final double rating; // 0–5
@@ -54,13 +55,13 @@ class RatingStars extends ConsumerWidget {
     IconData icon;
     Color color;
     if (value >= filledThreshold) {
-      icon = Icons.star_outline;
+      icon = HugeIconsStroke.star;
       color = colors.warning;
     } else if (value >= halfThreshold) {
-      icon = Icons.star_half;
+      icon = HugeIconsSolid.starHalf;
       color = colors.warning;
     } else {
-      icon = Icons.star_outline;
+      icon = HugeIconsStroke.star;
       color = colors.divider;
     }
 

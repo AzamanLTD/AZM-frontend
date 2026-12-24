@@ -367,7 +367,7 @@ class _State extends ConsumerState<PremiumChatInput> {
                             onTap: () => _pickImage(ImageSource.gallery),
                           ),
                           LiquidDropdownItem(
-                            icon: Icons.folder_outlined,
+                            icon: HugeIconsStroke.folder01,
                             label: 'Document',
                             onTap: _pickDocument,
                           ),
@@ -377,25 +377,25 @@ class _State extends ConsumerState<PremiumChatInput> {
                           // retained for other callers.
                           if (widget.onSendMoney != null)
                             LiquidDropdownItem(
-                              icon: Icons.north_east_rounded,
+                              icon: HugeIconsStroke.arrowUpRight01,
                               label: 'Send Money',
                               onTap: widget.onSendMoney!,
                             ),
                           if (widget.onRequestMoney != null)
                             LiquidDropdownItem(
-                              icon: Icons.call_received_rounded,
+                              icon: HugeIconsStroke.arrowDownLeft01,
                               label: 'Request Money',
                               onTap: widget.onRequestMoney!,
                             ),
                           if (widget.onTransfer != null)
                             LiquidDropdownItem(
-                              icon: Icons.compare_arrows_rounded,
+                              icon: HugeIconsStroke.arrowDataTransferHorizontal,
                               label: 'Transfer',
                               onTap: widget.onTransfer!,
                             ),
                           if (widget.onTickets != null)
                             LiquidDropdownItem(
-                              icon: Icons.confirmation_number_outlined,
+                              icon: HugeIconsStroke.ticket01,
                               label: 'Tickets',
                               onTap: widget.onTickets!,
                             ),
@@ -610,7 +610,7 @@ class ChatReplyPreview extends StatelessWidget {
                 width: 36,
                 height: 36,
                 child: Icon(
-                  Icons.close_rounded,
+                  HugeIconsStroke.cancel01,
                   size: 18,
                   color: ink.withValues(alpha: 0.55),
                 ),

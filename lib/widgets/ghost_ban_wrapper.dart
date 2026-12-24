@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 enum BanStatus { active, warned, restricted, banned }
 
@@ -154,7 +155,7 @@ class _GhostBanWrapperState extends ConsumerState<GhostBanWrapper> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(
-                          Icons.shield_outlined,
+                          HugeIconsStroke.shield01,
                           color: Colors.white,
                           size: 18,
                         ),
@@ -259,7 +260,7 @@ class _AppealButtonState extends State<_AppealButton>
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.mail_outline, color: Colors.white, size: 14),
+              Icon(HugeIconsStroke.mail01, color: Colors.white, size: 14),
               SizedBox(width: 6),
               Text(
                 'Appeal',

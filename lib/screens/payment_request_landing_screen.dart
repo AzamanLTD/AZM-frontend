@@ -14,6 +14,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Public, share-link landing for a standalone payment request.
 ///
@@ -179,7 +180,7 @@ class _PaymentRequestLandingScreenState
                         context.go(AzRoutes.shell);
                       }
                     },
-                    icon: Icon(Icons.close, color: colors.textPrimary),
+                    icon: Icon(HugeIconsStroke.cancel01, color: colors.textPrimary),
                   ),
                   const SizedBox(width: AzSpace.sm),
                   Expanded(
@@ -221,8 +222,8 @@ class _PaymentRequestLandingScreenState
                                   alignment: Alignment.center,
                                   child: Icon(
                                     active
-                                        ? Icons.request_quote_rounded
-                                        : Icons.receipt_long_rounded,
+                                        ? HugeIconsStroke.invoice03
+                                        : HugeIconsStroke.invoice01,
                                     size: 34,
                                     color: active
                                         ? colors.isDark
@@ -322,7 +323,7 @@ class _UnavailableRequest extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          Icons.link_off_rounded,
+          HugeIconsStroke.unlink01,
           color: colors.colorScheme.onSurface.withValues(alpha: 0.5),
           size: 44,
         ),

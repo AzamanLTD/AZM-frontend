@@ -38,6 +38,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Compact one-line proximity indication pinned above the rails while the
 /// nearby feed drives part of the Mix surface. Static by design: the
@@ -71,7 +72,7 @@ class MixProximityStrip extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.near_me_rounded, size: 14, color: colors.accent),
+                  Icon(HugeIconsStroke.navigation03, size: 14, color: colors.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -312,7 +313,7 @@ class _NearbyRailCard extends StatelessWidget {
                           ),
                         )
                       : Icon(
-                          Icons.storefront_rounded,
+                          HugeIconsStroke.store01,
                           color: colors.textTertiary,
                           size: 20,
                         ),
@@ -398,7 +399,7 @@ class _NetworkRailCard extends StatelessWidget {
                               color: colors.card,
                               child: Center(
                                 child: Icon(
-                                  Icons.shopping_bag_outlined,
+                                  HugeIconsStroke.shoppingBag01,
                                   color: colors.textTertiary,
                                   size: 20,
                                 ),

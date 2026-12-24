@@ -21,6 +21,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SusuCreditScoreScreen extends ConsumerStatefulWidget {
   const SusuCreditScoreScreen({super.key});
@@ -94,7 +95,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
           ),
         ),
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -223,28 +224,28 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
               label: 'Payment Timeliness',
               value: paymentTimeliness,
               color: colors.accent,
-              icon: Icons.schedule,
+              icon: HugeIconsStroke.clock01,
               colors: colors,
             ).animate().fadeIn(delay: 200.ms),
             _ScoreFactor(
               label: 'Participation Rate',
               value: participationRate,
               color: colors.accentSecondary,
-              icon: Icons.group,
+              icon: HugeIconsStroke.userMultiple,
               colors: colors,
             ).animate().fadeIn(delay: 300.ms),
             _ScoreFactor(
               label: 'Completion Rate',
               value: completionRate,
               color: colors.success,
-              icon: Icons.check_circle,
+              icon: HugeIconsSolid.checkmarkCircle02,
               colors: colors,
             ).animate().fadeIn(delay: 400.ms),
             _ScoreFactor(
               label: 'Trust Factor',
               value: trustFactor,
               color: colors.warning,
-              icon: Icons.verified_user,
+              icon: HugeIconsStroke.securityCheck,
               colors: colors,
             ).animate().fadeIn(delay: 500.ms),
 
@@ -264,7 +265,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.trending_up, color: colors.accent, size: 18),
+                      Icon(HugeIconsStroke.chartIncrease, color: colors.accent, size: 18),
                       const SizedBox(width: 6),
                       Text(
                         'Score History',
@@ -338,7 +339,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(Icons.savings, color: colors.textTertiary, size: 40),
+                    Icon(HugeIconsStroke.piggyBank, color: colors.textTertiary, size: 40),
                     const SizedBox(height: 12),
                     Text(
                       'No Susu groups yet',
@@ -385,7 +386,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Icon(
-                              Icons.savings,
+                              HugeIconsStroke.piggyBank,
                               color: g.status == SusuStatus.active
                                   ? colors.accent
                                   : colors.textTertiary,
@@ -416,7 +417,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                             ),
                           ),
                           Icon(
-                            Icons.chevron_right,
+                            HugeIconsStroke.arrowRight01,
                             color: colors.textTertiary,
                             size: 20,
                           ),
@@ -444,7 +445,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
                   Row(
                     children: [
                       Icon(
-                        Icons.lightbulb,
+                        HugeIconsStroke.bulb,
                         color: colors.accentSecondary,
                         size: 18,
                       ),
@@ -513,7 +514,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  Icons.check_circle,
+                  HugeIconsSolid.checkmarkCircle02,
                   color: colors.accentSecondary,
                   size: 16,
                 ),
@@ -537,7 +538,7 @@ _ScoreTier _getScoreTier(int score) {
     return _ScoreTier(
       label: 'Excellent',
       color: const Color(0xFF00D97E),
-      icon: Icons.star,
+      icon: HugeIconsSolid.star,
       description: 'Top-tier reliability — priority payout eligibility',
     );
   }
@@ -545,7 +546,7 @@ _ScoreTier _getScoreTier(int score) {
     return _ScoreTier(
       label: 'Good',
       color: const Color(0xFF00B4D8),
-      icon: Icons.thumb_up,
+      icon: HugeIconsStroke.thumbsUp,
       description: 'Solid track record — trusted by the community',
     );
   }
@@ -553,14 +554,14 @@ _ScoreTier _getScoreTier(int score) {
     return _ScoreTier(
       label: 'Fair',
       color: const Color(0xFFFF9500),
-      icon: Icons.trending_up,
+      icon: HugeIconsStroke.chartIncrease,
       description: 'Building trust — complete cycles to improve',
     );
   }
   return _ScoreTier(
     label: 'Needs Work',
     color: const Color(0xFFFF3B30),
-    icon: Icons.warning,
+    icon: HugeIconsStroke.alert02,
     description: 'Focus on on-time payments to boost your score',
   );
 }

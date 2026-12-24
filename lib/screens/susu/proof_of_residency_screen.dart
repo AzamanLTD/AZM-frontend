@@ -35,6 +35,7 @@ import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ProofOfResidencyScreen extends ConsumerStatefulWidget {
   const ProofOfResidencyScreen({super.key});
@@ -130,7 +131,7 @@ class _ProofOfResidencyScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -183,7 +184,7 @@ class _ProofOfResidencyScreenState
                           : _upload,
                       icon: _uploading
                           ? const AzTurning(size: 16, color: Colors.black)
-                          : const Icon(Icons.cloud_upload_outlined, size: 16),
+                          : const Icon(HugeIconsStroke.cloudUpload, size: 16),
                       label: Text(
                         _uploading ? 'Uploading…' : 'Submit document',
                         style: const TextStyle(
@@ -226,25 +227,25 @@ class _StatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, tint, headline, sub) = switch (state.status) {
       ProofOfResidencyStatus.notSubmitted => (
-        Icons.insert_drive_file_outlined,
+        HugeIconsStroke.file01,
         colors.textTertiary,
         'Not submitted',
         'Upload a recent residency document to unlock Susu participation.',
       ),
       ProofOfResidencyStatus.pendingReview => (
-        Icons.hourglass_empty,
+        HugeIconsStroke.hourglass,
         colors.warning,
         'Under review',
         'Your document is being reviewed by our team. We\'ll notify you once a decision is made.',
       ),
       ProofOfResidencyStatus.verified => (
-        Icons.check_circle_outline,
+        HugeIconsStroke.checkmarkCircle02,
         colors.success,
         'Verified',
         'Your residency is verified. This is valid for 365 days.',
       ),
       ProofOfResidencyStatus.rejected => (
-        Icons.cancel_outlined,
+        HugeIconsStroke.cancelCircle,
         colors.danger,
         'Rejected',
         state.rejectionReason?.trim().isNotEmpty == true
@@ -252,7 +253,7 @@ class _StatusCard extends StatelessWidget {
             : 'Your document was rejected. Please re-upload a valid document.',
       ),
       ProofOfResidencyStatus.expired => (
-        Icons.calendar_today_outlined,
+        HugeIconsStroke.calendar03,
         colors.danger,
         'Expired',
         'Your residency verification has expired. Re-upload a recent document.',
@@ -367,7 +368,7 @@ class _Explainer extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.check_circle_outline, color: colors.success, size: 13),
+        Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 13),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -416,7 +417,7 @@ class _UploadArea extends StatelessWidget {
         child: Column(
           children: [
             Icon(
-              has ? Icons.note_outlined : Icons.add_photo_alternate_outlined,
+              has ? HugeIconsStroke.note01 : HugeIconsStroke.imageAdd01,
               color: has ? colors.success : colors.textTertiary,
               size: 34,
             ),
@@ -456,7 +457,7 @@ class _InlineError extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.error_outline, color: colors.danger, size: 14),
+        Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 14),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -482,7 +483,7 @@ class _ErrorBlock extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 44, color: colors.danger),
+            Icon(HugeIconsStroke.alertCircle, size: 44, color: colors.danger),
             const SizedBox(height: 12),
             Text(
               'Could not load status',

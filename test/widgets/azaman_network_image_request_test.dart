@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _photo =
     'https://res.cloudinary.com/shop/image/upload/v1/azaman/products/p.jpg';
@@ -131,7 +132,7 @@ void main() {
     );
     final loading = tester.getRect(find.byType(AzamanNetworkImage));
     await _settle(tester);
-    expect(find.byIcon(Icons.image_outlined), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.image01), findsOneWidget);
     expect(tester.getRect(find.byType(AzamanNetworkImage)), loading);
     expect(loading.size, const Size(120, 80));
   });

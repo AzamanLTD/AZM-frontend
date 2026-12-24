@@ -8,6 +8,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/thinking_orb.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AiCommandMenu extends ConsumerStatefulWidget {
   const AiCommandMenu({super.key, this.scrollController});
@@ -95,11 +96,11 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
   IconData _iconFor(String name) {
     final n = name.toLowerCase();
     if (n.contains('cfo') || n.contains('financial'))
-      return Icons.account_balance_outlined;
-    if (n.contains('dispute')) return Icons.gavel;
-    if (n.contains('queue')) return Icons.playlist_add;
-    if (n.contains('match')) return Icons.handshake_outlined;
-    return Icons.auto_awesome;
+      return HugeIconsStroke.bank;
+    if (n.contains('dispute')) return HugeIconsStroke.legalHammer;
+    if (n.contains('queue')) return HugeIconsStroke.playListAdd;
+    if (n.contains('match')) return HugeIconsStroke.agreement01;
+    return HugeIconsStroke.sparkles;
   }
 
   Color _colorFor(String name, AzamanColors c) {
@@ -176,7 +177,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
                 ),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(Icons.auto_awesome, color: colors.accent, size: 22),
+              child: Icon(HugeIconsStroke.sparkles, color: colors.accent, size: 22),
             ),
             const SizedBox(width: 14),
             Column(
@@ -200,7 +201,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
             ),
             const Spacer(),
             IconButton(
-              icon: Icon(Icons.refresh, color: colors.textTertiary, size: 18),
+              icon: Icon(HugeIconsStroke.refresh, color: colors.textTertiary, size: 18),
               onPressed: () {
                 setState(() {
                   _isLoading = true;
@@ -241,7 +242,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.cloud_outlined,
+            HugeIconsStroke.cloud,
             color: colors.danger.withValues(alpha: 0.5),
             size: 48,
           ),
@@ -257,7 +258,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
               foregroundColor: Colors.black,
               elevation: 0,
             ),
-            icon: const Icon(Icons.refresh, size: 16),
+            icon: const Icon(HugeIconsStroke.refresh, size: 16),
             label: const Text('Retry'),
             onPressed: () {
               setState(() {
@@ -279,7 +280,7 @@ class _AiCommandMenuState extends ConsumerState<AiCommandMenu>
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.psychology_outlined,
+              HugeIconsStroke.brain02,
               color: colors.textTertiary.withValues(alpha: 0.3),
               size: 48,
             ),

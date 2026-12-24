@@ -14,6 +14,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/product_card.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class FeaturedProductsSection extends ConsumerStatefulWidget {
   final String bizId;
@@ -121,14 +122,14 @@ class _FeaturedProductsSectionState
               ),
               if (_products.length > 1) ...[
                 _arrowButton(
-                  icon: Icons.chevron_left_rounded,
+                  icon: HugeIconsStroke.arrowLeft01,
                   enabled: _page > 0,
                   onTap: _previous,
                   colors: colors,
                 ),
                 const SizedBox(width: 6),
                 _arrowButton(
-                  icon: Icons.chevron_right_rounded,
+                  icon: HugeIconsStroke.arrowRight01,
                   enabled: _page < _products.length - 1,
                   onTap: _next,
                   colors: colors,

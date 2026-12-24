@@ -160,7 +160,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                   Align(
                     alignment: Alignment.topLeft,
                     child: IconButton(
-                      icon: Icon(Icons.arrow_back_rounded, color: colors.textPrimary),
+                      icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                   ),
@@ -189,7 +189,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
               onBack: () => Navigator.of(context).maybePop(),
               trailing: AzStageRoundButton(
                 key: const ValueKey('person-more'),
-                icon: Icons.more_horiz_rounded,
+                icon: HugeIconsStroke.moreHorizontal,
                 semanticsLabel: 'Report or block',
                 onTap: () => showSafetyMenu(
                   context,
@@ -202,9 +202,9 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                 if (blocked)
                   AzProfileChip(icon: HugeIconsStroke.userBlock01, label: 'Blocked', tone: colors.danger),
                 if (p?.memberSince != null)
-                  AzProfileChip(icon: Icons.calendar_today_outlined, label: 'Member since ${_monthYear(p!.memberSince!)}'),
+                  AzProfileChip(icon: HugeIconsStroke.calendar03, label: 'Member since ${_monthYear(p!.memberSince!)}'),
                 if (p?.loyaltyTier != null && p!.loyaltyTier!.isNotEmpty)
-                  AzProfileChip(icon: Icons.workspace_premium_outlined, label: _title(p.loyaltyTier!)),
+                  AzProfileChip(icon: HugeIconsStroke.award02, label: _title(p.loyaltyTier!)),
               ],
               stats: p == null
                   ? const []
@@ -226,7 +226,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                   AzProfileAction(
                     key: const ValueKey('person-add-friend'),
                     label: widget.requestSent ? 'Request sent' : 'Add friend',
-                    icon: widget.requestSent ? Icons.schedule_rounded : Icons.person_add_alt_1_rounded,
+                    icon: widget.requestSent ? HugeIconsStroke.clock01 : HugeIconsStroke.userAdd01,
                     primary: !widget.requestSent,
                     onTap: widget.requestSent ? null : widget.onAddFriend,
                   ),

@@ -9,6 +9,7 @@ import '../providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StorefrontStakingScreen extends ConsumerStatefulWidget {
   const StorefrontStakingScreen({super.key});
@@ -311,7 +312,7 @@ class _TierCard extends StatelessWidget {
             width: 56,
             height: 56,
             decoration: BoxDecoration(color: tierColor, shape: BoxShape.circle),
-            child: const Icon(Icons.bolt, color: Colors.white, size: 28),
+            child: const Icon(HugeIconsStroke.flash, color: Colors.white, size: 28),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -519,7 +520,7 @@ class _TierLadder extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    unlocked ? Icons.check_circle : Icons.lock,
+                    unlocked ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.lockKey,
                     size: 20,
                     color: unlocked ? colors.success : colors.textSecondary,
                   ),

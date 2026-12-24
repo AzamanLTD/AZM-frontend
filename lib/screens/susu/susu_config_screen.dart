@@ -13,6 +13,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SusuConfigScreen extends ConsumerStatefulWidget {
   final String groupChatId;
@@ -86,7 +87,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
@@ -172,7 +173,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.calendar_today_outlined,
+                        HugeIconsStroke.calendar03,
                         color: colors.warning,
                         size: 16,
                       ),
@@ -201,7 +202,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: colors.warning, size: 14),
+                    Icon(HugeIconsStroke.informationCircle, color: colors.warning, size: 14),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

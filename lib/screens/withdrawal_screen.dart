@@ -77,6 +77,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Mode / network enums ─────────────────────────────────────────────────────
 
@@ -1140,7 +1141,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                 color: colors.accent.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.turn_left, color: colors.accent, size: 18),
+              child: Icon(HugeIconsStroke.route01, color: colors.accent, size: 18),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1165,7 +1166,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               ),
             ),
             Icon(
-              Icons.arrow_forward_ios_rounded,
+              HugeIconsStroke.arrowRight01,
               color: colors.textTertiary,
               size: 14,
             ),
@@ -1192,7 +1193,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           },
           child: Row(
             children: [
-              Icon(Icons.history, color: colors.textPrimary, size: 18),
+              Icon(HugeIconsStroke.transactionHistory, color: colors.textPrimary, size: 18),
               const SizedBox(width: 8),
               Text(
                 'Recent withdrawals',
@@ -1216,14 +1217,14 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                     setState(() => _recentWithdrawalsExpanded = false);
                   },
                   icon: Icon(
-                    Icons.cancel_outlined,
+                    HugeIconsStroke.cancelCircle,
                     color: colors.textTertiary,
                     size: 18,
                   ),
                 )
               else
                 Icon(
-                  Icons.arrow_downward,
+                  HugeIconsStroke.arrowDown02,
                   color: colors.textTertiary,
                   size: 18,
                 ),
@@ -1262,7 +1263,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               child: Row(
                 children: [
                   Icon(
-                    Icons.check_circle_outline,
+                    HugeIconsStroke.checkmarkCircle02,
                     color: colors.success,
                     size: 18,
                   ),
@@ -1304,7 +1305,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.download_outlined,
+                                  HugeIconsStroke.download04,
                                   color: colors.accent,
                                   size: 14,
                                 ),
@@ -1778,7 +1779,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                isCritical ? Icons.error_outline : Icons.info_outline,
+                isCritical ? HugeIconsStroke.alertCircle : HugeIconsStroke.informationCircle,
                 color: accent,
                 size: 18,
               ),
@@ -1921,7 +1922,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Icon(
-                        Icons.smartphone_outlined,
+                        HugeIconsStroke.smartPhone01,
                         color: colors.textPrimary,
                         size: 19,
                       ),
@@ -2043,7 +2044,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           child: Row(
             children: [
               Icon(
-                Icons.sticky_note_2_outlined,
+                HugeIconsStroke.stickyNote02,
                 color: colors.textTertiary,
                 size: 18,
               ),
@@ -2129,7 +2130,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           Row(
             children: [
               Icon(
-                Icons.account_balance_wallet_outlined,
+                HugeIconsStroke.wallet01,
                 color: colors.textPrimary,
                 size: 20,
               ),
@@ -2214,7 +2215,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               value: wallets.contains(_selectedWallet)
                   ? _selectedWallet
                   : (wallets.isNotEmpty ? wallets.first : null),
-              icon: Icon(Icons.arrow_downward, color: colors.textTertiary),
+              icon: Icon(HugeIconsStroke.arrowDown02, color: colors.textTertiary),
               items: wallets.map((wallet) {
                 final label = wallet['label']?.toString() ?? 'Unnamed';
                 final provider = wallet['provider']?.toString() ?? '';
@@ -2466,7 +2467,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.diamond_outlined, size: 14, color: colors.success),
+                Icon(HugeIconsStroke.diamond01, size: 14, color: colors.success),
                 const SizedBox(width: 6),
                 Text(
                   '${_selectedFeeDiscount!.label} AZM discount applied',
@@ -2508,7 +2509,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         // Header
         Row(
           children: [
-            Icon(Icons.diamond_outlined, size: 16, color: colors.textPrimary),
+            Icon(HugeIconsStroke.diamond01, size: 16, color: colors.textPrimary),
             const SizedBox(width: 8),
             Text(
               'Use AZM to reduce the fee',
@@ -2736,19 +2737,19 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   IconData _iconForProvider(String provider) {
     switch (provider) {
       case 'MTN MoMo':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Telecel Cash':
-        return Icons.sim_card_outlined;
+        return HugeIconsStroke.simcard01;
       case 'AirtelTigo Money':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Bank Transfer':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       case 'BINANCE PAY':
-        return Icons.currency_bitcoin;
+        return HugeIconsStroke.bitcoin01;
       case 'EXTERNAL WALLET':
-        return Icons.account_balance_wallet_outlined;
+        return HugeIconsStroke.wallet01;
       default:
-        return Icons.payments_outlined;
+        return HugeIconsStroke.money01;
     }
   }
 }
@@ -2966,7 +2967,7 @@ class _WithdrawAccountRow extends StatelessWidget {
                         if (account.isPrimary) ...[
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.star_rounded,
+                            HugeIconsSolid.star,
                             color: colors.warning,
                             size: 14,
                           ),
@@ -2986,7 +2987,7 @@ class _WithdrawAccountRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -3023,7 +3024,7 @@ class _ChooseAccountRow extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                Icons.account_balance_wallet_outlined,
+                HugeIconsStroke.wallet01,
                 color: colors.textTertiary,
                 size: 22,
               ),
@@ -3039,7 +3040,7 @@ class _ChooseAccountRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -3130,7 +3131,7 @@ class _WithdrawAccountSelectorSheetState
                     child: IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
-                        Icons.close,
+                        HugeIconsStroke.cancel01,
                         color: colors.textTertiary,
                         size: 20,
                       ),
@@ -3231,7 +3232,7 @@ class _PayoutOptionRow extends StatelessWidget {
             ),
           ),
           child: selected
-              ? const Icon(Icons.check, size: 15, color: Colors.black)
+              ? const Icon(HugeIconsStroke.tick02, size: 15, color: Colors.black)
               : null,
         ),
       ),
@@ -3263,7 +3264,7 @@ class _AddAccountRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.add_circle_outline, color: colors.accent, size: 20),
+              Icon(HugeIconsStroke.addCircle, color: colors.accent, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -3367,7 +3368,7 @@ class _WithdrawHeader extends StatelessWidget {
       child: Row(
         children: [
           AzStageRoundButton(
-            icon: Icons.close,
+            icon: HugeIconsStroke.cancel01,
             onTap: enabled ? onClose : null,
             semanticsLabel: enabled
                 ? 'Close Withdraw'

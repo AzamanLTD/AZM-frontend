@@ -23,6 +23,7 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -125,7 +126,7 @@ class _UserLocalPaymentMethodsScreenState
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -154,7 +155,7 @@ class _UserLocalPaymentMethodsScreenState
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
         foregroundColor: Colors.black,
-        icon: const Icon(Icons.add),
+        icon: const Icon(HugeIconsStroke.add01),
         label: const Text(
           'Add Method',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -190,7 +191,7 @@ class _UserLocalPaymentMethodsScreenState
       children: [
         const SizedBox(height: 120),
         Icon(
-          Icons.account_balance_wallet_outlined,
+          HugeIconsStroke.wallet01,
           size: 56,
           color: colors.textTertiary,
         ),
@@ -279,7 +280,7 @@ class _UserLocalPaymentMethodsScreenState
             ),
           ),
           IconButton(
-            icon: Icon(Icons.delete_outline, color: colors.danger),
+            icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
             onPressed: () => _confirmDelete(id),
           ),
         ],
@@ -301,15 +302,15 @@ class _UserLocalPaymentMethodsScreenState
   IconData _typeIcon(String type) {
     switch (type) {
       case 'MTN MoMo':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Telecel Cash':
-        return Icons.sim_card_outlined;
+        return HugeIconsStroke.simcard01;
       case 'AirtelTigo Money':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Bank Transfer':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       default:
-        return Icons.account_balance_wallet_outlined;
+        return HugeIconsStroke.wallet01;
     }
   }
 

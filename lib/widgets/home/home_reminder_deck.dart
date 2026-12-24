@@ -1070,7 +1070,7 @@ class _PlaceholderDeck extends StatelessWidget {
     subtitle: susuWaits
         ? 'Browse the marketplace to get started'
         : 'Join a susu or browse the marketplace to get started',
-    icon: Icons.notifications_none_rounded,
+    icon: HugeIconsStroke.notification01,
   );
 
   @override

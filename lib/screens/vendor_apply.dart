@@ -27,6 +27,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VendorApplyScreen extends ConsumerStatefulWidget {
   const VendorApplyScreen({super.key});
@@ -162,12 +163,12 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
       builder: (ctx) => AzStaggeredColumn(
         children: [
           ListTile(
-            leading: Icon(Icons.camera_alt_outlined, color: colors.accent),
+            leading: Icon(HugeIconsStroke.camera01, color: colors.accent),
             title: Text('Camera', style: TextStyle(color: colors.textPrimary)),
             onTap: () => Navigator.pop(ctx, ImageSource.camera),
           ),
           ListTile(
-            leading: Icon(Icons.image_outlined, color: colors.accent),
+            leading: Icon(HugeIconsStroke.image01, color: colors.accent),
             title: Text('Gallery', style: TextStyle(color: colors.textPrimary)),
             onTap: () => Navigator.pop(ctx, ImageSource.gallery),
           ),
@@ -352,7 +353,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.check_circle_outline,
+                HugeIconsStroke.checkmarkCircle02,
                 color: colors.success,
                 size: 48,
               ),
@@ -497,7 +498,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                       child: Center(
                         child: isDone
                             ? const Icon(
-                                Icons.check_circle_outline,
+                                HugeIconsStroke.checkmarkCircle02,
                                 color: Colors.white,
                                 size: 14,
                               )
@@ -633,7 +634,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           colors,
           _legalNameCtrl,
           'As it appears on your ID',
-          Icons.person_outline,
+          HugeIconsStroke.user,
         ),
         const SizedBox(height: 16),
 
@@ -642,7 +643,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           colors,
           _dobCtrl,
           'DD/MM/YYYY',
-          Icons.calendar_today_outlined,
+          HugeIconsStroke.calendar03,
           onTap: () async {
             final date = await showDatePicker(
               context: context,
@@ -710,7 +711,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           ),
           child: Row(
             children: [
-              Icon(Icons.info_outline, color: colors.warning, size: 18),
+              Icon(HugeIconsStroke.informationCircle, color: colors.warning, size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -755,16 +756,16 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           colors,
           _streetCtrl,
           'House number and street name',
-          Icons.location_on_outlined,
+          HugeIconsStroke.location01,
         ),
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'City'),
-        _textField(colors, _cityCtrl, 'City or town', Icons.business_outlined),
+        _textField(colors, _cityCtrl, 'City or town', HugeIconsStroke.building03),
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'Region / State'),
-        _textField(colors, _regionCtrl, 'Region or state', Icons.map_outlined),
+        _textField(colors, _regionCtrl, 'Region or state', HugeIconsStroke.maps),
         const SizedBox(height: 16),
 
         _sectionLabel(colors, 'Postal Code (Optional)'),
@@ -772,7 +773,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           colors,
           _postalCtrl,
           'Postal / ZIP code',
-          Icons.mail_outline,
+          HugeIconsStroke.mail01,
         ),
       ],
     );
@@ -798,7 +799,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
             colors,
             _sourceOtherCtrl,
             'Please explain',
-            Icons.edit_outlined,
+            HugeIconsStroke.pencilEdit02,
           ),
         ],
         const SizedBox(height: 20),
@@ -828,7 +829,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
             colors,
             _previousPlatformsCtrl,
             'Which platforms? (e.g. Binance P2P, Paxful)',
-            Icons.task_alt_outlined,
+            HugeIconsStroke.checkmarkCircle02,
           ),
         ],
       ],
@@ -872,7 +873,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
             child: Row(
               children: [
                 Icon(
-                  Icons.credit_card_outlined,
+                  HugeIconsStroke.creditCard,
                   color: colors.accent,
                   size: 20,
                 ),
@@ -901,7 +902,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 ),
                 IconButton(
                   icon: Icon(
-                    Icons.cancel_outlined,
+                    HugeIconsStroke.cancelCircle,
                     color: colors.danger,
                     size: 18,
                   ),
@@ -939,14 +940,14 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 colors,
                 _pmTypeCtrl,
                 'Type (e.g. MTN MoMo, CashApp, Bank)',
-                Icons.grid_view_outlined,
+                HugeIconsStroke.gridView,
               ),
               const SizedBox(height: 10),
               _textField(
                 colors,
                 _pmDetailsCtrl,
                 'Account details (number/tag/email)',
-                Icons.info_outline,
+                HugeIconsStroke.informationCircle,
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -966,7 +967,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                     });
                     HapticFeedback.lightImpact();
                   },
-                  icon: Icon(Icons.add, color: colors.accent, size: 18),
+                  icon: Icon(HugeIconsStroke.add01, color: colors.accent, size: 18),
                   label: Text('Add', style: TextStyle(color: colors.accent)),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(
@@ -1002,7 +1003,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.shield_outlined, color: colors.accent, size: 24),
+                  Icon(HugeIconsStroke.shield01, color: colors.accent, size: 24),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1098,7 +1099,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
           },
           child: Row(
             children: [
-              Icon(Icons.share_outlined, color: colors.accent, size: 16),
+              Icon(HugeIconsStroke.share01, color: colors.accent, size: 16),
               const SizedBox(width: 8),
               Text(
                 'Read the terms on azaman.tech/terms',
@@ -1219,7 +1220,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.camera_alt_outlined,
+                    HugeIconsStroke.camera01,
                     color: colors.accent,
                     size: 28,
                   ),
@@ -1252,7 +1253,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
-                        Icons.check_circle_outline,
+                        HugeIconsStroke.checkmarkCircle02,
                         color: Colors.white,
                         size: 14,
                       ),
@@ -1275,7 +1276,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.refresh, color: Colors.white, size: 14),
+                            Icon(HugeIconsStroke.refresh, color: Colors.white, size: 14),
                             SizedBox(width: 4),
                             Text(
                               'Change',

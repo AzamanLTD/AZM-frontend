@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AiDisputeSummary extends ConsumerStatefulWidget {
   final String similarType;
@@ -131,7 +132,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
             color: colors.accent.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(Icons.auto_awesome, color: colors.accent, size: 18),
+          child: Icon(HugeIconsStroke.sparkles, color: colors.accent, size: 18),
         ),
         const SizedBox(width: 12),
         Text(
@@ -176,7 +177,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
               color: colors.accent.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(Icons.info_outline, size: 14, color: colors.accent),
+            child: Icon(HugeIconsStroke.informationCircle, size: 14, color: colors.accent),
           ),
         ),
       ],
@@ -193,7 +194,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
       ),
       child: Row(
         children: [
-          Icon(Icons.analytics_outlined, size: 14, color: colors.accent),
+          Icon(HugeIconsStroke.analytics01, size: 14, color: colors.accent),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -223,7 +224,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_circle_outline, size: 12, color: colors.success),
+          Icon(HugeIconsStroke.checkmarkCircle02, size: 12, color: colors.success),
           const SizedBox(width: 6),
           Text(
             'Recommended: $action',
@@ -245,7 +246,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
       children: [
         Row(
           children: [
-            Icon(Icons.history, size: 12, color: colors.textTertiary),
+            Icon(HugeIconsStroke.transactionHistory, size: 12, color: colors.textTertiary),
             const SizedBox(width: 6),
             Text(
               'HISTORICAL RESOLUTIONS',

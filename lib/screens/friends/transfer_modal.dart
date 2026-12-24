@@ -22,6 +22,7 @@ import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class TransferModal extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -217,7 +218,7 @@ class _TransferModalState extends ConsumerState<TransferModal> {
                   color: colors.success.withValues(alpha: 0.15),
                 ),
                 child: Icon(
-                  Icons.check_circle_outline,
+                  HugeIconsStroke.checkmarkCircle02,
                   size: 40,
                   color: colors.success,
                 ),
@@ -375,7 +376,7 @@ class _TransferModalState extends ConsumerState<TransferModal> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, color: colors.danger, size: 18),
+                  Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 18),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

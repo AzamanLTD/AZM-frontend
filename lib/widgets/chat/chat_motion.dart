@@ -229,7 +229,7 @@ class ChatTicks extends ConsumerWidget {
     final meta = tone.outgoingMeta;
     final Widget glyph = switch (status) {
       MessageStatus.waiting || MessageStatus.sending => Icon(
-        Icons.access_time_rounded,
+        HugeIconsStroke.clock01,
         size: 12,
         color: meta.withValues(alpha: 0.6),
       ),
@@ -238,7 +238,7 @@ class ChatTicks extends ConsumerWidget {
       MessageStatus.read => _ticks(2, tone.outgoingInk, read: true),
       MessageStatus.failed => GestureDetector(
         onTap: onRetry,
-        child: Icon(Icons.error_outline_rounded, size: 14, color: danger),
+        child: Icon(HugeIconsStroke.alertCircle, size: 14, color: danger),
       ),
     };
     final duration = switch (tier) {

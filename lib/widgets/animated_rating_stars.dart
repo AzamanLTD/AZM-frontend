@@ -6,6 +6,7 @@
 // =============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AnimatedRatingStars extends StatefulWidget {
   final double rating;
@@ -102,10 +103,10 @@ class _AnimatedRatingStarsState extends State<AnimatedRatingStars> {
     int index,
   ) {
     final icon = isFilled
-        ? Icons.star_rounded
+        ? HugeIconsSolid.star
         : isHalf
-        ? Icons.star_half_rounded
-        : Icons.star_outline_rounded;
+        ? HugeIconsSolid.starHalf
+        : HugeIconsStroke.star;
     final star = Icon(
       icon,
       size: widget.size,

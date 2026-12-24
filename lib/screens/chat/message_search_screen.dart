@@ -14,6 +14,7 @@ import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MessageSearchScreen extends ConsumerStatefulWidget {
   final String? conversationId;
@@ -105,7 +106,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
         actions: [
           if (_controller.text.isNotEmpty)
             IconButton(
-              icon: const Icon(Icons.close),
+              icon: const Icon(HugeIconsStroke.cancel01),
               onPressed: () {
                 _controller.clear();
                 setState(() {
@@ -127,7 +128,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.search,
+              HugeIconsStroke.search01,
               size: 64,
               color: Theme.of(context).disabledColor,
             ),
@@ -151,7 +152,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.sentiment_dissatisfied,
+              HugeIconsStroke.sad01,
               size: 48,
               color: Theme.of(context).disabledColor,
             ),
@@ -258,7 +259,7 @@ class _SearchResultItem extends StatelessWidget {
           if (isStarred) ...[
             const SizedBox(width: 4),
             Icon(
-              Icons.star_rounded,
+              HugeIconsSolid.star,
               size: 14,
               color: Theme.of(context).colorScheme.primary,
             ),
@@ -275,17 +276,17 @@ class _SearchResultItem extends StatelessWidget {
   IconData _mediaIcon(String type) {
     switch (type) {
       case 'IMAGE':
-        return Icons.image;
+        return HugeIconsStroke.image01;
       case 'VIDEO':
-        return Icons.videocam;
+        return HugeIconsStroke.video01;
       case 'AUDIO':
-        return Icons.headphones;
+        return HugeIconsStroke.headphones;
       case 'DOCUMENT':
-        return Icons.description;
+        return HugeIconsStroke.file02;
       case 'LINK':
-        return Icons.link;
+        return HugeIconsStroke.link01;
       default:
-        return Icons.attach_file;
+        return HugeIconsStroke.attachment01;
     }
   }
 

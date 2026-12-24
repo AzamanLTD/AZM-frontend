@@ -38,7 +38,7 @@ class RestaurantTrayRail extends ConsumerStatefulWidget {
     this.label = 'Order tray',
     this.compact = false,
     this.floating = false,
-    this.icon = Icons.restaurant_rounded,
+    this.icon = HugeIconsStroke.restaurant01,
   });
 
   @override
@@ -224,7 +224,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
                           children: [
                             Flexible(child: total),
                             Icon(
-                              Icons.keyboard_arrow_up_rounded,
+                              HugeIconsStroke.arrowUp01,
                               size: 16,
                               color: colors.textPrimary,
                             ),
@@ -269,7 +269,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
         ),
         padding: EdgeInsets.symmetric(
           horizontal: widget.compact ? 8 : AzSpace.md,
-          vertical: widget.icon == Icons.restaurant_rounded ? 5 : 10,
+          vertical: widget.icon == HugeIconsStroke.restaurant01 ? 5 : 10,
         ),
         // A hairline edge, no under-shadow.
         decoration: BoxDecoration(
@@ -286,7 +286,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
   }
 
   Widget _bag(CartState cart, AzamanColors colors) {
-    final latest = widget.icon == Icons.restaurant_rounded
+    final latest = widget.icon == HugeIconsStroke.restaurant01
         ? ref.watch(latestDishProvider)
         : null;
     final image = latest?.line(cart).image_url;
@@ -326,7 +326,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
 
   List<Widget> _pillContent(CartState cart, AzamanColors colors) {
     return [
-      if (widget.icon == Icons.restaurant_rounded)
+      if (widget.icon == HugeIconsStroke.restaurant01)
         _bag(cart, colors)
       else
         Icon(widget.icon, size: 17, color: colors.accent),
@@ -353,7 +353,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       Flexible(child: _subtotal(cart, colors)),
       const SizedBox(width: AzSpace.sm),
       Icon(
-        Icons.keyboard_arrow_up_rounded,
+        HugeIconsStroke.arrowUp01,
         size: 18,
         color: colors.textTertiary,
       ),

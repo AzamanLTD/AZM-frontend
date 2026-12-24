@@ -72,6 +72,7 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -271,9 +272,9 @@ class _AddCashHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AzStageRoundButton(
-      // Icons.close (not _rounded): the surface's ONE close affordance,
+      // One plain cross: the surface's ONE close affordance,
       // as the surface tests pin it.
-      icon: Icons.close,
+      icon: HugeIconsStroke.cancel01,
       onTap: onClose,
       semanticsLabel: 'Close Add Cash',
     );
@@ -1337,7 +1338,7 @@ cancelLabel: 'Cancel',
                   const SizedBox(width: 8),
                   AzStageRoundButton(
                     key: const ValueKey('add-cash-add-account'),
-                    icon: Icons.add_rounded,
+                    icon: HugeIconsStroke.add01,
                     onTap: (_isSubmitting || _isValidatingName || _persistingContinuation)
                         ? null
                         : () => _openAddAccountSheet(),
@@ -1890,7 +1891,7 @@ class _RecoveryUnresolvedBanner extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline_rounded, size: 18, color: colors.accent),
+              Icon(HugeIconsStroke.informationCircle, size: 18, color: colors.accent),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -2026,7 +2027,7 @@ class _SelectedMethodRow extends StatelessWidget {
                         if (account.isPrimary) ...[
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.star_rounded,
+                            HugeIconsSolid.star,
                             color: colors.warning,
                             size: 14,
                           ),
@@ -2046,7 +2047,7 @@ class _SelectedMethodRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -2087,7 +2088,7 @@ class _AddMethodRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.add_circle_outline, color: colors.accent, size: 20),
+              Icon(HugeIconsStroke.addCircle, color: colors.accent, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -2137,7 +2138,7 @@ class _ChooseMethodRow extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                Icons.account_balance_wallet_outlined,
+                HugeIconsStroke.wallet01,
                 color: colors.textTertiary,
                 size: 20,
               ),
@@ -2152,7 +2153,7 @@ class _ChooseMethodRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -2194,7 +2195,7 @@ class _MethodErrorRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: colors.danger, size: 18),
+          Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -2310,7 +2311,7 @@ class _PaymentSelectorSheetState extends State<_PaymentSelectorSheet> {
                     child: IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
-                        Icons.close,
+                        HugeIconsStroke.cancel01,
                         color: colors.textTertiary,
                         size: 20,
                       ),
@@ -2418,7 +2419,7 @@ class _PaymentOptionRow extends StatelessWidget {
             ),
           ),
           child: selected
-              ? const Icon(Icons.check, size: 15, color: Colors.black)
+              ? const Icon(HugeIconsStroke.tick02, size: 15, color: Colors.black)
               : null,
         ),
       ),
@@ -2545,7 +2546,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 44, color: colors.danger),
+              Icon(HugeIconsStroke.alertCircle, size: 44, color: colors.danger),
               const SizedBox(height: 12),
               Text(
                 _error!,
@@ -2555,7 +2556,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: _fetchDepositAddress,
-                icon: Icon(Icons.refresh, color: colors.accent),
+                icon: Icon(HugeIconsStroke.refresh, color: colors.accent),
                 label: Text('Retry', style: TextStyle(color: colors.accent)),
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),
@@ -2610,7 +2611,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.hexagon_outlined,
+                            HugeIconsStroke.hexagon,
                             color: Color(0xFF8247E5),
                             size: 13,
                           ),
@@ -2687,7 +2688,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
                   const SizedBox(width: 10),
                   _IconActionButton(
                     colors: colors,
-                    icon: Icons.share_outlined,
+                    icon: HugeIconsStroke.share01,
                     tooltip: 'Share address',
                     onTap: _address == null ? null : _shareAddress,
                   ),

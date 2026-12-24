@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ContactCardWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -25,23 +26,23 @@ class ContactCardWidget extends StatelessWidget {
 
     final buttons = <Widget>[];
     if (showPhone && phone != null && phone.isNotEmpty) {
-      buttons.add(_contactButton(Icons.phone, 'Call', 'tel:$rawPhone'));
+      buttons.add(_contactButton(HugeIconsStroke.call, 'Call', 'tel:$rawPhone'));
     }
     if (showWhatsApp && phone != null && phone.isNotEmpty) {
       final waNumber = rawPhone.startsWith('+')
           ? rawPhone.substring(1)
           : rawPhone;
       buttons.add(
-        _contactButton(Icons.chat, 'WhatsApp', 'https://wa.me/$waNumber'),
+        _contactButton(HugeIconsStroke.message01, 'WhatsApp', 'https://wa.me/$waNumber'),
       );
     }
     if (showEmail)
       buttons.add(
-        _contactButton(Icons.email, 'Email', 'mailto:contact@example.com'),
+        _contactButton(HugeIconsStroke.mail01, 'Email', 'mailto:contact@example.com'),
       );
     if (showWebsite)
       buttons.add(
-        _contactButton(Icons.language, 'Website', 'https://example.com'),
+        _contactButton(HugeIconsStroke.globe02, 'Website', 'https://example.com'),
       );
 
     return Container(

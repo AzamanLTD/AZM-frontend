@@ -52,6 +52,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SlideToConfirm extends StatefulWidget {
   final String text;
@@ -282,8 +283,8 @@ class SlideToConfirmState extends State<SlideToConfirm>
                             )
                           : Icon(
                               _confirmed
-                                  ? Icons.check_circle_outline
-                                  : Icons.arrow_forward,
+                                  ? HugeIconsStroke.checkmarkCircle02
+                                  : HugeIconsStroke.arrowRight02,
                               color: onThumb,
                               size: 24,
                             ),
