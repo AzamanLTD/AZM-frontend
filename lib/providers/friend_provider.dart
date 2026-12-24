@@ -33,6 +33,11 @@ class FriendProvider with ChangeNotifier {
   bool isLoading = false;
   String? error;
 
+  /// Whether the requests were ever read, and whether the last read failed:
+  /// a screen must not say "nobody is asking" when nobody could be asked.
+  bool pendingRequestsRead = false;
+  bool pendingRequestsFailed = false;
+
   /// Non-null when the most recent user search FAILED (network/server error).
   /// UI must distinguish this from a successful empty result: an empty
   /// result is honest "no matches", an error must offer a retry.
@@ -247,9 +252,13 @@ class FriendProvider with ChangeNotifier {
 
     try {
       pendingRequests = await _service.getPendingRequests(token);
+      pendingRequestsRead = true;
+      pendingRequestsFailed = false;
       notifyListeners();
     } catch (e) {
       debugPrint('FriendProvider.fetchPendingRequests error: $e');
+      pendingRequestsFailed = true;
+      if (!_isDisposed) notifyListeners();
     }
   }
 
@@ -388,15 +397,30 @@ class FriendProvider with ChangeNotifier {
     }
   }
 
-  Future<bool> acceptRequest(String id) async {
-    final token = _token;
-    if (token == null) return false;
+  /// A request's id. A row read from the server carries `id`; one that came
+  /// as a live event carries the same value as `friendshipId`.
+  static String requestIdOf(Map<String, dynamic> request) =>
+      (request['id'] ?? request['friendshipId'])?.toString() ?? '';
 
-    try {
+  /// Answers a friend request. Completes only when the server said yes, and
+  /// throws what it said when it did not, so a screen can tell the member.
+  Future<void> answerRequest(String id, {required bool accept}) async {
+    final token = _token;
+    if (token == null) throw StateError('Not signed in');
+    if (accept) {
       await _service.acceptFriendRequest(id, token);
-      pendingRequests.removeWhere((r) => r['id'].toString() == id);
-      await fetchFriends();
-      notifyListeners();
+    } else {
+      await _service.rejectFriendRequest(id, token);
+    }
+    pendingRequests.removeWhere((r) => requestIdOf(r) == id);
+    if (accept) await fetchFriends();
+    if (!_isDisposed) notifyListeners();
+  }
+
+  Future<bool> acceptRequest(String id) async {
+    if (_token == null) return false;
+    try {
+      await answerRequest(id, accept: true);
       return true;
     } catch (e) {
       debugPrint('FriendProvider.acceptRequest error: $e');
@@ -405,13 +429,9 @@ class FriendProvider with ChangeNotifier {
   }
 
   Future<bool> rejectRequest(String id) async {
-    final token = _token;
-    if (token == null) return false;
-
+    if (_token == null) return false;
     try {
-      await _service.rejectFriendRequest(id, token);
-      pendingRequests.removeWhere((r) => r['id'].toString() == id);
-      notifyListeners();
+      await answerRequest(id, accept: false);
       return true;
     } catch (e) {
       debugPrint('FriendProvider.rejectRequest error: $e');

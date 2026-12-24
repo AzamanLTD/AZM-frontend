@@ -35,6 +35,7 @@ enum NotificationKind {
   security,
   money,
   social,
+  trip,
   system,
 }
 
@@ -66,8 +67,8 @@ extension NotificationSwipeActionLook on NotificationSwipeAction {
     NotificationSwipeAction.open => 'Open',
     NotificationSwipeAction.review => 'Review',
     NotificationSwipeAction.markRead => 'Mark read',
-    NotificationSwipeAction.dismiss => 'Dismiss',
-    NotificationSwipeAction.delete => 'Delete',
+    NotificationSwipeAction.dismiss => 'Clear',
+    NotificationSwipeAction.delete => 'Clear',
   };
 
   /// The same Hugeicons the chat list's swipe row uses (solid, 22dp).
@@ -100,7 +101,7 @@ extension NotificationSwipeActionLook on NotificationSwipeAction {
 
 /// The buttons behind one row: [start] on a right swipe, [end] on a left
 /// swipe (the last one runs on a long swipe, so it is always the harmless
-/// one: Dismiss, Delete or Mute, never Decline).
+/// one: Clear or Mute, never Decline).
 class NotificationSwipePlan {
   const NotificationSwipePlan({this.start, this.end = const []});
 
@@ -134,7 +135,19 @@ abstract final class NotificationSwipePlanner {
         return NotificationKind.friendRequest;
       case 'OPEN_CHAT':
       case 'OPEN_FRIEND_CHAT':
+      case 'FRIEND_CHAT':
+      case 'GROUP_CHAT':
         return NotificationKind.chat;
+      case 'OPEN_GROUP':
+        // A message in a group is a chat; being added to one is people news.
+        return n.category == NotificationCategory.chat
+            ? NotificationKind.chat
+            : NotificationKind.social;
+      case 'OPEN_TRANSIT_TRIPS':
+        return NotificationKind.trip;
+    }
+    if (action != null && action.startsWith('TRANSIT_')) {
+      return NotificationKind.trip;
     }
     if (route == '/bills' || route.startsWith('/bills/')) {
       return NotificationKind.bill;
@@ -174,6 +187,17 @@ abstract final class NotificationSwipePlanner {
     final id = p?['conversationId'] ?? p?['friendshipId'] ?? p?['roomId'];
     final s = id?.toString();
     return (s == null || s.isEmpty) ? null : s;
+  }
+
+  /// The conversation a message belongs to, so that several messages from one
+  /// chat are shown together. Null for anything that is not a message, and
+  /// for a message whose payload does not say which chat it is from.
+  static String? conversationKey(AppNotification n) {
+    if (kindOf(n) != NotificationKind.chat) return null;
+    final group = n.actionPayload?['groupId']?.toString();
+    if (group != null && group.isNotEmpty) return 'group:$group';
+    final chat = chatId(n);
+    return chat == null ? null : 'chat:$chat';
   }
 
   /// The transfer id a Decline would apply to, or null.
@@ -224,6 +248,7 @@ abstract final class NotificationSwipePlanner {
         );
       case NotificationKind.susu:
       case NotificationKind.friendRequest:
+      case NotificationKind.trip:
         return NotificationSwipePlan(
           start: opens ? NotificationSwipeAction.open : null,
           end: const [NotificationSwipeAction.dismiss],

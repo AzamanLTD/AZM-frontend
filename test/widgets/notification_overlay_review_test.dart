@@ -610,7 +610,7 @@ void main() {
     expect(visited, isEmpty);
   });
 
-  testWidgets('swipe-delete chip is the durable server-backed Delete', (
+  testWidgets('swipe-delete chip is the durable server-backed Clear', (
     tester,
   ) async {
     await _pumpPanel(tester, seed: [_n('d-1', 'Title d-1')]);
@@ -626,7 +626,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Delete'),
+      find.text('Clear'),
       findsOneWidget,
       reason: 'the durable owner-scoped dismissal contract is live',
     );
