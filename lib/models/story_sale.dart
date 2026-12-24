@@ -6,7 +6,7 @@
 
 import 'package:flutter/foundation.dart';
 
-import 'package:azaman/models/story_shop.dart' show StoryShopItemKind;
+import 'package:azaman/models/story_shop.dart';
 
 const int kStorySaleMax = 5;
 
@@ -19,6 +19,7 @@ class StorySaleItem {
     this.pictures = const [],
     this.priceGhs,
     this.detail,
+    this.stockLeft,
   });
 
   final StoryShopItemKind kind;
@@ -31,6 +32,20 @@ class StorySaleItem {
 
   /// A word on its state, such as "Sold out" or when a trip leaves.
   final String? detail;
+  final int? stockLeft;
+
+  /// As people will see it. An earlier price is the server's to say, so the
+  /// frame made here shows none.
+  StoryShopItem get preview => StoryShopItem(
+    kind: kind,
+    id: id,
+    name: name,
+    imageUrl: pictures.firstOrNull,
+    pictures: pictures,
+    priceGhs: priceGhs,
+    stockLeft: stockLeft,
+    state: StoryShopState.ready,
+  );
 
   Map<String, String> toJson() => {
     'kind': switch (kind) {

@@ -39,7 +39,6 @@ import 'package:azaman/widgets/stories/viewer/story_buy.dart';
 
 /// The page the main button opens for [chosen], the first item when none is
 /// named. An item that cannot be had now opens the business instead.
-@visibleForTesting
 Widget storyShopPage(StoryShop shop, [StoryShopItem? chosen]) {
   final wanted = chosen ?? shop.item;
   final item = wanted?.state == StoryShopState.ready ? wanted : null;
@@ -58,9 +57,8 @@ Widget storyShopPage(StoryShop shop, [StoryShopItem? chosen]) {
 }
 
 /// The conversation Message opens, or null when there is none to open.
-@visibleForTesting
-Widget? storyShopConversation(StoryShop shop) {
-  final item = shop.item;
+Widget? storyShopConversation(StoryShop shop, [StoryShopItem? about]) {
+  final item = about ?? shop.item;
   return switch (shop.message) {
     StoryShopMessage.product when item != null => ProductQuestionScreen(
       business: storyShopBusiness(shop),

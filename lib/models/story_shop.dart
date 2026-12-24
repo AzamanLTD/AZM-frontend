@@ -4,6 +4,8 @@
 // can be ordered or booked now.
 // =============================================================================
 
+import 'dart:ui' show Color;
+
 /// Whether the job can be finished now. [unknown] is a state this version does
 /// not know: nothing is promised for it.
 enum StoryShopState {
@@ -11,6 +13,9 @@ enum StoryShopState {
   paused,
   closed,
   soldOut,
+
+  /// Somebody else is paying for it at this moment.
+  held,
   noPrice,
   itemGone,
   nothing,
@@ -21,8 +26,9 @@ enum StoryShopState {
     'PAUSED' => paused,
     'CLOSED' => closed,
     'SOLD_OUT' => soldOut,
+    'HELD' => held,
     'NO_PRICE' => noPrice,
-    'ITEM_GONE' => itemGone,
+    'ITEM_GONE' || 'GONE' => itemGone,
     'NOTHING' => nothing,
     _ => unknown,
   };
@@ -43,7 +49,12 @@ class StoryShopItem {
     this.imageUrl,
     this.priceGhs,
     required this.state,
-  });
+    List<String>? pictures,
+    this.wasGhs,
+    this.stockLeft,
+    this.heldUntil,
+    this.saved,
+  }) : _pictures = pictures;
 
   final StoryShopItemKind kind;
   final String id;
@@ -55,6 +66,35 @@ class StoryShopItem {
 
   /// Whether this one can be bought or booked now.
   final StoryShopState state;
+
+  final List<String>? _pictures;
+
+  /// Its own pictures, in the shop's order.
+  List<String> get pictures => _pictures ?? [?imageUrl];
+
+  /// The price it really had before a recent reduction, by the server's rule.
+  final String? wasGhs;
+
+  /// How many are left, said only when they are few.
+  final int? stockLeft;
+
+  /// When somebody else's time to pay for it ends.
+  final DateTime? heldUntil;
+
+  /// Whether this member saved it; null when the server cannot say, and then
+  /// saving is not offered.
+  final bool? saved;
+
+  StoryShopItem withState(StoryShopState state) => StoryShopItem(
+    kind: kind,
+    id: id,
+    name: name,
+    imageUrl: imageUrl,
+    priceGhs: priceGhs,
+    state: state,
+    pictures: _pictures,
+    saved: saved,
+  );
 
   /// [fallback] is the state of an item from a server that gives one state for
   /// the whole story.
@@ -81,9 +121,75 @@ class StoryShopItem {
       state: json['state'] == null
           ? fallback
           : StoryShopState.parse(json['state']),
+      pictures: json['pictures'] is List
+          ? [
+              for (final url in json['pictures'] as List)
+                if (url is String && url.isNotEmpty) url,
+            ]
+          : null,
+      wasGhs: json['wasGhs']?.toString(),
+      stockLeft: json['stockLeft'] is num
+          ? (json['stockLeft'] as num).toInt()
+          : null,
+      heldUntil: DateTime.tryParse('${json['heldUntil']}'),
+      saved: json['saved'] is bool ? json['saved'] as bool : null,
     );
   }
 }
+
+/// Whose shop a story sells from.
+class StoryShopBrand {
+  const StoryShopBrand({
+    required this.id,
+    required this.bizId,
+    required this.name,
+    this.logoUrl,
+    this.vertical,
+    this.accent,
+  });
+
+  final String id;
+  final String bizId;
+  final String name;
+  final String? logoUrl;
+  final String? vertical;
+
+  /// The shop's own colour; null when it never chose one.
+  final Color? accent;
+
+  static StoryShopBrand? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id']?.toString() ?? '';
+    final bizId = json['bizId']?.toString() ?? '';
+    if (id.isEmpty || bizId.isEmpty) return null;
+    return StoryShopBrand(
+      id: id,
+      bizId: bizId,
+      name: json['name']?.toString() ?? '',
+      logoUrl: json['logoUrl']?.toString(),
+      vertical: json['vertical']?.toString(),
+      accent: storyShopColor(json['accentColor']),
+    );
+  }
+}
+
+/// "#14513F" as a colour, or null for anything else.
+Color? storyShopColor(Object? hex) =>
+    hex is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)
+    ? Color(0xFF000000 | int.parse(hex.substring(1), radix: 16))
+    : null;
+
+/// Why [item] cannot be had now, from its own state alone.
+String? storyItemNotice(StoryShopItem item) => switch (item.state) {
+  StoryShopState.ready || StoryShopState.unknown => null,
+  StoryShopState.held => 'Somebody is paying for this',
+  StoryShopState.soldOut =>
+    item.kind == StoryShopItemKind.trip ? 'This trip is full' : 'Sold out',
+  StoryShopState.noPrice => 'No price yet',
+  StoryShopState.closed => 'Closed now',
+  StoryShopState.paused => 'Not taking orders right now',
+  StoryShopState.itemGone || StoryShopState.nothing => 'No longer on offer',
+};
 
 /// How this member may write to the business.
 enum StoryShopMessage { product, trip, thread }
@@ -101,12 +207,25 @@ class StoryShop {
     this.isOwner = false,
     this.following = false,
     this.message,
+    this.accent,
   });
 
   final String id;
   final String bizId;
   final String name;
   final String? logoUrl;
+
+  /// The shop's own colour; null when it never chose one.
+  final Color? accent;
+
+  StoryShopBrand get brand => StoryShopBrand(
+    id: id,
+    bizId: bizId,
+    name: name,
+    logoUrl: logoUrl,
+    vertical: vertical,
+    accent: accent,
+  );
 
   /// A business category, as the server names it.
   final String? vertical;
@@ -138,6 +257,7 @@ class StoryShop {
       name: business['name']?.toString() ?? '',
       logoUrl: business['logoUrl']?.toString(),
       vertical: business['vertical']?.toString(),
+      accent: storyShopColor(business['accentColor']),
       state: state,
       reopensAt: json['reopensAt']?.toString(),
       items: [
@@ -189,6 +309,7 @@ class StoryShop {
         reopensAt == null ? 'Closed now' : 'Closed now, opens at $reopensAt',
       StoryShopState.soldOut => trip ? 'This trip is full' : 'Sold out',
       StoryShopState.noPrice => 'No price yet',
+      StoryShopState.held => 'Somebody is paying for this',
       StoryShopState.itemGone =>
         vertical == 'LOGISTICS'
             ? 'This trip is no longer on sale'

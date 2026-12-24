@@ -32,3 +32,28 @@ class StoryChromeRegion extends SingleChildRenderObjectWidget {
 class RenderStoryChromeRegion extends RenderProxyBox {
   RenderStoryChromeRegion();
 }
+
+/// Marks a product on a story. Unlike chrome it shares its pointers: holding
+/// still pauses, pulling down still closes. Only a tap belongs to the product,
+/// and, when it [swipes] between its own pictures, a sideways drag.
+class StoryProductRegion extends SingleChildRenderObjectWidget {
+  const StoryProductRegion({super.key, required this.swipes, super.child});
+
+  final bool swipes;
+
+  @override
+  RenderStoryProductRegion createRenderObject(BuildContext context) =>
+      RenderStoryProductRegion(swipes);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderStoryProductRegion renderObject,
+  ) => renderObject.swipes = swipes;
+}
+
+/// The render marker the arbiter's hit test looks for.
+class RenderStoryProductRegion extends RenderProxyBox {
+  RenderStoryProductRegion(this.swipes);
+  bool swipes;
+}

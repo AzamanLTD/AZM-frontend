@@ -31,6 +31,7 @@ StorySaleItem storySaleProduct(BusinessProduct p) => StorySaleItem(
       if (url.startsWith('https://')) url,
   ],
   priceGhs: p.priceGhs,
+  stockLeft: p.stock.left,
   detail: p.soldOut
       ? 'Sold out'
       : p.priceGhs == null

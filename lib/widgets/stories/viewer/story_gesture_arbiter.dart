@@ -79,6 +79,10 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
   late final Ticker _holdTicker;
   double _width = 0;
 
+  /// The product under the finger, which owns the tap (and a sideways drag when
+  /// it has several pictures).
+  RenderStoryProductRegion? _product;
+
   @override
   void initState() {
     super.initState();
@@ -102,9 +106,11 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
     // WORKSTREAM F2 — chrome (buttons, scrollables) owns its pointers:
     // a tap on a caption affordance or the CTA is NOT story navigation,
     // and a drag over the caption never dismisses the viewer.
-    if (_isChrome(e.position)) return;
+    final under = _hits(e.position);
+    if (under.any((t) => t is RenderStoryChromeRegion)) return;
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 1) {
+      _product = under.whereType<RenderStoryProductRegion>().firstOrNull;
       _origin = e.position;
       _downTime = e.timeStamp;
       _velocity = VelocityTracker.withKind(e.kind)
@@ -132,6 +138,11 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
         if (d.distance < widget.slop) return;
         _holdTicker.stop();
         if (d.dx.abs() > d.dy.abs()) {
+          if (_product?.swipes ?? false) {
+            // Between the product's own pictures: nothing here for the story.
+            _phase = StoryGesturePhase.idle;
+            return;
+          }
           _phase = StoryGesturePhase.horizontal;
           _pageDrag = widget.pageController.position.drag(
             DragStartDetails(globalPosition: e.position),
@@ -177,7 +188,7 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
         _holdTicker.stop();
         final isTap =
             (e.timeStamp - (_downTime ?? e.timeStamp)) < widget.holdDelay;
-        if (isTap && _origin != null) {
+        if (isTap && _origin != null && _product == null) {
           widget.callbacks.onTap(_origin!.dx > _width * 0.35);
         }
       case StoryGesturePhase.holding:
@@ -241,15 +252,15 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
     }
   }
 
-  /// Whether [global] hits a [StoryChromeRegion] subtree — the pointer
-  /// is chrome-owned and the arbiter never interprets it.
-  bool _isChrome(Offset global) {
+  /// What is under [global]. A [StoryChromeRegion] there owns the pointer and
+  /// the arbiter never interprets it; a [StoryProductRegion] shares it.
+  Iterable<HitTestTarget> _hits(Offset global) {
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached) return false;
+    if (box is! RenderBox || !box.attached) return const [];
     final result = BoxHitTestResult();
     final local = box.globalToLocal(global);
-    if (!box.hitTest(result, position: local)) return false;
-    return result.path.any((entry) => entry.target is RenderStoryChromeRegion);
+    if (!box.hitTest(result, position: local)) return const [];
+    return result.path.map((entry) => entry.target);
   }
 
   @override

@@ -73,6 +73,9 @@ class StoryViewer {
 /// Everybody who opened a story. [people] holds the latest of [total].
 typedef StoryViewers = ({int total, List<StoryViewer> people});
 
+/// A saved product, and whose it is; no shop once it is no longer on offer.
+typedef SavedProduct = ({StoryShopItem item, StoryShopBrand? shop});
+
 /// True when the server has no such route, which older servers answer without
 /// a reason of their own.
 bool _routeMissing(ApiException e) =>
@@ -152,6 +155,48 @@ class StoryActions {
     }
   }
 
+  /// Keeps a product to look at again, or lets it go. Private to the member.
+  /// Completes only when the server confirmed.
+  Future<void> saveProduct(String productId, {required bool save}) async {
+    try {
+      final res = save
+          ? await _api.post('/bookmarks/products', {'productId': productId})
+          : await _api.delete('/bookmarks/products/$productId');
+      final body = jsonDecode(res.body);
+      if (body is Map && body['success'] == true && body['saved'] == save) {
+        return;
+      }
+    } on ApiException catch (e) {
+      if (e.code != null && e.statusCode < 500) {
+        throw StoryActionFailure(e.message);
+      }
+    } catch (_) {
+      // Said below: nothing changed that we know of.
+    }
+    throw StoryActionFailure(
+      save ? 'It was not saved. Try again.' : 'That did not work. Try again.',
+    );
+  }
+
+  /// See [savedProductsProvider].
+  Future<List<SavedProduct>?> savedProducts() async {
+    try {
+      final res = await _api.get('/bookmarks/products');
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      if (body is! Map || body['products'] is! List) return null;
+      return [
+        for (final row in body['products'] as List)
+          if (row is Map)
+            if (StoryShopItem.fromJson(row['item'], StoryShopState.unknown)
+                case final item?)
+              (item: item, shop: StoryShopBrand.fromJson(row['shop'])),
+      ];
+    } on ApiException catch (e) {
+      if (_routeMissing(e)) return null;
+      rethrow;
+    }
+  }
+
   /// Follows a business, or stops. Completes only when the server confirmed.
   Future<void> follow(String businessId, {required bool follow}) async {
     try {
@@ -190,6 +235,12 @@ class StoryActions {
     }
   }
 }
+
+/// The products the member saved, newest first, each as it is now. Null when
+/// this server does not keep them.
+final savedProductsProvider = FutureProvider.autoDispose<List<SavedProduct>?>(
+  (ref) => ref.watch(storyActionsProvider).savedProducts(),
+);
 
 final storyActionsProvider = Provider<StoryActions>(
   (ref) => StoryActions(ref.watch(apiClientProvider)),

@@ -1,6 +1,7 @@
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/models/pending_story.dart';
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 
 class StoryItem {
@@ -28,6 +29,17 @@ class StoryItem {
   /// does not say.
   final bool canReply;
 
+  /// What a shop sells from it, as it was when the feed was read.
+  final List<StoryShopItem> offers;
+
+  /// Whose shop that is.
+  final StoryShopBrand? shop;
+
+  /// A product, not a photo: it is shown in the product frame. A video keeps
+  /// the whole screen, with what it sells under it.
+  bool get isProduct =>
+      offers.isNotEmpty && mediaType != 'VIDEO' && pending == null;
+
   /// Who posted it, when that is known for this story alone. The stories of
   /// one business can come from several people.
   final int? postedBy;
@@ -49,6 +61,8 @@ class StoryItem {
     required this.createdAt,
     this.durationSecondsProvided,
     this.canReply = false,
+    this.offers = const [],
+    this.shop,
     this.postedBy,
     this.pending,
   });
@@ -67,6 +81,8 @@ class StoryItem {
     createdAt: createdAt,
     durationSecondsProvided: durationSecondsProvided,
     canReply: canReply,
+    offers: offers,
+    shop: shop,
     postedBy: postedBy,
     pending: pending,
   );
@@ -91,13 +107,18 @@ class StoryItem {
     mediaType: j['mediaType']?.toString() ?? 'IMAGE',
     caption: j['caption']?.toString(),
     linkedBizId: j['linkedBizId']?.toString(),
-    durationSeconds: (j['durationSeconds'] as num?)?.toInt() ?? 5,
+    // A product has a name, a price and pictures to take in.
+    durationSeconds:
+        (j['durationSeconds'] as num?)?.toInt() ??
+        (storyOffersFrom(j['offers']).isEmpty ? 5 : 9),
     boosted: j['boosted'] == true,
     seen: j['seen'] == true,
     createdAt:
         DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
     durationSecondsProvided: (j['durationSeconds'] as num?)?.toInt(),
     canReply: j['canReply'] == true,
+    offers: storyOffersFrom(j['offers']),
+    shop: StoryShopBrand.fromJson(j['shop']),
   );
 }
 
@@ -148,6 +169,13 @@ extension StoryProductLink on StoryItem {
   }
 }
 
+/// The items a story carries. None when it sells nothing, and when the server
+/// could not read them: the story is then shown as the photo it has.
+List<StoryShopItem> storyOffersFrom(Object? raw) => [
+  for (final item in raw is List ? raw : const [])
+    ?StoryShopItem.fromJson(item, StoryShopState.unknown),
+];
+
 class StoryGroup {
   final int authorId;
   final String authorUsername;
@@ -178,6 +206,13 @@ class StoryGroup {
           .toList(),
     );
   }
+}
+
+extension SellingStories on StoryGroup {
+  /// The newest story here that sells something; the unseen ones first.
+  StoryItem? get selling =>
+      stories.where((s) => s.isProduct && !s.seen).firstOrNull ??
+      stories.where((s) => s.isProduct).firstOrNull;
 }
 
 extension UnpostedStories on StoryGroup {
@@ -253,9 +288,11 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
             mediaType: 'IMAGE',
             caption: s.caption,
             linkedBizId: s.businessProfileId,
-            durationSeconds: 5,
+            durationSeconds: s.offers.isEmpty ? 5 : 9,
             boosted: false,
             seen: false,
+            offers: s.offers,
+            shop: s.shop,
             createdAt: s.createdAt,
             durationSecondsProvided: null,
             postedBy: int.tryParse(s.userId),

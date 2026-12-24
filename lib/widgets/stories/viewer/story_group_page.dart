@@ -27,7 +27,9 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/story_ring.dart';
+import 'package:azaman/widgets/stories/product/story_product_view.dart';
 import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
@@ -380,6 +382,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
         ref.watch(authProvider.select((a) => a.user?.id))?.toString();
     final ownId = isMine ? _serverId(item) : null;
 
+    final framed = item.isProduct;
+    final below = _below(item, ownId, framed: framed);
+
     return ValueListenableBuilder<double>(
       valueListenable: widget.dismissProgress,
       builder: (context, dismiss, child) =>
@@ -387,58 +392,62 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            child: Center(
-              child: media == null
-                  ? const _MediaLoadingState()
-                  : media.hasError
-                  ? const _MediaErrorState()
-                  : !media.ready
-                  ? const _MediaLoadingState()
-                  // AnimatedScale tracks the pinch and springs back
-                  // to 1x on release; reduced motion collapses the
-                  // duration to zero (AzMotion.duration).
-                  : AnimatedScale(
-                      scale: _zoom,
-                      duration: AzMotion.duration(
-                        context,
-                        MotionTokens.standard,
+          if (framed)
+            StoryProductGround(story: item)
+          else
+            RepaintBoundary(
+              child: Center(
+                child: media == null
+                    ? const _MediaLoadingState()
+                    : media.hasError
+                    ? const _MediaErrorState()
+                    : !media.ready
+                    ? const _MediaLoadingState()
+                    // AnimatedScale tracks the pinch and springs back
+                    // to 1x on release; reduced motion collapses the
+                    // duration to zero (AzMotion.duration).
+                    : AnimatedScale(
+                        scale: _zoom,
+                        duration: AzMotion.duration(
+                          context,
+                          MotionTokens.standard,
+                        ),
+                        curve: MotionTokens.enter,
+                        child: media.isVideo && media.video != null
+                            ? AspectRatio(
+                                aspectRatio: media.video!.value.aspectRatio,
+                                child: VideoPlayer(media.video!),
+                              )
+                            : item.pending != null
+                            ? _PendingPicture(story: item.pending!)
+                            : AzamanNetworkImage(
+                                imageUrl: item.mediaUrl,
+                                fit: BoxFit.contain,
+                                requestWidth: _pictureWidth,
+                                placeholder: (_, __) =>
+                                    Container(color: Colors.black),
+                                errorWidget: (_, __, ___) =>
+                                    const _MediaErrorState(),
+                              ),
                       ),
-                      curve: MotionTokens.enter,
-                      child: media.isVideo && media.video != null
-                          ? AspectRatio(
-                              aspectRatio: media.video!.value.aspectRatio,
-                              child: VideoPlayer(media.video!),
-                            )
-                          : item.pending != null
-                          ? _PendingPicture(story: item.pending!)
-                          : AzamanNetworkImage(
-                              imageUrl: item.mediaUrl,
-                              fit: BoxFit.contain,
-                              requestWidth: _pictureWidth,
-                              placeholder: (_, __) =>
-                                  Container(color: Colors.black),
-                              errorWidget: (_, __, ___) =>
-                                  const _MediaErrorState(),
-                            ),
-                    ),
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black54,
-                  Colors.transparent,
-                  Colors.transparent,
-                  Colors.black54,
-                ],
-                stops: [0.0, 0.2, 0.7, 1.0],
               ),
             ),
-          ),
+          if (!framed)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black54,
+                    Colors.transparent,
+                    Colors.transparent,
+                    Colors.black54,
+                  ],
+                  stops: [0.0, 0.2, 0.7, 1.0],
+                ),
+              ),
+            ),
           SafeArea(
             child: Column(
               children: [
@@ -580,6 +589,18 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                     ],
                   ),
                 ),
+                if (framed) ...[
+                  Expanded(
+                    child: StoryProductView(
+                      key: ValueKey('story-product-view-${item.id}'),
+                      story: item,
+                      tier: azTierOf(context, ref),
+                      onPause: () => _playback.hold(PauseReason.sheet),
+                      onResume: () => _playback.release(PauseReason.sheet),
+                    ),
+                  ),
+                  below,
+                ],
               ],
             ),
           ),
@@ -592,95 +613,13 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
           // Positioned guessing the bar's height), and the whole block
           // adapts to small devices and large text scales instead of
           // hard-coding offsets that collide.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-            // The whole bottom block is CHROME: its buttons are never
-            // story tap-zones, its scrollable never dismisses the viewer.
-            child: StoryChromeRegion(
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // A shared product's link lives in the caption; the
-                    // viewer shows the author's words (if any) and renders
-                    // the link as the "open product" tray below, never raw
-                    // URL text (StoryProductLink on StoryItem).
-                    if (!_replying && (item.captionText?.isNotEmpty ?? false))
-                      // Keyed by the story: the reveal state never leaks
-                      // from one story into the next.
-                      _StoryCaptionBlock(
-                        key: ValueKey('story-caption-${item.id}'),
-                        caption: item.captionText!,
-                        // Reading the full caption holds the story (the
-                        // same OR-ed pause grammar as the sheet) so it
-                        // never auto-advances mid-read; collapsing resumes.
-                        onPause: () {
-                          _revealHeldForStory = _playback.index;
-                          _playback.hold(PauseReason.captionReveal);
-                        },
-                        onResume: () {
-                          _revealHeldForStory = null;
-                          _playback.release(PauseReason.captionReveal);
-                        },
-                      ),
-                    if (item.linkedBizId != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AzSpace.lg,
-                        ),
-                        child: StoryShopAction(
-                          key: ValueKey('story-shop-${item.id}'),
-                          storyId: item.id,
-                          bizId: item.linkedBizId!,
-                          onPause: () => _playback.hold(PauseReason.sheet),
-                          onResume: () => _playback.release(PauseReason.sheet),
-                        ),
-                      ),
-                    // A product shared to a PERSONAL story (never attributed
-                    // to the shop, so linkedBizId stays null): the only
-                    // product affordance is "open product", never a payment.
-                    if (item.linkedBizId == null && item.productRoute != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AzSpace.lg,
-                        ),
-                        child: StoryProductTray(
-                          route: item.productRoute!,
-                          onPause: () => _playback.hold(PauseReason.sheet),
-                          onResume: () => _playback.release(PauseReason.sheet),
-                        ),
-                      ),
-                    if (ownId != null)
-                      StoryViewsChip(
-                        key: ValueKey('story-views-$ownId'),
-                        storyId: ownId,
-                        onPause: () => _playback.hold(PauseReason.sheet),
-                        onResume: () => _playback.release(PauseReason.sheet),
-                      ),
-                    if (item.pending != null)
-                      StoryPendingNote(
-                        key: ValueKey('story-pending-${item.id}'),
-                        story: item.pending!,
-                        onAsking: (asking) => asking
-                            ? _playback.hold(PauseReason.sheet)
-                            : _playback.release(PauseReason.sheet),
-                        onDiscarded: () => Navigator.of(context).maybePop(),
-                      ),
-                    StoryInteractionBar(
-                      key: ValueKey('story-reply-${item.id}'),
-                      story: item,
-                      authorName: widget.group.authorUsername,
-                      onFocusChanged: _onReplying,
-                    ),
-                  ],
-                ),
-              ),
+          if (!framed)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+              child: SafeArea(top: false, child: below),
             ),
-          ),
           if (_deleting)
             const Positioned.fill(
               child: StoryChromeRegion(child: StoryDeletingVeil()),
@@ -689,6 +628,87 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       ),
     );
   }
+
+  /// Everything under the story. It is CHROME: its buttons are never story
+  /// tap-zones, its scrollable never dismisses the viewer. A product already
+  /// says what it is and what can be done with it, so a [framed] story has no
+  /// shop card here.
+  Widget _below(StoryItem item, String? ownId, {required bool framed}) =>
+      StoryChromeRegion(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // A shared product's link lives in the caption; the
+            // viewer shows the author's words (if any) and renders
+            // the link as the "open product" tray below, never raw
+            // URL text (StoryProductLink on StoryItem).
+            if (!_replying && (item.captionText?.isNotEmpty ?? false))
+              // Keyed by the story: the reveal state never leaks
+              // from one story into the next.
+              _StoryCaptionBlock(
+                key: ValueKey('story-caption-${item.id}'),
+                caption: item.captionText!,
+                // Reading the full caption holds the story (the
+                // same OR-ed pause grammar as the sheet) so it
+                // never auto-advances mid-read; collapsing resumes.
+                onPause: () {
+                  _revealHeldForStory = _playback.index;
+                  _playback.hold(PauseReason.captionReveal);
+                },
+                onResume: () {
+                  _revealHeldForStory = null;
+                  _playback.release(PauseReason.captionReveal);
+                },
+              ),
+            if (item.linkedBizId != null && !framed)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                child: StoryShopAction(
+                  key: ValueKey('story-shop-${item.id}'),
+                  storyId: item.id,
+                  bizId: item.linkedBizId!,
+                  onPause: () => _playback.hold(PauseReason.sheet),
+                  onResume: () => _playback.release(PauseReason.sheet),
+                ),
+              ),
+            // A product shared to a PERSONAL story (never attributed
+            // to the shop, so linkedBizId stays null): the only
+            // product affordance is "open product", never a payment.
+            if (item.linkedBizId == null && item.productRoute != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                child: StoryProductTray(
+                  route: item.productRoute!,
+                  onPause: () => _playback.hold(PauseReason.sheet),
+                  onResume: () => _playback.release(PauseReason.sheet),
+                ),
+              ),
+            if (ownId != null)
+              StoryViewsChip(
+                key: ValueKey('story-views-$ownId'),
+                storyId: ownId,
+                onPause: () => _playback.hold(PauseReason.sheet),
+                onResume: () => _playback.release(PauseReason.sheet),
+              ),
+            if (item.pending != null)
+              StoryPendingNote(
+                key: ValueKey('story-pending-${item.id}'),
+                story: item.pending!,
+                onAsking: (asking) => asking
+                    ? _playback.hold(PauseReason.sheet)
+                    : _playback.release(PauseReason.sheet),
+                onDiscarded: () => Navigator.of(context).maybePop(),
+              ),
+            StoryInteractionBar(
+              key: ValueKey('story-reply-${item.id}'),
+              story: item,
+              authorName: widget.group.authorUsername,
+              onFocusChanged: _onReplying,
+            ),
+          ],
+        ),
+      );
 
   Widget _ring() => StoryRing(
     avatarUrl: widget.group.authorAvatarUrl,

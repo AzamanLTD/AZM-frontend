@@ -1,6 +1,7 @@
 // =============================================================================
-// A shop's story made from what it sells: choose the products, use one of their
-// own pictures or a photo from the phone, add a few words, post.
+// Post a product: choose from the shop's own shelf and it is ready. The frame is
+// made from the product, so nothing has to be photographed. The shop may choose
+// which picture leads, add a few words, or lead with a photo of its own.
 //
 // With a product's own picture nothing is uploaded, and this screen waits for
 // the server's answer. With a photo the outbox takes the story, as it does for
@@ -14,6 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/models/story_shop.dart';
+import 'package:azaman/widgets/stories/product/story_product_frame.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/models/story_sale.dart';
@@ -45,9 +48,13 @@ class StoreStoryScreen extends ConsumerStatefulWidget {
     super.key,
     required this.business,
     this.items = const [],
+    this.pickFirst = false,
   });
 
   final BusinessProfile business;
+
+  /// Opens the shelf at once, for somebody who came here to choose.
+  final bool pickFirst;
 
   /// Chosen before the screen opened, such as the product it was opened from.
   final List<StorySaleItem> items;
@@ -70,6 +77,19 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
   List<String> get _pictures => [for (final item in _items) ...item.pictures];
   String? get _shown =>
       _pictures.contains(_picture) ? _picture : _pictures.firstOrNull;
+
+  /// The product the preview shows.
+  String? _looking;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pickFirst && _items.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _choose();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -150,14 +170,14 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
       backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.background,
-        title: const Text('Sell from a story'),
+        title: const Text('Post a product'),
       ),
       body: AbsorbPointer(
         absorbing: _posting,
         child: ListView(
           padding: const EdgeInsets.all(AzSpace.xl),
           children: [
-            Center(child: _preview()),
+            Center(child: _preview(colors)),
             const SizedBox(height: AzSpace.md),
             if (_photo == null && _pictures.length > 1) _pictureRow(colors),
             Align(
@@ -240,9 +260,51 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
     );
   }
 
-  Widget _preview() {
+  /// The same frame people will see.
+  Widget _framed(AzamanColors colors) {
+    final items = [for (final item in _items) item.preview];
+    final shown = _shown;
+    final item =
+        items.where((i) => i.id == _looking).firstOrNull ??
+        items.where((i) => i.pictures.contains(shown)).firstOrNull ??
+        items.first;
+    final shop = widget.business;
+    final brand = StoryShopBrand(
+      id: shop.id,
+      bizId: shop.bizId,
+      name: shop.businessName,
+      logoUrl: shop.logoUrl,
+      vertical: shop.category,
+      accent: shop.storefrontAccent,
+    );
+    return ClipRRect(
+      key: const ValueKey('store-story-preview'),
+      borderRadius: BorderRadius.circular(32),
+      child: Container(
+        width: 300,
+        height: items.length > 1 ? 500 : 440,
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+        color: StoryProductTones.of(
+          accent: brand.accent,
+          vertical: brand.vertical,
+          dark: colors.isDark,
+        ).ground,
+        child: StoryProductFrame(
+          brand: brand,
+          items: items,
+          chosen: item,
+          dark: colors.isDark,
+          firstPicture: item.pictures.contains(shown) ? shown : null,
+          onChoose: (next) => setState(() => _looking = next.id),
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(AzamanColors colors) {
     final photo = _photo;
     final shown = _shown;
+    if (photo == null && shown != null) return _framed(colors);
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: SizedBox(
@@ -257,13 +319,6 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
                   file: photo,
                   video: false,
                   onReady: () {},
-                )
-              : shown != null
-              ? AzamanNetworkImage(
-                  imageUrl: shown,
-                  fit: BoxFit.contain,
-                  width: 200,
-                  height: 320,
                 )
               : Center(
                   child: Padding(

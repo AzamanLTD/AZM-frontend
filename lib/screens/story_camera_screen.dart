@@ -1,5 +1,8 @@
 // Native capture and library selection feed the same story editor.
 import 'package:flutter/material.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/screens/store_story_screen.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -275,6 +278,15 @@ class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
     }
   }
 
+  Future<void> _postProduct(BusinessProfile seller) async {
+    final posted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => StoreStoryScreen(business: seller, pickFirst: true),
+      ),
+    );
+    if (posted == true && mounted) _leave();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -305,6 +317,14 @@ class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
             if (_busy)
               const LinearProgressIndicator(semanticsLabel: 'Opening media'),
             for (final option in <(IconData, String, String, VoidCallback)>[
+              // Somebody with a shop, on a server that takes products.
+              if (ref.watch(storySellerProvider) case final seller?)
+                (
+                  HugeIconsStroke.shoppingBag01,
+                  'Post a product',
+                  'From ${seller.businessName}, no photo needed',
+                  () => _postProduct(seller),
+                ),
               (
                 HugeIconsStroke.camera01,
                 'Take a photo',

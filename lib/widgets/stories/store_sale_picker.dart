@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/screens/marketplace/business_dashboard_screen.dart'
+    show showProductEditor;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/models/story_sale.dart';
@@ -108,7 +110,7 @@ class _PickerState extends ConsumerState<_Picker> {
                       Semantics(
                         header: true,
                         child: Text(
-                          'What does this story sell?',
+                          'Which product?',
                           style: AzText.titleL.copyWith(
                             color: colors.textPrimary,
                           ),
@@ -184,6 +186,29 @@ class _PickerState extends ConsumerState<_Picker> {
                         ),
                       ),
                     ),
+                // The second choice: most shops have it on the shelf already.
+                if (shelf.hasValue)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AzSpace.xl,
+                      vertical: AzSpace.sm,
+                    ),
+                    child: TextButton.icon(
+                      key: const ValueKey('sale-new-product'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        foregroundColor: colors.textPrimary,
+                      ),
+                      onPressed: () async {
+                        final made = await showProductEditor(context);
+                        if (made == true && mounted) {
+                          ref.invalidate(storeShelfProvider(key));
+                        }
+                      },
+                      icon: const Icon(HugeIconsStroke.add01, size: 20),
+                      label: const Text('It is not here yet: add a product'),
+                    ),
+                  ),
               ],
             ),
           ),

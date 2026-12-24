@@ -1273,12 +1273,7 @@ class _BusinessDashboardScreenState
   }
 
   Future<void> _openProductEditor({BusinessProduct? existing}) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _ProductEditorSheet(existing: existing),
-    );
+    final saved = await showProductEditor(context, existing: existing);
     if (saved == true) _loadDashboard();
   }
 
@@ -1303,6 +1298,18 @@ class _BusinessDashboardScreenState
 // ─────────────────────────────────────────────────────────────────────────────
 // Product editor sheet (create / edit)
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Adds a product to the signed-in owner's business, or changes [existing].
+/// True once the server has it.
+Future<bool?> showProductEditor(
+  BuildContext context, {
+  BusinessProduct? existing,
+}) => showModalBottomSheet<bool>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) => _ProductEditorSheet(existing: existing),
+);
 
 class _ProductEditorSheet extends ConsumerStatefulWidget {
   final BusinessProduct? existing;
