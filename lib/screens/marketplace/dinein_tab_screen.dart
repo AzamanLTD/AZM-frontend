@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -30,6 +31,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/utils/edition_money.dart';
+import 'package:azaman/widgets/marketplace/pay_direct_note.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
@@ -314,8 +317,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Payment failed: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Payment failed: $e')));
       }
     }
   }
@@ -403,6 +407,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
             );
           }
           final tableLabel = tab.tableLabel;
+          final money = ref.watch(editionMoneyProvider);
           return Column(
             children: [
               Container(
@@ -506,7 +511,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             const SizedBox(width: 8),
                           ],
                           Text(
-                            tab.money(item.lineTotal),
+                            money.tab(tab, item.lineTotal),
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -593,7 +598,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             ),
                           ),
                           Text(
-                            tab.money(tab.grandTotal),
+                            money.tab(tab, tab.grandTotal),
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
@@ -603,35 +608,39 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                         ],
                       ),
                       const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: tab.status == 'FINALIZED'
-                              ? _confirmAndPay
-                              : null,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: colors.accent,
-                            foregroundColor: colors.isDark
-                                ? Colors.black
-                                : Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                      if (tab.status == 'FINALIZED' &&
+                          ref.watch(launchEditionProvider))
+                        _payAtTable(colors)
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: tab.status == 'FINALIZED'
+                                ? _confirmAndPay
+                                : null,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.accent,
+                              foregroundColor: colors.isDark
+                                  ? Colors.black
+                                  : Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                             ),
-                          ),
-                          child: Text(
-                            tab.status == 'FINALIZED'
-                                ? 'Confirm & Pay'
-                                : (tab.status == 'OPEN'
-                                      ? 'Waiting for final bill'
-                                      : 'Tab Closed'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
+                            child: Text(
+                              tab.status == 'FINALIZED'
+                                  ? 'Confirm & Pay'
+                                  : (tab.status == 'OPEN'
+                                        ? 'Waiting for final bill'
+                                        : 'Tab Closed'),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -642,6 +651,16 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       ),
     );
   }
+
+  /// The app takes no payment in the launch edition: the server refuses it.
+  Widget _payAtTable(AzamanColors c) => PayDirectNote(
+    key: const ValueKey('dinein-pay-at-table'),
+    title: 'Pay at the table',
+    text:
+        'Pay your waiter in cash or by MoMo. Azaman does not take this '
+        'payment.',
+    colors: c,
+  );
 
   // ── Shared table bill ─────────────────────────────────────────────────────
 
@@ -867,6 +886,34 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     }
 
     if (!table.billReady) return const SizedBox.shrink();
+
+    if (ref.watch(launchEditionProvider)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                mine == null ? 'Bill total' : 'Your part',
+                style: TextStyle(color: c.textSecondary, fontSize: 13),
+              ),
+              const Spacer(),
+              Text(
+                ghs(mine == null ? table.totalGhs : mine.amountGhs),
+                key: const ValueKey('dinein-my-part'),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _payAtTable(c),
+        ],
+      );
+    }
 
     // The bill is ready. Nobody waits for a split: each person's part is
     // what they ordered unless the host chose otherwise.

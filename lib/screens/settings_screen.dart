@@ -809,22 +809,25 @@ class _LowerSection extends ConsumerWidget {
                 icon: HugeIconsStroke.coins01,
                 title: 'Display Currency',
                 trailingText: ref.watch(currencyProvider).name.toUpperCase(),
-                onTap: (context) => _pickFromList(
-                  context,
-                  colors,
-                  title: 'Display Currency',
-                  options: const ['USDC', 'GHS'],
-                  current: ref.read(currencyProvider).name.toUpperCase(),
-                  onPicked: (v) {
-                    ref
-                        .read(currencyProvider.notifier)
-                        .set(
-                          v == 'GHS'
-                              ? DisplayCurrency.ghs
-                              : DisplayCurrency.usdc,
-                        );
-                  },
-                ),
+                // Cedi is the only currency at launch: nothing to choose.
+                onTap: ref.watch(launchEditionProvider)
+                    ? null
+                    : (context) => _pickFromList(
+                        context,
+                        colors,
+                        title: 'Display Currency',
+                        options: const ['USDC', 'GHS'],
+                        current: ref.read(currencyProvider).name.toUpperCase(),
+                        onPicked: (v) {
+                          ref
+                              .read(currencyProvider.notifier)
+                              .set(
+                                v == 'GHS'
+                                    ? DisplayCurrency.ghs
+                                    : DisplayCurrency.usdc,
+                              );
+                        },
+                      ),
               ),
               // HONEST scope: the app is English-only today, so this is an
               // information row. A picker would store a choice the app never

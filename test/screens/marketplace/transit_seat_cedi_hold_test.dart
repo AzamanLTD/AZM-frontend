@@ -22,20 +22,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/services/second_factor_gate.dart'
+    show SecondFactorCancelled;
 import 'package:azaman/widgets/security/second_factor.dart';
 
 import '../../support/money_access_test_support.dart';
 
 const _nb = ' ';
 
-TransitTrip _trip() => TransitTrip(
+TransitTrip _trip({String? operatorName}) => TransitTrip(
+  operatorName: operatorName,
   id: 'trip-6am',
   businessProfileId: 'b1',
   vehicleId: 'v1',
@@ -100,6 +105,9 @@ class _FakeService extends MarketplaceBookingService {
   final calls =
       <({String? totalGhs, double? totalUsdc, String? holdId, bool wallet})>[];
 
+  /// What an unpaid reservation answers; the default is the paid booking.
+  Future<BookSeatResult> Function(List<String> seatIds)? reserve;
+
   @override
   Future<TransitPaymentQuote> quoteSeats({
     required String tripId,
@@ -133,6 +141,8 @@ class _FakeService extends MarketplaceBookingService {
       holdId: holdId,
       wallet: payWithWallet,
     ));
+    final reserving = reserve;
+    if (reserving != null) return reserving(seatIds);
     return BookSeatResult(
       success: true,
       bookingId: 'bk-1',
@@ -208,6 +218,8 @@ Future<(_FakeService, _ServerHold)> _pump(
   bool dark = false,
   bool launch = false,
   BalanceCardVariant? savedCard,
+  String? operatorName,
+  List<Override> overrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues({
     'azaman_theme': dark ? 1 : 0,
@@ -232,11 +244,14 @@ Future<(_FakeService, _ServerHold)> _pump(
       ),
       unlockedMoneyAccess(),
       themeProvider.overrideWith((ref) => tp),
-      tripDetailProvider('trip-6am').overrideWith((ref) async => _trip()),
+      tripDetailProvider(
+        'trip-6am',
+      ).overrideWith((ref) async => _trip(operatorName: operatorName)),
       seatAvailabilityProvider(
         'trip-6am',
       ).overrideWith((ref) async => _availability()),
       marketplaceBookingServiceProvider.overrideWithValue(svc),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -280,7 +295,125 @@ Future<void> _pick(WidgetTester tester, String seat) async {
   await _settle(tester);
 }
 
+class _Operators extends BusinessService {
+  @override
+  Future<BusinessPage> searchBusinesses({
+    String? q,
+    String? category,
+    bool? verified,
+    String? subcategory,
+    int limit = 20,
+    String? cursor,
+  }) async => (
+    businesses: [
+      for (final (id, phone) in [('other', '0200000000'), ('b1', '0240000001')])
+        BusinessProfile.fromJson({
+          'id': id,
+          'bizId': 'BIZ-$id',
+          'businessName': q,
+          'category': 'LOGISTICS',
+          'phoneNumber': phone,
+        }),
+    ],
+    hasMore: false,
+    nextCursor: null,
+  );
+}
+
 void main() {
+  group('reserving at launch', () {
+    testWidgets('sends no payment, and says reserved only when the server '
+        'confirms', (tester) async {
+      final (service, gateway) = await _pump(tester, launch: true);
+      final answer = Completer<BookSeatResult>();
+      service.reserve = (_) => answer.future;
+      await _pick(tester, '1A');
+      await tester.tap(find.byKey(const ValueKey('ride-reserve')));
+      await _settle(tester);
+
+      expect(service.calls, [
+        (totalGhs: null, totalUsdc: null, holdId: null, wallet: false),
+      ]);
+      expect(gateway.holds, isEmpty);
+      expect(find.text('Reserving…'), findsOneWidget);
+      expect(find.text('Seats reserved'), findsNothing);
+
+      answer.complete(
+        BookSeatResult.fromJson({
+          'success': true,
+          'booking': {
+            'id': 'bk-1',
+            'bookingRef': 'TRN-1',
+            'status': 'PENDING',
+            'expiresAt': DateTime(2026, 12, 24, 5, 38).toIso8601String(),
+          },
+          'seatIds': ['1A'],
+          'totalFare': 0,
+          'currency': 'GHS',
+          'totalFareGhs': '150.00',
+        }),
+      );
+      await _settle(tester);
+      expect(find.text('Seats reserved'), findsOneWidget);
+      expect(find.textContaining('Pay the operator directly'), findsOneWidget);
+      expect(find.textContaining('Held until 5:38'), findsOneWidget);
+      expect(find.text('Pay the operator'), findsOneWidget);
+      expect(find.text('GH₵${_nb}150.00'), findsWidgets);
+      expect(find.textContaining('USDC'), findsNothing);
+      await _unmount(tester);
+    });
+
+    for (final (failure, words) in <(Object, String)>[
+      (
+        ApiException(message: 'Seats already booked: 1A.', statusCode: 400),
+        'Your seats are not reserved. Seats already booked: 1A.',
+      ),
+      (
+        const SecondFactorCancelled(),
+        'Your seats are not reserved. The check was not finished.',
+      ),
+      (
+        ApiException(message: 'boom', statusCode: 500),
+        'We could not tell if your seats are reserved.',
+      ),
+    ]) {
+      testWidgets('a failure is told plainly: $words', (tester) async {
+        final (service, _) = await _pump(tester, launch: true);
+        service.reserve = (_) async => throw failure;
+        await _pick(tester, '1A');
+        await tester.tap(find.byKey(const ValueKey('ride-reserve')));
+        await _settle(tester);
+        expect(find.textContaining(words), findsOneWidget);
+        expect(find.text('Seats reserved'), findsNothing);
+        expect(find.textContaining('charged'), findsNothing);
+        await _unmount(tester);
+      });
+    }
+
+    testWidgets('offers the number this operator publishes', (tester) async {
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/url_launcher'),
+        (call) async {
+          calls.add('${call.arguments}');
+          return false;
+        },
+      );
+      await _pump(
+        tester,
+        launch: true,
+        operatorName: 'Adom Express',
+        overrides: [businessServiceProvider.overrideWithValue(_Operators())],
+      );
+      await _pick(tester, '1A');
+      await tester.tap(find.byTooltip('Call the operator'));
+      await _settle(tester);
+      // The business with the trip's own id, not another with the same name.
+      expect(find.textContaining('0240000001'), findsOneWidget);
+      await _unmount(tester);
+    });
+  });
+
   testWidgets(
     'launch seat selection never holds a seat or offers wallet checkout',
     (tester) async {

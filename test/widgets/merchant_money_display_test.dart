@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/currency_catalog.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -169,7 +170,11 @@ Future<void> _pumpInvoice(
 }) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [fxRateProvider.overrideWith((ref) async => snapshot)],
+      overrides: [
+        fxRateProvider.overrideWith((ref) async => snapshot),
+        // The full edition, where a bill can be paid in USDC.
+        launchEditionServerProvider.overrideWith((ref) => false),
+      ],
       child: MaterialApp(
         home: InvoiceDetailScreen(
           invoiceId: 'inv_d2',
@@ -563,7 +568,11 @@ void main() {
   Future<void> pumpReceipt(WidgetTester tester, FxRateSnapshot snapshot) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [fxRateProvider.overrideWith((ref) async => snapshot)],
+        overrides: [
+          fxRateProvider.overrideWith((ref) async => snapshot),
+          // The full edition, where a bill can be paid in USDC.
+          launchEditionServerProvider.overrideWith((ref) => false),
+        ],
         child: MaterialApp(
           home: ReceiptScreen(
             invoice: invoiceFixture(),

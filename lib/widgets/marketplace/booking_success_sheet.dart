@@ -43,6 +43,16 @@ class BookingSuccessSheet extends ConsumerWidget {
   /// Takes the place of [paidTotalUsdc] when present.
   final String? paidTotalGhs;
 
+  /// Seats reserved without paying in the app: the passenger pays the
+  /// operator. The sheet then says so and shows [fareGhs] as what is owed.
+  final bool payOperator;
+
+  /// The cedi fare owed to the operator ("300.00"); "—" when unknown.
+  final String? fareGhs;
+
+  /// Until when the seats are kept if the operator has not confirmed them.
+  final DateTime? heldUntil;
+
   /// The confirmed booking whose boarding pass can be shown right now. When
   /// it is set the main button opens the ticket's QR code, so the rider is one
   /// tap from the code after paying instead of three.
@@ -65,6 +75,9 @@ class BookingSuccessSheet extends ConsumerWidget {
     this.paidTotalUsdc,
     this.paidTotalGhs,
     this.ticketBookingId,
+    this.payOperator = false,
+    this.fareGhs,
+    this.heldUntil,
   });
 
   /// Convenience method to show the sheet.
@@ -84,6 +97,9 @@ class BookingSuccessSheet extends ConsumerWidget {
     double? paidTotalUsdc,
     String? paidTotalGhs,
     String? ticketBookingId,
+    bool payOperator = false,
+    String? fareGhs,
+    DateTime? heldUntil,
   }) {
     if (pending) {
       AzamanHaptics.success();
@@ -128,6 +144,9 @@ class BookingSuccessSheet extends ConsumerWidget {
         paidTotalUsdc: paidTotalUsdc,
         paidTotalGhs: paidTotalGhs,
         ticketBookingId: ticketBookingId,
+        payOperator: payOperator,
+        fareGhs: fareGhs,
+        heldUntil: heldUntil,
       ),
     );
   }
@@ -213,10 +232,25 @@ class BookingSuccessSheet extends ConsumerWidget {
           if (pending) ...[
             const SizedBox(height: 10),
             Text(
-              'The operator confirms your seats. No charge has been taken.',
+              payOperator
+                  ? 'Pay the operator directly, not in the app. They confirm '
+                        'your seats.'
+                  : 'The operator confirms your seats. No charge has been taken.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: colors.textSecondary),
             ),
+            if (heldUntil != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Held until '
+                '${TimeOfDay.fromDateTime(heldUntil!.toLocal()).format(context)}. '
+                'If the operator has not confirmed by then, the seats go back '
+                'on sale.',
+                key: const ValueKey('booking-held-until'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: colors.textPrimary),
+              ),
+            ],
           ],
           const SizedBox(height: 24),
           if (keepsake != null) ...[keepsake!, const SizedBox(height: 24)],
@@ -241,8 +275,12 @@ class BookingSuccessSheet extends ConsumerWidget {
             Icons.payments_rounded,
             paidTotalGhs != null || paidTotalUsdc != null
                 ? 'Paid from wallet'
+                : payOperator
+                ? 'Pay the operator'
                 : 'Total',
-            paidTotalGhs != null
+            payOperator
+                ? (AzMoney.ghsExact(fareGhs) ?? '—')
+                : paidTotalGhs != null
                 ? (AzMoney.ghsExact(paidTotalGhs) ?? '—')
                 : paidTotalUsdc != null
                 ? '\$${_exact(paidTotalUsdc!)} USDC'

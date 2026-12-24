@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings_screen.dart';
@@ -69,6 +70,8 @@ void main() {
     final theme = await loadTheme(tester);
     final container = ProviderContainer(
       overrides: [
+        // The full edition: with cedi only there is nothing to choose.
+        launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => theme),
         currentUserProvider.overrideWith((ref) => Stream.value(null)),
       ],
@@ -123,6 +126,8 @@ void main() {
     final theme = await loadTheme(tester);
     final container = ProviderContainer(
       overrides: [
+        // The full edition: with cedi only there is nothing to choose.
+        launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => theme),
         currentUserProvider.overrideWith((ref) => Stream.value(null)),
       ],

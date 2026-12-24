@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
@@ -171,7 +172,7 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
   }
 }
 
-class _InvoiceCard extends StatelessWidget {
+class _InvoiceCard extends ConsumerWidget {
   final BusinessInvoice invoice;
   final AzamanColors colors;
   final VoidCallback onTap;
@@ -196,7 +197,7 @@ class _InvoiceCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tint = _statusColor();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -254,7 +255,7 @@ class _InvoiceCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${invoice.billTotalUsdc.toStringAsFixed(2)} USDC',
+                  ref.watch(editionMoneyProvider).billTotal(invoice),
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 14,

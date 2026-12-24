@@ -672,6 +672,14 @@ class BookSeatResult {
   final String? paidTotalGhs;
   final String? paidFeeGhs;
 
+  /// The cedi fare of an unpaid booking ("300.00"), owed to the operator.
+  /// Null when the server sent none.
+  final String? totalFareGhs;
+
+  /// Until when the server keeps the seats if the operator has not confirmed
+  /// them. Null when it did not say.
+  final DateTime? heldUntil;
+
   const BookSeatResult({
     required this.success,
     required this.bookingId,
@@ -683,6 +691,8 @@ class BookSeatResult {
     this.paidFeeUsdc,
     this.paidTotalGhs,
     this.paidFeeGhs,
+    this.totalFareGhs,
+    this.heldUntil,
   });
 
   bool get paid => paidTotalUsdc != null || paidTotalGhs != null;
@@ -706,6 +716,8 @@ class BookSeatResult {
           : _toDouble(payment['feeUsdc']),
       paidTotalGhs: payment == null ? null : _ghsOrNull(payment['totalGhs']),
       paidFeeGhs: payment == null ? null : _ghsOrNull(payment['feeGhs']),
+      totalFareGhs: _ghsOrNull(json['totalFareGhs']),
+      heldUntil: DateTime.tryParse('${booking['expiresAt'] ?? ''}'),
     );
   }
 }

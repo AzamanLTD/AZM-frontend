@@ -32,6 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/home_summary_provider.dart';
@@ -108,6 +109,12 @@ const List<HomeHeadingMessage> kHeadingFeatureMessages = [
     glyph: HugeIconsSolid.store01,
   ),
 ];
+
+/// The nudges about a feature that can wait at launch.
+const _headingFeatures = {
+  'Save for a goal.': LaunchFeature.save,
+  'Try our Susu.': LaunchFeature.susu,
+};
 
 /// Pure priority selection — no widget, no providers, fully unit-testable.
 ///
@@ -387,8 +394,12 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
     final contextual = _currentContextual();
     if (contextual != null) return contextual.text; // holds until it changes
     if (_scheduled == null) return _greetingMessage().text;
-    final next =
-        kHeadingFeatureMessages[_featureIndex % kHeadingFeatureMessages.length];
+    // Nothing the launch edition keeps closed is suggested.
+    final open = kHeadingFeatureMessages.where((m) {
+      final feature = _headingFeatures[m.text];
+      return feature == null || !ref.read(featureLockedProvider(feature));
+    }).toList();
+    final next = open[_featureIndex % open.length];
     _featureIndex++;
     return next.text;
   }
