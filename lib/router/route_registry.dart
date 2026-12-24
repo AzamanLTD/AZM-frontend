@@ -174,6 +174,7 @@ abstract final class AzRoutes {
   /// The primary phone step after account creation. Guarded: it needs a
   /// session because the code is bound to the signed-in user server-side.
   static const verifyPhone = '/verify-phone';
+  static const verifyPhoneThenOpenBusiness = '$verifyPhone?then=business';
   static const forceUpdate = '/force-update';
   static const notifications = '/notifications';
 

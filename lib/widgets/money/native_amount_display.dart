@@ -433,10 +433,14 @@ class AmountEntryEquivalent extends ConsumerWidget {
     required this.amountUsdc,
     this.snapshotOverride,
     this.railNote = 'denominated in USDC',
+    this.color,
   });
 
   final double amountUsdc;
   final FxRateSnapshot? snapshotOverride;
+
+  /// The text colour where the ground is not the theme's (printed paper).
+  final Color? color;
 
   /// Context note appended after the estimate. MUST be supplied by the
   /// caller for any context with settlement meaning (escrow panels,
@@ -480,7 +484,7 @@ class AmountEntryEquivalent extends ConsumerWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: colors.textSecondary,
+            color: color ?? colors.textSecondary,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             fontFeatures: const [FontFeature.tabularFigures()],

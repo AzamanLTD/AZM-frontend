@@ -81,7 +81,6 @@ import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
-import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/trade_accounts_screen.dart';
@@ -345,13 +344,6 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'storage_screen.dart',
     (_) => const StorageScreen(),
-  ),
-  _p(
-    'theme-picker',
-    'Themes',
-    DemoGroups.account,
-    'theme_picker_screen.dart',
-    (_) => const ThemePickerScreen(),
   ),
   _p(
     'profile',

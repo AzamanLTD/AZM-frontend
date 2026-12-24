@@ -35,7 +35,14 @@ import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
-  const PhoneVerificationScreen({super.key, this.service});
+  const PhoneVerificationScreen({
+    super.key,
+    this.service,
+    this.opensBusiness = false,
+  });
+
+  /// The person said they came to sell, so opening a business comes next.
+  final bool opensBusiness;
 
   /// Injectable for tests; defaults to the app singleton.
   final PhoneVerificationService? service;
@@ -175,7 +182,8 @@ class _PhoneVerificationScreenState
     if (context.canPop()) {
       context.pop(true);
     } else {
-      context.go(AzRoutes.shell);
+      final router = GoRouter.of(context)..go(AzRoutes.shell);
+      if (widget.opensBusiness) router.push(AzRoutes.businessRegister);
     }
   }
 

@@ -5,9 +5,9 @@
 // control is retired (P2): the applied balance card owns the app accent, and
 // it can only be changed by applying a card. What this file now pins:
 //   • the appearance cards (Light / Dark) with the live selected state;
-//   • the active summary reflecting theme + card immediately;
-//   • the card-identity block naming the applied card, with NO swatches left
-//     anywhere in the tree;
+//   • the marked appearance and the named card following a change at once;
+//   • the card colours naming the applied card, with NO independent accent
+//     swatches left anywhere in the tree;
 //   • a card change reaching the page without the page being rebuilt by hand;
 //   • a reopened provider restoring the saved theme AND card.
 // =============================================================================
@@ -17,7 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 
 void main() {
@@ -41,10 +42,22 @@ void main() {
   /// never builds the lower sections (the context preview). Giving the test a
   /// tall surface builds the whole page instead of scrolling by guesswork.
   void tallView(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1200, 4200);
+    tester.view.physicalSize = const Size(1200, 4800);
     tester.view.devicePixelRatio = 3.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  /// The marked appearance and the named card, as a person sees them.
+  void expectNow(String mode, String card) {
+    final chosen = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.checked == true,
+    );
+    expect(
+      find.descendant(of: chosen, matching: find.text(mode)),
+      findsOneWidget,
+    );
+    expect(find.text(card), findsOneWidget);
   }
 
   Future<void> tapVisible(WidgetTester tester, Finder f) async {
@@ -57,7 +70,7 @@ void main() {
     container: ProviderContainer(
       overrides: [themeProvider.overrideWith((ref) => tp)],
     ),
-    child: const MaterialApp(home: ThemePickerScreen()),
+    child: const MaterialApp(home: AppearanceScreen()),
   );
 
   group('appearance', () {
@@ -99,17 +112,10 @@ void main() {
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
 
-      expect(
-        find.byKey(const ValueKey('themes_card_identity')),
-        findsOneWidget,
-      );
-      final label = tester.widget<Text>(
-        find.byKey(const ValueKey('themes_card_identity_label')),
-      );
-      expect(label.data, contains('Night card'));
+      expectNow('Light', 'Night');
       await p.setCardVariant(BalanceCardVariant.blue);
       await tester.pumpAndSettle();
-      expect(find.text('Blue card \u00b7 your app accent'), findsOneWidget);
+      expectNow('Light', 'Blue');
     });
 
     testWidgets('NO independent accent swatch survives', (tester) async {
@@ -145,28 +151,21 @@ void main() {
       await tester.runAsync(() => p.setCardVariant(BalanceCardVariant.green));
       await tester.pumpAndSettle();
 
-      final label = tester.widget<Text>(
-        find.byKey(const ValueKey('themes_card_identity_label')),
-      );
-      expect(label.data, contains('Green card'));
+      expectNow('Light', 'Green');
     });
 
-    testWidgets('the active summary still tracks the theme', (tester) async {
+    testWidgets('the marked appearance still tracks the theme', (tester) async {
       tallView(tester);
       final p = (await tester.runAsync(loadedProvider))!;
       await p.setTheme(AzamanTheme.dark);
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
 
-      expect(
-        find.byKey(const ValueKey('themes_active_summary')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Dark · Night card'), findsOneWidget);
+      expectNow('Dark', 'Night');
 
       await tapVisible(tester, find.text('Light').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Light · Night card'), findsOneWidget);
+      expectNow('Light', 'Night');
     });
 
     testWidgets('the context preview is still rendered', (tester) async {
@@ -174,9 +173,22 @@ void main() {
       final p = (await tester.runAsync(loadedProvider))!;
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
+      // Light, dark, and both halves of Match phone, each a page in small.
       expect(
-        find.byKey(const ValueKey('themes_context_preview')),
-        findsOneWidget,
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey &&
+                '${(w.key! as ValueKey).value}'.startsWith('appearance-') &&
+                w is! SettingsSwitchRow,
+          ),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is CustomPaint &&
+                '${w.painter.runtimeType}' == '_PreviewPainter',
+          ),
+        ),
+        findsNWidgets(4),
       );
     });
   });
@@ -194,7 +206,9 @@ void main() {
 
       await tester.pumpWidget(harness(q));
       await tester.pump(const Duration(milliseconds: 700));
-      expect(find.textContaining('Light · Dark card'), findsOneWidget);
+      expect(q.cardVariant.label, 'Dark');
+      // The appearance and the card share the word.
+      expect(find.text('Dark'), findsNWidgets(2));
     });
   });
 }

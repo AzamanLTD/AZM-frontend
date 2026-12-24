@@ -24,6 +24,8 @@ Future<void> _pumpRow(
   AzTier? tier,
   bool disableAnimations = false,
   Offset shift = Offset.zero,
+  bool illustrated = false,
+  AzTiltSource tilt = const NoTiltSource(),
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view
@@ -32,7 +34,7 @@ Future<void> _pumpRow(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [azTiltSourceProvider.overrideWithValue(const NoTiltSource())],
+      overrides: [azTiltSourceProvider.overrideWithValue(tilt)],
       child: MaterialApp(
         home: MediaQuery(
           data: MediaQueryData(
@@ -46,6 +48,7 @@ Future<void> _pumpRow(
                 alignment: Alignment.topCenter,
                 child: PortholeRow(
                   tierOverride: tier,
+                  illustrated: illustrated,
                   ink: Colors.black,
                   mutedInk: Colors.black54,
                   accent: Colors.blue,
@@ -67,9 +70,36 @@ Finder get _shaderGlass => find.byKey(const ValueKey('porthole-glass-shader'));
 Finder get _gradientGlass =>
     find.byKey(const ValueKey('porthole-glass-gradient'));
 
+class _CountedTilt implements AzTiltSource {
+  int listeners = 0;
+
+  @override
+  Stream<AzTilt> get stream {
+    listeners++;
+    return const Stream.empty();
+  }
+}
+
 void main() {
   setUp(PortholeShaders.reset);
   tearDown(PortholeShaders.reset);
+
+  testWidgets('pictures have no glass to light, so the sensor stays off', (
+    tester,
+  ) async {
+    final glass = _CountedTilt();
+    await _pumpRow(tester, tier: AzTier.full, tilt: glass);
+    expect(glass.listeners, 1);
+    await tester.pumpWidget(const SizedBox());
+    final pictures = _CountedTilt();
+    await _pumpRow(
+      tester,
+      tier: AzTier.full,
+      tilt: pictures,
+      illustrated: true,
+    );
+    expect(pictures.listeners, 0);
+  });
 
   group('the glint', () {
     test('tilt moves it in Full', () {
