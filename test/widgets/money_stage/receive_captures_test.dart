@@ -41,6 +41,14 @@ Future<void> _loadAppFonts() async {
   await _loadFace('ComicNeue', 'assets/fonts/ComicNeue-Regular.ttf');
   await _loadFace('ComicNeue', 'assets/fonts/ComicNeue-Bold.ttf');
   await _loadFace('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf');
+  await _loadFace(
+    'packages/hugeicons_pro/HugeIconsStroke',
+    'test/goldens/fonts/hugeicons-stroke.ttf',
+  );
+  await _loadFace(
+    'packages/hugeicons_pro/HugeIconsSolid',
+    'test/goldens/fonts/hugeicons-solid.ttf',
+  );
   await _loadFace('DejaVuSans', 'test/goldens/fonts/DejaVuSans.ttf');
   _fontsLoaded = true;
 }
