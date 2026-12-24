@@ -28,6 +28,8 @@ import 'package:azaman/services/trade_account_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -74,16 +76,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           if (accountState.isLoading)
             Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.accent,
-                  ),
-                ),
-              ),
+              child: Center(child: AzTurning(size: 18, color: colors.accent)),
             ),
         ],
       ),
@@ -207,7 +200,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           // Delete button
           IconButton(
             icon: Icon(Icons.delete_outline, color: colors.danger, size: 20),
-            onPressed: () => _confirmDelete(account, colors),
+            onPressed: () => _confirmDelete(account),
           ),
         ],
       ),
@@ -295,49 +288,32 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
 
   // ── Delete Confirmation ───────────────────────────────────────────────────
 
-  void _confirmDelete(TradeAccount account, AzamanColors colors) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: colors.card,
-        title: Text(
-          'Remove account?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
+  Future<void> _confirmDelete(TradeAccount account) async {
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'Remove account?',
+      message:
           'Delete your ${SupportedMethod.displayName(account.methodType)} account '
           '(${account.displayLabel})?\n\n'
           'Active ads linked to this account must be deactivated first.',
-          style: TextStyle(color: colors.textSecondary, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('CANCEL', style: TextStyle(color: colors.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final success = await ref
-                  .read(tradeAccountProvider.notifier)
-                  .deleteAccount(account.id);
-              if (mounted) {
-                HapticFeedback.lightImpact();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  azMessage(
-                    success
-                        ? 'Account removed'
-                        : 'Could not remove — may have active ads',
-                    kind: success ? AzMessageKind.done : AzMessageKind.problem,
-                  ),
-                );
-              }
-            },
-            child: Text('REMOVE', style: TextStyle(color: colors.danger)),
-          ),
-        ],
-      ),
+      confirmLabel: 'Remove',
+      destructive: true,
     );
+    if (yes != true) return;
+    final success = await ref
+        .read(tradeAccountProvider.notifier)
+        .deleteAccount(account.id);
+    if (mounted) {
+      HapticFeedback.lightImpact();
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage(
+          success
+              ? 'Account removed'
+              : 'Could not remove — may have active ads',
+          kind: success ? AzMessageKind.done : AzMessageKind.problem,
+        ),
+      );
+    }
   }
 
   // ── Add Account Bottom Sheet ──────────────────────────────────────────────
@@ -965,13 +941,9 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                             ? Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.black,
-                                    ),
+                                  const AzTurning(
+                                    size: 16,
+                                    color: Colors.black,
                                   ),
                                   const SizedBox(width: 8),
                                   Text(

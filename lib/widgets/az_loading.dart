@@ -95,13 +95,7 @@ class _AzLoadingRowsState extends State<AzLoadingRows>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!AzMotion.of(context).travel) {
-      _breath
-        ..stop()
-        ..value = 1;
-    } else if (!_breath.isAnimating) {
-      _breath.repeat(reverse: true);
-    }
+    _breath.loopInMotion(context, reverse: true, rest: 1);
   }
 
   @override

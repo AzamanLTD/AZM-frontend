@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VendorApplyScreen extends ConsumerStatefulWidget {
   const VendorApplyScreen({super.key});
@@ -603,13 +604,8 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 ),
               ),
               child: _isSubmitting
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      color: colors.isDark ? Colors.black : Colors.white,
                     )
                   : Text(
                       _currentStep == 4 ? 'Submit Application' : 'Continue',

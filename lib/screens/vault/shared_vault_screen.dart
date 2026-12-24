@@ -26,6 +26,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -193,8 +194,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: colors.card,
         onRefresh: () async => ref.refresh(sharedVaultsProvider),
         child: vaultsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (_, __) => _buildEmptyState(colors),
           data: (vaults) {
             if (vaults.isEmpty) return _buildEmptyState(colors);
@@ -289,9 +289,6 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (_) => _CreateSharedVaultSheet(colors: colors),
     );
   }
@@ -896,15 +893,8 @@ class _CreateSharedVaultSheetState
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation(
-                              colors.isDark ? Colors.black : Colors.white,
-                            ),
-                          ),
+                      ? AzTurning(
+                          color: colors.isDark ? Colors.black : Colors.white,
                         )
                       : const Text(
                           'Create & Send Invites',
@@ -1011,8 +1001,7 @@ class _SharedVaultDetailScreenState
         ),
       ),
       body: vaultAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Failed to load',
@@ -1329,9 +1318,6 @@ class _SharedVaultDetailScreenState
     showModalBottomSheet(
       context: context,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (_) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,

@@ -27,6 +27,7 @@ import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -146,7 +147,7 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 48),
             child: Center(
               child: AzRiveLoader(
-                fallback: CircularProgressIndicator(color: colors.accent),
+                fallback: AzTurning(size: 28, color: colors.accent),
               ),
             ),
           ),

@@ -249,10 +249,6 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
     HapticFeedback.lightImpact();
     final picked = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

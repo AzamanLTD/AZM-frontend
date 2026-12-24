@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ChatInterface extends ConsumerStatefulWidget {
   final io.Socket socket;
@@ -297,14 +298,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             padding: const EdgeInsets.only(left: 20, bottom: 10),
             child: Row(
               children: [
-                SizedBox(
-                  width: 10,
-                  height: 10,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.success,
-                  ),
-                ),
+                AzTurning(size: 10, color: colors.success),
                 const SizedBox(width: 10),
                 Text(
                   "Uploading image...",
@@ -1111,12 +1105,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                           height: 180,
                           width: 200,
                           color: colors.background,
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              color: colors.accent,
-                              strokeWidth: 2,
-                            ),
-                          ),
+                          child: AzLoadingRows(),
                         ),
                         errorWidget: (context, error, stackTrace) {
                           if (File(mediaUrl).existsSync()) {
@@ -1316,13 +1305,9 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
             ),
             child: IconButton(
               icon: widget.isUploading
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: c.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      size: 18,
+                      color: c.isDark ? Colors.black : Colors.white,
                     )
                   : Icon(
                       Icons.send_outlined,

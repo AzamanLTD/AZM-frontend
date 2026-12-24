@@ -33,6 +33,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // A focused set of country codes (ISO 3166-1 alpha-2). Extend as needed.
 const _kCountries = <String, String>{
@@ -222,7 +223,7 @@ class _BusinessRegisterScreenState
       });
       return Scaffold(
         backgroundColor: colors.background,
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AzLoadingRows(),
       );
     }
 
@@ -316,13 +317,8 @@ class _BusinessRegisterScreenState
                   ),
                 ),
                 child: _submitting
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        ),
+                    ? AzTurning(
+                        color: colors.isDark ? Colors.black : Colors.white,
                       )
                     : const Text(
                         'Create Business',
@@ -429,7 +425,7 @@ class _BusinessRegisterScreenState
         ),
         alignment: Alignment.center,
         child: _uploadingLogo
-            ? const CircularProgressIndicator(strokeWidth: 2)
+            ? const AzTurning(size: 28)
             : (_logoFile == null
                   ? Column(
                       mainAxisSize: MainAxisSize.min,

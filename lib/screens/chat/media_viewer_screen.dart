@@ -21,6 +21,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
@@ -214,14 +215,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                     const Spacer(),
                     IconButton(
                       icon: _isSaving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
+                          ? const AzTurning(color: Colors.white)
                           : const Icon(
                               Icons.download_rounded,
                               color: Colors.white,
@@ -303,9 +297,7 @@ class _ImageViewer extends StatelessWidget {
       fullSize: true,
       // The copy the thread already holds shows while the original loads.
       requestWidth: kChatPhotoMaxWidth,
-      placeholder: (_, __) => const Center(
-        child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
-      ),
+      placeholder: (_, __) => const AzLoadingRows(ink: Colors.white54),
       errorWidget: (_, __, ___) => const Center(
         child: Icon(
           Icons.broken_image_rounded,
@@ -407,9 +399,7 @@ class _VideoViewerState extends State<_VideoViewer> {
   @override
   Widget build(BuildContext context) {
     if (!_isInitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
-      );
+      return const AzLoadingRows(rows: 3, ink: Colors.white54);
     }
 
     final aspectRatio = _controller!.value.aspectRatio;

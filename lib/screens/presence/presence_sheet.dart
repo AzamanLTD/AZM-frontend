@@ -32,6 +32,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens the sheet and, unless [startCheck] is false, starts a check.
 Future<void> showPresenceSheet(BuildContext context, {bool startCheck = true}) {
@@ -695,11 +696,7 @@ class _PrimaryButton extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: busy
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-                )
+              ? AzTurning(size: 18, color: ink)
               : Text(
                   label,
                   style: TextStyle(
