@@ -590,7 +590,9 @@ class _EscrowToggle extends StatelessWidget {
                     : colors.softSurface,
               ),
               child: Icon(
-                enabled ? HugeIconsStroke.lockKey : HugeIconsStroke.circleUnlock01,
+                enabled
+                    ? HugeIconsStroke.lockKey
+                    : HugeIconsStroke.squareUnlock02,
                 color: enabled ? colors.accent : colors.textSecondary,
                 size: 20,
               ),

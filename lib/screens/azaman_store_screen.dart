@@ -79,7 +79,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      HugeIconsStroke.diamond01,
+                      HugeIconsStroke.diamond02,
                       size: 14,
                       color: colors.accent,
                     ),
@@ -145,7 +145,11 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
         ),
         child: Row(
           children: [
-            Icon(HugeIconsStroke.alertCircle, size: 18, color: colors.textTertiary),
+            Icon(
+              HugeIconsStroke.alertCircle,
+              size: 18,
+              color: colors.textTertiary,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -351,7 +355,11 @@ class _SkinTile extends StatelessWidget {
               Positioned(
                 top: 0,
                 right: 0,
-                child: Icon(HugeIconsSolid.checkmarkCircle02, color: def.textColor, size: 18),
+                child: Icon(
+                  HugeIconsSolid.checkmarkCircle02,
+                  color: def.textColor,
+                  size: 18,
+                ),
               ),
             if (isPending)
               Positioned.fill(

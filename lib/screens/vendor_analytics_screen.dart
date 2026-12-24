@@ -198,7 +198,7 @@ class _SummaryCardsRow extends ConsumerWidget {
                   colors: colors,
                   label: 'Volume',
                   value: _formatCurrency(summary.totalVolume),
-                  icon: HugeIconsStroke.barChart,
+                  icon: HugeIconsStroke.analytics01,
                 ),
               ),
               const SizedBox(width: 10),
@@ -715,7 +715,11 @@ class _ErrorState extends StatelessWidget {
       child: Column(
         children: [
           const SizedBox(height: 40),
-          Icon(HugeIconsStroke.analytics01, size: 56, color: colors.textTertiary),
+          Icon(
+            HugeIconsStroke.analytics01,
+            size: 56,
+            color: colors.textTertiary,
+          ),
           const SizedBox(height: 16),
           Text(
             'Failed to Load Analytics',

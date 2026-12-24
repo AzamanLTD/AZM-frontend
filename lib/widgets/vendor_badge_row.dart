@@ -141,7 +141,7 @@ class _BadgeChip extends StatelessWidget {
       case 'shield':
         return HugeIconsStroke.shield01;
       case 'diamond':
-        return HugeIconsStroke.diamond01;
+        return HugeIconsStroke.diamond02;
       case 'star':
         return HugeIconsStroke.star;
       default:

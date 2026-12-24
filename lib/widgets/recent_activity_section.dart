@@ -143,7 +143,9 @@ class _ActivityRow extends StatelessWidget {
               color: colors.softSurface,
             ),
             child: Icon(
-              txn.isCredit ? HugeIconsStroke.arrowDownLeft01 : HugeIconsStroke.arrowUpRight01,
+              txn.isCredit
+                  ? HugeIconsStroke.arrowDownLeft01
+                  : HugeIconsStroke.arrowUpRight01,
               size: 18,
               color: txn.isCredit ? colors.success : colors.textSecondary,
             ),
@@ -254,7 +256,11 @@ class _EmptyActivity extends StatelessWidget {
             shape: BoxShape.circle,
             color: colors.softSurface,
           ),
-          child: Icon(HugeIconsStroke.transactionHistory, size: 19, color: colors.textTertiary),
+          child: Icon(
+            HugeIconsStroke.clock04,
+            size: 19,
+            color: colors.textTertiary,
+          ),
         ),
         const SizedBox(width: 14),
         Expanded(

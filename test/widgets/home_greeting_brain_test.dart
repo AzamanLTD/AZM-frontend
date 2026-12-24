@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/widgets/home/az_greeting_brain.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 void main() {
   // Fixed moments chosen ON the boundary values of the time fallback, so
@@ -192,25 +193,22 @@ void main() {
   group('§H.7: no streak path, no flame glyph', () {
     test('no tone renders the flame icon', () {
       for (final tone in AzGreetingTone.values) {
-        expect(
-          AzGreetingBrain.glyphFor(tone),
-          isNot(Icons.local_fire_department),
-        );
+        expect(AzGreetingBrain.glyphFor(tone), isNot(HugeIconsStroke.fire));
       }
     });
 
     test('the glyph set is exactly the three calm glyphs', () {
       expect(
         AzGreetingBrain.glyphFor(AzGreetingTone.positive),
-        Icons.trending_up_rounded,
+        HugeIconsStroke.chartIncrease,
       );
       expect(
         AzGreetingBrain.glyphFor(AzGreetingTone.attention),
-        Icons.schedule_rounded,
+        HugeIconsStroke.clock01,
       );
       expect(
         AzGreetingBrain.glyphFor(AzGreetingTone.neutral),
-        Icons.wb_sunny_outlined,
+        HugeIconsStroke.sun03,
       );
     });
   });

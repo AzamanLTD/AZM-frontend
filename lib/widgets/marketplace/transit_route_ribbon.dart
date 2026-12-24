@@ -345,7 +345,7 @@ class _RibbonNode extends StatelessWidget {
                       : null,
                 ),
                 child: Icon(
-                  soldOut ? HugeIconsStroke.blocked : icon,
+                  soldOut ? HugeIconsStroke.unavailable : icon,
                   size: 16,
                   color: expanded ? colors.background : statusColor,
                 ),
@@ -481,7 +481,11 @@ class _ExpandedTripCard extends StatelessWidget {
                 ),
                 Row(
                   children: [
-                    Icon(HugeIconsStroke.seatSelector, size: 14, color: seatStatus),
+                    Icon(
+                      HugeIconsStroke.seatSelector,
+                      size: 14,
+                      color: seatStatus,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       '${trip.availableSeats} seats left',

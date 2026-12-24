@@ -481,9 +481,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
                   width: 48,
                   height: 48,
                   child: Icon(
-                    _comparing
-                        ? HugeIconsSolid.view
-                        : HugeIconsStroke.view,
+                    _comparing ? HugeIconsSolid.view : HugeIconsStroke.view,
                     color: ready ? StudioPalette.text : StudioPalette.textFaint,
                   ),
                 ),
@@ -817,16 +815,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           accent: widget.accent,
           onChanged: (m) => setState(() => _brushMode = m),
           options: const [
-            (
-              MaskStrokeMode.erase,
-              'Erase',
-              HugeIconsStroke.minusSignCircle,
-            ),
-            (
-              MaskStrokeMode.restore,
-              'Restore',
-              HugeIconsStroke.addCircle,
-            ),
+            (MaskStrokeMode.erase, 'Erase', HugeIconsStroke.minusSignCircle),
+            (MaskStrokeMode.restore, 'Restore', HugeIconsStroke.addCircle),
           ],
           keyPrefix: 'studio-brush',
         ),
@@ -1124,7 +1114,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             (d) => d.copyWith(shadow: d.shadow.copyWith(kind: k)),
           ),
           options: const [
-            (StudioShadowKind.none, 'None', HugeIconsStroke.blocked),
+            (StudioShadowKind.none, 'None', HugeIconsStroke.unavailable),
             (
               StudioShadowKind.contact,
               'On a surface',
@@ -1309,8 +1299,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
                 f.label,
                 switch (f) {
                   StudioFrame.square => HugeIconsStroke.square,
-                  StudioFrame.landscape => HugeIconsStroke.crop,
-                  StudioFrame.portrait => HugeIconsStroke.crop,
+                  StudioFrame.landscape => HugeIconsStroke.smartPhoneLandscape,
+                  StudioFrame.portrait => HugeIconsStroke.smartPhone01,
                 },
               ),
           ],
@@ -1333,7 +1323,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             _Choice(
               key: const ValueKey('studio-frame-turn'),
               label: 'Turn',
-              icon: HugeIconsStroke.rotate01,
+              icon: HugeIconsStroke.rotate02,
               selected: false,
               accent: widget.accent,
               onTap: () => _controller.apply(
@@ -1441,7 +1431,9 @@ class _Notice extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isError ? HugeIconsStroke.alertCircle : HugeIconsStroke.informationCircle,
+            isError
+                ? HugeIconsStroke.alertCircle
+                : HugeIconsStroke.informationCircle,
             size: 18,
             color: isError ? StudioPalette.erase : StudioPalette.textDim,
           ),

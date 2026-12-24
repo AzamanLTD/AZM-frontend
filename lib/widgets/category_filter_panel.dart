@@ -62,7 +62,7 @@ class CategoryFilterPanel extends ConsumerWidget {
     {
       'value': 'EDUCATION',
       'label': 'Education',
-      'icon': HugeIconsStroke.school01,
+      'icon': HugeIconsStroke.mortarboard01,
       'color': Color(0xFF14B8A6),
     },
     {
@@ -124,7 +124,10 @@ class CategoryFilterPanel extends ConsumerWidget {
                     const Spacer(),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
-                      icon: Icon(HugeIconsStroke.cancel01, color: colors.textSecondary),
+                      icon: Icon(
+                        HugeIconsStroke.cancel01,
+                        color: colors.textSecondary,
+                      ),
                     ),
                   ],
                 ),

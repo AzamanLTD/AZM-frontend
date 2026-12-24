@@ -293,7 +293,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 80),
-          Icon(HugeIconsStroke.transactionHistory, color: colors.textTertiary, size: 56),
+          Icon(HugeIconsStroke.clock04, color: colors.textTertiary, size: 56),
           const SizedBox(height: 12),
           Center(
             child: Text(

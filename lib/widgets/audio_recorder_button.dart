@@ -597,7 +597,9 @@ class _LockPill extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              progress > 0.85 ? HugeIconsStroke.lockKey : HugeIconsStroke.circleUnlock01,
+              progress > 0.85
+                  ? HugeIconsStroke.lockKey
+                  : HugeIconsStroke.squareUnlock02,
               size: 16,
               color: colors.accent,
             ),

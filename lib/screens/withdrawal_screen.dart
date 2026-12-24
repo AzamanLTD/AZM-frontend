@@ -1144,7 +1144,11 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                 color: colors.accent.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(HugeIconsStroke.route01, color: colors.accent, size: 18),
+              child: Icon(
+                HugeIconsStroke.route01,
+                color: colors.accent,
+                size: 18,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1196,7 +1200,11 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           },
           child: Row(
             children: [
-              Icon(HugeIconsStroke.transactionHistory, color: colors.textPrimary, size: 18),
+              Icon(
+                HugeIconsStroke.clock04,
+                color: colors.textPrimary,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Recent withdrawals',
@@ -1782,7 +1790,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                isCritical ? HugeIconsStroke.alertCircle : HugeIconsStroke.informationCircle,
+                isCritical
+                    ? HugeIconsStroke.alertCircle
+                    : HugeIconsStroke.informationCircle,
                 color: accent,
                 size: 18,
               ),
@@ -2218,7 +2228,10 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               value: wallets.contains(_selectedWallet)
                   ? _selectedWallet
                   : (wallets.isNotEmpty ? wallets.first : null),
-              icon: Icon(HugeIconsStroke.arrowDown02, color: colors.textTertiary),
+              icon: Icon(
+                HugeIconsStroke.arrowDown02,
+                color: colors.textTertiary,
+              ),
               items: wallets.map((wallet) {
                 final label = wallet['label']?.toString() ?? 'Unnamed';
                 final provider = wallet['provider']?.toString() ?? '';
@@ -2470,7 +2483,11 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(HugeIconsStroke.diamond01, size: 14, color: colors.success),
+                Icon(
+                  HugeIconsStroke.diamond02,
+                  size: 14,
+                  color: colors.success,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   '${_selectedFeeDiscount!.label} AZM discount applied',
@@ -2512,7 +2529,11 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         // Header
         Row(
           children: [
-            Icon(HugeIconsStroke.diamond01, size: 16, color: colors.textPrimary),
+            Icon(
+              HugeIconsStroke.diamond02,
+              size: 16,
+              color: colors.textPrimary,
+            ),
             const SizedBox(width: 8),
             Text(
               'Use AZM to reduce the fee',
@@ -2990,7 +3011,11 @@ class _WithdrawAccountRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
+              Icon(
+                HugeIconsStroke.arrowDown01,
+                color: colors.textTertiary,
+                size: 22,
+              ),
             ],
           ),
         ),
@@ -3043,7 +3068,11 @@ class _ChooseAccountRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
+              Icon(
+                HugeIconsStroke.arrowDown01,
+                color: colors.textTertiary,
+                size: 22,
+              ),
             ],
           ),
         ),
@@ -3235,7 +3264,11 @@ class _PayoutOptionRow extends StatelessWidget {
             ),
           ),
           child: selected
-              ? const Icon(HugeIconsStroke.tick02, size: 15, color: Colors.black)
+              ? const Icon(
+                  HugeIconsStroke.tick02,
+                  size: 15,
+                  color: Colors.black,
+                )
               : null,
         ),
       ),

@@ -52,7 +52,12 @@ class SettingsProvider with ChangeNotifier {
       icon: HugeIconsStroke.sent,
       order: 1,
     ),
-    HQShortcut(id: 'history', label: 'History', icon: HugeIconsStroke.transactionHistory, order: 2),
+    HQShortcut(
+      id: 'history',
+      label: 'History',
+      icon: HugeIconsStroke.clock04,
+      order: 2,
+    ),
     HQShortcut(
       id: 'stats',
       label: 'Stats',

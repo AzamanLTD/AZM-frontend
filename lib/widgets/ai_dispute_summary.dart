@@ -177,7 +177,11 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
               color: colors.accent.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(HugeIconsStroke.informationCircle, size: 14, color: colors.accent),
+            child: Icon(
+              HugeIconsStroke.informationCircle,
+              size: 14,
+              color: colors.accent,
+            ),
           ),
         ),
       ],
@@ -224,7 +228,11 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(HugeIconsStroke.checkmarkCircle02, size: 12, color: colors.success),
+          Icon(
+            HugeIconsStroke.checkmarkCircle02,
+            size: 12,
+            color: colors.success,
+          ),
           const SizedBox(width: 6),
           Text(
             'Recommended: $action',
@@ -246,7 +254,7 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
       children: [
         Row(
           children: [
-            Icon(HugeIconsStroke.transactionHistory, size: 12, color: colors.textTertiary),
+            Icon(HugeIconsStroke.clock04, size: 12, color: colors.textTertiary),
             const SizedBox(width: 6),
             Text(
               'HISTORICAL RESOLUTIONS',

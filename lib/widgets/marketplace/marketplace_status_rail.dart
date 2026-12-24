@@ -248,7 +248,7 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                               ),
                             ),
                             child: Icon(
-                              HugeIconsStroke.compass01,
+                              HugeIconsStroke.discoverCircle,
                               color: colors.accent,
                               size: 26,
                             ),

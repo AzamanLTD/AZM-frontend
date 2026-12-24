@@ -132,7 +132,7 @@ class StoryRailStrip extends ConsumerWidget {
                     : () => onOpenGroup([unseen], 0),
               ),
               AzDialDirection.down: AzHoldDialAction(
-                icon: HugeIconsStroke.transactionHistory,
+                icon: HugeIconsStroke.clock04,
                 label: 'Seen stories',
                 onSelect: seen == null ? null : () => onOpenGroup([seen], 0),
               ),

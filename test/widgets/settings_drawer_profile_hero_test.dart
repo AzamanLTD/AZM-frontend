@@ -278,8 +278,9 @@ void main() {
         expect(find.text('Currency'), findsOneWidget);
         expect(find.text('Azaman Store'), findsOneWidget);
 
-        // The gear is gone; the canonical Settings entry is a labelled row.
-        expect(find.byIcon(HugeIconsStroke.settings02), findsNothing);
+        // The gear button is gone; the canonical Settings entry is a labelled
+        // row, and its own picture is the only gear on the page.
+        expect(find.byIcon(HugeIconsStroke.settings02), findsOneWidget);
         expect(find.text('Settings'), findsOneWidget);
         // The version is the app's own; unknown under test, so none is claimed.
         expect(find.text('Azaman 3.1'), findsNothing);
