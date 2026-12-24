@@ -91,6 +91,36 @@ void main() {
       });
     });
 
+    test("this phone's name for the person stays on the phone", () async {
+      final (:service, :calls) = _harness(
+        pick: const ContactPick.chosen(['0244123456'], savedName: ' Ama Work '),
+        body: const {
+          'success': true,
+          'data': {
+            'matches': [
+              {'azamanId': 'AZM-000000042', 'displayName': 'Ama Boateng'},
+            ],
+          },
+        },
+      );
+      final result = await service.discoverExistingMembers();
+      expect(result.savedName, 'Ama Work');
+      expect(result.matches.single.displayName, 'Ama Boateng');
+      expect(calls, hasLength(1));
+      final sent =
+          '${calls.single.url} ${calls.single.headers} '
+          '${calls.single.body}';
+      expect(sent, isNot(contains('Ama')));
+      expect(jsonDecode(calls.single.body), {
+        'phones': ['+233244123456'],
+      });
+    });
+
+    test('a typed number has no saved name', () async {
+      final (:service, calls: _) = _harness();
+      expect((await service.discoverTypedNumber('0244123456')).savedName, null);
+    });
+
     test('closing the picker sends nothing and is not a refusal', () async {
       final (:service, :calls) = _harness();
       final result = await service.discoverExistingMembers();
@@ -126,6 +156,23 @@ void main() {
       expect(jsonDecode(calls.single.body), {
         'phones': ['+233244123456'],
       });
+    });
+  });
+
+  group('own number', () {
+    Future<bool?> read(Object? value, {int status = 200}) => _harness(
+      body: {
+        'success': true,
+        'data': {'phoneVerified': value},
+      },
+      status: status,
+    ).service.ownNumberVerified();
+
+    test("is the server's answer, or unknown", () async {
+      expect(await read(true), isTrue);
+      expect(await read(false), isFalse);
+      expect(await read(null), isNull);
+      expect(await read(false, status: 500), isNull);
     });
   });
 

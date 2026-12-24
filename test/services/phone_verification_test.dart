@@ -132,6 +132,44 @@ void main() {
       expect(result.message, contains('unavailable'));
     });
 
+    test('a server that cannot text says so in plain words', () async {
+      for (final code in [
+        'SMS_PROVIDER_MISCONFIGURED',
+        'SMS_PROVIDER_UNSUPPORTED',
+        'OTP_STORE_UNAVAILABLE',
+        'OTP_HASH_SECRET_MISSING',
+      ]) {
+        final (:service, calls: _) = _harness(
+          (_) => http.Response(
+            jsonEncode({'success': false, 'code': code, 'message': code}),
+            503,
+          ),
+        );
+        final result = await service.sendOtp('0244123456');
+        expect(result.status, OtpSendStatus.failed);
+        expect(result.isDeliverable, isFalse);
+        expect(result.message, contains('We cannot text codes right now'));
+        expect(result.message, contains('Nothing is wrong with your number'));
+      }
+    });
+
+    test('asking again too soon says how long to wait', () async {
+      final (:service, calls: _) = _harness(
+        (_) => http.Response(
+          jsonEncode({
+            'success': false,
+            'code': 'OTP_RESEND_TOO_SOON',
+            'message': 'Please wait before requesting another code.',
+            'retryAfterMs': 23100,
+          }),
+          429,
+        ),
+      );
+      final result = await service.sendOtp('0244123456');
+      expect(result.status, OtpSendStatus.throttled);
+      expect(result.message, contains('in 24 seconds'));
+    });
+
     test('a non-JSON error page does not crash the parse', () async {
       final (:service, :calls) = _harness(
         (_) => http.Response('<html>502 Bad Gateway</html>', 502),
@@ -181,6 +219,49 @@ void main() {
       // The backend sends attemptsLeft, but ApiClient's ApiException does not
       // carry it, so the service reports no count rather than a made-up one.
       expect(result.attemptsLeft, isNull);
+    });
+
+    test('each reason a code is refused has its own words', () async {
+      Future<OtpVerifyResult> refused(String code, [int? left]) => _harness(
+        (_) => http.Response(
+          jsonEncode({
+            'success': false,
+            'code': code,
+            'message': 'server words',
+            'attemptsLeft': ?left,
+          }),
+          400,
+        ),
+      ).service.verifyOtp('0244123456', '000000');
+
+      final wrong = await refused('OTP_WRONG', 2);
+      expect(wrong.status, OtpVerifyStatus.rejected);
+      expect(wrong.attemptsLeft, 2);
+      expect(wrong.message, 'That code is not right. 2 tries left.');
+      expect((await refused('OTP_WRONG', 1)).message, contains('1 try left'));
+      expect((await refused('OTP_LOCKED')).message, contains('Too many wrong'));
+      expect((await refused('OTP_EXPIRED')).message, contains('run out'));
+      expect(
+        (await refused('OTP_NOT_FOUND')).message,
+        contains('Ask for a new one'),
+      );
+      expect((await refused('SOMETHING_NEW')).message, 'server words');
+    });
+
+    test('a number that could not be saved is not called verified', () async {
+      final (:service, calls: _) = _harness(
+        (_) => http.Response(
+          jsonEncode({
+            'success': false,
+            'code': 'PHONE_NOT_SAVED',
+            'message': 'Ask for a new code and try again.',
+          }),
+          500,
+        ),
+      );
+      final result = await service.verifyOtp('0244123456', '123456');
+      expect(result.status, OtpVerifyStatus.failed);
+      expect(result.message, contains('Ask for a new code'));
     });
 
     test('an unreachable server does not pretend the code was wrong', () async {

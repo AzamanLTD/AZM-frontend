@@ -101,6 +101,8 @@ class _PhoneVerificationScreenState
     switch (result.status) {
       case OtpSendStatus.sent:
       case OtpSendStatus.testMode:
+        // An older code no longer works once a new one is sent.
+        _codeController.clear();
         setState(() {
           _busy = false;
           _stage = _Stage.code;
@@ -208,51 +210,69 @@ class _PhoneVerificationScreenState
               if (_stage == _Stage.done)
                 Expanded(child: _verifiedBody(colors))
               else ...[
-                Text(
-                  _stage == _Stage.number
-                      ? 'Add your phone number'
-                      : 'Enter your code',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    height: 1.2,
+                // Only this part scrolls, so the button stays above the
+                // keyboard on a small phone.
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _stage == _Stage.number
+                              ? 'Add your phone number'
+                              : 'Enter your code',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _stage == _Stage.number
+                              ? 'We use it to secure your account and to reach you about '
+                                    'money that is moving. People who have your number '
+                                    'can find you by it, unless you turn that off in '
+                                    'your Azaman ID.'
+                              : _testCode != null
+                              ? 'For ${_formatForDisplay(_numberController.text)}.'
+                              : 'We sent a 6-digit code to '
+                                    '${_formatForDisplay(_numberController.text)}.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 14,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        if (_stage == _Stage.number)
+                          _numberField(colors)
+                        else
+                          _codeField(colors),
+                        if (_testCode != null) ...[
+                          const SizedBox(height: 16),
+                          _testBanner(colors, _testCode!),
+                        ],
+                        if (_error != null) ...[
+                          const SizedBox(height: 14),
+                          _errorLine(colors, _error!),
+                        ],
+                        if (_info != null && _testCode == null) ...[
+                          const SizedBox(height: 14),
+                          Text(
+                            _info!,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  _stage == _Stage.number
-                      ? 'We use it to secure your account and to reach you about '
-                            'money that is moving. You can change it later.'
-                      : 'We sent a 6-digit code to '
-                            '${_formatForDisplay(_numberController.text)}.',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 14,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                if (_stage == _Stage.number)
-                  _numberField(colors)
-                else
-                  _codeField(colors),
-                if (_testCode != null) ...[
-                  const SizedBox(height: 16),
-                  _testBanner(colors, _testCode!),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 14),
-                  _errorLine(colors, _error!),
-                ],
-                if (_info != null && _testCode == null) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    _info!,
-                    style: TextStyle(color: colors.textTertiary, fontSize: 13),
-                  ),
-                ],
-                const Spacer(),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -375,12 +395,14 @@ class _PhoneVerificationScreenState
             children: [
               Icon(Icons.science_outlined, size: 16, color: colors.warning),
               const SizedBox(width: 8),
-              Text(
-                'Test delivery: no SMS was sent',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  'Test delivery: no SMS was sent',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],

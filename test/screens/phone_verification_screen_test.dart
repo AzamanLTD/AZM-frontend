@@ -133,6 +133,61 @@ void main() {
     });
   });
 
+  testWidgets('a server that cannot text keeps the number and says so', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _routed(
+        onSend: () => http.Response(
+          jsonEncode({
+            'success': false,
+            'code': 'SMS_PROVIDER_MISCONFIGURED',
+            'message': 'Phone verification is temporarily unavailable.',
+          }),
+          503,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '0244123456');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('We cannot text codes'), findsOneWidget);
+    expect(find.text('Enter your code'), findsNothing);
+    expect(find.text('0244123456'), findsOneWidget);
+    expect(find.text('Do this later'), findsOneWidget);
+  });
+
+  testWidgets('both stages fit a small phone with the keyboard up', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+      tester,
+      _routed(
+        onSend: () => http.Response(
+          jsonEncode({'success': true, 'testOtp': '123456'}),
+          200,
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.enterText(find.byType(TextField), '0244123456');
+    await tester.ensureVisible(find.text('Send code'));
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your code'), findsOneWidget);
+    // Nothing was texted, so the page does not say it was.
+    expect(find.textContaining('We sent'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   group('code stage', () {
     testWidgets('a real send moves to the code stage without a test banner', (
       tester,
