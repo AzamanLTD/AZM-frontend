@@ -36,6 +36,7 @@ import 'package:azaman/services/recipient_discovery_service.dart'
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
@@ -354,12 +355,10 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
 
   void _showSnack(String msg, {bool isSuccess = false}) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: isSuccess ? colors.success : colors.danger,
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        msg,
+        kind: isSuccess ? AzMessageKind.done : AzMessageKind.problem,
       ),
     );
   }

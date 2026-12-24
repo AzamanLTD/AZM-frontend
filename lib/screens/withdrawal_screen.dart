@@ -75,6 +75,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/withdrawal_progress_sheet.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_message.dart';
 
 // ── Mode / network enums ─────────────────────────────────────────────────────
 
@@ -958,14 +959,12 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   /// confirmation is neither a success nor a failure.
   void _showSnack(String msg, {required bool isError, bool notice = false}) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: isError
-            ? colors.danger
-            : (notice ? null : colors.success),
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        msg,
+        kind: isError
+            ? AzMessageKind.problem
+            : (notice ? AzMessageKind.plain : AzMessageKind.done),
       ),
     );
   }
@@ -1358,20 +1357,14 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Receipt downloaded'),
-            backgroundColor: colors.success,
-          ),
+          azMessage('Receipt downloaded', kind: AzMessageKind.done),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(plainError(e)),
-            backgroundColor: colors.danger,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     } finally {
       if (mounted) setState(() => _downloadingId = null);

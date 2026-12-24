@@ -51,6 +51,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key, this.client, this.pickPhoto});
@@ -171,22 +172,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (changes.containsKey('displayName')) {
         ref.read(authProvider).updateDisplayName(owner, displayName);
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Profile updated')));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage('Profile updated'));
       _fetchProfile();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save. Nothing was changed.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Could not save. Nothing was changed.'));
       }
     }
   }
 
   Future<void> _pickAndUploadAvatar() async {
     if (_isUploadingAvatar) return;
-    final colors = ref.read(themeProvider).colors;
     // Held past the awaits: the page may be closed before the upload ends, and
     // Home must still get the new photo.
     final auth = ref.read(authProvider);
@@ -261,16 +259,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _isUploadingAvatar = false;
       });
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Photo updated')));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage('Photo updated'));
     } catch (e) {
       if (mounted) {
         setState(() => _isUploadingAvatar = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not update photo: ${plainError(e)}'),
-            backgroundColor: colors.danger,
+          azMessage(
+            'Could not update photo: ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -732,12 +728,9 @@ class _IdChip extends StatelessWidget {
               : () {
                   Clipboard.setData(ClipboardData(text: number!));
                   HapticFeedback.selectionClick();
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(
-                      content: Text('Copied $number'),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
+                  ScaffoldMessenger.maybeOf(
+                    context,
+                  )?.showSnackBar(azMessage('Copied $number'));
                 },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

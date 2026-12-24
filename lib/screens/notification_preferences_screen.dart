@@ -19,6 +19,7 @@ import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class NotificationPreferencesScreen extends ConsumerStatefulWidget {
   const NotificationPreferencesScreen({super.key});
@@ -147,18 +148,15 @@ class _NotificationPreferencesScreenState
       });
       if (mounted) {
         AzamanHaptics.commit();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Notification preferences saved'),
-            duration: Duration(seconds: 1),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Notification preferences saved'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Not saved. ${plainError(e)}')));
+        ).showSnackBar(azMessage('Not saved. ${plainError(e)}'));
       }
     }
     setState(() => _saving = false);

@@ -22,6 +22,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/widgets/animated_rating_stars.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class LeaveReviewSheet extends ConsumerStatefulWidget {
   final String businessId;
@@ -328,12 +329,7 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                                         ScaffoldMessenger.of(
                                           context,
                                         ).showSnackBar(
-                                          SnackBar(
-                                            content: const Text(
-                                              'Shared as Story!',
-                                            ),
-                                            backgroundColor: colors.accent,
-                                          ),
+                                          azMessage('Shared as Story!'),
                                         );
                                         if (context.mounted) {
                                           Navigator.pop(context, true);
@@ -344,10 +340,8 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                                         ScaffoldMessenger.of(
                                           context,
                                         ).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Not shared. ${plainError(e)}',
-                                            ),
+                                          azMessage(
+                                            'Not shared. ${plainError(e)}',
                                           ),
                                         );
                                       }

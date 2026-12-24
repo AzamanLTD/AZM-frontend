@@ -7,6 +7,7 @@ import 'package:azaman/services/api_client.dart';
 import 'azaman_id_config.dart';
 import 'azaman_id_repository.dart';
 import 'azaman_id_scan_result.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // A mention is plain message text. Resolve only after a deliberate tap.
 final _tag = RegExp(
@@ -49,9 +50,9 @@ class ChatIdentity extends ConsumerWidget {
         );
       } on AzamanIdScanError catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(azamanIdScanFailureText(e.reason))),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(azMessage(azamanIdScanFailureText(e.reason)));
         }
       }
     },

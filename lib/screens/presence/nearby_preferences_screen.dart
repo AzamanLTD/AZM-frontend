@@ -14,6 +14,7 @@ import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class NearbyPreferencesScreen extends ConsumerWidget {
   const NearbyPreferencesScreen({super.key});
@@ -41,9 +42,7 @@ class NearbyPreferencesScreen extends ConsumerWidget {
               final status = ref.read(presenceStatusProvider).valueOrNull;
               if (!ref.read(presenceVisibleProvider) || status == null) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Store detection is currently unavailable.'),
-                  ),
+                  azMessage('Store detection is currently unavailable.'),
                 );
                 return;
               }
@@ -87,9 +86,7 @@ class NearbyPreferencesScreen extends ConsumerWidget {
               } catch (_) {
                 if (context.mounted)
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not enable discovery. Try again.'),
-                    ),
+                    azMessage('Could not enable discovery. Try again.'),
                   );
               }
             },

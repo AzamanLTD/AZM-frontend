@@ -46,6 +46,7 @@ import 'package:azaman/widgets/susu/susu_circle_hero.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class SusuDashboardScreen extends ConsumerWidget {
   final String susuId;
@@ -1070,9 +1071,9 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
                       } catch (e) {
                         if (mounted) {
                           setState(() => _enabled = !v); // revert
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(plainError(e))),
-                          );
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(azMessage(plainError(e)));
                         }
                       } finally {
                         if (mounted) setState(() => _busy = false);

@@ -24,6 +24,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class BillsSavedAccountsScreen extends ConsumerWidget {
   const BillsSavedAccountsScreen({super.key});
@@ -116,12 +117,10 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is BillsUnavailableException
-                ? (e.message ?? 'That change was not saved.')
-                : "We couldn't save that change just now.",
-          ),
+        azMessage(
+          e is BillsUnavailableException
+              ? (e.message ?? 'That change was not saved.')
+              : "We couldn't save that change just now.",
         ),
       );
     }

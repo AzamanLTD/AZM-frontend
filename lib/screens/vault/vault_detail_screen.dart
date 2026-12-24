@@ -19,6 +19,7 @@ import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -49,7 +50,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
     if (amt == null || amt <= 0) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a positive amount.')));
+      ).showSnackBar(azMessage('Enter a positive amount.'));
       return;
     }
     setState(() => _busy = true);
@@ -63,9 +64,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // The deposit keeps its safety key until it is answered, so an open
       // outcome is retried with the same key, never repeated.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault deposit'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault deposit')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -114,9 +115,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // server's answer, and no answer is not a failure (the same key
       // retries the break).
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault break'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault break')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

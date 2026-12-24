@@ -29,6 +29,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/currency_math.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class EscrowStatusPanel extends ConsumerStatefulWidget {
   final SmartEscrow? escrow;
@@ -306,12 +307,9 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
     await AzamanBiometricGate.run(context, () async {
       final settled = await widget.onSatisfy();
       if (settled && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Escrow settled — funds released.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Escrow settled — funds released.'));
       }
     }, reason: 'Authenticate to confirm release');
   }
@@ -429,10 +427,9 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Problem not reported. ${plainError(e)}'),
-            backgroundColor: colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Problem not reported. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -522,10 +519,9 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Terms not changed. ${plainError(e)}'),
-            backgroundColor: colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Terms not changed. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }

@@ -12,6 +12,7 @@ import '../widgets/nav_transitions.dart';
 import '../widgets/story_ring.dart';
 import '../widgets/team_badge.dart';
 import 'friends/friend_chat_screen.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Opens an accepted friend's existing chat.
 typedef OpenFriendChat =
@@ -166,7 +167,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   }
 
   void _say(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(text));
   }
 
   Future<void> _invite() async {

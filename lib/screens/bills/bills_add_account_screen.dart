@@ -22,6 +22,7 @@ import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class BillsAddAccountScreen extends ConsumerStatefulWidget {
   const BillsAddAccountScreen({super.key, this.categoryId});
@@ -206,11 +207,9 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
       return;
     }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Bill saved, but the reminder was not kept. Set it again from '
-          'Saved bills.',
-        ),
+      azMessage(
+        'Bill saved, but the reminder was not kept. Set it again from '
+        'Saved bills.',
       ),
     );
   }

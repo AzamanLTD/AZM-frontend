@@ -29,6 +29,7 @@ import 'package:azaman/services/stay_request_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 String _said(Object e, String fallback) =>
     e is ApiException && e.message.isNotEmpty ? e.message : fallback;
@@ -108,13 +109,9 @@ class _AskCardState extends ConsumerState<_AskCard> {
       await ref
           .read(stayRequestServiceProvider)
           .ask(widget.stay.id, kind, note: note);
-      messenger.showSnackBar(
-        SnackBar(content: Text('${kind.label}: the hotel has it.')),
-      );
+      messenger.showSnackBar(azMessage('${kind.label}: the hotel has it.'));
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(_said(e, 'Could not reach the hotel.'))),
-      );
+      messenger.showSnackBar(azMessage(_said(e, 'Could not reach the hotel.')));
     }
     if (!mounted) return;
     setState(() => _busy = null);
@@ -503,11 +500,9 @@ Future<void> _confirmExtra(
   final messenger = ScaffoldMessenger.of(context);
   try {
     await run(ref.read(stayRequestServiceProvider));
-    messenger.showSnackBar(SnackBar(content: Text(done)));
+    messenger.showSnackBar(azMessage(done));
   } catch (e) {
-    messenger.showSnackBar(
-      SnackBar(content: Text(_said(e, 'Could not add it.'))),
-    );
+    messenger.showSnackBar(azMessage(_said(e, 'Could not add it.')));
   }
   _reloadStay(ref, stay.id);
 }
@@ -527,11 +522,9 @@ Future<void> _showExtendSheet(
     builder: (_) => _ExtendSheet(stay: stay, maxNights: maxNights),
   );
   if (added == true && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Your stay is longer. It is on the room bill.'),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage('Your stay is longer. It is on the room bill.'));
   }
   _reloadStay(ref, stay.id);
 }
@@ -796,9 +789,7 @@ class _FrontDeskSheetState extends ConsumerState<_FrontDeskSheet> {
           .messageFrontDesk(widget.stay.id, t);
       _text.clear();
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(_said(e, 'Could not send it.'))),
-      );
+      messenger.showSnackBar(azMessage(_said(e, 'Could not send it.')));
     }
     if (!mounted) return;
     setState(() => _sending = false);

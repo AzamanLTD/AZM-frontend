@@ -19,6 +19,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_message.dart';
 
 enum _RequestDirection { incoming, outgoing }
 
@@ -632,7 +633,7 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
       AzamanHaptics.confirm();
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
-      messenger.showSnackBar(SnackBar(content: Text(result)));
+      messenger.showSnackBar(azMessage(result));
       return;
     }
     setState(() => _working = false);

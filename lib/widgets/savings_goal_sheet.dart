@@ -42,6 +42,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Public entry-point. Call from the SavingsScreen goal card `onTap`.
 class SavingsGoalSheet {
@@ -139,14 +140,12 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
   /// [notice]: neither a success nor a failure (a closed confirmation).
   void _toast(String msg, {bool error = false, bool notice = false}) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: error
-            ? colors.danger
-            : (notice ? null : colors.success),
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        msg,
+        kind: error
+            ? AzMessageKind.problem
+            : (notice ? AzMessageKind.plain : AzMessageKind.done),
       ),
     );
   }

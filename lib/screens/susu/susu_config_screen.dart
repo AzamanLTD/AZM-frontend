@@ -12,6 +12,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class SusuConfigScreen extends ConsumerStatefulWidget {
   final String groupChatId;
@@ -48,9 +49,9 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
   Future<void> _submit() async {
     final amt = double.tryParse(_amount.text.trim());
     if (amt == null || amt <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a positive contribution amount.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a positive contribution amount.'));
       return;
     }
     setState(() => _busy = true);
@@ -67,9 +68,7 @@ class _SusuConfigScreenState extends ConsumerState<SusuConfigScreen> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

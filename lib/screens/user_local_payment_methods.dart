@@ -19,6 +19,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -87,11 +88,9 @@ class _UserLocalPaymentMethodsScreenState
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              ok ? 'Payment method saved' : 'Could not save — check details',
-            ),
-            backgroundColor: ok ? Colors.green.shade700 : Colors.red.shade700,
+          azMessage(
+            ok ? 'Payment method saved' : 'Could not save — check details',
+            kind: ok ? AzMessageKind.done : AzMessageKind.problem,
           ),
         );
       }

@@ -20,6 +20,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class StoryInteractionBar extends ConsumerStatefulWidget {
   const StoryInteractionBar({
@@ -90,9 +91,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 1)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
   }
 
   @override

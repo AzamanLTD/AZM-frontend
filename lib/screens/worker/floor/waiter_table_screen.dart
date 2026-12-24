@@ -27,6 +27,7 @@ import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class WaiterTableScreen extends ConsumerStatefulWidget {
   const WaiterTableScreen({super.key, required this.tabId, this.clock});
@@ -74,9 +75,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
       AzamanHaptics.success();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(floorErrorText(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(floorErrorText(e)));
       unawaited(_load());
     } finally {
       if (mounted) setState(() => _busy = null);

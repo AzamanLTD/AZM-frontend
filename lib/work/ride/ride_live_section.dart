@@ -33,6 +33,7 @@ import 'package:azaman/work/ride/ride_live_data.dart';
 import 'repair_journal.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 final rideStationProvider = StateProvider.autoDispose
     .family<RideLiveView?, String>((ref, id) => null);
@@ -1606,7 +1607,7 @@ class RideFleetView extends ConsumerWidget {
       return;
     }
     ref.invalidate(rideFleetProvider);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(result));
   }
 
   @override

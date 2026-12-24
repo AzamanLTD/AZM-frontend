@@ -27,6 +27,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class LiabilityAcceptanceScreen extends ConsumerStatefulWidget {
   final String susuId;
@@ -92,15 +93,13 @@ class _LiabilityAcceptanceScreenState
         });
         _loadContract();
       } else {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(e.message));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Contract not accepted. ${plainError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Contract not accepted. ${plainError(e)}'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

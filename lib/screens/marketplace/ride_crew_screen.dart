@@ -31,6 +31,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 String _hm(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -586,7 +587,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(problem ?? done)));
+      ..showSnackBar(azMessage(problem ?? done));
   }
 
   Future<void> _step(String status) async {

@@ -26,6 +26,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class InviteLandingScreen extends ConsumerStatefulWidget {
   final String token;
@@ -43,10 +44,8 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
     final user = ref.read(authProvider).user;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Sign in or create an account first, then re-open this invite link.',
-          ),
+        azMessage(
+          'Sign in or create an account first, then re-open this invite link.',
         ),
       );
       // Pop back to splash/login. The token stays in the route so the
@@ -64,14 +63,12 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
       context.pushReplacement('/susu/$susuId');
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(e.message));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Invite not accepted. ${plainError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Invite not accepted. ${plainError(e)}'));
     } finally {
       if (mounted) setState(() => _redeeming = false);
     }

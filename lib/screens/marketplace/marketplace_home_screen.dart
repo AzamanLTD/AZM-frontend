@@ -107,6 +107,7 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 enum _ViewMode { list, map }
 
@@ -2104,9 +2105,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       if (code != null) {
         context.push(AzRoutes.businessProfile(code));
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This store is unavailable.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('This store is unavailable.'));
       }
     }
 

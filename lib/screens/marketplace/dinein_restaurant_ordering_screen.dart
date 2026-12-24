@@ -14,6 +14,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class DineInRestaurantOrderingScreen extends ConsumerStatefulWidget {
   final DineInTab tab;
@@ -119,12 +120,9 @@ class _DineInRestaurantOrderingScreenState
         'The restaurant could not add this dish to the open tab.',
       );
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${product.name} added to your table tab.'),
-        duration: const Duration(milliseconds: 1500),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage('${product.name} added to your table tab.'));
   }
 
   @override

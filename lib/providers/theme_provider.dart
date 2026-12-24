@@ -503,9 +503,23 @@ class ThemeProvider with ChangeNotifier {
         unselectedItemColor: c.textTertiary,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: c.card,
-        contentTextStyle: TextStyle(color: c.textPrimary),
+        // The page's ink turned round, so the bar stands out on both tones
+        // and under every card colour (lib/widgets/az_message.dart).
+        backgroundColor: c.isDark
+            ? const Color(0xFFF2F4F7)
+            : const Color(0xFF171B22),
+        contentTextStyle: TextStyle(
+          color: c.isDark ? const Color(0xFF171B22) : Colors.white,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        actionTextColor: c.isDark
+            ? const Color(0xFF1746C9)
+            : const Color(0xFF9CC2FF),
         behavior: SnackBarBehavior.floating,
+        elevation: 4,
       ),
       switchTheme: SwitchThemeData(
         // Accent-driven (not success-green): a switch means "on/off" for the

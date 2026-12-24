@@ -8,6 +8,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // ColorFilter presets — applied in real-time via ColorFiltered widget
 enum StoryFilter { none, vivid, warm, cool, mono, sepia, vintage, dramatic }
@@ -261,12 +262,10 @@ class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is FormatException
-                  ? 'Choose a supported photo or video up to 50 MiB.'
-                  : 'Could not open media. Check camera access or choose from your library.',
-            ),
+          azMessage(
+            e is FormatException
+                ? 'Choose a supported photo or video up to 50 MiB.'
+                : 'Could not open media. Check camera access or choose from your library.',
           ),
         );
       }

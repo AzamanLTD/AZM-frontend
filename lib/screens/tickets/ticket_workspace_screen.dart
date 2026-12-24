@@ -39,6 +39,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/escrow_status_panel.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class TicketWorkspaceScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -180,7 +181,6 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
     List<int> waveformPeaks,
   ) async {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     setState(() => _isUploadingAudio = true);
     try {
       final uploaded = await ChatMediaService.instance.uploadAudio(
@@ -207,9 +207,9 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Voice note not sent. ${plainError(e)}'),
-            backgroundColor: colors.danger,
+          azMessage(
+            'Voice note not sent. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }

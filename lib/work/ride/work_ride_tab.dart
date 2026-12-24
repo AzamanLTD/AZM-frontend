@@ -26,6 +26,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/ride/ride_data.dart';
 import 'package:azaman/work/ride/ride_live_section.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 enum RideView { trip, seats, counter, vehicle }
 
@@ -439,10 +440,8 @@ class _TripView extends ConsumerWidget {
               onTap: () => canVehicle
                   ? onGo(RideView.vehicle)
                   : ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Assigning a vehicle needs the dispatcher right.',
-                        ),
+                      azMessage(
+                        'Assigning a vehicle needs the dispatcher right.',
                       ),
                     ),
             ),

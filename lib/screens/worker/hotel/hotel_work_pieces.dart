@@ -19,6 +19,7 @@ import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The server's own words when it gave some, else [fallback].
 String staffSaid(Object e, String fallback) =>
@@ -112,20 +113,7 @@ void showStaffNote(
 }) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        behavior: aboveWorkNav ? SnackBarBehavior.floating : null,
-        margin: aboveWorkNav
-            ? EdgeInsets.fromLTRB(
-                16,
-                0,
-                16,
-                82 + MediaQuery.paddingOf(context).bottom,
-              )
-            : null,
-      ),
-    );
+    ..showSnackBar(azMessage(text));
 }
 
 class StaffCard extends StatelessWidget {

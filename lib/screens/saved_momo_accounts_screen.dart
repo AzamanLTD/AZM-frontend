@@ -22,6 +22,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class SavedMomoAccountsScreen extends ConsumerWidget {
   const SavedMomoAccountsScreen({super.key});
@@ -260,7 +261,7 @@ class _MomoTile extends ConsumerWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(
                     context,
-                  ).showSnackBar(SnackBar(content: Text(plainError(e))));
+                  ).showSnackBar(azMessage(plainError(e)));
                 }
               }
             },
@@ -306,9 +307,9 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
 
   Future<void> _lookup() async {
     if (_phone.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a phone number to look up.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a phone number to look up.'));
       return;
     }
     setState(() => _busy = true);
@@ -322,9 +323,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -335,13 +334,13 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
     if (_verifiedName == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Look up the name first.')));
+      ).showSnackBar(azMessage('Look up the name first.'));
       return;
     }
     if (_password.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Confirm with your password.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Confirm with your password.'));
       return;
     }
     setState(() => _busy = true);
@@ -363,9 +362,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

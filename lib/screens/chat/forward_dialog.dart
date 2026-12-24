@@ -23,6 +23,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ForwardDialog {
   /// Shows the forward dialog as a modal bottom sheet.
@@ -155,9 +156,7 @@ class _ForwardSheetState extends ConsumerState<_ForwardSheet> {
       Navigator.of(context).pop(true);
     }
     if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(problem ?? 'Forwarded to ${to.name}')),
-      );
+      messenger.showSnackBar(azMessage(problem ?? 'Forwarded to ${to.name}'));
     }
   }
 

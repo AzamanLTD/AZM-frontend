@@ -56,6 +56,7 @@ import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ChatProfileScreen extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -513,11 +514,9 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       AzamanHaptics.confirm();
       Navigator.of(context).popUntil((r) => r.isFirst);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not remove this friend. Try again.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Could not remove this friend. Try again.'));
     }
   }
 
@@ -1005,9 +1004,9 @@ class _DocLinkRow extends StatelessWidget {
       await OpenFilex.open(file.path);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open it. ${plainError(e)}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Could not open it. ${plainError(e)}'));
       }
     }
   }
@@ -1217,7 +1216,6 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
   final Set<String> _downloading = {};
 
   Future<void> _downloadReceipt(ReceiptItem r) async {
-    final colors = ref.read(themeProvider).colors;
     if (r.downloadUrl == null) return;
     setState(() => _downloading.add(r.id));
     try {
@@ -1234,9 +1232,9 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not downloaded. ${plainError(e)}'),
-            backgroundColor: colors.danger,
+          azMessage(
+            'Not downloaded. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }

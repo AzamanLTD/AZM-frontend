@@ -8,6 +8,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class WorkerTimeOffScreen extends ConsumerStatefulWidget {
   const WorkerTimeOffScreen({super.key});
@@ -52,10 +53,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
         _endDate = null;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Time off request submitted'),
-              backgroundColor: Colors.green,
-            ),
+            azMessage('Time off request submitted', kind: AzMessageKind.done),
           );
         }
       } else {
@@ -64,11 +62,9 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Request unconfirmed. Check your requests before sending again.',
-            ),
-            backgroundColor: Colors.red,
+          azMessage(
+            'Request unconfirmed. Check your requests before sending again.',
+            kind: AzMessageKind.problem,
           ),
         );
       }

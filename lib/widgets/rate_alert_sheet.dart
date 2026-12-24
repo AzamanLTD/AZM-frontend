@@ -5,6 +5,7 @@ import 'package:azaman/providers/rate_alert_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // =============================================================================
 // AZAMAN — RATE ALERT SHEET (Phase Q12-FE)
@@ -69,9 +70,9 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
     final rateText = _rateController.text.trim();
     final rate = double.tryParse(rateText);
     if (rate == null || rate <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid USDC/GHS target rate')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a valid USDC/GHS target rate'));
       return;
     }
 
@@ -95,18 +96,16 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
       _rateController.clear();
       _noteController.clear();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'USDC/GHS alert set: notify when rate goes $_direction $rateText',
-          ),
-          backgroundColor: Colors.green,
+        azMessage(
+          'USDC/GHS alert set: notify when rate goes $_direction $rateText',
+          kind: AzMessageKind.done,
         ),
       );
     } else {
       final err = ref.read(rateAlertProvider).error ?? 'Failed to create alert';
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+      ).showSnackBar(azMessage(err, kind: AzMessageKind.problem));
     }
   }
 

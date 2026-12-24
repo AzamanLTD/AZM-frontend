@@ -28,6 +28,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Whether the buzz plays a sound, for this session of the app.
 final shopOrdersSoundOnProvider = StateProvider<bool>((ref) => true);
@@ -149,9 +150,9 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
+        azMessage(
+          orderRef == null ? 'New order' : 'New order $orderRef',
           key: const ValueKey('shop-orders-new-note'),
-          content: Text(orderRef == null ? 'New order' : 'New order $orderRef'),
         ),
       );
   }
@@ -166,7 +167,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(handoverRefusal(e))));
+        ).showSnackBar(azMessage(handoverRefusal(e)));
       }
     } finally {
       if (mounted) {
@@ -198,7 +199,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       AzamanHaptics.confirm();
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('${done.orderRef} handed over')));
+      ).showSnackBar(azMessage('${done.orderRef} handed over'));
     }
   }
 
@@ -209,7 +210,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     final read = readPickupInput(text);
     if (read?.orderId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That is not an Azaman pickup QR.')),
+        azMessage('That is not an Azaman pickup QR.'),
       );
       return;
     }

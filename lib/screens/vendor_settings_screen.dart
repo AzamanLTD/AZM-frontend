@@ -13,6 +13,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class VendorSettingsScreen extends ConsumerStatefulWidget {
   final int pendingTradeCount;
@@ -461,9 +462,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                       if (!formKey.currentState!.validate()) return;
                       if (verificationScreenshot == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Verification screenshot required'),
-                          ),
+                          azMessage('Verification screenshot required'),
                         );
                         return;
                       }
@@ -516,15 +515,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              ok
-                  ? 'Trade account saved'
-                  : 'Not saved. Check the details and try again.',
-            ),
-            backgroundColor: ok
-                ? colorsSuccess(context)
-                : colorsDanger(context),
+          azMessage(
+            ok
+                ? 'Trade account saved'
+                : 'Not saved. Check the details and try again.',
+            kind: ok ? AzMessageKind.done : AzMessageKind.problem,
           ),
         );
         if (ok) _fetchTradeAccounts();
@@ -532,12 +527,9 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
     } catch (e) {
       debugPrint('saveTradeAccount error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(plainError(e)),
-            backgroundColor: colorsDanger(context),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     }
   }
@@ -822,11 +814,9 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(ok ? 'Payout destination saved' : 'Failed to save'),
-            backgroundColor: ok
-                ? colorsSuccess(context)
-                : colorsDanger(context),
+          azMessage(
+            ok ? 'Payout destination saved' : 'Failed to save',
+            kind: ok ? AzMessageKind.done : AzMessageKind.problem,
           ),
         );
         if (ok) _fetchPayoutDestinations();
@@ -834,10 +824,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Not saved. ${plainError(e)}'),
-          backgroundColor: colorsDanger(context),
-        ),
+        azMessage('Not saved. ${plainError(e)}', kind: AzMessageKind.problem),
       );
     }
   }

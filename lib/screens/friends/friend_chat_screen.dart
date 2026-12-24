@@ -65,6 +65,7 @@ import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// A money or ticket flow to open as soon as the conversation shows, so an
 /// entry point outside the chat (the Recent bubbles, the chat list's action
@@ -620,9 +621,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             };
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Message not sent. ${plainError(e)}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Message not sent. ${plainError(e)}'));
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -826,15 +827,15 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       await _service.fulfillTransfer(transferId, token);
       _loadMessages();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Transfer fulfilled successfully!')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Transfer fulfilled successfully!'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyOutFailureText(e, action: 'transfer'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyOutFailureText(e, action: 'transfer')));
       }
     }
   }
@@ -848,9 +849,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       _loadMessages();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Not declined. ${plainError(e)}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Not declined. ${plainError(e)}'));
       }
     }
   }
@@ -865,9 +866,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       // The server does not have this message yet, so a reply to it would
       // reach the friend without its quote.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You can reply once this message has been sent.'),
-        ),
+        azMessage('You can reply once this message has been sent.'),
       );
       return;
     }

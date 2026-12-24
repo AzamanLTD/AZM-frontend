@@ -33,6 +33,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ProofOfResidencyScreen extends ConsumerStatefulWidget {
   const ProofOfResidencyScreen({super.key});
@@ -103,9 +104,9 @@ class _ProofOfResidencyScreenState
         _picked = null;
         _pickedName = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Document submitted — under review.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Document submitted — under review.'));
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _localError = e.message);

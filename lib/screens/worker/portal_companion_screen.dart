@@ -25,6 +25,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/device_pairing_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Opens the camera and returns the first code read, or null.
 typedef ReadOneCode = Future<String?> Function(BuildContext context);
@@ -86,7 +87,7 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
   void _say(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(azMessage(text));
   }
 
   Future<void> _pair() async {

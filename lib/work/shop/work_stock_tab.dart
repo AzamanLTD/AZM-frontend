@@ -24,6 +24,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 final lowStockProvider = FutureProvider.autoDispose
     .family<List<StockItem>, String?>(
@@ -114,9 +115,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     ref.invalidate(lowStockProvider(store));
     if (saved != null) {
       setState(() => _found = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(saved));
     }
   }
 

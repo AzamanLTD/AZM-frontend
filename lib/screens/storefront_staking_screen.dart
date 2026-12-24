@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../storefront/providers/storefront_provider.dart';
 import '../storefront/models/storefront_models.dart';
 import '../providers/theme_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class StorefrontStakingScreen extends ConsumerStatefulWidget {
   const StorefrontStakingScreen({super.key});
@@ -31,7 +32,7 @@ class _StorefrontStakingScreenState
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a valid AZM amount')));
+      ).showSnackBar(azMessage('Enter a valid AZM amount'));
       return;
     }
     setState(() => _loading = true);
@@ -41,17 +42,15 @@ class _StorefrontStakingScreenState
       ref.invalidate(storefrontEligibilityProvider);
       ref.invalidate(stakesProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Staked $amount AZM successfully!')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Staked $amount AZM successfully!'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'stake', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'stake', sameKeyRetry: false),
           ),
         );
       }
@@ -88,19 +87,15 @@ class _StorefrontStakingScreenState
       ref.invalidate(stakesProvider);
       ref.invalidate(storefrontEligibilityProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Unstake requested. Cooldown period active.'),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Unstake requested. Cooldown period active.'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'unstake', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'unstake', sameKeyRetry: false),
           ),
         );
       }

@@ -7,6 +7,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/idempotency_key.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class WorkerEwaScreen extends ConsumerStatefulWidget {
   const WorkerEwaScreen({super.key});
@@ -61,19 +62,16 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         _amountController.clear();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('EWA withdrawal successful!'),
-              backgroundColor: Colors.green,
-            ),
+            azMessage('EWA withdrawal successful!', kind: AzMessageKind.done),
           );
         }
       } else {
         final body = jsonDecode(res.body);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(body['message'] ?? 'Request failed'),
-              backgroundColor: Colors.red,
+            azMessage(
+              body['message'] ?? 'Request failed',
+              kind: AzMessageKind.problem,
             ),
           );
         }
@@ -81,11 +79,9 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
     } catch (_) {
       if (mounted && ref.read(activeWorkplaceProvider) == job) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Withdrawal unconfirmed. Check your history before retrying.',
-            ),
-            backgroundColor: Colors.red,
+          azMessage(
+            'Withdrawal unconfirmed. Check your history before retrying.',
+            kind: AzMessageKind.problem,
           ),
         );
       }

@@ -20,6 +20,7 @@ import '../utils/azaman_haptics.dart';
 import 'package:azaman/marketplace/store_price.dart'
     show storeUsdcPriceOf, cediPesewas, pesewasToGhsString;
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class StorefrontOrderSheet extends ConsumerStatefulWidget {
   final String businessProfileId;
@@ -121,13 +122,12 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
         // outcome must never be worded as "the order definitely failed",
         // and the durable identity for a same-intent retry stays armed.
         final failure = StorefrontService.classifyStorefrontFailure(e);
-        final colors = ref.read(themeProvider).colors;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(storefrontFailureMessage(failure, e)),
-            backgroundColor: failure.isUnconfirmed
-                ? colors.warning
-                : colors.danger,
+          azMessage(
+            storefrontFailureMessage(failure, e),
+            kind: failure.isUnconfirmed
+                ? AzMessageKind.care
+                : AzMessageKind.problem,
           ),
         );
         setState(() => _submitting = false);

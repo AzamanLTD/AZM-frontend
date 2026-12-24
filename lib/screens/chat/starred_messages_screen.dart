@@ -15,6 +15,7 @@ import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
   const StarredMessagesScreen({super.key});
@@ -71,9 +72,9 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
       // Revert on failure, and say so: the star came back.
       if (!mounted) return;
       setState(() => _starred.insert(index.clamp(0, _starred.length), msg));
-      ScaffoldMessenger.of(this.context).showSnackBar(
-        SnackBar(content: Text('Still starred. ${plainError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        this.context,
+      ).showSnackBar(azMessage('Still starred. ${plainError(e)}'));
     }
   }
 

@@ -28,6 +28,7 @@ import 'package:azaman/rewards/voucher_code_screen.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 enum _RewardsTab { stores, vouchers }
 
@@ -268,9 +269,7 @@ class _DrawNamePreferenceState extends ConsumerState<_DrawNamePreference> {
           : e is RewardsRefused
           ? e.message
           : 'Could not save that. Nothing was changed.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
