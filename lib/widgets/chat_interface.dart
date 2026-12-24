@@ -17,6 +17,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ChatInterface extends ConsumerStatefulWidget {
   final io.Socket socket;
@@ -115,12 +117,10 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is FormatException
-                  ? 'Choose an image up to 10 MiB.'
-                  : 'Could not attach your photo. Please try again.',
-            ),
+          azMessage(
+            e is FormatException
+                ? 'Choose an image up to 10 MiB.'
+                : 'Could not attach your photo. Please try again.',
           ),
         );
       }
@@ -298,14 +298,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             padding: const EdgeInsets.only(left: 20, bottom: 10),
             child: Row(
               children: [
-                SizedBox(
-                  width: 10,
-                  height: 10,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.success,
-                  ),
-                ),
+                AzTurning(size: 10, color: colors.success),
                 const SizedBox(width: 10),
                 Text(
                   "Uploading image...",
@@ -547,10 +540,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       });
       if (response.statusCode == 200 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✓ Granted +$minutes min'),
-            backgroundColor: const Color(0xFF02C076),
-          ),
+          azMessage('Granted +$minutes min', kind: AzMessageKind.done),
         );
       } else if (response.statusCode == 409) {
         // Already responded — keep optimistic state, that's fine.
@@ -561,10 +551,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Not sent. Try again.'),
-              backgroundColor: Colors.red,
-            ),
+            azMessage('Not sent. Try again.', kind: AzMessageKind.problem),
           );
         }
       }
@@ -573,9 +560,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         _restoreRequestContent(requestMessageId, originalContent);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     }
   }
@@ -592,12 +579,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         'action': 'decline',
       });
       if (response.statusCode == 200 && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Request declined'),
-            backgroundColor: Color(0xFFEF4444),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Request declined'));
       } else if (response.statusCode == 409) {
         // Already responded — keep optimistic state.
       } else {
@@ -606,10 +590,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Not sent. Try again.'),
-              backgroundColor: Colors.red,
-            ),
+            azMessage('Not sent. Try again.', kind: AzMessageKind.problem),
           );
         }
       }
@@ -618,9 +599,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         _restoreRequestContent(requestMessageId, originalContent);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     }
   }
@@ -1124,12 +1105,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                           height: 180,
                           width: 200,
                           color: colors.background,
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              color: colors.accent,
-                              strokeWidth: 2,
-                            ),
-                          ),
+                          child: AzLoadingRows(),
                         ),
                         errorWidget: (context, error, stackTrace) {
                           if (File(mediaUrl).existsSync()) {
@@ -1329,13 +1305,9 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
             ),
             child: IconButton(
               icon: widget.isUploading
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: c.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      size: 18,
+                      color: c.isDark ? Colors.black : Colors.white,
                     )
                   : Icon(
                       Icons.send_outlined,
@@ -1487,10 +1459,9 @@ class VendorPayeeDetails extends ConsumerWidget {
                       ClipboardData(text: '$accountLabel\n$accountDetail'),
                     );
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: const Text('Account details copied'),
-                        backgroundColor: colors.success,
-                        behavior: SnackBarBehavior.floating,
+                      azMessage(
+                        'Account details copied',
+                        kind: AzMessageKind.done,
                       ),
                     );
                   },

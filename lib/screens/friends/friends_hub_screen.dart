@@ -1806,7 +1806,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     size: 56,
                   ),
                 )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
+                .animate(onPlay: (c) => c.loopInMotion(context, reverse: true))
                 .scale(
                   begin: const Offset(1, 1),
                   end: const Offset(1.05, 1.05),
@@ -1816,6 +1816,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             const SizedBox(height: 28),
             Text(
               'Your inbox is empty',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontWeight: FontWeight.w800,

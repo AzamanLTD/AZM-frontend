@@ -25,6 +25,9 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -99,13 +102,11 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
     // Only now, with the server's answer in hand.
     showAzRiveResult(context, success: success);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? 'Reward redeemed! Show this to the business.'
-              : 'Could not redeem. Try again.',
-        ),
-        backgroundColor: success ? colors.success : colors.danger,
+      azMessage(
+        success
+            ? 'Reward redeemed! Show this to the business.'
+            : 'Could not redeem. Try again.',
+        kind: success ? AzMessageKind.done : AzMessageKind.problem,
       ),
     );
   }
@@ -146,7 +147,7 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 48),
             child: Center(
               child: AzRiveLoader(
-                fallback: CircularProgressIndicator(color: colors.accent),
+                fallback: AzTurning(size: 28, color: colors.accent),
               ),
             ),
           ),
@@ -200,6 +201,7 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'No loyalty cards yet',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         color: tone.lowerInk,
                         fontSize: 18,
@@ -328,20 +330,17 @@ class _LoyaltyCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            AzFitText(
                               bizName,
                               maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
+                            AzFitText(
                               program['name']?.toString() ?? 'Loyalty Program',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.8),
                                 fontSize: 12,

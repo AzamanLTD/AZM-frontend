@@ -29,6 +29,8 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
   const BusinessCheckInScreen({super.key});
@@ -57,7 +59,14 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
     _scanCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Held still, the line waits in the middle of the frame.
+    _scanCtrl.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override
@@ -590,7 +599,6 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
     final svc = ref.read(marketplaceBookingServiceProvider);
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: colors.surface,
       showDragHandle: true,
       builder: (ctx) => _BoardingRulesSheet(
         load: svc.transitBoardingAllowsIdCheck,
@@ -1039,7 +1047,7 @@ class _BoardingRulesSheetState extends State<_BoardingRulesSheet> {
             if (_allow == null && _error == null)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
+                child: AzLoadingRows(rows: 3),
               )
             else if (_allow != null)
               SwitchListTile(

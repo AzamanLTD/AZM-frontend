@@ -42,6 +42,7 @@ import 'package:azaman/widgets/escrow_status_panel.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class TicketWorkspaceScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -461,7 +462,13 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
     _sheenCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3800),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sheenCtrl.loopInMotion(context);
   }
 
   @override

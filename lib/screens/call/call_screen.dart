@@ -21,6 +21,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -61,12 +62,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
 
     _ringController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat();
+    );
 
     _webrtc = ref.read(webrtcServiceProvider);
     _webrtc.setSocket(ref.read(socketServiceProvider));
@@ -100,6 +101,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (widget.isCaller) {
       _startCall();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true);
+    _ringController.loopInMotion(context, rest: 0.35);
   }
 
   void _startCall() async {

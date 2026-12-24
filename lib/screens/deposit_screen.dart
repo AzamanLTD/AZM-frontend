@@ -71,6 +71,7 @@ import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -1620,6 +1621,7 @@ cancelLabel: 'Cancel',
                         width: 110,
                         height: 110,
                         repeat: false,
+                        animate: AzMotion.of(context).travel,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -2920,8 +2922,22 @@ class _PulsingDotsState extends State<_PulsingDots>
     );
     for (var i = 0; i < 3; i++) {
       Future.delayed(Duration(milliseconds: i * 180), () {
-        if (mounted) _ctrls[i].repeat(reverse: true);
+        if (!mounted) return;
+        _started[i] = true;
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
       });
+    }
+  }
+
+  final List<bool> _started = [false, false, false];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (var i = 0; i < 3; i++) {
+      if (_started[i]) {
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
+      }
     }
   }
 

@@ -11,7 +11,7 @@ import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/labs_screen.dart';
-import 'package:azaman/screens/settings_screen.dart';
+import 'package:azaman/screens/support_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +39,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: SettingsScreen()),
+        child: const MaterialApp(home: SupportScreen()),
       ),
     );
     return container;
@@ -58,25 +58,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
   }
 
-  testWidgets('entry reads "Off" by default once the choices are read', (
+  testWidgets('entry reads "None on" by default once the choices are read', (
     tester,
   ) async {
     await pump(tester);
     await tester.pump(const Duration(milliseconds: 100));
-    await reveal(tester, find.text('Early features, off by default'));
-    expect(find.text('Off'), findsOneWidget);
+    await reveal(tester, find.text('Early features'));
+    expect(find.text('None on'), findsOneWidget);
   });
 
   testWidgets('entry counts flags that are on', (tester) async {
     await pump(tester, prefs: {kLabsKey: '{"live_activities":true}'});
     await tester.pump(const Duration(milliseconds: 100));
-    await reveal(tester, find.text('Early features, off by default'));
+    await reveal(tester, find.text('Early features'));
     expect(find.text('1 on'), findsOneWidget);
   });
 
   testWidgets('tapping the entry opens the Labs screen', (tester) async {
     await pump(tester);
-    final entry = find.text('Early features, off by default');
+    final entry = find.text('Early features');
     await reveal(tester, entry);
     await tester.tap(entry);
     await tester.pump();
