@@ -190,6 +190,8 @@ class DemoInterceptor {
         return DemoSeedData.kycStatus();
       case '/security/sessions':
         return DemoSeedData.emptyData();
+      case '/users/me/deletion-request':
+        return {'success': true, 'enabled': false, 'request': null};
       case '/security/data-export':
         return {
           'data': {'status': 'NONE'},

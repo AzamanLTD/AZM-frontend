@@ -1,7 +1,7 @@
 // =============================================================================
 // SENSORY PREFERENCES SECTION  (TASK-026)
 //
-// Haptics, sound, "success sounds only", ambient motion, and a tri-state
+// Haptics, sound, "success sounds only", doodles, and a tri-state
 // reduce-motion control. Level-2 surface on purpose: settings must read as a
 // form, not compete with the screen's one hero (assessment §1.3).
 //
@@ -76,8 +76,8 @@ class SensoryPreferencesSection extends ConsumerWidget {
       _divider(colors),
       _SensoryRow(
         colors: colors,
-        title: 'Ambient motion',
-        subtitle: 'The slow sheen drift on your balance card when idle',
+        title: 'Doodles',
+        subtitle: 'The small drawings behind the top of each page',
         value: p.ambientMotionEnabled,
         onChanged: (v) => ref.read(sensoryProvider).setAmbientMotionEnabled(v),
       ),

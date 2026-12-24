@@ -74,7 +74,7 @@ enum SettingsDestination {
   ),
   dataExport(
     'Copy of my data',
-    'See what Azaman holds on you and copy it',
+    'Copy your profile, contacts and payments',
     'export download copy privacy data file',
     page: 'Your account',
   ),
