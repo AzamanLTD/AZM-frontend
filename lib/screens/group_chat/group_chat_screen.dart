@@ -324,12 +324,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                 onBack: () => Navigator.pop(context),
                 onTitleTap: group == null
                     ? null
-                    : () {
+                    : () async {
                         HapticFeedback.selectionClick();
-                        pushWithVerticalTransition(
+                        final left = await pushWithVerticalTransition<bool>(
                           context,
                           GroupProfileScreen(groupId: widget.groupId),
                         );
+                        if (left == true && context.mounted) {
+                          Navigator.pop(context);
+                        }
                       },
                 avatar: group == null
                     ? const SizedBox(width: 40, height: 40)
