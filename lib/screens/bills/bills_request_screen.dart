@@ -16,6 +16,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class BillsRequestScreen extends ConsumerStatefulWidget {
   /// When [requestId] is given the screen opens an existing request instead of
@@ -146,7 +147,14 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_recipient, _amount, _note],
+    sending: _sending,
+    finished: _sent,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final isDemo = ref.watch(billsGatewayProvider).isDemo;
     final title = widget.requestId != null ? 'A bill to pay' : 'Ask to pay';

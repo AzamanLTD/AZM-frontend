@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 class VouchFormScreen extends ConsumerStatefulWidget {
   final PendingVouch vouch;
@@ -73,7 +74,13 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_relationship, _duration, _reason],
+    sending: _busy,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final inviteeLabel =
         widget.vouch.inviteeUsername ??
@@ -86,7 +93,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           'Vouch Form',

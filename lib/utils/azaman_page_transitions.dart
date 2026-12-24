@@ -14,9 +14,12 @@
 //
 // Respects reduced-motion: if the user has "remove animations" enabled,
 // the page appears instantly with a crossfade only.
+//
+// Android's predictive back gesture works on all of them (back_aware_route).
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 
 class AzamanPageTransitionsBuilder extends PageTransitionsBuilder {
@@ -25,6 +28,20 @@ class AzamanPageTransitionsBuilder extends PageTransitionsBuilder {
   @override
   Widget buildTransitions<T>(
     PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => azBackAwareTransitions<T>(
+    route: route,
+    context: context,
+    animation: animation,
+    secondaryAnimation: secondaryAnimation,
+    child: child,
+    motion: _motion,
+  );
+
+  static Widget _motion(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,

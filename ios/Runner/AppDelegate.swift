@@ -15,6 +15,16 @@ import UIKit
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  // Info.plist starts an iPhone upright. This is the widest the app may ever
+  // turn; the app itself (lib/services/screen_turning.dart) narrows it to
+  // upright, except on an iPad and while a picture or video fills the screen.
+  override func application(
+    _ application: UIApplication,
+    supportedInterfaceOrientationsFor window: UIWindow?
+  ) -> UIInterfaceOrientationMask {
+    return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }

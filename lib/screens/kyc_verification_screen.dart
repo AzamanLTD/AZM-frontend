@@ -6,6 +6,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/kyc/kyc_repository.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_leave_guard.dart';
 
 /// Identity verification, driven only by what the server says.
 ///
@@ -56,6 +57,13 @@ class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> w
     _idNumber.dispose();
     _dob.dispose();
     super.dispose();
+  }
+
+  /// The details form is on screen: typed answers can still be lost.
+  bool get _formIsOpen {
+    final phase = _info?.phase;
+    return _load == _Load.ready &&
+        (phase == KycPhase.unverified || phase == KycPhase.rejected);
   }
 
   Future<void> _refresh() async {
@@ -172,7 +180,15 @@ class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> w
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AzLeaveGuard(
+    fields: [_first, _last, _idNumber, _dob],
+    sending: _starting,
+    // Sent to the checker, or not on screen: nothing typed can be lost.
+    finished: !_formIsOpen,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final head = _headFor(colors);
 

@@ -26,12 +26,27 @@
 // All durations/curves come from MotionTokens — no ad-hoc ms values.
 // Reduced motion (MediaQuery.disableAnimations) is authoritative for every
 // family: the page renders its end state with no transition.
+//
+// Every family can be left with the platform's back gesture: the iPhone edge
+// swipe and Android predictive back (router/back_aware_route.dart).
 // =============================================================================
 
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+
+/// Adds the platform's back gesture to a family's own movement.
+RouteTransitionsBuilder _backAware(AzRouteMotion motion) =>
+    (context, animation, secondaryAnimation, child) =>
+        azBackAwarePageTransitions(
+          context: context,
+          animation: animation,
+          secondaryAnimation: secondaryAnimation,
+          child: child,
+          motion: motion,
+        );
 
 /// Traverse: lateral movement across the hierarchy — shared-axis horizontal.
 ///
@@ -48,7 +63,12 @@ CustomTransitionPage<T> traversePage<T>({
     child: child,
     transitionDuration: MotionTokens.standard,
     reverseTransitionDuration: MotionTokens.standard,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+    transitionsBuilder: _backAware((
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    ) {
       if (MediaQuery.of(context).disableAnimations) return child;
       return SharedAxisTransition(
         animation: CurvedAnimation(
@@ -64,7 +84,7 @@ CustomTransitionPage<T> traversePage<T>({
         transitionType: SharedAxisTransitionType.horizontal,
         child: child,
       );
-    },
+    }),
   );
 }
 
@@ -83,7 +103,12 @@ CustomTransitionPage<T> risePage<T>({
     child: child,
     transitionDuration: MotionTokens.emphasized,
     reverseTransitionDuration: MotionTokens.emphasized,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+    transitionsBuilder: _backAware((
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    ) {
       if (MediaQuery.of(context).disableAnimations) return child;
       return SharedAxisTransition(
         animation: CurvedAnimation(
@@ -99,7 +124,7 @@ CustomTransitionPage<T> risePage<T>({
         transitionType: SharedAxisTransitionType.vertical,
         child: child,
       );
-    },
+    }),
   );
 }
 
@@ -119,7 +144,12 @@ CustomTransitionPage<T> morphPage<T>({
     child: child,
     transitionDuration: MotionTokens.fast,
     reverseTransitionDuration: MotionTokens.fast,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+    transitionsBuilder: _backAware((
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    ) {
       if (MediaQuery.of(context).disableAnimations) return child;
       return FadeThroughTransition(
         animation: CurvedAnimation(
@@ -134,6 +164,6 @@ CustomTransitionPage<T> morphPage<T>({
         ),
         child: child,
       );
-    },
+    }),
   );
 }

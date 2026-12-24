@@ -35,6 +35,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/router/back_layers.dart';
 
 /// How much of the travel a drag must cover to commit (open from closed, or
 /// close from open). Shorter drags snap back.
@@ -240,13 +241,12 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
             final radius = kRevealPageRadius * t;
             final scale = reduceEffects ? 1.0 : 1 - kRevealPageSettle * t;
             final dark = colors.isDark;
-            // Inside the builder so canPop tracks the drawer as it moves:
-            // while it shows, system back closes it instead of leaving.
-            return PopScope(
-              canPop: !shown,
-              onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) _animateTo(0);
-              },
+            // Inside the builder so it tracks the drawer as it moves: while
+            // it shows, system back closes it instead of leaving.
+            return AzBackLayer(
+              active: shown,
+              priority: AzBackPriority.drawer,
+              onBack: () => _animateTo(0),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
