@@ -1,65 +1,44 @@
 // =============================================================================
 // AZAMAN — Inline Link Preview
 //
-// Detects URLs in text messages and shows a rich Open Graph preview card
-// below the text (like WhatsApp/Telegram iMessage link previews).
+// The card under a message that holds a web link: the exact host, the page's
+// title, one line about it and its picture (POST /chat/link-preview).
 //
-// The backend caches link previews via /chat/link-preview endpoint.
-// This widget fetches lazily and caches in-memory to avoid refetching.
-//
-// Reference: WhatsApp inline link preview, Telegram URL preview
+// The host comes from the address in the message, never from the page or the
+// sender, so a page cannot call itself something else. The card has its full
+// size from the first frame and only its words and picture change when the
+// preview arrives, so the chat never moves under the reader.
 // =============================================================================
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
 import 'package:azaman/router/pending_deep_link.dart';
-import 'package:azaman/widgets/chat_product_preview.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
+import 'package:azaman/services/link_previews.dart';
+import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat/chat_link_text.dart';
 
-// ── URL Detection ───────────────────────────────────────────────────────────
+/// The first web address in [text], or null if there is none.
+String? extractUrl(String text) => firstWebLink(text)?.uri.toString();
 
-/// Regex to detect URLs in text. Matches http(s):// and bare domain URLs.
-final _urlRegex = RegExp(
-  r'https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*)',
-  caseSensitive: false,
-);
-
-/// Extract the first URL from a text string, or null if none found.
-String? extractUrl(String text) {
-  final match = _urlRegex.firstMatch(text);
-  final url = match?.group(0);
-  if (url == null) return null;
-  final trimmed = url.replaceFirst(RegExp(r'[.,!?;:)]+$'), '');
-  final parsed = Uri.tryParse(trimmed);
-  return parsed != null && marketplaceLocation(parsed) != null ? trimmed : url;
-}
-
-// ── In-Memory Cache ──────────────────────────────────────────────────────────
-
-final _previewCache = <String, LinkPreview?>{};
-
-// ── Inline Link Preview Widget ───────────────────────────────────────────────
-
-class InlineLinkPreview extends ConsumerStatefulWidget {
+class InlineLinkPreview extends StatefulWidget {
   final String text;
   final bool isMe;
 
   const InlineLinkPreview({super.key, required this.text, required this.isMe});
 
   @override
-  ConsumerState<InlineLinkPreview> createState() => _InlineLinkPreviewState();
+  State<InlineLinkPreview> createState() => _InlineLinkPreviewState();
 }
 
-class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
+class _InlineLinkPreviewState extends State<InlineLinkPreview> {
+  ChatLink? _link;
   LinkPreview? _preview;
-  bool _loading = true;
-  String? _url;
+
+  /// The title of one of our own pages, known without asking.
+  String? _ownTitle;
 
   @override
   void initState() {
@@ -74,11 +53,12 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
   }
 
   void _reset() {
+    final link = _link = firstWebLink(widget.text);
     _preview = null;
-    _loading = true;
-    _url = extractUrl(widget.text);
-    final uri = Uri.tryParse(_url ?? '');
-    final listing = uri == null ? null : marketplaceLocation(uri);
+    _ownTitle = null;
+    if (link == null) return;
+    final ours = azamanLink(link.uri);
+    final listing = ours == null ? null : marketplaceLocation(ours);
     if (listing != null) {
       final target = Uri.parse(listing);
       final label = target.pathSegments.first == 'ride'
@@ -88,223 +68,136 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
           : target.queryParameters.containsKey('product')
           ? 'item'
           : 'store';
-      _preview = LinkPreview(
-        url: _url!,
-        siteName: 'Azaman',
-        title: 'Preview $label',
-      );
-      _loading = false;
+      _ownTitle = 'Preview $label';
       return;
     }
-    if (_url != null) {
-      _fetchPreview();
-    } else {
-      _loading = false;
-    }
-  }
-
-  Future<void> _fetchPreview() async {
-    final url = _url;
-    if (url == null) return;
-
-    // Check cache first
-    if (_previewCache.containsKey(_url)) {
-      if (mounted) {
-        setState(() {
-          _preview = _previewCache[_url];
-          _loading = false;
-        });
-      }
-      return;
-    }
-
-    try {
-      final apiClient = ApiClient();
-      final res = await apiClient.post('/chat/link-preview', {'url': url});
-      if (!mounted || _url != url) return;
-      if (res.statusCode == 200) {
-        final body = jsonDecode(res.body);
-        final previewData = body['preview'];
-        if (previewData is Map<String, dynamic>) {
-          final preview = LinkPreview.fromJson(previewData);
-          _previewCache[_url!] = preview;
-          if (mounted) {
-            setState(() {
-              _preview = preview;
-              _loading = false;
-            });
-          }
-          return;
-        }
-      }
-      // No preview available
-      _previewCache[_url!] = null;
-      if (mounted) setState(() => _loading = false);
-    } catch (_) {
-      if (!mounted || _url != url) return;
-      _previewCache[_url!] = null;
-      if (mounted) setState(() => _loading = false);
-    }
+    // The card of an address that hides where it leads carries no words of
+    // the page, only the host.
+    if (link.needsCare) return;
+    _preview = LinkPreviews.instance.known(link.uri);
+    if (_preview != null) return;
+    LinkPreviews.instance.of(link.uri).then((preview) {
+      if (!mounted || _link != link || preview == null) return;
+      setState(() => _preview = preview);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_url == null) return const SizedBox.shrink();
-    if (_loading) {
-      return _buildSkeleton(context);
-    }
-    if (_preview == null || !_preview!.hasUsefulMetadata) {
-      return const SizedBox.shrink();
-    }
+    final link = _link;
+    if (link == null) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final preview = _preview;
+    final title =
+        _ownTitle ?? _words(preview?.title) ?? _words(preview?.description);
+    final about = title == null || title == preview?.description
+        ? null
+        : _words(preview?.description);
+    final image = _words(preview?.image);
+    final icon = Icon(
+      HugeIconsStroke.link01,
+      size: 20,
+      color: colors.onSurfaceVariant,
+    );
 
-    return _buildPreviewCard(context);
-  }
-
-  Widget _buildSkeleton(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      constraints: const BoxConstraints(maxWidth: 260),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            height: 100,
-            color: theme.colorScheme.surfaceContainerHighest,
-          ),
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 80,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  width: 200,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  width: 160,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    // A line keeps its height while it has nothing to say yet.
+    Widget line(String text, double size, TextStyle style) => SizedBox(
+      height: scaler.scale(size) * 1.35,
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style.copyWith(fontSize: size, height: 1.35),
       ),
     );
-  }
 
-  Widget _buildPreviewCard(BuildContext context) {
-    final theme = Theme.of(context);
-    final preview = _preview!;
-
-    return GestureDetector(
-      onTap: () async {
-        final uri = Uri.tryParse(_url!);
-        if (uri != null) {
-          if (await openChatListing(context, uri)) return;
-          if (!context.mounted || !['https', 'http'].contains(uri.scheme)) {
-            return;
-          }
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
-      },
-      child: Container(
-        margin: const EdgeInsets.only(top: 8),
-        constraints: const BoxConstraints(maxWidth: 260),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+    return Semantics(
+      container: true,
+      link: true,
+      label: ['Open ${link.host}', ?title, ?about].join('. '),
+      onTap: () => openChatLink(context, link),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => openChatLink(context, link),
+        child: Container(
+          key: const ValueKey('chat_link_card'),
+          width: 260,
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (preview.image != null && preview.image!.isNotEmpty)
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: AzamanNetworkImage(
-                  imageUrl: preview.image!,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_url != null)
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Whole, whatever its length: a cut host hides the end,
+                    // and the end says whose address it is.
                     Text(
-                      Uri.tryParse(_url!)?.host.toUpperCase() ?? _url!,
+                      link.host,
+                      textDirection: TextDirection.ltr,
                       style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  if (preview.title != null && preview.title!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      preview.title!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurface,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                  if (preview.description != null &&
-                      preview.description!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      preview.description!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 11,
+                        color: colors.onSurfaceVariant,
+                        fontSize: 11.5,
                         height: 1.35,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    line(
+                      title ??
+                          (link.needsCare
+                              ? 'Check this address'
+                              : 'Open this link'),
+                      13,
+                      TextStyle(
+                        color: colors.onSurface,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    line(
+                      about ??
+                          (azamanLocation(link.uri) == null
+                              ? 'Opens in your browser'
+                              : 'Opens in Azaman'),
+                      11,
+                      TextStyle(color: colors.onSurfaceVariant),
+                    ),
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox.square(
+                  dimension: 52,
+                  child: ColoredBox(
+                    color: colors.surface,
+                    child: image == null
+                        ? icon
+                        : AzamanNetworkImage(
+                            imageUrl: image,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, _, _) => icon,
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  static String? _words(String? value) {
+    final words = value?.trim() ?? '';
+    return words.isEmpty ? null : words;
   }
 }

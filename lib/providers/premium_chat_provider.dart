@@ -8,7 +8,8 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
-import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/link_previews.dart';
+import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/widgets/sticker_sheet.dart'
     show chatStickers, animatedSticker;
 import 'dart:convert';
@@ -381,22 +382,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _maybeFetchLinkPreview(localId, text.trim());
   }
 
-  /// URL regex — detects http(s) links in text messages.
-  static final _urlRegex = RegExp(
-    r'https?://[\w-]+(\.[\w-]+)+[\w.,@?^=%&:/~+#-]*',
-    caseSensitive: false,
-  );
-
   /// Detects URLs in the text and fetches a link preview asynchronously.
   /// Updates the optimistic message in-place when the preview arrives.
   Future<void> _maybeFetchLinkPreview(String localId, String text) async {
-    final match = _urlRegex.firstMatch(text);
-    if (match == null) return;
+    final link = firstWebLink(text);
+    if (link == null || link.needsCare) return;
 
-    final url = match.group(0)!;
-    final mediaService = ChatMediaService.instance;
-    final preview = await mediaService.fetchLinkPreview(url);
-    if (!mounted || preview == null || !preview.hasUsefulMetadata) return;
+    // The same answer the card under the message shows, asked for once.
+    final preview = await LinkPreviews.instance.of(link.uri);
+    if (!mounted || preview == null) return;
 
     // Update the message in the list with the link preview
     final messages = state.messages;
@@ -427,7 +421,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _persistLinkPreview(localId, updated.linkPreview!);
   }
 
-  /// Persists the link preview to the message on the backend.
+  /// Previews that arrived before the server confirmed their message.
+  final Map<String, Map<String, dynamic>> _previewsToStore = {};
+
+  /// Persists the link preview to the message on the backend. Only the direct
+  /// message route keeps one; in a group each phone reads its own.
   Future<void> _persistLinkPreview(
     String localId,
     Map<String, dynamic> linkPreview,
@@ -440,11 +438,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           break;
         }
       }
-      if (msg?.id == null) return;
+      if (msg == null || _params.context != ChatContext.friend) return;
+      if (msg.id.isEmpty) {
+        _previewsToStore[localId] = linkPreview;
+        return;
+      }
       await _ref
           .read(apiClientProvider)
           .patch(
-            '/friends/chat/messages/${msg!.id}/link-preview',
+            '/friends/chat/messages/${msg.id}/link-preview',
             body: {'linkPreview': linkPreview},
           );
     } catch (_) {
@@ -741,6 +743,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
     }
     _updateMessage(localId, (m) => m.upgradeWithAck(serverId, at));
+    final preview = _previewsToStore.remove(localId);
+    if (preview != null) unawaited(_persistLinkPreview(localId, preview));
   }
 
   void _emitSendEvent(

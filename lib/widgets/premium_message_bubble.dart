@@ -19,6 +19,7 @@ import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
@@ -797,7 +798,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               padding: const EdgeInsets.only(
                                                 top: 6,
                                               ),
-                                              child: Text(
+                                              child: ChatLinkText(
                                                 msg.text,
                                                 style: TextStyle(
                                                   color: _isMe
@@ -826,7 +827,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             runSpacing: 2,
                                             children: [
                                               if (msg.text.isNotEmpty)
-                                                Text(
+                                                ChatLinkText(
                                                   msg.text,
                                                   style: TextStyle(
                                                     color: _isMe
