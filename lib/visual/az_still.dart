@@ -147,23 +147,26 @@ class RenderAzStill extends RenderProxyBox {
     );
   }
 
-  /// Takes the picture on the first frame that does not draw the subtree.
+  /// Takes the picture after the first frame that does not draw the subtree.
   void _takeWhenStill() {
     if (_waiting) return;
     _waiting = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) => _watchNextFrame());
+  }
+
+  void _watchNextFrame() {
     final drawn = _lastDrawn;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      SchedulerBinding.instance.scheduleFrameCallback((_) {
-        SchedulerBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!attached || _picture != null) {
           _waiting = false;
-          if (!attached) return;
-          if (_lastDrawn != drawn) {
-            if (_picture == null) _takeWhenStill();
-            return;
-          }
+        } else if (_lastDrawn != drawn) {
+          _watchNextFrame();
+        } else {
+          _waiting = false;
           _settled = true;
           markNeedsPaint();
-        });
+        }
       });
     });
   }

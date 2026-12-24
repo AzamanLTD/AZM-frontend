@@ -275,7 +275,7 @@ class AzDoodleWallpaper extends StatelessWidget {
     if (!AzSensory.ambientEnabled || MediaQuery.highContrastOf(context)) {
       return const SizedBox.shrink();
     }
-    Widget paint = CustomPaint(
+    final paint = CustomPaint(
       key: ValueKey('doodles-${page.name}'),
       isComplex: true,
       painter: DoodlePainter(
@@ -289,27 +289,6 @@ class AzDoodleWallpaper extends StatelessWidget {
       ),
       child: const SizedBox.expand(),
     );
-    if (fadeBottom > 0) {
-      paint = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final start = rect.height <= fadeBottom
-              ? 0.0
-              : (rect.height - fadeBottom) / rect.height;
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: const [
-              Color(0xFFFFFFFF),
-              Color(0xFFFFFFFF),
-              Color(0x00FFFFFF),
-            ],
-            stops: [0, start, 1],
-          ).createShader(rect);
-        },
-        child: paint,
-      );
-    }
     return IgnorePointer(
       child: ExcludeSemantics(child: AzStill(child: paint)),
     );
@@ -354,6 +333,36 @@ class DoodlePainter extends CustomPainter {
     // Glyphs near an edge are turned and nudged; never let them draw over
     // whatever sits above or beside the wallpaper.
     canvas.clipRect(Offset.zero & size);
+    if (thinBottom <= 0) {
+      _scatter(canvas, size);
+      return;
+    }
+    // The last [thinBottom] pixels also fade out.
+    final rect = Offset.zero & size;
+    final start = size.height <= thinBottom
+        ? 0.0
+        : (size.height - thinBottom) / size.height;
+    canvas.saveLayer(rect, Paint());
+    _scatter(canvas, size);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Color(0xFFFFFFFF),
+            Color(0xFFFFFFFF),
+            Color(0x00FFFFFF),
+          ],
+          stops: [0, start, 1],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  void _scatter(Canvas canvas, Size size) {
     final pack = doodlePack(page, cediOnly: cediOnly);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
@@ -412,7 +421,8 @@ class DoodlePainter extends CustomPainter {
       old.season != season ||
       old.color != color ||
       old.thinBottom != thinBottom ||
-      old.originY != originY;
+      old.originY != originY ||
+      old.cediOnly != cediOnly;
 }
 
 final Path _doodleMark = azLogoPath();
