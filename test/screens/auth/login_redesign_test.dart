@@ -585,16 +585,23 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('login-continue-google')));
       await tester.pumpAndSettle();
-      expect(find.text('Link your existing account'), findsOneWidget);
-      await tester.tap(find.text('Link and sign in'));
+      expect(find.text('You already have an Azaman account'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('connect-submit')));
       await tester.pumpAndSettle();
       expect(service.received, isNull);
-      await tester.enterText(find.byType(TextFormField).first, 'local test');
-      await tester.enterText(find.byType(TextFormField).last, '123456');
-      await tester.tap(find.text('Link and sign in'));
+      expect(find.text('Enter your Azaman password.'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('connect-password')),
+        'local test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('connect-code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const ValueKey('connect-submit')));
       await tester.pumpAndSettle();
       expect(service.received, ('local test', '123456'));
-      expect(find.byType(TextFormField), findsNothing);
+      expect(find.byKey(const ValueKey('connect-account-sheet')), findsNothing);
     },
   );
 
@@ -608,16 +615,52 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('login-continue-google')));
     await tester.pumpAndSettle();
-    expect(find.text('Or one of your backup codes'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).first, 'local test');
-    await tester.enterText(find.byType(TextFormField).last, 'K7M2Q-9XR');
-    await tester.tap(find.text('Link and sign in'));
+    await tester.enterText(
+      find.byKey(const ValueKey('connect-password')),
+      'local test',
+    );
+    await tester.ensureVisible(find.text('Use one of your backup codes'));
+    await tester.tap(find.text('Use one of your backup codes'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('connect-backup-code')),
+      'K7M2Q-9XR',
+    );
+    await tester.tap(find.byKey(const ValueKey('connect-submit')));
     await tester.pumpAndSettle();
     expect(service.received, isNull);
-    await tester.enterText(find.byType(TextFormField).last, 'K7M2Q-9XR4T');
-    await tester.tap(find.text('Link and sign in'));
+    await tester.enterText(
+      find.byKey(const ValueKey('connect-backup-code')),
+      'K7M2Q-9XR4T',
+    );
+    await tester.tap(find.byKey(const ValueKey('connect-submit')));
     await tester.pumpAndSettle();
     expect(service.received, ('local test', 'K7M2Q-9XR4T'));
+  });
+
+  testWidgets('a wrong password is answered in place, and can be corrected', (
+    tester,
+  ) async {
+    final service = _WrongOnceService();
+    await _pumpLogin(
+      tester,
+      overrides: [ssoServiceProvider.overrideWithValue(service)],
+    );
+    await tester.tap(find.byKey(const Key('login-continue-google')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('person@example.com'), findsOneWidget);
+    final password = find.byKey(const ValueKey('connect-password'));
+    await tester.enterText(password, 'not it');
+    await tester.tap(find.byKey(const ValueKey('connect-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('That password is not right.'), findsOneWidget);
+    expect(password, findsOneWidget, reason: 'the sheet stays open');
+
+    await tester.enterText(password, 'local test');
+    await tester.tap(find.byKey(const ValueKey('connect-submit')));
+    await tester.pumpAndSettle();
+    expect(service.tried, ['not it', 'local test']);
+    expect(password, findsNothing);
   });
 
   testWidgets('a forgotten password opens the reset page, not a sign-in', (
@@ -759,6 +802,28 @@ class _SuccessService extends SsoService {
   @override
   Future<SsoResult> signInWithApple(WidgetRef ref, {String? referredByCode}) =>
       _success();
+}
+
+class _WrongOnceService extends SsoService {
+  final List<String> tried = [];
+  @override
+  Future<SsoResult> signInWithGoogle(
+    WidgetRef ref, {
+    String? referredByCode,
+  }) async {
+    throw SsoProofRequired(
+      email: 'person@example.com',
+      password: true,
+      authenticator: false,
+      resume: (password, code) async {
+        tried.add(password);
+        if (tried.length == 1) {
+          throw const SsoException('That password is not right.');
+        }
+        throw const SsoCancelledException(SsoProvider.google);
+      },
+    );
+  }
 }
 
 class _ProofService extends SsoService {

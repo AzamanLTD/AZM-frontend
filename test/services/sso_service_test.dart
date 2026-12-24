@@ -103,6 +103,18 @@ Map<String, dynamic> _userJson({String id = 'user-1'}) => {
 };
 
 void main() {
+  test('the email in an id token is read to be shown, or left out', () {
+    String token(String claims) =>
+        'h.${base64Url.encode(utf8.encode(claims)).replaceAll('=', '')}.s';
+    expect(
+      emailInIdToken(token('{"email":"person@example.com"}')),
+      'person@example.com',
+    );
+    expect(emailInIdToken(token('{"sub":"1"}')), isNull);
+    expect(emailInIdToken('firebase-test'), isNull);
+    expect(emailInIdToken('a.%%%.c'), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
