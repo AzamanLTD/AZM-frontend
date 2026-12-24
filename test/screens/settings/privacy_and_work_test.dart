@@ -185,6 +185,33 @@ void main() {
       overrides: [workEntriesProvider.overrideWithValue(const [])],
     );
     expect(find.byKey(const ValueKey('settings-work-card')), findsNothing);
+    // Not known yet, so opening one is not offered either.
+    expect(find.byKey(const ValueKey('settings-open-business')), findsNothing);
+  });
+
+  testWidgets('no business: a way to open one, at any text size', (
+    tester,
+  ) async {
+    for (final places in [
+      const <WorkEntry>[],
+      const [WorkEntry(name: 'Adom Kitchen', owner: false, workplaceId: 'a')],
+    ]) {
+      await _pump(
+        tester,
+        const SettingsScreen(),
+        overrides: [
+          workEntriesProvider.overrideWithValue(places),
+          mayOpenBusinessProvider.overrideWithValue(true),
+        ],
+      );
+      expect(find.text('Sell on Azaman'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Open a business on Azaman'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('one place: its name and one button', (tester) async {

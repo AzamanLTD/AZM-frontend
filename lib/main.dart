@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:azaman/services/after_opening.dart';
 import 'package:azaman/services/api_client.dart';
 
 import 'package:azaman/screens/home_screen.dart';
@@ -674,11 +675,17 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initUnifiedSocket();
-      _initPostFrameStartup();
+      // A notification tapped before the shell was up (PushTaps).
+      PushTaps.shellReady();
       _sessionReconfirm.start();
       // A shared link that arrived before sign-in (PendingDeepLink).
       final held = PendingDeepLink.take();
       if (held != null && mounted) appRouter.push(held);
+      // Firebase, push and the business profile: nothing on Home waits for
+      // them, so they do not share a frame with the card's arrival.
+      afterOpening(() {
+        if (mounted) _initPostFrameStartup();
+      });
     });
   }
 
@@ -858,9 +865,6 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         );
       },
     );
-    // A notification tapped before the shell was up (PushTaps).
-    PushTaps.shellReady();
-
     StartupCoordinator.instance.hydrateBusinessState(
       loadBusiness: () => ref.read(myBusinessProvider.notifier).load(),
       loadUnreadCount: () async {
