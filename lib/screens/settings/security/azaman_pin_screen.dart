@@ -1,25 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
-import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
-import 'package:azaman/services/phone_lock.dart';
-import 'package:azaman/utils/plain_error.dart';
-import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/security/pin_change_steps.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// What the screen knows about this account's unlock methods.
@@ -34,13 +29,11 @@ class AzamanPinScreen extends ConsumerStatefulWidget {
 }
 
 class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
-  final _pinController = TextEditingController();
-  final _pinCurrentController = TextEditingController();
-  final _pinConfirmController = TextEditingController();
   bool _pinSet = false;
-  bool _obscurePin = true;
-  bool _obscurePinConfirm = true;
-  bool _loadingPin = false;
+
+  /// The steps were opened on a known answer. They stay where the person is
+  /// while it is read again.
+  bool _stepsOpen = false;
 
   /// The app-unlock capability read. Three states, because "we asked and could
   /// not find out" is not the same answer as "this account has nothing set up":
@@ -56,14 +49,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
   void initState() {
     super.initState();
     _loadUnlockCapabilities();
-  }
-
-  @override
-  void dispose() {
-    _pinController.dispose();
-    _pinCurrentController.dispose();
-    _pinConfirmController.dispose();
-    super.dispose();
   }
 
   /// Ask the server what this account can actually use to unlock money.
@@ -94,6 +79,7 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         // current PIN here. A failed read never reaches this branch, it becomes
         // "unknown", so nothing is cleared on a guess.
         _pinSet = caps.pinConfigured;
+        _stepsOpen = true;
       });
     } catch (_) {
       if (!mounted || generation != _unlockCapsGeneration) return;
@@ -104,175 +90,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     }
   }
 
-  Future<bool> _phoneAgrees() async {
-    final phone = ref.read(phoneLockProvider);
-    try {
-      if (!await phone.ready) return true;
-    } catch (_) {
-      return true; // no answer is no lock
-    }
-    return phone.ask('Create your Azaman PIN', passcode: true);
-  }
-
-  Future<void> _savePin() async {
-    final pin = _pinController.text.trim();
-    final confirm = _pinConfirmController.text.trim();
-
-    if (pin.length != 4 || confirm.length != 4) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage('PIN must be 4 digits', kind: AzMessageKind.problem),
-      );
-      return;
-    }
-
-    if (pin != confirm) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage('PINs do not match', kind: AzMessageKind.problem),
-      );
-      return;
-    }
-
-    // FAIL CLOSED ON AN UNCONFIRMED PIN STATUS.
-    //
-    // "/security/pin/set" on backend main reads only `pin` and overwrites
-    // pinHash: no proof of the current PIN, no compare-and-swap, no refusal
-    // codes. The verifying handler ships with the app-unlock routes, and the
-    // capabilities read is the only signal this client has that they are
-    // deployed. When that read fails, "no PIN yet" and "rotate an existing
-    // PIN" are indistinguishable, so writing could silently replace a PIN the
-    // member never proved. Nothing is written and nothing is claimed.
-    if (_unlockCapsPhase != _UnlockCapsPhase.known) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage(
-          'Your PIN status could not be confirmed, so nothing was changed. '
-          'Try again in a moment.',
-          kind: AzMessageKind.problem,
-        ),
-      );
-      unawaited(_loadUnlockCapabilities());
-      return;
-    }
-
-    final currentPin = _pinCurrentController.text.trim();
-    if (_pinSet) {
-      if (currentPin.length != 4) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          azMessage(
-            'Enter your current PIN to change it',
-            kind: AzMessageKind.problem,
-          ),
-        );
-        return;
-      }
-    }
-
-    setState(() => _loadingPin = true);
-
-    // The server asks nothing for a first PIN, and a PIN opens money. On a
-    // phone with a lock of its own the person answers that first.
-    if (!_pinSet && !await _phoneAgrees()) {
-      if (!mounted) return;
-      setState(() => _loadingPin = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage(
-          'Your phone did not confirm it was you, so your PIN was not saved.',
-          kind: AzMessageKind.problem,
-        ),
-      );
-      return;
-    }
-
-    try {
-      final apiClient = ref.read(securityApiClientProvider);
-
-      // One server-authoritative proof-and-update. The backend verifies the
-      // current PIN inside this same request and refuses without touching the
-      // hash, so a second /pin/verify call would be a rival verification path
-      // that can disagree with the one that actually guards the write.
-      await apiClient.post('/security/pin/set', {
-        'pin': pin,
-        if (_pinSet) 'currentPin': currentPin,
-      });
-      if (!mounted) return;
-
-      HapticFeedback.heavyImpact();
-      setState(() => _pinSet = true);
-      ref.invalidate(unlockCapabilitiesProvider);
-      unawaited(_loadUnlockCapabilities());
-      _pinController.clear();
-      _pinConfirmController.clear();
-      _pinCurrentController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage('Azaman PIN set successfully', kind: AzMessageKind.done),
-      );
-    } on ApiException catch (err) {
-      // A refusal is NOT a network fault. ApiClient throws for every non-2xx
-      // response, so this is where the server's own code arrives: treating it
-      // as a transport error used to hide a refusal behind "Network error".
-      _showPinRefusal(code: err.code ?? '', message: err.message);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
-    } finally {
-      if (mounted) setState(() => _loadingPin = false);
-    }
-  }
-
-  /// Refusals are reported as refusals. The codes are the contract:
-  /// PIN_FORMAT_INVALID, PIN_CURRENT_REQUIRED, PIN_REQUIRED, PIN_INVALID,
-  /// PIN_LOCKED, PIN_ROTATION_CONFLICT and PIN_NOT_CONFIGURED.
-  ///
-  /// Two of them mean the client's view of the account is older than the
-  /// server's, so the screen asks again instead of leaving the member to retry
-  /// against a state that no longer exists. Nothing here ever reports a change,
-  /// touches [_pinSet] upward, or discards the new PIN the member typed, and
-  /// none of them claims what the active PIN currently is: after a conflict the
-  /// stored hash may have been replaced by another operation, so the only
-  /// truthful statement about it is that this attempt was not applied.
-  void _showPinRefusal({required String code, required String message}) {
-    if (!mounted) return;
-    final refusal = switch (code) {
-      'PIN_CURRENT_REQUIRED' => 'Enter your current PIN to change it.',
-      'PIN_REQUIRED' =>
-        'Your current PIN was missing from that request, so nothing was '
-            'changed. Enter it and try again.',
-      'PIN_INVALID' => 'That is not the current PIN. Nothing was changed.',
-      'PIN_LOCKED' =>
-        'Too many wrong attempts. Try again later. Nothing was changed.',
-      'PIN_FORMAT_INVALID' => 'A PIN is four digits.',
-      // A conflict means the compare-and-swap snapshot no longer matches the
-      // stored hash. Something changed the PIN while this screen was open, but
-      // which operation won and what the active PIN now is are facts only the
-      // server holds, so this must never say the PIN is unchanged: that would
-      // be a claim this client cannot make. It reports what it knows (the
-      // details changed, this attempt was not applied) and asks for the
-      // current PIN.
-      'PIN_ROTATION_CONFLICT' =>
-        'Your PIN details changed while this screen was open. This change '
-            "wasn't applied. Refresh and enter the current PIN to continue.",
-      'PIN_NOT_CONFIGURED' =>
-        'No Azaman PIN is set on this account yet, so there was no current PIN '
-            'to prove. Nothing was created. Save again to set one.',
-      _ => message,
-    };
-    if (code == 'PIN_NOT_CONFIGURED') {
-      // The server just said none exists: drop the current-PIN prompt rather
-      // than keep asking for proof of something that is not there.
-      setState(() => _pinSet = false);
-      unawaited(_loadUnlockCapabilities());
-    } else if (code == 'PIN_ROTATION_CONFLICT') {
-      // The proof we hold is stale. Clearing it asks for the right one without
-      // discarding the new PIN already typed.
-      _pinCurrentController.clear();
-      unawaited(_loadUnlockCapabilities());
-    }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(azMessage(refusal, kind: AzMessageKind.problem));
-  }
-
   @override
   Widget build(BuildContext context) => SettingsPage(
     title: 'Azaman PIN',
@@ -280,111 +97,57 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     lower: (context, tone, look) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsCard(
-          tone: tone,
-          dividers: false,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              // The status of this account's PIN is a server fact. Until it
-              // arrives, the card may imply neither "no PIN" (which would
-              // offer a first-time form over an existing secret) nor "PIN
-              // active" (which would offer rotation the server may not have).
-              child: _unlockCapsPhase == _UnlockCapsPhase.known
-                  ? _form(look)
-                  : _statusUnavailable(look),
+        // Whether this account has a PIN is a server fact. Until it arrives
+        // the page may imply neither "no PIN" (a first-time pad over an
+        // existing secret) nor "there is one".
+        if (_stepsOpen)
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: PinChangeSteps(
+                tone: tone,
+                hasPin: _pinSet,
+                onStale: _loadUnlockCapabilities,
+                onSaved: () {
+                  setState(() => _pinSet = true);
+                  ref.invalidate(unlockCapabilitiesProvider);
+                  unawaited(_loadUnlockCapabilities());
+                },
+                onLeave: () => Navigator.of(context).maybePop(),
+                onForgot: _unlockCaps?.forgotPin == null
+                    ? null
+                    : () => context.push(AzRoutes.resetPin),
+                under: _about(tone, look),
+              ),
             ),
-          ],
-        ),
-        SettingsNote(
-          'Four digits that open your money when your finger or face will not '
-          'do. Azaman never asks for them to open the app or to sign in.',
-          look: look,
-        ),
-        SettingsGroupTitle('What can open your money', look: look),
-        _methods(tone, look),
+          )
+        else
+          SettingsCard(
+            tone: tone,
+            dividers: false,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: _statusUnavailable(look),
+              ),
+            ],
+          ),
+        if (!_stepsOpen) _about(tone, look),
       ],
     ),
   );
 
-  Widget _form(SettingsLook look) => Column(
+  Widget _about(AzTwoTone tone, SettingsLook look) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_pinSet) ...[
-        // A status line, not a control: there is no removal here, and the form
-        // below is the only thing that can change it.
-        Row(
-          children: [
-            Icon(HugeIconsStroke.tick02, size: 18, color: look.good),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Azaman PIN active',
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w600,
-                  color: look.ink,
-                ),
-              ),
-            ),
-            Text(
-              'Change it below',
-              style: TextStyle(
-                color: look.quietInk,
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        // The server is the authority for rotation: it must be told the PIN
-        // being replaced, so the person proves they know it before a new one
-        // is written.
-        _pinField(
-          look,
-          label: 'Current 4-digit PIN',
-          controller: _pinCurrentController,
-          obscure: _obscurePin,
-          onToggleObscure: () => setState(() => _obscurePin = !_obscurePin),
-        ),
-        const SizedBox(height: 12),
-      ],
-      _pinField(
-        look,
-        label: 'New 4-digit PIN',
-        controller: _pinController,
-        obscure: _obscurePin,
-        onToggleObscure: () => setState(() => _obscurePin = !_obscurePin),
-      ),
       const SizedBox(height: 12),
-      _pinField(
-        look,
-        label: 'Confirm PIN',
-        controller: _pinConfirmController,
-        obscure: _obscurePinConfirm,
-        onToggleObscure: () =>
-            setState(() => _obscurePinConfirm = !_obscurePinConfirm),
-      ),
-      const SizedBox(height: 16),
-      SettingsButton(
+      SettingsNote(
+        'The PIN opens your money when your finger or face will not do. '
+        'Azaman never asks for it to open the app or to sign in.',
         look: look,
-        solid: true,
-        label: _loadingPin ? 'Saving…' : 'Set PIN',
-        // A second tap while the first is still in flight would be a second
-        // write of the same secret.
-        busy: _loadingPin,
-        onTap: _loadingPin ? null : _savePin,
       ),
-      if (_pinSet && _unlockCaps?.forgotPin != null) ...[
-        const SizedBox(height: 8),
-        SettingsButton(
-          key: const ValueKey('pin-forgot'),
-          look: look,
-          label: 'Forgot PIN?',
-          onTap: () => context.push(AzRoutes.resetPin),
-        ),
-      ],
+      SettingsGroupTitle('What can open your money', look: look),
+      _methods(tone, look),
     ],
   );
 
@@ -427,43 +190,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
       ],
     );
   }
-
-  Widget _pinField(
-    SettingsLook look, {
-    required String label,
-    required TextEditingController controller,
-    required bool obscure,
-    required VoidCallback onToggleObscure,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: look.quietInk,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: obscure ? 'Show PIN' : 'Hide PIN',
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: Icon(
-              obscure ? HugeIconsStroke.viewOffSlash : HugeIconsStroke.view,
-              color: look.quietInk,
-              size: 20,
-            ),
-            onPressed: onToggleObscure,
-          ),
-        ],
-      ),
-      AzCodeBoxes(controller: controller, length: 4, obscure: obscure),
-    ],
-  );
 
   /// One truthful row for each way of unlocking. No row comes from a guess on
   /// the phone: it is the server's answer, or the card says there is none.

@@ -193,6 +193,8 @@ class _GoldenUnlock implements AppUnlockGateway {
         forgotPin: PinResetWays(email: true, google: true, apple: false),
       );
   @override
+  Future<void> verifyPin(String pin) async {}
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

@@ -84,8 +84,8 @@ DemoReply? moneyHandler(DemoCall call) {
     );
   }
 
-  // The first PIN. Like the real route it refuses to overwrite one that
-  // exists without the current PIN (this demo only ever creates).
+  // Like the real route it refuses to overwrite a PIN that exists without the
+  // current one.
   if (path == '/security/pin/set' && call.method == 'POST') {
     final state = DemoState.instance;
     final next = '${call.body['pin']}';
@@ -96,7 +96,8 @@ DemoReply? moneyHandler(DemoCall call) {
         code: 'PIN_FORMAT_INVALID',
       );
     }
-    if (state.unlockPin != null) {
+    if (state.unlockPin != null &&
+        '${call.body['currentPin']}' != state.unlockPin) {
       return DemoReply.error(
         409,
         'PIN change was refused.',

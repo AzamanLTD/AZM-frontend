@@ -17,7 +17,9 @@ import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/widgets/security/money_unlock_page.dart';
+import 'package:azaman/widgets/security/pin_change_steps.dart';
 
+import '../../support/pin_steps.dart';
 import 'settings_golden_support.dart';
 
 void main() {
@@ -26,7 +28,7 @@ void main() {
     'your_account': (const YourAccountScreen(), 860, '+233 •• ••• 4210'),
     'security': (const SecuritySettingsScreen(), 1240, 'Recent activity'),
     'two_step': (const TwoStepScreen(), 520, 'Google Authenticator'),
-    'pin': (const AzamanPinScreen(), 1240, 'Azaman PIN active'),
+    'pin': (const AzamanPinScreen(), 1000, 'Enter your current PIN'),
     'unlock': (
       MoneyUnlockPage(onProved: () {}, onClose: () {}),
       860,
@@ -73,6 +75,28 @@ void main() {
         find.byKey(settingsGoldenRoot),
         matchesGoldenFile('notifications_blocked_$mode.png'),
       );
+    });
+
+    testWidgets('changing the PIN, step by step $mode', (tester) async {
+      await pumpSettingsGolden(
+        tester,
+        const AzamanPinScreen(),
+        dark: dark,
+        height: 1000,
+      );
+      Future<void> shot(String step, String proof) async {
+        expect(find.text(proof).hitTestable(), findsOneWidget);
+        await expectLater(
+          find.byKey(settingsGoldenRoot),
+          matchesGoldenFile('pin_${step}_$mode.png'),
+        );
+      }
+
+      await typePin(tester, 'current', '1739');
+      await shot('right', 'PIN is correct');
+      await tester.pump(PinChangeSteps.sayRight);
+      await tester.pumpAndSettle();
+      await shot('choose', 'Choose a new PIN');
     });
 
     testWidgets('forgot PIN $mode', (tester) async {

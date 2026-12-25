@@ -31,6 +31,7 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/widgets/security/pin_pad.dart';
 import 'package:azaman/widgets/security/step_slider.dart';
+import 'package:azaman/widgets/security/step_words.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 enum _Step { ways, email, sent, choose, again, authenticator }
@@ -335,52 +336,13 @@ class _PinResetStepsState extends ConsumerState<PinResetSteps> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: look.ink,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-              ),
-            ),
+          StepWords(
+            tone: widget.tone,
+            title: title,
+            words: words,
+            error: _error,
+            errorKey: const ValueKey('pin-reset-error'),
           ),
-          if (words.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                words,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: look.groundInk,
-                  fontSize: 14,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          if (_error != null) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _error!,
-                key: const ValueKey('pin-reset-error'),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: readableInk(look.danger, widget.tone.lowerFill),
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
           ..._body(look),
           if (back != null) ...[
             const SizedBox(height: 10),

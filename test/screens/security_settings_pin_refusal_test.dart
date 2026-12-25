@@ -32,6 +32,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 
+import '../support/pin_steps.dart';
+
 /// Answers the PIN write with one specific refusal and records every path.
 class _Wire {
   _Wire({required this.status, required this.code});
@@ -112,23 +114,6 @@ void _sizeForEverything(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-String _textIn(WidgetTester tester, int index) =>
-    tester.widget<TextField>(find.byType(TextField).at(index)).controller!.text;
-
-/// Fills current/new/confirm and taps the write button.
-Future<void> _attemptRotation(
-  WidgetTester tester, {
-  String current = '1234',
-  String next = '5678',
-}) async {
-  await tester.enterText(find.byType(TextField).at(0), current);
-  await tester.enterText(find.byType(TextField).at(1), next);
-  await tester.enterText(find.byType(TextField).at(2), next);
-  await tester.tap(find.text('Set PIN').first);
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
-}
-
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -145,13 +130,13 @@ void main() {
       await tester.pumpWidget(_host(wire, gateway));
       await tester.pumpAndSettle();
       expect(
-        find.text('Current 4-digit PIN'),
+        pinStep('current'),
         findsOneWidget,
         reason: 'a configured account is asked for the PIN being replaced',
       );
       final readsBefore = gateway.calls;
 
-      await _attemptRotation(tester);
+      await changePin(tester);
 
       // The three facts the member needs, each asserted separately so a rewrite
       // cannot quietly drop one: what changed, whether it took effect, and what
@@ -168,7 +153,7 @@ void main() {
             'the attempt is named as not applied, not as refused-in-passing',
       );
       expect(
-        find.textContaining('enter the current PIN to continue'),
+        find.textContaining('Enter the current PIN to continue'),
         findsOneWidget,
         reason: 'the screen asks for the current active PIN',
       );
@@ -180,7 +165,7 @@ void main() {
         reason: 'a conflict cannot claim the active PIN is unchanged',
       );
       expect(
-        find.text('Azaman PIN set successfully'),
+        find.text('Your PIN is changed'),
         findsNothing,
         reason: 'a refusal may never be reported as a saved PIN',
       );
@@ -190,30 +175,19 @@ void main() {
         reason: 'the stale view is re-read from the server, not assumed',
       );
       expect(
-        _textIn(tester, 1),
-        '5678',
-        reason: 'the new PIN the member typed is theirs to keep',
+        pinStep('current'),
+        findsOneWidget,
+        reason: 'the proof is known-stale, so it is asked for again',
       );
       expect(
-        _textIn(tester, 0),
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '',
-        reason: 'the proof is known-stale, so it is cleared rather than resent',
-      );
-      expect(
-        find.text('Current 4-digit PIN'),
-        findsOneWidget,
-        reason:
-            'the prompt is for the current PIN, which the member must supply',
-      );
-      expect(
-        find.text('Azaman PIN active'),
-        findsOneWidget,
-        reason: 'the PIN still exists; only this change failed',
+        reason: 'and never resent',
       );
     },
   );
 
-  testWidgets('one refusal is one write, never a second verification path', (
+  testWidgets('one refusal is one write, which carries its own proof', (
     tester,
   ) async {
     _sizeForEverything(tester);
@@ -222,18 +196,11 @@ void main() {
     await tester.pumpWidget(_host(wire, gateway));
     await tester.pumpAndSettle();
 
-    await _attemptRotation(tester);
+    await changePin(tester);
 
     expect(wire.countOf('/security/pin/set'), 1);
-    expect(
-      wire.countOf('/security/pin/verify'),
-      0,
-      reason:
-          'the write verifies the current PIN itself; a rival check '
-          'could disagree with the one guarding the hash',
-    );
     final sent = wire.bodies.where((b) => b.containsKey('pin')).last;
-    expect(sent['pin'], '5678');
+    expect(sent['pin'], '5824');
     expect(
       sent['currentPin'],
       '1234',
@@ -257,28 +224,21 @@ void main() {
     ]);
     await tester.pumpWidget(_host(wire, gateway));
     await tester.pumpAndSettle();
-    expect(find.text('Current 4-digit PIN'), findsOneWidget);
-
-    await _attemptRotation(tester);
+    await changePin(tester);
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Current 4-digit PIN'),
+      pinStep('current'),
       findsNothing,
       reason: 'the server said no PIN exists, so the proof prompt is a lie',
     );
-    expect(find.text('Azaman PIN active'), findsNothing);
+    expect(find.text('Create your PIN'), findsOneWidget);
     expect(
       find.textContaining('No Azaman PIN is set'),
       findsOneWidget,
       reason: 'the member is pointed at the initial setup instead',
     );
-    expect(find.text('Azaman PIN set successfully'), findsNothing);
-    expect(
-      _textIn(tester, 1),
-      '5678',
-      reason: 'saving again is one tap, because the new PIN was kept',
-    );
+    expect(find.text('Your PIN is changed'), findsNothing);
     expect(wire.countOf('/security/pin/set'), 1);
   });
 
@@ -292,21 +252,21 @@ void main() {
     await tester.pumpAndSettle();
     final readsBefore = gateway.calls;
 
-    await _attemptRotation(tester);
+    await changePin(tester);
 
     expect(
       find.textContaining('current PIN was missing'),
       findsOneWidget,
       reason: 'the missing input is named rather than a cause being invented',
     );
-    expect(find.text('Azaman PIN set successfully'), findsNothing);
+    expect(find.text('Your PIN is changed'), findsNothing);
     expect(
       gateway.calls,
       readsBefore,
       reason: 'a missing field is not evidence that our account view is stale',
     );
     expect(
-      find.text('Current 4-digit PIN'),
+      pinStep('current'),
       findsOneWidget,
       reason: 'the honest state is still "this account has a PIN"',
     );

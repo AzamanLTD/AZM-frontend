@@ -36,6 +36,7 @@ import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/phone_lock.dart';
 
+import '../support/pin_steps.dart';
 import '../support/unlock_test_support.dart';
 
 /// Accepts anything, so a wrongly sent write would look like success.
@@ -138,12 +139,6 @@ void _sizeForEverything(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> _tapSave(WidgetTester tester) async {
-  await tester.tap(find.text('Set PIN').first);
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
-}
-
 Future<void> _tapRetry(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('pin-status-retry')));
   await tester.pump();
@@ -188,16 +183,15 @@ void main() {
     );
     expect(_unavailableCopy, findsOneWidget);
     expect(
-      find.text('New 4-digit PIN'),
+      pinStep('choose'),
       findsNothing,
       reason: 'no form may imply this account has no PIN',
     );
     expect(
-      find.text('Azaman PIN active'),
+      pinStep('current'),
       findsNothing,
       reason: 'nor may it imply the PIN is confirmed to exist',
     );
-    expect(find.text('Set PIN'), findsNothing);
     expect(wire.countOf('/security/pin/set'), 0);
   });
 
@@ -216,7 +210,7 @@ void main() {
       findsOneWidget,
     );
     expect(_unavailableCopy, findsOneWidget);
-    expect(find.text('New 4-digit PIN'), findsNothing);
+    expect(pinStep('choose'), findsNothing);
     expect(
       find.byKey(const ValueKey('pin-status-retry')),
       findsOneWidget,
@@ -253,7 +247,7 @@ void main() {
     await _tapRetry(tester);
     expect(caps.calls, greaterThan(1), reason: 'Retry asks the server');
     expect(wire.countOf('/security/pin/set'), 0);
-    expect(find.text('Azaman PIN set successfully'), findsNothing);
+    expect(find.textContaining('Your PIN is'), findsNothing);
   });
 
   testWidgets('retry recovers into confirmed first-time setup', (tester) async {
@@ -273,19 +267,17 @@ void main() {
       findsNothing,
       reason: 'the confirmed answer replaces the unavailable state',
     );
-    expect(find.text('New 4-digit PIN'), findsOneWidget);
+    expect(pinStep('choose'), findsOneWidget);
     expect(
-      find.text('Current 4-digit PIN'),
+      pinStep('current'),
       findsNothing,
       reason: 'nothing exists yet to prove',
     );
 
-    await tester.enterText(find.byType(TextField).at(0), '5678');
-    await tester.enterText(find.byType(TextField).at(1), '5678');
-    await _tapSave(tester);
+    await typeNewPin(tester, '5824');
 
     expect(wire.countOf('/security/pin/set'), 1);
-    expect(wire.bodies.last['pin'], '5678');
+    expect(wire.bodies.last['pin'], '5824');
     expect(wire.bodies.last.containsKey('currentPin'), isFalse);
   });
 
@@ -296,22 +288,18 @@ void main() {
     await tester.pumpWidget(_host(wire, caps));
     await tester.pumpAndSettle();
     expect(_unavailableCopy, findsOneWidget);
-    expect(find.text('Azaman PIN active'), findsNothing);
+    expect(pinStep('current'), findsNothing);
 
     caps.error = null;
     await _tapRetry(tester);
     await tester.pumpAndSettle();
 
-    expect(find.text('Azaman PIN active'), findsOneWidget);
-    expect(find.text('Current 4-digit PIN'), findsOneWidget);
+    expect(pinStep('current'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(0), '1234');
-    await tester.enterText(find.byType(TextField).at(1), '5678');
-    await tester.enterText(find.byType(TextField).at(2), '5678');
-    await _tapSave(tester);
+    await changePin(tester);
 
     expect(wire.countOf('/security/pin/set'), 1);
-    expect(wire.bodies.last['pin'], '5678');
+    expect(wire.bodies.last['pin'], '5824');
     expect(
       wire.bodies.last['currentPin'],
       '1234',
@@ -326,9 +314,8 @@ void main() {
     await tester.pumpWidget(_host(_Wire(), _Caps([_withPin])));
     await tester.pumpAndSettle();
 
-    expect(find.text('Azaman PIN active'), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-status-unavailable')), findsNothing);
-    expect(find.text('Current 4-digit PIN'), findsOneWidget);
+    expect(pinStep('current'), findsOneWidget);
   });
 
   testWidgets('a confirmed first-time account gets no current-PIN prompt', (
@@ -338,9 +325,8 @@ void main() {
     await tester.pumpWidget(_host(_Wire(), _Caps([_noPin])));
     await tester.pumpAndSettle();
 
-    expect(find.text('New 4-digit PIN'), findsOneWidget);
-    expect(find.text('Current 4-digit PIN'), findsNothing);
-    expect(find.text('Azaman PIN active'), findsNothing);
+    expect(pinStep('choose'), findsOneWidget);
+    expect(pinStep('current'), findsNothing);
     expect(find.byKey(const ValueKey('pin-status-unavailable')), findsNothing);
   });
 
@@ -351,9 +337,7 @@ void main() {
     final wire = _Wire();
     await tester.pumpWidget(_host(wire, _Caps([_noPin])));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), '4321');
-    await tester.enterText(find.byType(TextField).at(1), '4321');
-    await _tapSave(tester);
+    await typeNewPin(tester, '5824');
 
     expect(wire.countOf('/security/pin/set'), 1);
     expect(wire.bodies.last.keys.toSet(), {'pin'});
@@ -374,9 +358,7 @@ void main() {
     final phone = FakePhone();
     await tester.pumpWidget(_host(wire, _Caps([_noPin]), phone: phone));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), '4321');
-    await tester.enterText(find.byType(TextField).at(1), '4321');
-    await _tapSave(tester);
+    await typeNewPin(tester, '5824');
     expect(phone.passcodes, [true]);
     expect(wire.countOf('/security/pin/set'), 0);
     expect(find.textContaining('your PIN was not saved'), findsOneWidget);
@@ -394,11 +376,11 @@ void main() {
       findsOneWidget,
       reason: 'unknown is not "nothing configured"',
     );
-    expect(find.text('New 4-digit PIN'), findsNothing);
+    expect(pinStep('choose'), findsNothing);
     expect(find.byKey(const ValueKey('pin-status-retry')), findsNothing);
 
     caps.gate.complete();
     await tester.pumpAndSettle();
-    expect(find.text('New 4-digit PIN'), findsOneWidget);
+    expect(pinStep('choose'), findsOneWidget);
   });
 }
