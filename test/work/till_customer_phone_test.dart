@@ -52,6 +52,13 @@ class _Shop extends ShopServer {
   int revision = 0;
   bool kept = true;
 
+  /// What the till's door answers beside the money side of it.
+  Json door = const {
+    'available': true,
+    'currency': 'GHS',
+    'methods': ['CASH'],
+  };
+
   Json basket([Json more = const {}]) => {
     'id': 'k1',
     'status': status,
@@ -68,6 +75,9 @@ class _Shop extends ShopServer {
     if (path == '/pos/live/k1') {
       reads.add(path);
       return (200, {'basket': basket()});
+    }
+    if (path == '/pos/settlement') {
+      return (200, {'success': true, 'taxRules': const <Json>[], ...door});
     }
     if (path == '/pos/orders/s1/receipt') {
       return (
@@ -317,5 +327,29 @@ void main() {
     await tapKey(tester, 'till-tile-soap');
     expect(tester.takeException(), isNull);
     await _leave(tester);
+  });
+
+  testWidgets('a testing business is told so before anything is rung up', (
+    tester,
+  ) async {
+    final server = _Shop();
+    server.door = {...server.door, 'testing': true};
+    await _show(tester, server);
+    expect(byKey('till-testing'), findsOne);
+    expect(byKey('till-closed'), findsNothing);
+  });
+
+  testWidgets('a till that is not open says so and asks for no phone', (
+    tester,
+  ) async {
+    await _show(tester, _Shop()..door = const {'available': false});
+    expect(byKey('till-closed'), findsOne);
+    expect(byKey('customer-phone'), findsNothing);
+  });
+
+  testWidgets('an open till says nothing about it', (tester) async {
+    await _show(tester, _Shop());
+    expect(byKey('till-testing'), findsNothing);
+    expect(byKey('till-closed'), findsNothing);
   });
 }

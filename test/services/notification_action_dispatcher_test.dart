@@ -62,6 +62,26 @@ void main() {
     }
   });
 
+  group('a till', () {
+    String? to(Map<String, dynamic> payload) =>
+        NotificationActionDispatcher.resolve(payload).route;
+
+    test('the basket it asks about, and the receipt it leaves', () {
+      expect(
+        to({'action': 'OPEN_TILL_BASKET', 'basketId': 'k1'}),
+        '/till-basket/k1',
+      );
+      expect(
+        to({'action': 'OPEN_TILL_RECEIPT', 'orderId': 's1'}),
+        '/till-receipt/s1',
+      );
+    });
+
+    test('a question about no basket goes nowhere', () {
+      expect(to({'action': 'OPEN_TILL_BASKET'}), isNull);
+    });
+  });
+
   group('disputes', () {
     test('OPEN_DISPUTE with disputeId navigates', () {
       final a = NotificationActionDispatcher.resolve({

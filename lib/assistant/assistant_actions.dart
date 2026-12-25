@@ -596,6 +596,28 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'message or receipt you got. The shop confirms it.',
         [_storeBills, _orders, _chats],
       );
+    case 'shopping-code':
+      return AssistantPage._(
+        'My shopping code',
+        'Show this code at the till. What the cashier rings up then appears '
+            'here, and the receipt stays on this phone. Nothing is paid with '
+            'the code.',
+        [_storeBills, _notifications],
+      );
+    case 'till-basket':
+      return AssistantPage._(
+        'Your basket',
+        'What the cashier is ringing up for you now. If this is not your '
+            'shopping, tap Not mine and the shop no longer sees you.',
+        [_storeBills, _notifications],
+      );
+    case 'till-receipt' || 'r':
+      return AssistantPage._(
+        'Receipt',
+        'What you bought, what it came to and how it was paid. Share sends it '
+            'as a picture.',
+        [_storeBills, _chats],
+      );
     case 'business-people':
       return AssistantPage._(
         'People',

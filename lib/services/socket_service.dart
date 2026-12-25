@@ -121,11 +121,20 @@ class SocketService {
   // "Not mine", on their own phone.
   final _tillCustomerListeners = <void Function(Map<String, dynamic>)>{};
 
+  // till_basket_changed { basket } and till_receipt_changed { orderId, status }:
+  // this person's own basket at a till, and a receipt they keep.
+  final _tillBasketListeners = <void Function(Map<String, dynamic>)>{};
+  final _tillReceiptListeners = <void Function(Map<String, dynamic>)>{};
+
   final _connections = StreamController<void>.broadcast();
+  final _losses = StreamController<void>.broadcast();
 
   /// The live line is up, for the first time or again: what was said while it
   /// was down has to be read.
   Stream<void> get connections => _connections.stream;
+
+  /// The live line is down: what is on a page may be old.
+  Stream<void> get losses => _losses.stream;
   bool _businessOrdersJoined = false;
   String? _businessOrdersWorkplace;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
@@ -270,6 +279,16 @@ class SocketService {
       _tillCustomerListeners.add(cb);
   void removeTillCustomerListener(void Function(Map<String, dynamic>) cb) =>
       _tillCustomerListeners.remove(cb);
+
+  void onTillBasketChanged(void Function(Map<String, dynamic>) cb) =>
+      _tillBasketListeners.add(cb);
+  void removeTillBasketListener(void Function(Map<String, dynamic>) cb) =>
+      _tillBasketListeners.remove(cb);
+
+  void onTillReceiptChanged(void Function(Map<String, dynamic>) cb) =>
+      _tillReceiptListeners.add(cb);
+  void removeTillReceiptListener(void Function(Map<String, dynamic>) cb) =>
+      _tillReceiptListeners.remove(cb);
 
   /// shop_order_new { orderId, orderRef, itemCount, fulfilment, currency,
   /// amount } and shop_order_updated { orderId, orderRef, fulfilment, stage,
@@ -435,6 +454,12 @@ class SocketService {
       case 'till_customer_changed':
         _dispatchMapListeners(_tillCustomerListeners, data, event);
         break;
+      case 'till_basket_changed':
+        _dispatchMapListeners(_tillBasketListeners, data, event);
+        break;
+      case 'till_receipt_changed':
+        _dispatchMapListeners(_tillReceiptListeners, data, event);
+        break;
       case 'kds_new_order':
       case 'kds_order_updated':
       case 'kds_pass_ready':
@@ -526,6 +551,7 @@ class SocketService {
     });
 
     socket.onDisconnect((reason) {
+      _losses.add(null);
       if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] disconnected: $reason');
       }
@@ -666,6 +692,22 @@ class SocketService {
         _tillCustomerListeners,
         data,
         'till_customer_changed',
+      ),
+    );
+    socket.on(
+      'till_basket_changed',
+      (data) => _dispatchMapListeners(
+        _tillBasketListeners,
+        data,
+        'till_basket_changed',
+      ),
+    );
+    socket.on(
+      'till_receipt_changed',
+      (data) => _dispatchMapListeners(
+        _tillReceiptListeners,
+        data,
+        'till_receipt_changed',
       ),
     );
     socket.on(

@@ -95,6 +95,7 @@
                 <data android:pathPrefix="/invite/"/>
                 <data android:pathPrefix="/id/"/>
                 <data android:pathPrefix="/t/"/>
+                <data android:pathPrefix="/r/"/>
                 <data android:pathPrefix="/request/"/>
             </intent-filter>
             <!-- Our other addresses, for links made before 24 Dec 2026. The app is offered
@@ -114,6 +115,7 @@
                 <data android:pathPrefix="/invite/"/>
                 <data android:pathPrefix="/id/"/>
                 <data android:pathPrefix="/t/"/>
+                <data android:pathPrefix="/r/"/>
                 <data android:pathPrefix="/request/"/>
             </intent-filter>
             <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>

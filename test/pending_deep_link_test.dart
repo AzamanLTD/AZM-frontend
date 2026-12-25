@@ -23,6 +23,9 @@ void main() {
 
       PendingDeepLink.hold(Uri.parse('/susu/invite/tok-9'));
       expect(PendingDeepLink.take(), '/susu/invite/tok-9');
+
+      PendingDeepLink.hold(Uri.parse('https://azaman.tech/r/tok-4'));
+      expect(PendingDeepLink.take(), '/r/tok-4');
     },
   );
 

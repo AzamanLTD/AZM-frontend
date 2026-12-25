@@ -36,7 +36,13 @@ class AzReceiptShare {
     BuildContext context,
     AzReceiptData data, {
     double pixelRatio = 3,
-  }) async {
+  }) => _draw(context, AzReceiptCard(data: data), pixelRatio);
+
+  static Future<Uint8List?> _draw(
+    BuildContext context,
+    Widget picture,
+    double pixelRatio,
+  ) async {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return null;
     final key = GlobalKey();
@@ -52,10 +58,7 @@ class AzReceiptShare {
           ),
           child: Material(
             type: MaterialType.transparency,
-            child: RepaintBoundary(
-              key: key,
-              child: AzReceiptCard(data: data),
-            ),
+            child: RepaintBoundary(key: key, child: picture),
           ),
         ),
       ),
@@ -79,12 +82,25 @@ class AzReceiptShare {
 
   /// Renders [data] and opens the share sheet. Returns false when the picture
   /// could not be made or shared; the caller tells the member.
-  static Future<bool> share(BuildContext context, AzReceiptData data) async {
+  static Future<bool> share(BuildContext context, AzReceiptData data) =>
+      sharePicture(
+        context,
+        AzReceiptCard(data: data),
+        reference: azMaskSensitive(data.reference),
+      );
+
+  /// The same for any other [picture] of a receipt, at most three times
+  /// [kReceiptWidth] wide.
+  static Future<bool> sharePicture(
+    BuildContext context,
+    Widget picture, {
+    String? reference,
+  }) async {
     try {
-      final bytes = await render(context, data);
+      final bytes = await _draw(context, picture, 3);
       if (bytes == null) return false;
       final dir = await (debugTempDir ?? getTemporaryDirectory)();
-      final ref = (azMaskSensitive(data.reference) ?? 'receipt').replaceAll(
+      final ref = (reference ?? 'receipt').replaceAll(
         RegExp(r'[^A-Za-z0-9]'),
         '',
       );

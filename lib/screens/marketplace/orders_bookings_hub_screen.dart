@@ -16,10 +16,13 @@
 //   Orders     store orders, with Pay / Got it / Report a problem
 //   Trips      transit bookings, boarding QR, the ID-check answer
 //   Reservations  stays and tables, with the check-in QR on the day
-//   Bills      table tabs still open or ready to pay, then invoices,
-//              unpaid first
+//   Bills      the basket a till is ringing up now, table tabs still open or
+//              ready to pay, invoices to pay, then by month what is over:
+//              bills and the receipts of tills. While Bills waits, the tab is
+//              Receipts and stands only when there is a till or a receipt.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -49,9 +52,11 @@ import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/edition_money.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/till_phone/till_bills.dart';
+import 'package:azaman/till_phone/till_phone_data.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
-import 'package:azaman/widgets/money/native_amount_display.dart'
-    show nativeAmountTextProvider;
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -75,6 +80,7 @@ HubTab hubTabFromQuery(String? raw) => switch ((raw ?? '').toLowerCase()) {
 };
 
 enum HubTaskKind {
+  tillBasket,
   answerBoarding,
   answerCheckIn,
   answerDates,
@@ -158,6 +164,7 @@ List<HubTask> hubTasks({
   List<ReservationSummary> reservations = const [],
   List<BusinessInvoice> invoices = const [],
   List<DineInTab> tabs = const [],
+  List<TillBasket> baskets = const [],
   required DateTime now,
 
   /// How a USDC-native bill is shown (cedi first for a cedi customer). Left
@@ -169,7 +176,23 @@ List<HubTask> hubTasks({
   /// be paid in the app is not a task.
   EditionMoney? payDirect,
 }) {
-  final out = <HubTask>[];
+  final out = <HubTask>[
+    // They stand at the till: nothing else is as near.
+    for (final b in baskets)
+      HubTask(
+        kind: HubTaskKind.tillBasket,
+        title: b.stage == BasketStage.asking
+            ? 'Are you at the till?'
+            : 'Being rung up now',
+        detail: [
+          b.shop.name ?? 'A shop',
+          if (b.count > 0) cedis(b.total),
+        ].join(' · '),
+        tab: HubTab.bills,
+        route: AzRoutes.tillBasket(b.id),
+        id: b.id,
+      ),
+  ];
   for (final t in trips.where((t) => t.awaitsBoardingAnswer)) {
     out.add(
       HubTask(
@@ -340,6 +363,7 @@ List<HubTask> watchHubTasks(WidgetRef ref, DateTime now) {
     reservations: ref.watch(myReservationsProvider).valueOrNull ?? const [],
     invoices: ref.watch(myInvoicesProvider).invoices,
     tabs: ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
+    baskets: ref.watch(tillNowProvider).baskets,
     now: now,
     billAmount: (usdc) => resolveNativeAmount(
       amountUsdc: usdc,
@@ -379,27 +403,45 @@ class OrdersBookingsHubScreen extends ConsumerStatefulWidget {
 
 class _OrdersBookingsHubScreenState
     extends ConsumerState<OrdersBookingsHubScreen>
-    with SingleTickerProviderStateMixin {
-  /// Launch edition: while Bills waits, the Bills tab is not built.
+    with TickerProviderStateMixin {
+  /// Launch edition: while Bills waits, the tab holds only what tills left
+  /// here, and is not built when there is neither a till nor a receipt.
   late final bool _billsWaits = ref.read(
     featureLockedProvider(LaunchFeature.bills),
   );
 
-  late final TabController _tabs = TabController(
-    length: _billsWaits ? HubTab.values.length - 1 : HubTab.values.length,
-    vsync: this,
-    initialIndex: widget.initialTab.index.clamp(
-      0,
-      (_billsWaits ? HubTab.values.length - 1 : HubTab.values.length) - 1,
-    ),
-  );
+  late bool _lastTab = !_billsWaits;
+  late TabController _tabs = _controller(widget.initialTab.index);
+
+  TabController _controller(int at) {
+    final length = HubTab.values.length - (_lastTab ? 0 : 1);
+    return TabController(
+      length: length,
+      vsync: this,
+      initialIndex: at.clamp(0, length - 1),
+    )..addListener(_turned);
+  }
+
+  void _turned() {
+    if (mounted) setState(() {});
+  }
+
+  /// Receipts came into being while the page was open: once, and it stays.
+  void _addReceipts() {
+    final before = _tabs, stood = before.index;
+    _lastTab = true;
+    _tabs = _controller(
+      // Whoever asked for it lands on it as soon as it is there.
+      widget.initialTab == HubTab.bills && stood == before.length - 1
+          ? HubTab.bills.index
+          : stood,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
+  }
 
   @override
   void initState() {
     super.initState();
-    _tabs.addListener(() {
-      if (mounted) setState(() {});
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final invoices = ref.read(myInvoicesProvider);
@@ -427,11 +469,19 @@ class _OrdersBookingsHubScreenState
   Widget build(BuildContext context) {
     final tasks = watchHubTasks(ref, widget.now ?? DateTime.now());
     final tone = AzTwoTone.of(ref.watch(themeProvider));
+    if (!_lastTab) {
+      final till = ref.watch(tillNowProvider);
+      if (till.codes ||
+          till.baskets.isNotEmpty ||
+          ref.watch(tillReceiptsProvider).rows.isNotEmpty) {
+        _addReceipts();
+      }
+    }
     final labels = [
       'Orders',
       'Trips',
       'Reservations',
-      if (!_billsWaits) 'Bills',
+      if (_lastTab) _billsWaits ? 'Receipts' : 'Bills',
     ];
     return AzTwoToneScope(
       tone: tone,
@@ -540,7 +590,8 @@ class _OrdersBookingsHubScreenState
                   ),
                   const MyTransitTripsView(),
                   MyReservationsView(now: widget.now),
-                  if (!_billsWaits) const MyBillsView(),
+                  if (_lastTab)
+                    MyBillsView(now: widget.now, receiptsOnly: _billsWaits),
                 ],
               ),
             ),
@@ -573,6 +624,7 @@ class NeedsYouStrip extends StatelessWidget {
     HubTaskKind.confirmOrder => HugeIconsStroke.package,
     HubTaskKind.payBill => HugeIconsStroke.invoice01,
     HubTaskKind.payTab => HugeIconsStroke.restaurant01,
+    HubTaskKind.tillBasket => HugeIconsStroke.shoppingBasket01,
   };
 
   /// Room for the title and two lines of detail at the reader's own text size.
@@ -1073,87 +1125,230 @@ class _ReservationCard extends ConsumerWidget {
 
 // ── Bills: invoices, unpaid first ───────────────────────────────────────────
 
-class MyBillsView extends ConsumerWidget {
-  const MyBillsView({super.key});
+class MyBillsView extends ConsumerStatefulWidget {
+  const MyBillsView({super.key, this.now, this.receiptsOnly = false});
+
+  /// A fixed clock (tests and captures).
+  final DateTime? now;
+
+  /// While Bills waits, only what a till left here.
+  final bool receiptsOnly;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyBillsView> createState() => _MyBillsViewState();
+}
+
+class _MyBillsViewState extends ConsumerState<MyBillsView> {
+  final _find = TextEditingController();
+  Timer? _typing;
+
+  /// There is enough here to look for something in it.
+  static const _manyBills = 8;
+
+  @override
+  void dispose() {
+    _typing?.cancel();
+    _find.dispose();
+    super.dispose();
+  }
+
+  void _look(String words) {
+    setState(() {});
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) {
+        ref.read(tillReceiptsProvider.notifier).load(find: words.trim());
+      }
+    });
+  }
+
+  Future<void> _refresh() async {
+    ref.invalidate(myDineInTabsProvider);
+    await Future.wait([
+      ref.read(tillNowProvider.notifier).refresh(),
+      ref.read(tillReceiptsProvider.notifier).load(),
+      if (!widget.receiptsOnly) ref.read(myInvoicesProvider.notifier).load(),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tone = _hubTone(context, ref);
     final colors = tone.lower;
+    final now = (widget.now ?? DateTime.now()).toLocal();
+    final words = _find.text.trim().toLowerCase();
     final state = ref.watch(myInvoicesProvider);
+    final till = ref.watch(tillNowProvider);
+    final kept = ref.watch(tillReceiptsProvider);
     // Ready to pay first, then the open ones, newest first within each.
     final tabs =
         [
-          ...(ref.watch(myDineInTabsProvider).valueOrNull ??
-              const <DineInTab>[]),
+          if (!widget.receiptsOnly && words.isEmpty)
+            ...(ref.watch(myDineInTabsProvider).valueOrNull ??
+                const <DineInTab>[]),
         ]..sort((a, b) {
           final ra = a.status == 'FINALIZED';
           final rb = b.status == 'FINALIZED';
           if (ra != rb) return ra ? -1 : 1;
           return b.openedAt.compareTo(a.openedAt);
         });
-    if (state.isLoading && state.invoices.isEmpty && tabs.isEmpty) {
+    final invoices = [
+      if (!widget.receiptsOnly)
+        for (final i in state.invoices)
+          if (i.status != InvoiceStatus.draft &&
+              '${i.businessName ?? ''} ${i.invoiceRef}'.toLowerCase().contains(
+                words,
+              ))
+            i,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final due = invoices.where((i) => i.status == InvoiceStatus.sent);
+    // What is over, by month: receipts from tills and bills together.
+    final over =
+        <(DateTime?, Widget)>[
+          for (final i in invoices)
+            if (i.status != InvoiceStatus.sent)
+              (i.createdAt.toLocal(), _BillTile(invoice: i, colors: colors)),
+          for (final r in kept.rows)
+            (r.at, ReceiptTile(receipt: r, tone: tone)),
+        ]..sort((a, b) {
+          final x = a.$1, y = b.$1;
+          if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1);
+          return y.compareTo(x);
+        });
+    final live = words.isEmpty ? till.baskets : const <TillBasket>[];
+    final nothing =
+        live.isEmpty && tabs.isEmpty && invoices.isEmpty && kept.rows.isEmpty;
+    final waiting =
+        (state.isLoading && !widget.receiptsOnly) ||
+        (kept.loading && !kept.read);
+    if (nothing && waiting && words.isEmpty) {
       return ActivitySkeleton(tone: tone);
     }
-    final bills =
-        state.invoices.where((i) => i.status != InvoiceStatus.draft).toList()
-          ..sort((a, b) {
-            final ua = a.status == InvoiceStatus.sent;
-            final ub = b.status == InvoiceStatus.sent;
-            if (ua != ub) return ua ? -1 : 1;
-            return b.createdAt.compareTo(a.createdAt);
-          });
-    if (bills.isEmpty && tabs.isEmpty) {
-      return _HubMessage(
-        tone: tone,
-        scene: AzStateScene.receipt,
-        title: 'No bills yet.',
-        detail: 'When a business sends you a bill, it shows here.',
+    final searches =
+        words.isNotEmpty || kept.next != null || over.length > _manyBills;
+    if (nothing && words.isEmpty && !searches) {
+      return ListView(
+        padding: navBandScrollPadding(
+          context,
+          base: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        ),
+        children: [
+          ShowMyCode(ink: tone.lowerInk),
+          kept.fault != null
+              ? _ReceiptsFault(fault: kept.fault, tone: tone)
+              : _HubMessage(
+                  tone: tone,
+                  scene: AzStateScene.receipt,
+                  title: widget.receiptsOnly
+                      ? 'No receipts yet.'
+                      : 'No bills yet.',
+                  detail: widget.receiptsOnly
+                      ? 'When a shop gives you a receipt, it is kept here.'
+                      : 'When a business sends you a bill, it shows here.',
+                ),
+        ],
       );
     }
+    String? month;
     return RefreshIndicator(
-      onRefresh: () async {
-        ref.invalidate(myDineInTabsProvider);
-        await ref.read(myInvoicesProvider.notifier).load();
-      },
+      onRefresh: _refresh,
       child: ListView(
         padding: navBandScrollPadding(
           context,
           base: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         ),
         children: [
+          ShowMyCode(ink: tone.lowerInk),
+          if (searches) ...[
+            const SizedBox(height: 10),
+            BillsSearch(controller: _find, tone: tone, onChanged: _look),
+          ],
+          if (live.isNotEmpty) ...[
+            BillsTitle('Happening now', tone: tone),
+            for (final b in live) ...[
+              HappeningNowTile(basket: b, tone: tone),
+              const SizedBox(height: 10),
+            ],
+          ],
           if (tabs.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'At the table',
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
+            BillsTitle('At the table', tone: tone),
             for (final t in tabs) ...[
               _TableTabTile(tab: t, colors: colors),
               const SizedBox(height: 10),
             ],
-            if (bills.isNotEmpty) const SizedBox(height: 8),
           ],
-          for (final i in bills) ...[
-            _BillTile(invoice: i, colors: colors),
+          if (due.isNotEmpty) ...[
+            BillsTitle('To pay', tone: tone),
+            for (final i in due) ...[
+              _BillTile(invoice: i, colors: colors),
+              const SizedBox(height: 10),
+            ],
+          ],
+          for (final (at, tile) in over) ...[
+            if (at == null ? 'Earlier' : monthTitle(at, now) case final title
+                when title != month)
+              BillsTitle(month = title, tone: tone),
+            tile,
             const SizedBox(height: 10),
           ],
-          Center(
-            child: TextButton(
-              onPressed: () => context.push('/business-market/invoices'),
-              child: const Text('All invoices'),
+          if (nothing && words.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Text(
+                kept.loading ? 'Looking…' : 'Nothing by that name or number.',
+                key: const ValueKey('bills-nothing-found'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: tone.page.textSecondary, fontSize: 14),
+              ),
             ),
-          ),
+          if (kept.fault != null) _ReceiptsFault(fault: kept.fault, tone: tone),
+          if (kept.next != null && kept.fault == null)
+            Center(
+              child: TextButton(
+                key: const ValueKey('receipts-more'),
+                onPressed: kept.loading
+                    ? null
+                    : ref.read(tillReceiptsProvider.notifier).more,
+                child: Text(kept.loading ? 'Reading…' : 'Older receipts'),
+              ),
+            ),
+          if (invoices.isNotEmpty && words.isEmpty)
+            Center(
+              child: TextButton(
+                onPressed: () => context.push('/business-market/invoices'),
+                child: const Text('All invoices'),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+/// The receipts could not be read; the bills above are not touched by it.
+class _ReceiptsFault extends ConsumerWidget {
+  const _ReceiptsFault({required this.fault, required this.tone});
+  final Object? fault;
+  final AzTwoTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Column(
+      children: [
+        Text(
+          'Your receipts could not be read. ${plainError(fault)}',
+          key: const ValueKey('receipts-fault'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: tone.page.textPrimary, fontSize: 14),
+        ),
+        TextButton(
+          onPressed: ref.read(tillReceiptsProvider.notifier).load,
+          child: const Text('Try again'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// A table tab: the running total while eating, "Pay" once the bill is

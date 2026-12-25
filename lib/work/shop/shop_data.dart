@@ -662,7 +662,11 @@ class TillService {
     }
   }
 
-  Future<({bool available, int? tax})> cashTerms(int subtotal) async {
+  /// Whether this till takes sales, and whether they are only tests (one of
+  /// Azaman's own testing businesses).
+  Future<({bool available, bool testing, int? tax})> cashTerms(
+    int subtotal,
+  ) async {
     final res = await _api.get(
       '/business-os/pos/settlement?includeTax=1',
       headers: _headers,
@@ -677,6 +681,7 @@ class TillService {
         methods.contains('CASH');
     return (
       available: available,
+      testing: available && data['testing'] == true,
       tax: available ? tillTaxPesewas(subtotal, data['taxRules']) : null,
     );
   }
@@ -925,3 +930,10 @@ final tillServiceProvider = Provider.autoDispose.family<TillService, String?>(
   (ref, workplaceId) =>
       TillService(ref.watch(apiClientProvider), workplaceId: workplaceId),
 );
+
+/// Whether the till of this store takes sales, asked when it is opened.
+final tillDoorProvider = FutureProvider.autoDispose
+    .family<({bool available, bool testing, int? tax}), String?>(
+      (ref, workplaceId) =>
+          ref.watch(tillServiceProvider(workplaceId)).cashTerms(0),
+    );

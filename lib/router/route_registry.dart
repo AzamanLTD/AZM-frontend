@@ -104,6 +104,9 @@ abstract final class AzRouteNames {
   static const businessMarketInvoices = 'business-market-invoices';
   static const invoiceDetail = 'invoice-detail';
   static const payOutside = 'pay-outside';
+  static const shoppingCode = 'shopping-code';
+  static const tillBasket = 'till-basket';
+  static const tillReceipt = 'till-receipt';
   static const paymentsToCheck = 'payments-to-check';
   static const paymentToCheck = 'payment-to-check';
   static const businessPeople = 'business-people';
@@ -425,6 +428,13 @@ abstract final class AzRoutes {
       : '/storefront/$businessProfileId?name=${_encode(name)}';
   static const storefrontDiscovery = '/discover/storefronts';
   static const storefrontOrderHistory = '/my-orders';
+
+  /// At a till: the code to show, the basket while it is rung up, and a
+  /// receipt this person keeps.
+  static const shoppingCode = '/shopping-code';
+  static String tillBasket(String id) => '/till-basket/${_encode(id)}';
+  static String tillReceipt(String orderId) =>
+      '/till-receipt/${_encode(orderId)}';
 
   /// Orders & bookings: store orders, trips, reservations, bills.
   static const ordersBookings = '/bookings';

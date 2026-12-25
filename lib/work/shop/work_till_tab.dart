@@ -265,6 +265,10 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       workShelfProvider((bizId: widget.bizId, workplaceId: widget.workplaceId)),
     );
     final cart = ref.watch(tillCartProvider(widget.workplaceId));
+    // Said before anything is rung up, not after.
+    final door = store == null || widget.demo
+        ? null
+        : ref.watch(tillDoorProvider(store)).valueOrNull;
     final words = _search.text.trim().toLowerCase();
     // Large text needs a wider and a taller tile.
     final large = math.max(
@@ -283,6 +287,18 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (door != null && (door.testing || !door.available)) ...[
+          WorkNote(
+            key: ValueKey(door.testing ? 'till-testing' : 'till-closed'),
+            kind: WorkNoteKind.info,
+            icon: door.testing ? HugeIconsStroke.labs : HugeIconsStroke.store01,
+            text: door.testing
+                ? 'Testing. What is sold here is marked as a test.'
+                : 'This till does not take sales yet. You can look up prices '
+                      'and stock.',
+          ),
+          const SizedBox(height: 10),
+        ],
         if (here != null && branches.length > 1)
           TillRow(
             key: const ValueKey('till-branch'),
@@ -433,7 +449,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
               child: Text('Show more ($_visible of ${shown.length})'),
             ),
           ),
-        if (!widget.demo && store != null) ...[
+        if (!widget.demo && store != null && door?.available != false) ...[
           CustomerPhoneRow(
             workplaceId: store,
             branchId: at,
@@ -814,8 +830,8 @@ class _TenderSheet extends ConsumerStatefulWidget {
 }
 
 class _TenderSheetState extends ConsumerState<_TenderSheet> {
-  late Future<({bool available, int? tax})> _cashAvailable = widget.service
-      .cashTerms(widget.cart.pesewas);
+  late Future<({bool available, bool testing, int? tax})> _cashAvailable =
+      widget.service.cashTerms(widget.cart.pesewas);
   _Stage _stage = _Stage.choose;
   final _given = TextEditingController();
   final _phone = TextEditingController();
@@ -1070,7 +1086,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     switch (_stage) {
       case _Stage.choose:
         if (!widget.demo) {
-          body = FutureBuilder<({bool available, int? tax})>(
+          body = FutureBuilder<({bool available, bool testing, int? tax})>(
             future: _cashAvailable,
             builder: (context, state) {
               if (state.connectionState != ConnectionState.done) {
@@ -1112,8 +1128,10 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Record cash received at the counter. No money moves in Azaman.',
+                  Text(
+                    state.data!.testing
+                        ? 'A testing business: the sale is recorded as a test.'
+                        : 'Record cash received at the counter. No money moves in Azaman.',
                   ),
                 ],
               );
