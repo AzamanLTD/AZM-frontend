@@ -39,11 +39,39 @@ List<T> readList<T>(Object? v, T Function(Json) make) => [
 /// An amount as text with two decimals, or null when there is none.
 String? readCedis(Object? v) => twoPlaces(readText(v));
 
+/// An amount as the server wrote it, which here may stand below zero: more can
+/// be taken back in a day than was sold.
+String? readSigned(Object? v) {
+  final text = readText(v);
+  if (text == null || !text.startsWith('-')) return readCedis(text);
+  final below = readCedis(text.substring(1));
+  return below == null ? null : '-$below';
+}
+
+/// "450.00" as 45000, to compare without rounding. Null when not known.
+int? pesewasOf(String? amount) {
+  final m = RegExp(r'^(-?)(\d+)\.(\d\d)$').firstMatch(amount ?? '');
+  if (m == null) return null;
+  final all = int.parse('${m[2]}${m[3]}');
+  return m[1] == '-' ? -all : all;
+}
+
+/// 45000 as "450.00".
+String fromPesewas(int pesewas) {
+  final p = pesewas.abs();
+  return '${pesewas < 0 ? '-' : ''}${p ~/ 100}.${(p % 100).toString().padLeft(2, '0')}';
+}
+
 /// A moment, on this phone's clock.
 DateTime? readTime(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
 
 /// "GH₵ 450.00", or a dash when it is not known.
 String cedis(String? amount) => AzMoney.ghsExact(twoPlaces(amount)) ?? '—';
+
+/// The same for an amount that may stand below zero: the minus comes first.
+String signedCedis(String? amount) => amount != null && amount.startsWith('-')
+    ? '−${cedis(amount.substring(1))}'
+    : cedis(amount);
 
 /// Safe inside an address.
 String inPath(String id) => Uri.encodeComponent(id);

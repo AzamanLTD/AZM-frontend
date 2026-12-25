@@ -5,44 +5,27 @@
 // why.
 // =============================================================================
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/business_kit/paper_photo.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_place/place_data.dart';
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
-import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
-import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
-
-/// A picture of a paper from the camera or the gallery, sharp enough to read.
-Future<File?> _photograph(BuildContext context, ImageSource source) async {
-  final picked = await ImagePicker().pickImage(
-    source: source,
-    maxWidth: 2400,
-    imageQuality: 90,
-  );
-  return picked == null ? null : File(picked.path);
-}
 
 class PapersScreen extends ConsumerStatefulWidget {
   const PapersScreen({
     super.key,
     required this.businessId,
-    this.photograph = _photograph,
+    this.photograph = pickPaper,
   });
 
   final String businessId;
-  final Future<File?> Function(BuildContext context, ImageSource source)
-  photograph;
+  final Photograph photograph;
 
   /// The state in a few words, for the row that leads here.
   static String words(Checked state) => switch (state) {
@@ -64,47 +47,7 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
 
   Future<void> _send(Paper p) async {
     if (_sending != null) return;
-    final source = await AzamanSheet.showWhisper<ImageSource>(
-      context,
-      builder: (sheet) => Consumer(
-        builder: (sheet, ref, _) {
-          final look = SettingsLook.of(AzTwoTone.of(ref.watch(themeProvider)));
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  p.name,
-                  style: TextStyle(
-                    color: look.ink,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SettingsRow(
-                  key: const ValueKey('paper-camera'),
-                  look: look,
-                  icon: HugeIconsStroke.camera01,
-                  title: 'Take a picture',
-                  subtitle: 'The whole paper, in good light',
-                  onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
-                ),
-                SettingsRow(
-                  key: const ValueKey('paper-gallery'),
-                  look: look,
-                  icon: HugeIconsStroke.image01,
-                  title: 'Choose one from the phone',
-                  onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    final source = await askPaperSource(context, p.name);
     if (source == null || !mounted) return;
     try {
       final file = await widget.photograph(context, source);

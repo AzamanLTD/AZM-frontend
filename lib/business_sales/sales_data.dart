@@ -23,28 +23,6 @@ DateTime ghanaDay(DateTime now) {
   return DateTime.utc(at.year, at.month, at.day);
 }
 
-/// "450.00" as 45000, to compare without rounding. Null when not known.
-int? pesewasOf(String? amount) {
-  final m = RegExp(r'^(-?)(\d+)\.(\d\d)$').firstMatch(amount ?? '');
-  if (m == null) return null;
-  final all = int.parse('${m[2]}${m[3]}');
-  return m[1] == '-' ? -all : all;
-}
-
-/// An amount as the server wrote it. More can be taken back than was sold, so
-/// one may stand below zero.
-String? _amount(Object? v) {
-  final text = readText(v);
-  if (text == null || !text.startsWith('-')) return readCedis(text);
-  final below = readCedis(text.substring(1));
-  return below == null ? null : '-$below';
-}
-
-String _text(int pesewas) {
-  final p = pesewas.abs();
-  return '${p ~/ 100}.${(p % 100).toString().padLeft(2, '0')}';
-}
-
 /// One line of a list: what it was, how much, and how often.
 typedef SalesLine = ({String key, String amount, int? count});
 
@@ -105,7 +83,7 @@ class Sales {
           : now > then
           ? SalesTurn.more
           : SalesTurn.less,
-      by: _text(now - then),
+      by: fromPesewas((now - then).abs()),
     );
   }
 
@@ -117,7 +95,7 @@ class Sales {
 
   static List<SalesLine> _lines(Object? v, String name) => [
     for (final row in readList(v, (j) => j))
-      if ((readText(row[name]), _amount(row['amountGhs'])) case (
+      if ((readText(row[name]), readSigned(row['amountGhs'])) case (
         final key?,
         final amount?,
       ))
@@ -135,18 +113,18 @@ class Sales {
       last: last,
       days: days!,
       running: j['inProgress'] == true,
-      taken: _amount(j['takenGhs']),
+      taken: readSigned(j['takenGhs']),
       payments: readInt(j['payments']),
-      before: _amount(readMap(j['before'])['takenGhs']),
-      corrected: _amount(j['correctedGhs']),
-      givenBack: _amount(j['givenBackGhs']),
-      spent: _amount(j['spentGhs']),
+      before: readSigned(readMap(j['before'])['takenGhs']),
+      corrected: readSigned(j['correctedGhs']),
+      givenBack: readSigned(j['givenBackGhs']),
+      spent: readSigned(j['spentGhs']),
       parts: _lines(j['parts'], 'kind'),
       methods: _lines(j['methods'], 'method'),
       steps: [
         for (final row in readList(j['steps'], (s) => s))
           if (DateTime.tryParse('${row['at']}') case final at?)
-            (at: at.toUtc(), pesewas: pesewasOf(_amount(row['amountGhs']))),
+            (at: at.toUtc(), pesewas: pesewasOf(readSigned(row['amountGhs']))),
       ],
       notInCedis: readInt(j['notInCedis']) ?? 0,
     );

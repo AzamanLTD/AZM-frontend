@@ -619,6 +619,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'and how it was paid.',
         [_work, _notifications],
       );
+    case 'business-money':
+      return AssistantPage._(
+        'Money',
+        'One month: what came in, what went out and what is left. Write down '
+            'an expense with a picture of its paper. A restock and money given '
+            'back are written down by themselves.',
+        [_work, _notifications],
+      );
     case 'business-chats':
       return AssistantPage._(
         'Customer chats',

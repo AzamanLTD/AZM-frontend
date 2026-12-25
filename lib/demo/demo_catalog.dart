@@ -1063,6 +1063,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'business-money',
+    'Money of a business',
+    DemoGroups.business,
+    '/business-money',
+    '/business-money?business=biz-restaurant-001',
+    files: ['money_screen.dart', 'expense_steps.dart', 'expense_screen.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'business-chats',
     'Customer chats of a business',
     DemoGroups.business,

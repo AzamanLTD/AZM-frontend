@@ -109,6 +109,7 @@ abstract final class AzRouteNames {
   static const businessPeople = 'business-people';
   static const businessShifts = 'business-shifts';
   static const businessSales = 'business-sales';
+  static const businessMoney = 'business-money';
   static const businessChats = 'business-chats';
   static const businessVehicles = 'business-vehicles';
   static const businessTrips = 'business-trips';
@@ -335,6 +336,10 @@ abstract final class AzRoutes {
   /// What came in on a day or in seven, for those who may see the money.
   static String businessSales(String business) =>
       '/business-sales?business=${_encode(business)}';
+
+  /// One month: what came in, what went out and what is left.
+  static String businessMoney(String business) =>
+      '/business-money?business=${_encode(business)}';
 
   /// What customers wrote to a business, with one chat opened on top.
   static String businessChats(String business, {String? customer}) =>

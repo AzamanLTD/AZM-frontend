@@ -736,6 +736,11 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessSales(profile.id)),
       ),
       (
+        'Money',
+        HugeIconsStroke.coins01,
+        () => context.push(AzRoutes.businessMoney(profile.id)),
+      ),
+      (
         'Customer chats',
         HugeIconsStroke.message01,
         () => context.push(AzRoutes.businessChats(profile.id)),

@@ -12,11 +12,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_sales/sales_data.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -178,7 +180,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            s?.taken == null ? '—' : _signed(s!.taken!),
+            s?.taken == null ? '—' : signedCedis(s!.taken!),
             key: const ValueKey('sales-taken'),
             semanticsLabel: s?.taken == null ? 'Not known' : null,
             maxLines: 1,
@@ -263,7 +265,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           1 => '1 payment',
           final n => '$n payments',
         },
-        value: _signed(of.amount),
+        value: signedCedis(of.amount),
       );
     }
 
@@ -273,7 +275,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           look: look,
           icon: icon,
           title: title,
-          value: _signed(amount),
+          value: signedCedis(amount),
         );
     bool any(String? amount) => (pesewasOf(amount) ?? 0) != 0;
     final more = [
@@ -328,6 +330,21 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           SettingsGroupTitle('Money out', look: look),
           SettingsCard(tone: tone, children: more),
         ],
+        const SizedBox(height: 14),
+        SettingsCard(
+          tone: tone,
+          children: [
+            SettingsRow(
+              key: const ValueKey('sales-month'),
+              look: look,
+              icon: HugeIconsStroke.coins01,
+              title: 'The whole month',
+              subtitle: 'What came in, what went out and what is left',
+              onTap: () =>
+                  context.push(AzRoutes.businessMoney(widget.businessId)),
+            ),
+          ],
+        ),
         if (s.notInCedis > 0)
           SettingsNote(
             s.notInCedis == 1
@@ -342,14 +359,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }
 }
 
-String _money(int pesewas) => _signed(
-  '${pesewas < 0 ? '-' : ''}${pesewas.abs() ~/ 100}'
-  '.${(pesewas.abs() % 100).toString().padLeft(2, '0')}',
-);
-
-/// A minus stands before the sign of the cedi.
-String _signed(String amount) =>
-    amount.startsWith('-') ? '−${cedis(amount.substring(1))}' : cedis(amount);
+String _money(int pesewas) => signedCedis(fromPesewas(pesewas));
 
 String _stepWords(DateTime at, bool byDay) => byDay
     ? DateFormat('EEEE d MMMM').format(at)
