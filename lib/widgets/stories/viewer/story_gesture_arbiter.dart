@@ -79,8 +79,7 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
   late final Ticker _holdTicker;
   double _width = 0;
 
-  /// The product under the finger, which owns the tap (and a sideways drag when
-  /// it has several pictures).
+  /// The product under the finger, which gets the tap.
   RenderStoryProductRegion? _product;
 
   @override
@@ -138,11 +137,6 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
         if (d.distance < widget.slop) return;
         _holdTicker.stop();
         if (d.dx.abs() > d.dy.abs()) {
-          if (_product?.swipes ?? false) {
-            // Between the product's own pictures: nothing here for the story.
-            _phase = StoryGesturePhase.idle;
-            return;
-          }
           _phase = StoryGesturePhase.horizontal;
           _pageDrag = widget.pageController.position.drag(
             DragStartDetails(globalPosition: e.position),
@@ -188,8 +182,11 @@ class _StoryGestureArbiterState extends State<StoryGestureArbiter>
         _holdTicker.stop();
         final isTap =
             (e.timeStamp - (_downTime ?? e.timeStamp)) < widget.holdDelay;
-        if (isTap && _origin != null && _product == null) {
-          widget.callbacks.onTap(_origin!.dx > _width * 0.35);
+        if (isTap && _origin != null) {
+          final product = _product;
+          product != null && product.attached
+              ? product.onTap()
+              : widget.callbacks.onTap(_origin!.dx > _width * 0.35);
         }
       case StoryGesturePhase.holding:
         widget.callbacks.onHoldEnd();

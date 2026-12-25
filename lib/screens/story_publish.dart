@@ -165,6 +165,7 @@ const _saleRefusals = {
   'OFFER_NOT_AVAILABLE',
   'OFFER_HAS_NO_PICTURE',
   'INVALID_PICTURE',
+  'STORY_LIMIT_REACHED',
 };
 
 // A request timeout (408) can follow a completed upload, so it is not proof

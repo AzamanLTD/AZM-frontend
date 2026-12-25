@@ -10,6 +10,9 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -24,13 +27,16 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
+import 'package:azaman/services/story_actions.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/story_ring.dart';
-import 'package:azaman/widgets/stories/product/story_product_view.dart';
+import 'package:azaman/widgets/stories/product/story_product_now.dart';
+import 'package:azaman/widgets/stories/product/story_product_photo.dart';
+import 'package:azaman/widgets/stories/product/story_product_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
@@ -209,8 +215,15 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       }
     }
     _holdWhileWaiting();
+    if (_playback.item.isProduct) {
+      _fetchAhead(_playback.item, _playback.part + 1);
+      _followVideo(_playback.part);
+    }
     if (_isActive) {
-      _replying ? _media[i]?.pause() : _media[i]?.play();
+      _replying || _playback.isStopped || _playback.part > 0
+          ? _media[i]?.pause()
+          : _media[i]?.play();
+      ref.read(storyTapHintProvider).at(_partId);
       _markViewed();
     }
     setState(() {}); // page-local rebuild: media/caption/header swap only
@@ -218,7 +231,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   /// The story stands still while its video waits for a tap.
   void _holdWhileWaiting() {
-    final waits = _waiting.contains(_playback.index);
+    final waits = _playback.part == 0 && _waiting.contains(_playback.index);
     if (waits == _holdingForTap) return;
     _holdingForTap = waits;
     waits
@@ -232,6 +245,41 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     _holdWhileWaiting();
     setState(() {});
   }
+
+  /// The part that was on screen, to know when it changes.
+  int _shownPart = 0;
+
+  /// A video leads what it sells: it stops for the pictures after it, and
+  /// starts again when somebody goes back to it.
+  void _followVideo(int part) {
+    if (part == _shownPart) return;
+    final back = part == 0;
+    _shownPart = part;
+    final media = _media[_playback.index];
+    if (media == null || !media.isVideo) return;
+    back
+        ? media.video?.seekTo(Duration.zero)
+        : _playback.release(PauseReason.buffering);
+  }
+
+  /// The next product's picture is ready before it is shown.
+  final Set<String> _ahead = {};
+  void _fetchAhead(StoryItem story, int part) {
+    if (part >= story.parts) return;
+    final url = story.partPicture(part);
+    if (url.isEmpty || !_ahead.add(url)) return;
+    precacheImage(
+      _picture(url),
+      context,
+      onError: (_, _) {}, // it says so itself when it is shown
+    );
+  }
+
+  ImageProvider _picture(String url) => ref.read(storyPictureProvider)(
+    url,
+    _pictureWidth * MediaQuery.devicePixelRatioOf(context),
+    less: ref.read(fetchLessProvider),
+  );
 
   /// A story that needs the member's decision does not run past them.
   void _holdIfUnposted() {
@@ -267,7 +315,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
         if (i == _playback.index) _playback.setDuration(duration);
       },
       onBuffering: (buffering) {
-        if (i != _playback.index) return;
+        if (i != _playback.index || _playback.part > 0) return;
         buffering
             ? _playback.hold(PauseReason.buffering)
             : _playback.release(PauseReason.buffering);
@@ -287,7 +335,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       if (i == _playback.index &&
           controller.isVideo &&
           controller.video != null) {
-        if (_isActive) controller.play();
+        if (_isActive && _playback.part == 0) controller.play();
       }
     });
     // A picture on this phone needs no fetching ahead.
@@ -344,6 +392,90 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   @override
   void sheetResume() => _playback.release(PauseReason.sheet);
+
+  // ── What it sells ──────────────────────────────────────────────────────────
+
+  bool _choosing = false;
+
+  String get _partId => '${_playback.item.id}-${_playback.part}';
+
+  /// The story waits while the choices, or a page they opened, are up.
+  Future<void> _openProduct(StoryProductNow selling) async {
+    if (_choosing) return;
+    _choosing = true;
+    AzamanHaptics.selection();
+    _playback.hold(PauseReason.sheet);
+    try {
+      await openStoryProduct(
+        context,
+        ref,
+        storyId: _playback.item.id,
+        brand: selling.brand,
+        item: selling.item,
+      );
+    } finally {
+      _choosing = false;
+      if (mounted) _playback.release(PauseReason.sheet);
+    }
+  }
+
+  bool _videoPlays(StoryMediaController? media) =>
+      _playback.part == 0 &&
+      (media?.isVideo ?? false) &&
+      media!.ready &&
+      media.video != null;
+
+  Widget _productPhoto(
+    StoryItem item,
+    StoryProductNow selling,
+    VoidCallback? open,
+  ) {
+    final url = item.partPicture(_playback.part);
+    final photo = url.isEmpty ? null : _picture(url);
+    final original = url.isEmpty
+        ? null
+        : ResizeImage(
+            CachedNetworkImageProvider(url),
+            width: (_pictureWidth * MediaQuery.devicePixelRatioOf(context))
+                .round(),
+          );
+    return AnimatedScale(
+      scale: _zoom,
+      duration: AzMotion.duration(context, MotionTokens.standard),
+      curve: MotionTokens.enter,
+      child: StoryProductPhoto(
+        key: ValueKey('story-product-photo-${item.id}-${_playback.part}'),
+        image: photo,
+        original: original,
+        kind: selling.item.kind,
+        tier: azTierOf(context, ref),
+        over: open == null
+            ? null
+            : (aspect) => _productTap(aspect, selling, open),
+      ),
+    );
+  }
+
+  Widget _productTap(
+    double? aspect,
+    StoryProductNow selling,
+    VoidCallback open,
+  ) {
+    final part = _partId;
+    final safe = MediaQuery.paddingOf(context);
+    return StoryProductTap(
+      aspect: aspect,
+      label: selling.spoken,
+      onTap: open,
+      top: safe.top + 76,
+      bottom: safe.bottom + 64,
+      onNext: selling.at < selling.of ? _playback.next : null,
+      onBefore: selling.at > 1 ? _playback.previous : null,
+      mark: _isActive && ref.read(storyTapHintProvider).give(part)
+          ? StoryTapDot(key: ValueKey(part), tier: azTierOf(context, ref))
+          : null,
+    );
+  }
 
   // ── Report and block ───────────────────────────────────────────────────────
 
@@ -416,8 +548,16 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
         ref.watch(authProvider.select((a) => a.user?.id))?.toString();
     final ownId = isMine ? _serverId(item) : null;
 
-    final framed = item.isProduct;
-    final below = _below(item, ownId, framed: framed);
+    final selling = item.isProduct
+        ? StoryProductNow.at(
+            item,
+            _playback.part,
+            ref.watch(storyShopProvider(item.id)).valueOrNull,
+          )
+        : null;
+    final openProduct = selling != null && selling.opens
+        ? () => _openProduct(selling)
+        : null;
 
     return ValueListenableBuilder<double>(
       valueListenable: widget.dismissProgress,
@@ -426,15 +566,16 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (framed)
-            StoryProductGround(story: item)
+          if (selling != null &&
+              (_playback.part > 0 || !(media?.isVideo ?? false)))
+            _productPhoto(item, selling, openProduct)
           else
             RepaintBoundary(
               child: Center(
                 child: media == null
                     ? const _MediaLoadingState()
                     : _waiting.contains(_playback.index)
-                    ? _TapToPlay(onTap: _playWaiting)
+                    ? StoryChromeRegion(child: _TapToPlay(onTap: _playWaiting))
                     : media.hasError
                     ? const _MediaErrorState()
                     : !media.ready
@@ -468,8 +609,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                       ),
               ),
             ),
-          if (!framed)
-            const DecoratedBox(
+          // Nothing here takes a tap: the picture under it does.
+          const IgnorePointer(
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
@@ -484,6 +626,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                 ),
               ),
             ),
+          ),
+          if (openProduct != null && _videoPlays(media))
+            _productTap(media!.video!.value.aspectRatio, selling!, openProduct),
           SafeArea(
             child: Column(
               children: [
@@ -492,6 +637,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                   index: _playback.index,
                   progress: _playback.progress,
                   boosted: item.boosted,
+                  parts: (i) => widget.group.stories[i].parts,
+                  part: _playback.part,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -526,11 +673,16 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                                     ),
                                   ),
                                   Text(
-                                    '${_playback.index + 1} of '
-                                    '${widget.group.stories.length}',
+                                    selling?.lineUnder(
+                                          widget.group.authorUsername,
+                                        ) ??
+                                        '${_playback.index + 1} of '
+                                            '${widget.group.stories.length}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AzText.caption.copyWith(
                                       color: Colors.white.withValues(
-                                        alpha: 0.5,
+                                        alpha: selling == null ? 0.5 : 0.85,
                                       ),
                                     ),
                                   ),
@@ -554,7 +706,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      Icons.bolt,
+                                      HugeIconsSolid.flash,
                                       color: Colors.amberAccent,
                                       size: 12,
                                     ),
@@ -614,8 +766,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                       // (the F2 pattern) — one tap, one pop.
                       StoryChromeRegion(
                         child: IconButton(
+                          tooltip: 'Close stories',
                           icon: const Icon(
-                            Icons.close,
+                            HugeIconsStroke.cancel01,
                             color: Colors.white,
                             size: 22,
                           ),
@@ -625,18 +778,6 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                     ],
                   ),
                 ),
-                if (framed) ...[
-                  Expanded(
-                    child: StoryProductView(
-                      key: ValueKey('story-product-view-${item.id}'),
-                      story: item,
-                      tier: azTierOf(context, ref),
-                      onPause: () => _playback.hold(PauseReason.sheet),
-                      onResume: () => _playback.release(PauseReason.sheet),
-                    ),
-                  ),
-                  below,
-                ],
               ],
             ),
           ),
@@ -649,13 +790,15 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
           // Positioned guessing the bar's height), and the whole block
           // adapts to small devices and large text scales instead of
           // hard-coding offsets that collide.
-          if (!framed)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-              child: SafeArea(top: false, child: below),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+            child: SafeArea(
+              top: false,
+              child: _below(item, ownId, selling, openProduct),
             ),
+          ),
           if (_deleting)
             const Positioned.fill(
               child: StoryChromeRegion(child: StoryDeletingVeil()),
@@ -666,85 +809,91 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   }
 
   /// Everything under the story. It is CHROME: its buttons are never story
-  /// tap-zones, its scrollable never dismisses the viewer. A product already
-  /// says what it is and what can be done with it, so a [framed] story has no
-  /// shop card here.
-  Widget _below(StoryItem item, String? ownId, {required bool framed}) =>
-      StoryChromeRegion(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // A shared product's link lives in the caption; the
-            // viewer shows the author's words (if any) and renders
-            // the link as the "open product" tray below, never raw
-            // URL text (StoryProductLink on StoryItem).
-            if (!_replying && (item.captionText?.isNotEmpty ?? false))
-              // Keyed by the story: the reveal state never leaks
-              // from one story into the next.
-              _StoryCaptionBlock(
-                key: ValueKey('story-caption-${item.id}'),
-                caption: item.captionText!,
-                // Reading the full caption holds the story (the
-                // same OR-ed pause grammar as the sheet) so it
-                // never auto-advances mid-read; collapsing resumes.
-                onPause: () {
-                  _revealHeldForStory = _playback.index;
-                  _playback.hold(PauseReason.captionReveal);
-                },
-                onResume: () {
-                  _revealHeldForStory = null;
-                  _playback.release(PauseReason.captionReveal);
-                },
-              ),
-            if (item.linkedBizId != null && !framed)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-                child: StoryShopAction(
-                  key: ValueKey('story-shop-${item.id}'),
-                  storyId: item.id,
-                  bizId: item.linkedBizId!,
-                  onPause: () => _playback.hold(PauseReason.sheet),
-                  onResume: () => _playback.release(PauseReason.sheet),
-                ),
-              ),
-            // A product shared to a PERSONAL story (never attributed
-            // to the shop, so linkedBizId stays null): the only
-            // product affordance is "open product", never a payment.
-            if (item.linkedBizId == null && item.productRoute != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-                child: StoryProductTray(
-                  route: item.productRoute!,
-                  onPause: () => _playback.hold(PauseReason.sheet),
-                  onResume: () => _playback.release(PauseReason.sheet),
-                ),
-              ),
-            if (ownId != null)
-              StoryViewsChip(
-                key: ValueKey('story-views-$ownId'),
-                storyId: ownId,
-                onPause: () => _playback.hold(PauseReason.sheet),
-                onResume: () => _playback.release(PauseReason.sheet),
-              ),
-            if (item.pending != null)
-              StoryPendingNote(
-                key: ValueKey('story-pending-${item.id}'),
-                story: item.pending!,
-                onAsking: (asking) => asking
-                    ? _playback.hold(PauseReason.sheet)
-                    : _playback.release(PauseReason.sheet),
-                onDiscarded: () => Navigator.of(context).maybePop(),
-              ),
-            StoryInteractionBar(
-              key: ValueKey('story-reply-${item.id}'),
-              story: item,
-              authorName: widget.group.authorUsername,
-              onFocusChanged: _onReplying,
+  /// tap-zones, its scrollable never dismisses the viewer. A story that sells
+  /// something has no shop card here: tapping the product opens what can be
+  /// done with it.
+  Widget _below(
+    StoryItem item,
+    String? ownId,
+    StoryProductNow? selling,
+    VoidCallback? openProduct,
+  ) => StoryChromeRegion(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // A shared product's link lives in the caption; the
+        // viewer shows the author's words (if any) and renders
+        // the link as the "open product" tray below, never raw
+        // URL text (StoryProductLink on StoryItem).
+        if (!_replying && (item.captionText?.isNotEmpty ?? false))
+          // Keyed by the story: the reveal state never leaks
+          // from one story into the next.
+          _StoryCaptionBlock(
+            key: ValueKey('story-caption-${item.id}'),
+            caption: item.captionText!,
+            // Reading the full caption holds the story (the
+            // same OR-ed pause grammar as the sheet) so it
+            // never auto-advances mid-read; collapsing resumes.
+            onPause: () {
+              _revealHeldForStory = _playback.index;
+              _playback.hold(PauseReason.captionReveal);
+            },
+            onResume: () {
+              _revealHeldForStory = null;
+              _playback.release(PauseReason.captionReveal);
+            },
+          ),
+        if (selling != null && (item.captionText?.isEmpty ?? true))
+          StoryProductWords(item: selling.item, onTap: openProduct),
+        if (item.linkedBizId != null && selling == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+            child: StoryShopAction(
+              key: ValueKey('story-shop-${item.id}'),
+              storyId: item.id,
+              bizId: item.linkedBizId!,
+              onPause: () => _playback.hold(PauseReason.sheet),
+              onResume: () => _playback.release(PauseReason.sheet),
             ),
-          ],
+          ),
+        // A product shared to a PERSONAL story (never attributed
+        // to the shop, so linkedBizId stays null): the only
+        // product affordance is "open product", never a payment.
+        if (item.linkedBizId == null && item.productRoute != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+            child: StoryProductTray(
+              route: item.productRoute!,
+              onPause: () => _playback.hold(PauseReason.sheet),
+              onResume: () => _playback.release(PauseReason.sheet),
+            ),
+          ),
+        if (ownId != null)
+          StoryViewsChip(
+            key: ValueKey('story-views-$ownId'),
+            storyId: ownId,
+            onPause: () => _playback.hold(PauseReason.sheet),
+            onResume: () => _playback.release(PauseReason.sheet),
+          ),
+        if (item.pending != null)
+          StoryPendingNote(
+            key: ValueKey('story-pending-${item.id}'),
+            story: item.pending!,
+            onAsking: (asking) => asking
+                ? _playback.hold(PauseReason.sheet)
+                : _playback.release(PauseReason.sheet),
+            onDiscarded: () => Navigator.of(context).maybePop(),
+          ),
+        StoryInteractionBar(
+          key: ValueKey('story-reply-${item.id}'),
+          story: item,
+          authorName: widget.group.authorUsername,
+          onFocusChanged: _onReplying,
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _ring() => StoryRing(
     avatarUrl: widget.group.authorAvatarUrl,
@@ -781,7 +930,7 @@ class _MediaLoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator(color: Colors.white70));
+      const Center(child: AzTurning(size: 28, color: Colors.white70));
 }
 
 /// In place of a video that is not fetched until it is asked for.
@@ -829,7 +978,11 @@ class _MediaErrorState extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     color: Colors.black12,
     child: const Center(
-      child: Icon(Icons.broken_image, color: Colors.white30, size: 48),
+      child: Icon(
+        HugeIconsStroke.imageNotFound01,
+        color: Colors.white30,
+        size: 48,
+      ),
     ),
   );
 }
@@ -946,7 +1099,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
-            _affordance('See more', Icons.keyboard_arrow_down, () {
+            _affordance('See more', HugeIconsStroke.arrowDown01, () {
               widget.onPause();
               setState(() => _expanded = true);
             }),
@@ -970,7 +1123,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.caption, style: style),
-              _affordance('Show less', Icons.keyboard_arrow_up, () {
+              _affordance('Show less', HugeIconsStroke.arrowUp01, () {
                 setState(() => _expanded = false);
                 widget.onResume();
               }),

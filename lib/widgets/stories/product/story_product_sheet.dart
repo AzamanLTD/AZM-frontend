@@ -34,11 +34,12 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/marketplace/product_options_sheet.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
-import 'package:azaman/widgets/stories/product/story_product_frame.dart';
+import 'package:azaman/widgets/stories/product/story_product_tones.dart';
 import 'package:azaman/widgets/stories/viewer/story_buy.dart';
 import 'package:azaman/widgets/stories/viewer/story_shop_action.dart';
 
@@ -464,7 +465,7 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
       return read.isLoading
           ? const Padding(
               padding: EdgeInsets.all(AzSpace.lg),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: AzTurning(size: 28)),
             )
           : Text('No longer on offer', style: words);
     }

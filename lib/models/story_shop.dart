@@ -41,6 +41,26 @@ String storyRoomName(String type) => type.isEmpty
     ? 'Room'
     : '${type[0].toUpperCase()}${type.substring(1).toLowerCase()} room';
 
+/// When a trip leaves, as the shelf and the story say it.
+String storyLeavesWords(DateTime departure) {
+  final at = departure.toLocal();
+  String two(int n) => '$n'.padLeft(2, '0');
+  return 'Leaves ${at.day}/${at.month} at ${two(at.hour)}:${two(at.minute)}';
+}
+
+/// The first line of a description, cut at a word as the server cuts it.
+String? storyAboutLine(String? text) {
+  final line = (text ?? '')
+      .split(RegExp(r'[\r\n]+'))
+      .map((part) => part.replaceAll(RegExp(r'\s+'), ' ').trim())
+      .where((part) => part.isNotEmpty)
+      .firstOrNull;
+  if (line == null || line.length <= 90) return line;
+  final cut = line.substring(0, 89);
+  final space = cut.lastIndexOf(' ');
+  return '${(space > 45 ? cut.substring(0, space) : cut).trimRight()}…';
+}
+
 class StoryShopItem {
   const StoryShopItem({
     required this.kind,
@@ -54,6 +74,7 @@ class StoryShopItem {
     this.stockLeft,
     this.heldUntil,
     this.saved,
+    this.about,
   }) : _pictures = pictures;
 
   final StoryShopItemKind kind;
@@ -85,6 +106,9 @@ class StoryShopItem {
   /// saving is not offered.
   final bool? saved;
 
+  /// One short line on what it is, or null when the shop wrote nothing.
+  final String? about;
+
   StoryShopItem withState(StoryShopState state) => StoryShopItem(
     kind: kind,
     id: id,
@@ -94,6 +118,7 @@ class StoryShopItem {
     state: state,
     pictures: _pictures,
     saved: saved,
+    about: about,
   );
 
   /// [fallback] is the state of an item from a server that gives one state for
@@ -109,6 +134,7 @@ class StoryShopItem {
     final id = json['id']?.toString() ?? '';
     if (kind == null || id.isEmpty) return null;
     final name = json['name']?.toString() ?? '';
+    final leaves = DateTime.tryParse('${json['departureAt']}');
     return StoryShopItem(
       kind: kind,
       id: id,
@@ -133,6 +159,9 @@ class StoryShopItem {
           : null,
       heldUntil: DateTime.tryParse('${json['heldUntil']}'),
       saved: json['saved'] is bool ? json['saved'] as bool : null,
+      about: leaves != null
+          ? storyLeavesWords(leaves)
+          : storyAboutLine(json['about']?.toString()),
     );
   }
 }

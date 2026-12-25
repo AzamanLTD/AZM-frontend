@@ -20,6 +20,8 @@ class StorySaleItem {
     this.priceGhs,
     this.detail,
     this.stockLeft,
+    this.about,
+    this.soldOut = false,
   });
 
   final StoryShopItemKind kind;
@@ -32,10 +34,13 @@ class StorySaleItem {
 
   /// A word on its state, such as "Sold out" or when a trip leaves.
   final String? detail;
+  final bool soldOut;
   final int? stockLeft;
 
-  /// As people will see it. An earlier price is the server's to say, so the
-  /// frame made here shows none.
+  /// One line on what it is, shown when the shop writes nothing itself.
+  final String? about;
+
+  /// As people will see it.
   StoryShopItem get preview => StoryShopItem(
     kind: kind,
     id: id,
@@ -44,7 +49,8 @@ class StorySaleItem {
     pictures: pictures,
     priceGhs: priceGhs,
     stockLeft: stockLeft,
-    state: StoryShopState.ready,
+    about: about,
+    state: soldOut ? StoryShopState.soldOut : StoryShopState.ready,
   );
 
   Map<String, String> toJson() => {
@@ -55,6 +61,42 @@ class StorySaleItem {
     },
     'id': id,
   };
+}
+
+/// How many stories that sell something a business may post in one day. The
+/// server counts and decides; this is only what it said last.
+@immutable
+class StorySellingToday {
+  const StorySellingToday({
+    required this.limit,
+    required this.left,
+    required this.opensAt,
+  });
+
+  final int limit;
+  final int left;
+
+  /// The next midnight in Accra.
+  final DateTime opensAt;
+
+  /// Null when the server does not say, or says something that makes no sense.
+  static StorySellingToday? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final (limit, left) = (json['limit'], json['left']);
+    final opensAt = DateTime.tryParse('${json['opensAt']}');
+    if (limit is! int || left is! int || opensAt == null) return null;
+    return StorySellingToday(limit: limit, left: left, opensAt: opensAt);
+  }
+
+  /// Nothing is left, and the new day has not begun.
+  bool usedUp(DateTime now) => left <= 0 && now.isBefore(opensAt);
+
+  /// "in about 5 hours".
+  String untilWords(DateTime now) {
+    final hours = (opensAt.difference(now).inMinutes / 60).round();
+    if (hours < 1) return 'in less than an hour';
+    return 'in about $hours ${hours == 1 ? 'hour' : 'hours'}';
+  }
 }
 
 /// The business a story is posted for, and what it sells.

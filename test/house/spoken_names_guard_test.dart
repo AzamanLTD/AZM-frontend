@@ -24,7 +24,6 @@ const _allowed = <String, String>{
   'lib/screens/group_chat/group_profile_screen.dart': 'to do',
   'lib/widgets/image_lightbox.dart': 'to do',
   'lib/widgets/settings_drawer.dart': 'to do',
-  'lib/widgets/stories/viewer/story_group_page.dart': 'to do',
 };
 
 List<SourceCall> _nameless() => [

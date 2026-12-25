@@ -12,7 +12,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/models/story_shop.dart'
-    show StoryShopItemKind, storyRoomName;
+    show StoryShopItemKind, storyAboutLine, storyLeavesWords, storyRoomName;
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/api_client.dart';
@@ -32,6 +32,8 @@ StorySaleItem storySaleProduct(BusinessProduct p) => StorySaleItem(
   ],
   priceGhs: p.priceGhs,
   stockLeft: p.stock.left,
+  about: storyAboutLine(p.description),
+  soldOut: p.soldOut,
   detail: p.soldOut
       ? 'Sold out'
       : p.priceGhs == null
@@ -51,6 +53,30 @@ final storySellingProvider = FutureProvider.autoDispose<bool>((ref) async {
     rethrow;
   }
 });
+
+/// How many stories with products the business may still post today. Null when
+/// the server does not say or could not be asked: then nothing is said, and the
+/// server decides when one is posted.
+final storySellingTodayProvider = FutureProvider.autoDispose
+    .family<StorySellingToday?, String>((ref, businessId) async {
+      try {
+        final res = await ref
+            .watch(apiClientProvider)
+            .get(
+              '/stories/selling?businessProfileId='
+              '${Uri.encodeQueryComponent(businessId)}',
+            );
+        final body = jsonDecode(res.body);
+        return body is Map ? StorySellingToday.fromJson(body['today']) : null;
+      } catch (_) {
+        return null;
+      }
+    });
+
+/// The time now, for the shop's day (pinned in tests).
+final storyDayClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 /// The signed-in member's own business when it can sell from a story, else
 /// null. It is only ever an offer: the server decides who may post.
@@ -86,6 +112,9 @@ final storeShelfProvider = FutureProvider.autoDispose
               ],
               priceGhs: room.priceGhs,
               detail: room.priceGhs == null ? 'No cedi price yet' : null,
+              about: room.capacity > 0
+                  ? 'For ${room.capacity} ${room.capacity == 1 ? 'guest' : 'guests'}'
+                  : null,
             ),
           );
         }
@@ -101,8 +130,7 @@ final storeShelfProvider = FutureProvider.autoDispose
             continue;
           }
           final picture = trip.vehicleImageUrl ?? '';
-          final at = trip.departureAt.toLocal();
-          String two(int n) => '$n'.padLeft(2, '0');
+          final leaves = storyLeavesWords(trip.departureAt);
           items.add(
             StorySaleItem(
               kind: StoryShopItemKind.trip,
@@ -110,9 +138,8 @@ final storeShelfProvider = FutureProvider.autoDispose
               name: '${trip.origin} to ${trip.destination}',
               pictures: [if (picture.startsWith('https://')) picture],
               priceGhs: trip.fareGhs,
-              detail:
-                  'Leaves ${at.day}/${at.month} at ${two(at.hour)}:'
-                  '${two(at.minute)}',
+              detail: leaves,
+              about: leaves,
             ),
           );
         }

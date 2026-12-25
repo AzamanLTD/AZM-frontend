@@ -7,7 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/widgets/stories/product/story_product_frame.dart';
+import 'package:azaman/widgets/stories/product/story_product_tones.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -363,16 +363,7 @@ class StoryPreviewCard extends ConsumerWidget {
             Positioned(
               right: 5,
               top: 5,
-              child: Opacity(
-                opacity: reveal,
-                child: StorySellingMark(
-                  tones: StoryProductTones.of(
-                    accent: selling.shop?.accent,
-                    vertical: selling.shop?.vertical,
-                    dark: colors.isDark,
-                  ),
-                ),
-              ),
+              child: Opacity(opacity: reveal, child: const StorySellingMark()),
             ),
           Positioned(
             left: 3 * (1 - progress),

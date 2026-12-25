@@ -1,15 +1,28 @@
-// A product on a story: drawn as a product, opened with a tap into Buy, Message
-// the shop, Save and Open shop, and honest about what cannot be had now. The
-// real viewer, gestures, feed models and services run; only the server is a
-// stand-in, and the clock is pinned.
+// A product on a story: it stands there like any photo, and a tap on it opens
+// the price, Buy, Message the shop, Save and Open shop, honest about what
+// cannot be had now. The real viewer, gestures, feed models and services run;
+// only the server, the pictures and the video player are stand-ins, and the
+// clock is pinned.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
+// ignore: depend_on_referenced_packages, only to stand in for the player
+import 'package:video_player_platform_interface/video_player_platform_interface.dart'
+    show
+        DataSource,
+        VideoEvent,
+        VideoEventType,
+        VideoPlayerPlatform,
+        VideoViewOptions;
 
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/models/business_models.dart';
@@ -17,6 +30,7 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
@@ -25,8 +39,10 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/saved_products_row.dart';
-import 'package:azaman/widgets/stories/product/story_product_frame.dart';
+import 'package:azaman/widgets/stories/product/story_product_now.dart';
+import 'package:azaman/widgets/stories/product/story_product_photo.dart';
 import 'package:azaman/widgets/stories/product/story_product_sheet.dart';
+import 'package:azaman/widgets/stories/product/story_product_tones.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
@@ -50,6 +66,7 @@ Map<String, dynamic> _item(
   String? until,
   bool? saved = false,
   String price = '180.00',
+  String? about,
 }) => {
   'kind': 'PRODUCT',
   'id': id,
@@ -64,19 +81,24 @@ Map<String, dynamic> _item(
   'wasGhs': was,
   'heldUntil': until,
   'saved': saved,
+  'about': about,
 };
 
-StoryItem _story(String id, List<Map<String, dynamic>> offers, {String? at}) =>
-    StoryItem.fromJson({
-      'id': id,
-      'mediaUrl':
-          at ??
-          'https://cdn.example/${offers.firstOrNull?['id'] ?? 'photo'}-0.jpg',
-      if (offers.isNotEmpty) 'linkedBizId': 'uuid-1',
-      'createdAt': '2026-12-24T09:00:00Z',
-      'offers': offers,
-      'shop': offers.isEmpty ? null : _shop,
-    });
+StoryItem _story(
+  String id,
+  List<Map<String, dynamic>> offers, {
+  String? at,
+  String? words,
+}) => StoryItem.fromJson({
+  'id': id,
+  'mediaUrl':
+      at ?? 'https://cdn.example/${offers.firstOrNull?['id'] ?? 'photo'}-0.jpg',
+  if (offers.isNotEmpty) 'linkedBizId': 'uuid-1',
+  'caption': words,
+  'createdAt': '2026-12-24T09:00:00Z',
+  'offers': offers,
+  'shop': offers.isEmpty ? null : _shop,
+});
 
 StoryGroup _group(int author, List<StoryItem> stories) => StoryGroup(
   authorId: author,
@@ -187,6 +209,76 @@ class _Feed extends StoryFeedNotifier {
   Future<void> markViewed(String storyId) async {}
 }
 
+/// A picture of a given shape that needs no server.
+class _Drawn extends ImageProvider<_Drawn> {
+  const _Drawn(this.url, this.size);
+
+  final String url;
+  final Size size;
+
+  @override
+  Future<_Drawn> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(_Drawn key, ImageDecoderCallback decode) {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawPaint(Paint()..color = Colors.brown);
+    final image = recorder.endRecording().toImageSync(
+      size.width.toInt(),
+      size.height.toInt(),
+    );
+    return OneFrameImageStreamCompleter(
+      SynchronousFuture(ImageInfo(image: image)),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Drawn && other.url == url && other.size == size;
+
+  @override
+  int get hashCode => Object.hash(url, size);
+}
+
+/// A phone's video player: one upright clip of eight seconds.
+class _Videos extends VideoPlayerPlatform {
+  bool playing = false;
+  Duration at = const Duration(seconds: 3);
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> create(DataSource dataSource) async => 1;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => Stream.value(
+    VideoEvent(
+      eventType: VideoEventType.initialized,
+      duration: const Duration(seconds: 8),
+      size: const Size(720, 1280),
+    ),
+  );
+  @override
+  Future<void> dispose(int playerId) async => playing = false;
+  @override
+  Future<void> play(int playerId) async => playing = true;
+  @override
+  Future<void> pause(int playerId) async => playing = false;
+  @override
+  Future<void> seekTo(int playerId, Duration position) async => at = position;
+  @override
+  Future<Duration> getPosition(int playerId) async => at;
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const ColoredBox(color: Colors.brown);
+}
+
 double _contrast(Color a, Color b) {
   final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
   return x > y ? x / y : y / x;
@@ -197,7 +289,15 @@ void main() {
   late _Products products;
   late DateTime now;
 
+  /// The shape of a picture that is not upright, by its name ('mug-0').
+  final shapes = <String, Size>{};
+
+  /// The addresses pictures were asked for at.
+  final asked = <String>{};
+
   setUp(() {
+    shapes.clear();
+    asked.clear();
     SharedPreferences.setMockInitialValues({});
     useSecureStorage({});
     api = _Api();
@@ -221,6 +321,7 @@ void main() {
     Size size = const Size(390, 844),
     double textScale = 1,
     bool dark = false,
+    bool less = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -236,6 +337,12 @@ void main() {
           businessServiceProvider.overrideWithValue(products),
           storyFeedProvider.overrideWith((ref) => _Feed(const [])),
           storyClockProvider.overrideWithValue(() => now),
+          fetchLessProvider.overrideWithValue(less),
+          storyPictureProvider.overrideWithValue((url, _, {less = false}) {
+            asked.add(url);
+            final name = url.split('/').last.split('.').first;
+            return _Drawn(url, shapes[name] ?? const Size(400, 800));
+          }),
         ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -280,66 +387,148 @@ void main() {
   }
 
   group('on the story', () {
-    testWidgets('a product has its own frame; a photo has none', (
-      tester,
-    ) async {
+    testWidgets('a product stands there like a photo: no price, no button and '
+        'nothing around it', (tester) async {
+      api.items = [_item('mug', was: '220.00', about: 'Thrown by hand')];
       await open(tester);
-      expect(find.byType(StoryProductFrame), findsOneWidget);
+      expect(key('story-product-fills'), findsOneWidget);
+      expect(tester.getSize(key('story-product-fills')), const Size(390, 844));
       expect(find.text('Item mug'), findsOneWidget);
-      expect(find.text('GH₵ 180.00'), findsOneWidget);
+      expect(find.text('Thrown by hand'), findsOneWidget);
       expect(find.text('Adwoa Leather'), findsOneWidget);
-      expect(key('story-shop-main'), findsNothing, reason: 'no button on it');
-      await tester.tapAt(const Offset(385, 700)); // beside the card
+      expect(find.textContaining('GH₵'), findsNothing);
+      expect(find.textContaining('Buy'), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(key('story-shop-main'), findsNothing);
+      await tester.tapAt(const Offset(385, 420)); // beside the product
       await settle(tester);
       expect(find.text('2 of 2'), findsOneWidget);
-      expect(find.byType(StoryProductFrame), findsNothing);
+      expect(find.byType(StoryProductPhoto), findsNothing);
     });
 
-    testWidgets('an earlier price and "One left" are there only when real', (
-      tester,
-    ) async {
-      api.items = [_item('mug', left: 1, was: '220.00')];
-      await open(tester);
-      final was = tester.widget<Text>(find.text('GH₵ 220.00'));
-      expect(was.style?.decoration, TextDecoration.lineThrough);
-      expect(find.text('One left'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-
-      api.items = [_item('mug')];
-      await open(tester);
-      expect(find.textContaining('left'), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is Text && w.style?.decoration == TextDecoration.lineThrough,
-        ),
-        findsNothing,
-      );
-    });
-
-    testWidgets('its pictures are swiped without leaving the story', (
+    testWidgets('the shop\'s own words stand in place of the name', (
       tester,
     ) async {
       await open(
         tester,
         groups: [
-          _group(2, [_story('1', api.items)]),
-          _group(3, [_story('9', const [])]),
+          _group(2, [_story('1', api.items, words: 'Back in the shop today')]),
         ],
       );
-      final pages = key('story-product-pictures-mug');
-      double page() => tester.widget<PageView>(pages).controller!.page!;
-      await tester.drag(pages, const Offset(-250, 0));
-      await settle(tester);
-      expect(page(), 1);
-      expect(find.text('user2'), findsOneWidget);
-      // Past the last one it stays, too.
-      for (var i = 0; i < 3; i++) {
-        await tester.drag(pages, const Offset(-250, 0));
+      expect(find.text('Back in the shop today'), findsOneWidget);
+      expect(key('story-product-words'), findsNothing);
+      expect(find.text('Item mug'), findsNothing);
+    });
+
+    testWidgets('how many are left is said only when the server says so', (
+      tester,
+    ) async {
+      api.items = [_item('mug', left: 3)];
+      await open(tester);
+      expect(find.text('Adwoa Leather · 3 left'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+
+      api.items = [_item('mug')];
+      await open(tester);
+      expect(find.textContaining('left'), findsNothing);
+    });
+
+    testWidgets('a wide picture is whole, over a ground made from itself', (
+      tester,
+    ) async {
+      shapes['mug-0'] = const Size(420, 280);
+      await open(tester);
+      expect(key('story-product-fills'), findsNothing);
+      final whole = tester.getRect(key('story-product-whole'));
+      expect((whole.width, whole.height, whole.center.dy), (390, 260, 422));
+      expect(
+        find.descendant(
+          of: find.byType(StoryProductPhoto),
+          matching: find.byType(Image),
+        ),
+        findsNWidgets(2),
+      );
+    });
+
+    testWidgets('without a picture there is a quiet mark, and it still opens', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        groups: [
+          _group(2, [_story('1', api.items, at: '')]),
+        ],
+      );
+      expect(key('story-product-no-picture'), findsOneWidget);
+      await openSheet(tester);
+    });
+
+    testWidgets('the middle of the picture opens the product; beside it, above '
+        'it and below it go on or back as everywhere', (tester) async {
+      shapes['mug-0'] = const Size(420, 280); // stands from 292 to 552
+      Future<void> tapAt(double x, double y) async {
+        await tester.tapAt(Offset(x, y));
         await settle(tester);
       }
-      expect(page(), 2);
-      expect(find.text('user2'), findsOneWidget);
+
+      await open(
+        tester,
+        groups: [
+          _group(2, [
+            _story('0', const []),
+            _story('1', api.items),
+            _story('2', const []),
+          ]),
+        ],
+      );
+      bool at(int story) => find.text('$story of 3').evaluate().isNotEmpty;
+      bool product() => card.evaluate().isNotEmpty;
+      for (final (x, y, ahead) in [
+        (385.0, 420.0, true), // right of it
+        (195.0, 200.0, true), // the ground above
+        (195.0, 640.0, true), // the ground below
+        (20.0, 420.0, false), // left of it
+        (20.0, 200.0, false),
+      ]) {
+        while (!product()) {
+          await tapAt(at(1) ? 385 : 20, 200);
+        }
+        await tapAt(x, y);
+        expect(at(ahead ? 3 : 1), isTrue, reason: '$x, $y');
+        expect(find.byType(StoryProductSheet), findsNothing);
+      }
+      while (!product()) {
+        await tapAt(385, 200);
+      }
+      for (final x in [110.0, 280.0]) {
+        await tapAt(x, 420);
+        expect(find.byType(StoryProductSheet), findsOneWidget);
+        await tapAt(195, 40); // off the sheet
+        expect(find.byType(StoryProductSheet), findsNothing);
+        expect(product(), isTrue);
+      }
+    });
+
+    testWidgets('the words of a product open it too', (tester) async {
+      await open(tester);
+      await tester.tap(key('story-product-words'));
+      await settle(tester);
+      expect(find.byType(StoryProductSheet), findsOneWidget);
+    });
+
+    testWidgets('holding the product stops the story and opens nothing', (
+      tester,
+    ) async {
+      await open(tester);
+      final finger = await tester.startGesture(tester.getCenter(card));
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(card, findsOneWidget, reason: 'it did not go on');
+      await finger.up();
+      await settle(tester);
       expect(find.byType(StoryProductSheet), findsNothing);
+      expect(card, findsOneWidget);
     });
 
     testWidgets('pulling the product down still closes the story', (
@@ -351,22 +540,105 @@ void main() {
       expect(find.byType(StoryViewerScreen), findsNothing);
     });
 
-    testWidgets('the picture the shop chose leads, and small pictures choose '
-        'between products', (tester) async {
-      api.items = [_item('mug'), _item('cap', price: '95.00')];
+    testWidgets('swiping on the product still goes to the next person', (
+      tester,
+    ) async {
+      api.items = [_item('mug'), _item('cap')];
       await open(
         tester,
         groups: [
-          _group(2, [
-            _story('1', api.items, at: 'https://cdn.example/cap-2.jpg'),
-          ]),
+          _group(2, [_story('1', api.items)]),
+          _group(3, [_story('9', const [])]),
         ],
       );
-      expect(find.text('Item cap'), findsOneWidget);
-      await tester.tap(key('story-product-mug'));
+      await tester.fling(card, const Offset(-250, 0), 1200);
       await settle(tester);
-      expect(find.text('Item mug'), findsOneWidget);
-      expect(find.text('GH₵ 180.00'), findsOneWidget);
+      expect(find.text('user3'), findsOneWidget);
+      expect(find.byType(StoryProductSheet), findsNothing);
+    });
+
+    group('that sells several', () {
+      List<StoryGroup> several({String? at}) => [
+        _group(2, [_story('1', api.items, at: at), _story('2', const [])]),
+      ];
+      List<double> pieces(WidgetTester tester) => [
+        for (final piece in tester.widgetList<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        ))
+          piece.value == 1 ? 1 : 0,
+      ];
+
+      testWidgets('shows them one after another, with a piece of the line for '
+          'each, and back again', (tester) async {
+        api.items = [_item('mug'), _item('cap'), _item('jug')];
+        await open(tester, groups: several());
+        expect(find.text('Item mug'), findsOneWidget);
+        expect(pieces(tester), [0, 0, 0, 0]);
+        await tester.tapAt(const Offset(385, 420));
+        await settle(tester);
+        expect(find.text('Item cap'), findsOneWidget);
+        expect(pieces(tester), [1, 0, 0, 0]);
+        // Left alone it goes on to the third, and then to the next story.
+        await tester.pump(const Duration(milliseconds: 4500));
+        await settle(tester);
+        expect(find.text('Item jug'), findsOneWidget);
+        await tester.tapAt(const Offset(385, 420));
+        await settle(tester);
+        expect(find.text('2 of 2'), findsOneWidget);
+        // Back to the last thing it sells, not to the first.
+        await tester.tapAt(const Offset(20, 420));
+        await settle(tester);
+        expect(find.text('Item jug'), findsOneWidget);
+        await tester.tapAt(const Offset(20, 420));
+        await settle(tester);
+        expect(find.text('Item cap'), findsOneWidget);
+      });
+
+      testWidgets('the picture the shop chose leads', (tester) async {
+        api.items = [_item('mug'), _item('cap', price: '95.00')];
+        await open(
+          tester,
+          groups: several(at: 'https://cdn.example/cap-2.jpg'),
+        );
+        expect(find.text('Item cap'), findsOneWidget);
+        expect(asked, contains('https://cdn.example/cap-2.jpg'));
+        await tester.tapAt(const Offset(385, 420));
+        await settle(tester);
+        expect(find.text('Item mug'), findsOneWidget);
+      });
+
+      testWidgets('the next picture is fetched before it is shown', (
+        tester,
+      ) async {
+        api.items = [_item('mug'), _item('cap')];
+        await open(tester, groups: several());
+        expect(find.text('Item mug'), findsOneWidget);
+        expect(asked, contains('https://cdn.example/cap-0.jpg'));
+      });
+
+      testWidgets('can be gone through without a tap beside the picture', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        api.items = [_item('mug'), _item('cap')];
+        await open(tester, groups: several());
+        final node = tester.getSemantics(
+          find.bySemanticsLabel('Item mug, product 1 of 2, from Adwoa Leather'),
+        );
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.customAction,
+            nodeId: node.id,
+            viewId: tester.view.viewId,
+            arguments: CustomSemanticsAction.getIdentifier(
+              const CustomSemanticsAction(label: 'Next product'),
+            ),
+          ),
+        );
+        await settle(tester);
+        expect(find.text('Item cap'), findsOneWidget);
+        handle.dispose();
+      });
     });
 
     testWidgets('what the server says now replaces what the feed said', (
@@ -377,13 +649,14 @@ void main() {
       ];
       api.items = [_item('mug', state: 'SOLD_OUT', price: '150.00')];
       await open(tester, groups: feed);
-      expect(find.text('Sold out'), findsOneWidget);
+      expect(find.text('Adwoa Leather · Sold out'), findsOneWidget);
+      await openSheet(tester);
       expect(find.text('GH₵ 150.00'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       api.items = [];
       await open(tester, groups: feed);
-      expect(find.text('No longer on offer'), findsOneWidget);
+      expect(find.text('Adwoa Leather · No longer on offer'), findsOneWidget);
     });
 
     testWidgets('it reads as one button to a screen reader', (tester) async {
@@ -391,13 +664,138 @@ void main() {
       api.items = [_item('mug', left: 2, was: '220.00')];
       await open(tester);
       final product = find.bySemanticsLabel(
-        'Item mug, GH₵ 180.00, was GH₵ 220.00, 2 left, from Adwoa Leather',
+        'Item mug, 2 left, from Adwoa Leather',
       );
       expect(product, findsOneWidget);
-      tester.semantics.tap(find.semantics.byLabel(RegExp('^Item mug, GH')));
+      expect(
+        tester.getSemantics(product),
+        isSemantics(
+          isButton: true,
+          hasTapAction: true,
+          hint: 'Opens the price and choices',
+        ),
+      );
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Item mug, 2')));
       await settle(tester);
       expect(find.byType(StoryProductSheet), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('the dot that shows it can be tapped', () {
+    final dot = key('story-tap-dot');
+
+    testWidgets('comes once each time the stories are opened, without motion '
+        'when motion is reduced', (tester) async {
+      api.items = [_item('mug'), _item('cap')];
+      await open(tester);
+      expect(dot, findsOneWidget);
+      expect(
+        tester.widget<StoryTapDot>(find.byType(StoryTapDot)).tier,
+        AzTier.still,
+      );
+      // Not on the next product, nor on the first one again.
+      await tester.tapAt(const Offset(385, 420));
+      await settle(tester);
+      expect(find.text('Item cap'), findsOneWidget);
+      expect(dot, findsNothing);
+      await tester.tapAt(const Offset(20, 420));
+      await settle(tester);
+      expect(find.text('Item mug'), findsOneWidget);
+      expect(dot, findsNothing);
+      // The next time, it is there again.
+      await tester.pumpWidget(const SizedBox());
+      await open(tester);
+      expect(dot, findsOneWidget);
+    });
+
+    testWidgets('is not on a photo', (tester) async {
+      await open(
+        tester,
+        groups: [
+          _group(2, [_story('1', const [])]),
+        ],
+      );
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('moves once in Full and Lite, and not at all in Still', (
+      tester,
+    ) async {
+      for (final tier in AzTier.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StoryTapDot(key: ValueKey(tier), tier: tier),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.hasRunningAnimations, tier != AzTier.still);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+        expect(tester.hasRunningAnimations, isFalse);
+      }
+    });
+  });
+
+  group('a video that sells', () {
+    late _Videos videos;
+    late VideoPlayerPlatform before;
+    setUp(() {
+      before = VideoPlayerPlatform.instance;
+      VideoPlayerPlatform.instance = videos = _Videos();
+    });
+    tearDown(() => VideoPlayerPlatform.instance = before);
+
+    List<StoryGroup> clip() => [
+      _group(2, [
+        _story('1', api.items, at: 'https://cdn.example/clip.mp4'),
+        _story('2', const []),
+      ]),
+    ];
+
+    testWidgets('keeps the screen, and a tap on it opens the product', (
+      tester,
+    ) async {
+      await open(tester, groups: clip());
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(find.text('Item mug'), findsOneWidget);
+      expect(find.textContaining('GH₵'), findsNothing);
+      expect(key('story-shop-main'), findsNothing);
+      await openSheet(tester);
+      expect(videos.playing, isFalse, reason: 'it waits with the story');
+      await tester.tapAt(const Offset(195, 40));
+      await settle(tester);
+      expect(videos.playing, isTrue);
+      await tester.tapAt(const Offset(385, 420));
+      await settle(tester);
+      expect(find.text('2 of 2'), findsOneWidget);
+    });
+
+    testWidgets('leads, stops for the picture after it, and starts again when '
+        'somebody goes back', (tester) async {
+      api.items = [_item('mug'), _item('cap')];
+      await open(tester, groups: clip());
+      expect(videos.playing, isTrue);
+      await tester.tapAt(const Offset(385, 420));
+      await settle(tester);
+      expect(find.text('Item cap'), findsOneWidget);
+      expect(find.byType(VideoPlayer), findsNothing);
+      expect(videos.playing, isFalse);
+      await tester.tapAt(const Offset(20, 420));
+      await settle(tester);
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(videos.playing, isTrue);
+      expect(videos.at, Duration.zero);
+    });
+
+    testWidgets('that waits on mobile data plays when tapped, and the story '
+        'does not go on instead', (tester) async {
+      await open(tester, groups: clip(), less: true);
+      expect(find.byType(VideoPlayer), findsNothing);
+      await tester.tap(find.text('Tap to play'));
+      await settle(tester);
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(find.text('2 of 2'), findsNothing);
     });
   });
 
@@ -411,7 +809,8 @@ void main() {
         expect(key('story-product-$name').hitTestable(), findsOneWidget);
       }
       await tester.pump(const Duration(seconds: 20));
-      expect(find.text('1 of 2'), findsOneWidget);
+      expect(card, findsOneWidget);
+      expect(find.text('2 of 2'), findsNothing);
       await tester.tapAt(const Offset(195, 40));
       await settle(tester);
       expect(find.byType(StoryProductSheet), findsNothing);
@@ -524,8 +923,9 @@ void main() {
     ) async {
       api.items = [_item('mug'), _item('cap')];
       await open(tester);
-      await tester.tap(key('story-product-cap'));
+      await tester.tapAt(const Offset(385, 420));
       await settle(tester);
+      expect(find.text('Item cap'), findsOneWidget);
       await openSheet(tester);
       await tester.tap(key('story-product-message'));
       await settle(tester);
@@ -634,8 +1034,11 @@ void main() {
             dark: dark,
           );
           expect(_contrast(t.shop, t.shopInk), greaterThan(4.5), reason: hex);
-          expect(_contrast(t.ground, Colors.white), greaterThan(4.5));
-          expect(_contrast(t.paper, t.shop), greaterThan(1.25), reason: hex);
+          expect(
+            _contrast(t.shop, dark ? Colors.black : Colors.white),
+            greaterThan(1.25),
+            reason: hex,
+          );
         }
       });
     }
@@ -648,45 +1051,6 @@ void main() {
       await openSheet(tester);
       expect(key('option-Size-41').hitTestable(), findsOneWidget);
       expect(buy.hitTestable(), findsOneWidget);
-    });
-
-    testWidgets('Full swings once and settles; Still does not move', (
-      tester,
-    ) async {
-      Future<void> show(AzTier tier) => tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: StoryProductFrame(
-              key: ValueKey(tier),
-              brand: StoryShopBrand.fromJson(_shop)!,
-              items: [
-                StoryShopItem.fromJson(_item('mug'), StoryShopState.ready)!,
-              ],
-              chosen: StoryShopItem.fromJson(
-                _item('mug'),
-                StoryShopState.ready,
-              )!,
-              dark: false,
-              tier: tier,
-            ),
-          ),
-        ),
-      );
-      Finder turning() => find.ancestor(
-        of: card,
-        matching: find.byWidgetPredicate(
-          (w) => w is Transform && w.transform.storage[1].abs() > 0.0001,
-        ),
-      );
-      await show(AzTier.full);
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(turning(), findsWidgets);
-      await tester.pump(const Duration(seconds: 2));
-      expect(turning(), findsNothing);
-      await show(AzTier.still);
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(turning(), findsNothing);
-      expect(tester.hasRunningAnimations, isFalse);
     });
   });
 
@@ -780,8 +1144,40 @@ void main() {
         'mediaType': 'VIDEO',
         'offers': [_item('mug')],
       }).isProduct,
-      isFalse,
-      reason: 'a video keeps the whole screen',
+      isTrue,
+      reason: 'a video sells as a picture does',
     );
+  });
+
+  test('a picture fills the screen unless too much of it would be lost', () {
+    const box = Size(390, 844);
+    for (final (aspect, fills) in [
+      (9 / 16, true),
+      (0.4, true),
+      (3 / 4, false),
+      (1.0, false),
+      (1.5, false),
+      (0.2, false),
+      (null, true), // not known yet
+    ]) {
+      final at = storyPictureRect(box, aspect);
+      expect(at.size == box, fills, reason: '$aspect');
+      if (aspect != null && !fills) {
+        expect(at.width / at.height, moreOrLessEquals(aspect, epsilon: 0.001));
+        expect(at.center, box.center(Offset.zero));
+      }
+    }
+  });
+
+  test('where a tap means the product is never too small, and keeps off the '
+      'header and the words', () {
+    const box = Size(360, 640);
+    for (final aspect in [0.5625, 1.5, 4.0, null]) {
+      final area = StoryProductTap.area(box, aspect, top: 76, bottom: 64);
+      expect((area.left, area.right), (90, 270));
+      expect(area.height, greaterThanOrEqualTo(120));
+      expect(area.top, greaterThanOrEqualTo(76));
+      expect(area.bottom, lessThanOrEqualTo(576));
+    }
   });
 }

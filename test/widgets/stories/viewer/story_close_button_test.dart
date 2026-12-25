@@ -146,7 +146,7 @@ Future<void> _openViewer(WidgetTester tester) async {
 }
 
 Future<void> _closeViaHeaderButton(WidgetTester tester) async {
-  await tester.tap(find.byIcon(Icons.close));
+  await tester.tap(find.byTooltip('Close stories'));
   await tester.pump();
   await tester.pump(const Duration(seconds: 1)); // pop transition
 }
@@ -167,7 +167,7 @@ void main() {
     await _openViewer(tester);
     await tester.pump(const Duration(milliseconds: 16));
 
-    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byTooltip('Close stories'), findsOneWidget);
 
     await _closeViaHeaderButton(tester);
 

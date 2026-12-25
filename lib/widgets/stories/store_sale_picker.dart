@@ -20,6 +20,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/stories/story_selling_today.dart';
 
 /// The items chosen from [business]'s shelf, or null when the member closed
 /// the sheet without deciding.
@@ -126,7 +127,12 @@ class _PickerState extends ConsumerState<_Picker> {
                         'price and can buy from the story.',
                         style: words,
                       ),
-                      const SizedBox(height: AzSpace.md),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AzSpace.sm,
+                        ),
+                        child: StorySellingTodayNote(businessId: shop.id),
+                      ),
                       TextField(
                         key: const ValueKey('sale-find'),
                         onChanged: (text) => setState(() => _find = text),

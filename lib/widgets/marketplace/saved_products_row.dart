@@ -15,8 +15,9 @@ import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/services/story_actions.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/stories/product/story_product_frame.dart'
+import 'package:azaman/widgets/stories/product/story_product_tones.dart'
     show storyPriceWords;
 
 class SavedProductsRow extends ConsumerWidget {
@@ -151,7 +152,7 @@ class SavedProductsRow extends ConsumerWidget {
                       ref.invalidate(savedProductsProvider);
                     } on StoryActionFailure catch (e) {
                       messenger?.showSnackBar(
-                        SnackBar(content: Text(e.message)),
+                        azMessage(e.message, kind: AzMessageKind.problem),
                       );
                     }
                   },

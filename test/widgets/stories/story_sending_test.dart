@@ -175,7 +175,7 @@ void main() {
     await tester.pump();
     expect(feed.loads, 1);
     expect(find.text('Posted'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.close));
+    await tester.tap(find.byTooltip('Close stories'));
     await tester.pumpAndSettle();
     expect(find.text('Sending'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('^me story')), findsOneWidget);

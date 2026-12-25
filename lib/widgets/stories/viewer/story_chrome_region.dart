@@ -34,26 +34,37 @@ class RenderStoryChromeRegion extends RenderProxyBox {
 }
 
 /// Marks a product on a story. Unlike chrome it shares its pointers: holding
-/// still pauses, pulling down still closes. Only a tap belongs to the product,
-/// and, when it [swipes] between its own pictures, a sideways drag.
-class StoryProductRegion extends SingleChildRenderObjectWidget {
-  const StoryProductRegion({super.key, required this.swipes, super.child});
+/// still pauses, pulling down still closes, and a sideways drag still goes to
+/// the next person. Only a tap belongs to the product; the arbiter hands it to
+/// [onTap].
+class StoryProductRegion extends LeafRenderObjectWidget {
+  const StoryProductRegion({super.key, required this.onTap});
 
-  final bool swipes;
+  final VoidCallback onTap;
 
   @override
   RenderStoryProductRegion createRenderObject(BuildContext context) =>
-      RenderStoryProductRegion(swipes);
+      RenderStoryProductRegion(onTap);
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderStoryProductRegion renderObject,
-  ) => renderObject.swipes = swipes;
+  ) => renderObject.onTap = onTap;
 }
 
 /// The render marker the arbiter's hit test looks for.
-class RenderStoryProductRegion extends RenderProxyBox {
-  RenderStoryProductRegion(this.swipes);
-  bool swipes;
+class RenderStoryProductRegion extends RenderBox {
+  RenderStoryProductRegion(this.onTap);
+
+  VoidCallback onTap;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  bool hitTestSelf(Offset position) => true;
 }

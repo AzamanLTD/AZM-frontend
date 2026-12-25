@@ -35,10 +35,30 @@ class StoryItem {
   /// Whose shop that is.
   final StoryShopBrand? shop;
 
-  /// A product, not a photo: it is shown in the product frame. A video keeps
-  /// the whole screen, with what it sells under it.
-  bool get isProduct =>
-      offers.isNotEmpty && mediaType != 'VIDEO' && pending == null;
+  /// It sells something. The picture or video is shown as any other; tapping
+  /// what is on it opens the price and the choices.
+  bool get isProduct => offers.isNotEmpty && pending == null;
+
+  /// What it sells, in the order it is shown: the one whose picture the shop
+  /// chose for the story leads, then the others in the shop's order.
+  List<StoryShopItem> get shownOffers {
+    final lead = offers.where((o) => o.pictures.contains(mediaUrl)).firstOrNull;
+    return lead == null
+        ? offers
+        : [
+            lead,
+            for (final o in offers)
+              if (!identical(o, lead)) o,
+          ];
+  }
+
+  /// How many pictures it goes through: one for each thing it sells.
+  int get parts => isProduct ? offers.length : 1;
+
+  /// The picture of [part]; the first is the story's own. Empty when that
+  /// product has none.
+  String partPicture(int part) =>
+      part == 0 ? mediaUrl : shownOffers[part].pictures.firstOrNull ?? '';
 
   /// Who posted it, when that is known for this story alone. The stories of
   /// one business can come from several people.
@@ -107,10 +127,7 @@ class StoryItem {
     mediaType: j['mediaType']?.toString() ?? 'IMAGE',
     caption: j['caption']?.toString(),
     linkedBizId: j['linkedBizId']?.toString(),
-    // A product has a name, a price and pictures to take in.
-    durationSeconds:
-        (j['durationSeconds'] as num?)?.toInt() ??
-        (storyOffersFrom(j['offers']).isEmpty ? 5 : 9),
+    durationSeconds: (j['durationSeconds'] as num?)?.toInt() ?? 5,
     boosted: j['boosted'] == true,
     seen: j['seen'] == true,
     createdAt:
@@ -288,7 +305,7 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
             mediaType: 'IMAGE',
             caption: s.caption,
             linkedBizId: s.businessProfileId,
-            durationSeconds: s.offers.isEmpty ? 5 : 9,
+            durationSeconds: 5,
             boosted: false,
             seen: false,
             offers: s.offers,

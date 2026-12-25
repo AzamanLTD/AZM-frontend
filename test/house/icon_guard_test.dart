@@ -21,8 +21,6 @@ const _toDo = <String>{
   'lib/screens/security_settings.dart',
   'lib/widgets/marketplace/product_options_sheet.dart',
   'lib/widgets/premium_message_bubble.dart',
-  'lib/widgets/stories/viewer/story_group_page.dart',
-  'lib/widgets/stories/viewer/story_interaction_bar.dart',
 };
 
 void main() {
