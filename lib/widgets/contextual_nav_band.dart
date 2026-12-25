@@ -104,6 +104,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.businessVehicles: 'Vehicles',
     AzRouteNames.businessTrips: 'Trips',
     AzRouteNames.businessRooms: 'Rooms',
+    AzRouteNames.businessRequest: 'Request',
     AzRouteNames.businessGoods: 'What we sell',
     AzRouteNames.businessPlace: 'Your place',
     AzRouteNames.businessService: 'Tables and kitchen',

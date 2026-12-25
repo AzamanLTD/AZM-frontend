@@ -22,7 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart'
-    show stayAmenityIcon;
+    show stayAmenityIcon, stayFromDayPriceLabel;
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
@@ -31,6 +31,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/stay_kind_switch.dart' show daysSold;
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The amenities of a room type: the union over its rooms, in first-seen
@@ -101,6 +102,8 @@ class _StayRoomPageState extends ConsumerState<StayRoomPage> {
     final open = type.openCount;
     final total = type.rooms.length;
     final price = type.priceLabel;
+    final hours = daysSold(type.rooms);
+    final dayPrice = hours == null ? null : stayFromDayPriceLabel(type.rooms);
     final hasPrice = price != 'Price unavailable';
     final clearance = MediaQuery.paddingOf(context).bottom;
     final top = MediaQuery.paddingOf(context).top;
@@ -286,7 +289,9 @@ class _StayRoomPageState extends ConsumerState<StayRoomPage> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'The rate is per night. You choose your '
+                                  'The rate is per night. '
+                                  '${dayPrice == null ? '' : 'For the day, ${hours!.from} to ${hours.until}, it is $dayPrice. '}'
+                                  'You choose your '
                                   'dates next, and the total is quoted for '
                                   'those dates before you pay.',
                                   style: AzText.bodyS.copyWith(

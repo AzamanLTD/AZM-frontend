@@ -113,7 +113,9 @@ List<CartRecord> cartRecords({
         return CartRecord(
           id: r.id,
           name: r.businessName,
-          what: r.isStay
+          what: r.forDay
+              ? r.when!.words
+              : r.isStay
               ? '${r.nights} ${r.nights == 1 ? 'night' : 'nights'}'
               : 'Table for ${r.partySize}',
           state: reservationStatusWord(r.status),

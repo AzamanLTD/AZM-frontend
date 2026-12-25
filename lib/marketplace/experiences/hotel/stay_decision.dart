@@ -7,24 +7,50 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/models/stay_when.dart';
+
 class StayDecision {
+  /// The day they come; for a room by the day, the day itself.
   final DateTime? checkIn;
   final DateTime? checkOut;
   final int guests;
   final String? roomId;
+
+  /// The hotel's hours when the guest wants a room for the day; null for
+  /// nights.
+  final DayHours? hours;
 
   const StayDecision({
     this.checkIn,
     this.checkOut,
     this.guests = 1,
     this.roomId,
+    this.hours,
   });
 
-  int? get nights => (checkIn != null && checkOut != null)
+  bool get forDay => hours != null;
+
+  int? get nights => (!forDay && checkIn != null && checkOut != null)
       ? checkOut!.difference(checkIn!).inDays
       : null;
 
-  bool get datesChosen => (nights ?? 0) > 0;
+  bool get datesChosen => forDay ? checkIn != null : (nights ?? 0) > 0;
+
+  /// The dates as they are asked for and said; null until they are chosen.
+  StayWhen? get when => !datesChosen
+      ? null
+      : forDay
+      ? StayWhen.day(checkIn!, from: hours!.from, until: hours!.until)
+      : StayWhen.nights(checkIn!, checkOut!);
+
+  /// The other kind of stay: a day keeps the day they come, nights ask for
+  /// both days again.
+  StayDecision forKind(DayHours? hours) => StayDecision(
+    checkIn: hours == null ? null : checkIn,
+    guests: guests,
+    roomId: roomId,
+    hours: hours,
+  );
   bool get complete => datesChosen && roomId != null;
 
   /// §4.6 — the step the dossier indicator should highlight.
@@ -47,6 +73,7 @@ class StayDecision {
     checkOut: clearDates ? null : (checkOut ?? this.checkOut),
     guests: guests ?? this.guests,
     roomId: clearRoom ? null : (roomId ?? this.roomId),
+    hours: hours,
   );
 
   @override
@@ -55,10 +82,11 @@ class StayDecision {
       other.checkIn == checkIn &&
       other.checkOut == checkOut &&
       other.guests == guests &&
-      other.roomId == roomId;
+      other.roomId == roomId &&
+      other.hours == hours;
 
   @override
-  int get hashCode => Object.hash(checkIn, checkOut, guests, roomId);
+  int get hashCode => Object.hash(checkIn, checkOut, guests, roomId, hours);
 }
 
 /// Dates → Room → Review → Confirmed (§4.6).

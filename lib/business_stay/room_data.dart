@@ -193,6 +193,35 @@ class HotelChoices {
   final String? checkIn;
   final String? checkOut;
 
+  /// Why one room cannot be let for the day and for a night on one date; null
+  /// when it can, or when the hotel has not said all four times.
+  static String? clash({
+    required String? from,
+    required String? until,
+    required String? checkIn,
+    required String? checkOut,
+  }) {
+    if (from == null || until == null || checkIn == null || checkOut == null) {
+      return null;
+    }
+    final after = until.compareTo(checkIn) > 0;
+    final before = from.compareTo(checkOut) < 0;
+    if (after && before) {
+      return 'A room let for the day cannot be let for a night on the same '
+          'date: the day is $from to $until, and night guests leave by '
+          '$checkOut and come from $checkIn.';
+    }
+    if (after) {
+      return 'A room let for the day cannot be let for that night too: the '
+          'day ends at $until and night guests come from $checkIn.';
+    }
+    if (before) {
+      return 'A room somebody slept in cannot be let for the day that '
+          'morning: they leave by $checkOut and the day begins at $from.';
+    }
+    return null;
+  }
+
   String get nightsWords {
     // From Monday, as a week is read.
     final nights = [...weekendNights]
@@ -261,15 +290,34 @@ class RoomsMeant {
       : {'allRooms': true};
 }
 
-/// Rooms of one type and what they cost.
+/// Rooms that are priced together: one type, every room, or a single one.
 @immutable
 class RoomType {
-  const RoomType(this.type, this.rooms);
+  const RoomType(this.type, this.rooms) : isOne = false, isEvery = false;
+  const RoomType.every(this.rooms) : type = '', isOne = false, isEvery = true;
+  RoomType.one(Room room)
+    : type = room.type,
+      rooms = [room],
+      isOne = true,
+      isEvery = false;
 
+  /// Empty for every room.
   final String type;
   final List<Room> rooms;
+  final bool isOne;
+  final bool isEvery;
 
-  String get name => typeName(type);
+  RoomsMeant get meant => isOne
+      ? RoomsMeant.one(rooms.single.id)
+      : isEvery
+      ? const RoomsMeant.all()
+      : RoomsMeant.type(type);
+
+  String get name => isOne
+      ? rooms.single.name
+      : isEvery
+      ? 'Every room'
+      : typeName(type);
 
   /// Every room's price, when it is the same for all; null when no room has
   /// one or when they differ.
@@ -290,7 +338,7 @@ class RoomType {
   }
 }
 
-/// Nights in a row with their own price for one type of room.
+/// Nights in a row with their own price, for every room or for one type.
 @immutable
 class SpecialNights {
   const SpecialNights({
@@ -299,38 +347,71 @@ class SpecialNights {
     required this.last,
     required this.price,
     this.note,
+    this.someRooms = false,
   });
 
-  final String type;
+  /// Null for every room.
+  final String? type;
   final DateTime first;
   final DateTime last;
   final String? price;
   final String? note;
 
+  /// Only some rooms of the type have a price of their own.
+  final bool someRooms;
+
+  RoomsMeant get meant =>
+      type == null ? const RoomsMeant.all() : RoomsMeant.type(type!);
+
+  String get name => type == null
+      ? 'Every room'
+      : someRooms
+      ? 'Some rooms of ${typeName(type!)}'
+      : typeName(type!);
+
+  bool touches(SpecialNights other) =>
+      !first.isAfter(other.last) && !other.first.isAfter(last);
+
   String get nights => first == last
       ? 'Night of ${shortDay.format(first)}'
       : '${shortDay.format(first)} to ${shortDay.format(last)}';
 
-  /// The calendar's nights, joined where price and note stay the same.
+  /// The calendar's nights, joined where price and note stay the same. A
+  /// price for every room is one line, whatever types the hotel has.
   static List<SpecialNights> of(List<Json> calendar) {
     final found = <SpecialNights>[];
-    final open = <String, SpecialNights>{};
+    final open = <String?, SpecialNights>{};
     for (final day in calendar) {
       final date = readDay(day['date']);
       if (date == null) continue;
       final night = DateTime(date.year, date.month, date.day);
+      final lines =
+          <String?, ({String? price, String? note, bool someRooms})>{};
       readMap(day['cells']).forEach((type, value) {
         final cell = readMap(value);
-        if (cell['hasOverride'] != true) return;
+        final whose = readText(cell['overrideFor']);
+        if (whose == null && cell['hasOverride'] != true) return;
+        final line = whose == 'ALL' ? null : type;
         final price = cell['samePrice'] == false
             ? null
             : readCedis(cell['priceGhs']);
-        final note = readText(cell['overrideNote']);
+        // One room's own price hides in its type; another type still tells
+        // what every room costs.
+        if (lines[line]?.price != null) return;
+        lines[line] = (
+          price: price,
+          note: readText(cell['overrideNote']),
+          someRooms: whose == 'ROOM',
+        );
+      });
+      lines.forEach((type, line) {
+        final (:price, :note, :someRooms) = line;
         final last = open[type];
         final joins =
             last != null &&
             last.price == price &&
             last.note == note &&
+            last.someRooms == someRooms &&
             DateTime(last.last.year, last.last.month, last.last.day + 1) ==
                 night;
         final now = SpecialNights(
@@ -339,6 +420,7 @@ class SpecialNights {
           last: night,
           price: price,
           note: note,
+          someRooms: someRooms,
         );
         if (joins) found.remove(last);
         found.add(now);

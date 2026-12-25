@@ -13,6 +13,7 @@ import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_stay/price_steps.dart';
 import 'package:azaman/business_stay/room_data.dart';
 import 'package:azaman/business_stay/room_steps.dart';
 import 'package:azaman/business_stay/rooms_screen.dart'
@@ -65,6 +66,15 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     setState(() => _busy = false);
     _readAgain();
   }
+
+  void _price(Room r, PriceKind kind) => pushWithHorizontalTransition<void>(
+    context,
+    PriceStep(
+      businessId: widget.businessId,
+      type: RoomType.one(r),
+      kinds: [kind],
+    ),
+  );
 
   void _ask(Room r, RoomQuestion q) => pushWithHorizontalTransition<void>(
     context,
@@ -147,6 +157,10 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
         .valueOrNull;
     final (says, needs) = roomStateWords(r, ghanaToday());
     VoidCallback? ask(RoomQuestion q) => may ? () => _ask(r, q) : null;
+    // Whoever may set prices sets this room's, also without the rooms.
+    final prices = (hands?.can('hotel.rates.manage') ?? false) && !r.away;
+    VoidCallback? price(PriceKind kind, RoomQuestion q) =>
+        prices ? () => _price(r, kind) : ask(q);
     return SettingsPage(
       title: r.name,
       onRefresh: () async {
@@ -215,7 +229,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                 icon: HugeIconsStroke.moon02,
                 title: 'A night',
                 value: r.nightPrice == null ? 'Not set' : cedis(r.nightPrice),
-                onTap: ask(RoomQuestion.price),
+                onTap: price(PriceKind.night, RoomQuestion.price),
               ),
               if (choices?.weekendOn ?? false)
                 SettingsRow(
@@ -227,7 +241,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                   value: r.weekendPrice == null
                       ? 'The same'
                       : cedis(r.weekendPrice),
-                  onTap: ask(RoomQuestion.weekend),
+                  onTap: price(PriceKind.weekend, RoomQuestion.weekend),
                 ),
               if (choices?.dayOn ?? false)
                 SettingsRow(
@@ -237,7 +251,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                   title: 'For the day',
                   subtitle: '${choices!.dayFrom} to ${choices.dayUntil}',
                   value: r.dayPrice == null ? 'Not sold' : cedis(r.dayPrice),
-                  onTap: ask(RoomQuestion.day),
+                  onTap: price(PriceKind.day, RoomQuestion.day),
                 ),
             ],
           ),

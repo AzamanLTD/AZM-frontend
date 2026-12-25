@@ -305,6 +305,34 @@ void main() {
     expect(c.read(stayDecisionProvider(_biz)).roomId, isNull);
   });
 
+  testWidgets('a door says the day price once the guest wants a day', (
+    t,
+  ) async {
+    final room = HotelRoom.fromJson(
+      {
+        'id': 'r101',
+        'businessProfileId': 'biz-1',
+        'roomNumber': '101',
+        'roomType': 'DELUXE',
+        'floor': 1,
+        'capacity': 2,
+        'status': 'AVAILABLE',
+        'priceGhs': '450.00',
+        'dayPriceGhs': '250.00',
+        'bookable': true,
+      },
+      dayHours: (from: '09:00', until: '17:00'),
+    );
+    await pump(t, _Hotel([room]));
+    await tapOn(t, 'stay-floor-1');
+    String said() =>
+        t.getSemantics(find.byKey(const ValueKey('stay-door-r101'))).label;
+    expect(said(), contains('450 a night'));
+    await tapKey(t, 'stay-kind-day');
+    expect(said(), contains('250 for the day'));
+    expect(said(), isNot(contains('night')));
+  });
+
   testWidgets('a taken room cannot continue and points to a free one', (
     t,
   ) async {

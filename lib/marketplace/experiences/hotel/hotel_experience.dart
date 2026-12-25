@@ -28,6 +28,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/marketplace/experiences/hotel/guest_booking_answers.dart';
 import 'package:azaman/marketplace/experiences/hotel/room_bill_section.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_requests_section.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_timeline_section.dart';
@@ -97,6 +98,10 @@ String? stayTermsLine(ReservationSummary r, DateTime now) {
     parts.add('Not arriving costs ${pct(r.noShowBps)}.');
   }
   if (parts.isEmpty) {
+    if (r.directGhs != null) {
+      return 'You can cancel before check-in. You paid ${r.businessName} '
+          'directly, so ask them to give it back.';
+    }
     return r.paidPrice == null
         ? 'You can cancel for free before check-in.'
         : 'You can cancel before check-in and get the stay price back.';
@@ -326,40 +331,56 @@ class _Upper extends StatelessWidget {
               ),
             ),
             child: Row(
-              children: [
-                _Day(
-                  label: 'CHECK-IN',
-                  value: start == null ? '—' : _day.format(start),
-                  valueKey: const Key('your-stay-check-in'),
-                  colors: c,
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.sm),
-                  child: Column(
-                    children: [
+              children: r.forDay
+                  ? [
+                      _Day(
+                        label: 'FOR THE DAY',
+                        value: r.when!.words,
+                        valueKey: const Key('your-stay-for-day'),
+                        colors: c,
+                      ),
                       Icon(
-                        HugeIconsStroke.moon02,
-                        size: 16,
+                        HugeIconsStroke.sun03,
+                        size: 20,
                         color: c.textTertiary,
                       ),
-                      if (r.nights > 0)
-                        Text(
-                          '${r.nights} ${r.nights == 1 ? 'night' : 'nights'}',
-                          style: AzText.caption.copyWith(
-                            color: c.textSecondary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                    ]
+                  : [
+                      _Day(
+                        label: 'CHECK-IN',
+                        value: start == null ? '—' : _day.format(start),
+                        valueKey: const Key('your-stay-check-in'),
+                        colors: c,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AzSpace.sm,
                         ),
+                        child: Column(
+                          children: [
+                            Icon(
+                              HugeIconsStroke.moon02,
+                              size: 16,
+                              color: c.textTertiary,
+                            ),
+                            if (r.nights > 0)
+                              Text(
+                                '${r.nights} ${r.nights == 1 ? 'night' : 'nights'}',
+                                style: AzText.caption.copyWith(
+                                  color: c.textSecondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      _Day(
+                        label: 'CHECK-OUT',
+                        value: end == null ? '—' : _day.format(end),
+                        valueKey: const Key('your-stay-check-out'),
+                        colors: c,
+                      ),
                     ],
-                  ),
-                ),
-                _Day(
-                  label: 'CHECK-OUT',
-                  value: end == null ? '—' : _day.format(end),
-                  valueKey: const Key('your-stay-check-out'),
-                  colors: c,
-                ),
-              ],
             ),
           ),
           const SizedBox(height: AzSpace.md),
@@ -473,6 +494,15 @@ class _Lower extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (r.otherDates != null) ...[
+            OtherDatesCard(
+              booking: r,
+              colors: c,
+              fill: tone.lowerCard,
+              now: now,
+            ),
+            const SizedBox(height: AzSpace.md),
+          ],
           // The stay as steps, each marked pending until the server confirms.
           if (stayHasTimeline(r)) StayTimelineSection(stay: r, tone: tone),
           // From check-in: the stay's one bill, live (room_bill_section).
@@ -485,7 +515,9 @@ class _Lower extends ConsumerWidget {
             tone: tone,
             children: [
               _Line(
-                label: r.nights > 0
+                label: r.forDay
+                    ? 'Room for the day'
+                    : r.nights > 0
                     ? 'Stay · ${r.nights} ${r.nights == 1 ? 'night' : 'nights'}'
                     : 'Stay',
                 note: state,
@@ -547,6 +579,15 @@ class _Lower extends ConsumerWidget {
                 Text(
                   terms,
                   style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: CancelBookingButton(
+                    key: const Key('your-stay-cancel'),
+                    booking: r,
+                    now: now,
+                    color: c.danger,
+                  ),
                 ),
               ],
             ),

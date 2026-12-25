@@ -29,9 +29,10 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.dart';
 import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart'
-    show HotelBookingFailureClass, stayQuoteErrorMessage;
+    show HotelBookingFailureClass, stayDayRefusal, stayQuoteErrorMessage;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
@@ -48,6 +49,7 @@ import 'package:azaman/widgets/marketplace/marketplace_dossier_sheet.dart';
 import 'package:azaman/widgets/marketplace/room_dossier_content.dart';
 import 'package:azaman/widgets/marketplace/stay_date_ribbon.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
+import 'package:azaman/widgets/marketplace/stay_kind_switch.dart';
 import 'package:azaman/widgets/marketplace/stay_step_indicator.dart';
 import 'package:azaman/widgets/marketplace/stay_summary_bar.dart';
 import 'package:azaman/widgets/rating_stars.dart';
@@ -99,6 +101,11 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   late String? _selectedRoomId = widget.roomId;
   int _guests = 1;
 
+  /// The hotel's hours when the guest wants a room for the day; null for
+  /// nights. [_checkIn] is then the day.
+  DayHours? _hours;
+  bool get _forDay => _hours != null;
+
   /// The room type the quote is limited to; cleared by "Show all rooms".
   late String? _roomType = _cleanRoomType(widget.roomType);
 
@@ -136,6 +143,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       _checkIn = from;
       _checkOut = picked.checkOut;
     }
+    _hours = picked.hours;
     _guests = picked.guests;
     // A room or a type named by the link wins over an earlier pick.
     if (widget.roomId == null && _roomType == null) {
@@ -165,8 +173,32 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     }
   }
 
+  /// Night or day: the room and the group stay, the dates are asked again.
+  void _setKind(DayHours? hours) {
+    setState(() {
+      if (hours == null) _checkIn = null;
+      _checkOut = null;
+      _hours = hours;
+    });
+    _syncStayDecision();
+  }
+
   Future<void> _selectDates() async {
     final now = DateTime.now();
+    if (_forDay) {
+      final today = DateTime(now.year, now.month, now.day);
+      final day = await showDatePicker(
+        context: context,
+        firstDate: today,
+        lastDate: DateTime(now.year + 1, now.month, now.day),
+        initialDate: _checkIn ?? today,
+        helpText: 'Which day?',
+      );
+      if (!mounted || day == null) return;
+      setState(() => _checkIn = DateUtils.dateOnly(day));
+      _syncStayDecision();
+      return;
+    }
     final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(now.year, now.month, now.day),
@@ -212,15 +244,38 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       checkOut: _checkOut,
       guests: _guests,
       roomId: _selectedRoomId,
+      hours: _hours,
     );
   }
 
+  /// 0 for a room by the day.
   int get _nights {
-    if (_checkIn == null || _checkOut == null) return 0;
+    if (_forDay || _checkIn == null || _checkOut == null) return 0;
     return _checkOut!.difference(_checkIn!).inDays;
   }
 
-  String? get _quoteKey => _nights > 0
+  bool get _dated => _forDay ? _checkIn != null : _nights > 0;
+
+  /// "12 Jan, 09:00 to 17:00" once the day is chosen, else null.
+  String? get _dayWords => switch ((_hours, _checkIn)) {
+    (final hours?, final day?) => StayWhen.day(
+      day,
+      from: hours.from,
+      until: hours.until,
+    ).words,
+    _ => null,
+  };
+
+  String? get _quoteKey => _forDay
+      ? (_checkIn == null
+            ? null
+            : dayQuoteKey(
+                widget.bizId,
+                _checkIn!,
+                _guests,
+                roomType: _roomType,
+              ))
+      : _nights > 0
       ? stayQuoteKey(
           widget.bizId,
           _checkIn!,
@@ -256,6 +311,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final rooms = ref.read(hotelMarketplaceProvider).rooms;
     final floorMates = rooms
         .where((r) => r.floor == room.floor)
+        .map((r) => r.sold(forDay: _forDay))
         .toList(growable: false);
     showMarketplaceDossierSheet(
       context,
@@ -274,7 +330,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
             floorMates: floorMates,
             colors: colors,
             quote: quoteAsync?.valueOrNull?.rooms[room.id],
-            nights: _nights,
+            nights: _forDay && _dated ? 1 : _nights,
             pricing: quoteAsync?.isLoading == true,
           );
         },
@@ -301,12 +357,23 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     }
   }
 
+  /// A second tap before the first answer asks for nothing.
+  bool _asking = false;
+
+  Future<void> _bookOnce() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      await _confirmBooking();
+    } finally {
+      _asking = false;
+    }
+  }
+
   Future<void> _confirmBooking() async {
     final state = ref.read(hotelMarketplaceProvider);
     final room = _selectedRoom(state.rooms);
-    if (room == null || _checkIn == null || _checkOut == null || _nights < 1) {
-      return;
-    }
+    if (room == null || !_dated) return;
     final key = _quoteKey;
     final quote = key == null
         ? null
@@ -325,21 +392,34 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final cedis = paying && payCurrency == 'GHS';
     final notifier = ref.read(hotelMarketplaceProvider.notifier);
 
+    // A day is always paid to the hotel, so its quote never says it can be
+    // paid here.
     Future<Map<String, dynamic>> reserve({Map<String, String>? factor}) =>
-        notifier.reserve(
-          bizId: widget.bizId,
-          roomId: room.id,
-          checkIn: _checkIn!,
-          checkOut: _checkOut!,
-          partySize: _guests,
-          operationType: _bookingOperationType,
-          ref: _bookingRef,
-          payWithWallet: paying,
-          expectedTotalUsdc: paying && !cedis ? roomQuote!.payTotalUsdc : null,
-          expectedTotalGhs: cedis ? roomQuote!.payTotalGhs : null,
-          expectedTerms: paying ? quote?.terms?.toWire() : null,
-          secondFactor: factor,
-        );
+        _forDay
+        ? notifier.reserveDay(
+            bizId: widget.bizId,
+            roomId: room.id,
+            day: _checkIn!,
+            partySize: _guests,
+            operationType: _bookingOperationType,
+            ref: _bookingRef,
+          )
+        : notifier.reserve(
+            bizId: widget.bizId,
+            roomId: room.id,
+            checkIn: _checkIn!,
+            checkOut: _checkOut!,
+            partySize: _guests,
+            operationType: _bookingOperationType,
+            ref: _bookingRef,
+            payWithWallet: paying,
+            expectedTotalUsdc: paying && !cedis
+                ? roomQuote!.payTotalUsdc
+                : null,
+            expectedTotalGhs: cedis ? roomQuote!.payTotalGhs : null,
+            expectedTerms: paying ? quote?.terms?.toWire() : null,
+            secondFactor: factor,
+          );
 
     try {
       Map<String, dynamic>? reservation;
@@ -378,6 +458,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         room: room,
         checkIn: _checkIn!,
         nights: _nights,
+        dayWords: _dayWords,
         total: requestOnly
             ? (roomQuote?.total?.isCedi == true ? roomQuote?.total : null)
             : roomQuote?.total ?? _reservationPrice(reservation),
@@ -434,6 +515,10 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
             'BLOCKED',
             'ROOM_UNAVAILABLE',
             'TOO_SMALL',
+            'OCCUPIED',
+            'NO_PRICE',
+            'DAY_STAY_OFF',
+            'DAY_STAY_TOO_LATE',
           }.contains(e.code) &&
           key != null) {
         ref.invalidate(stayQuoteProvider(key));
@@ -502,8 +587,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       return quote.roomType == null;
     }
 
+    final hours = daysSold(state.rooms);
     final rooms = [
-      for (final r in state.rooms)
+      for (final r in state.rooms.map((r) => r.sold(forDay: _forDay)))
         !r.isBookable || openForStay(r) ? r : r.unavailableForStay(),
     ];
     final roomTypeError = stayQuoteErrorMessage(quoteAsync?.error);
@@ -518,9 +604,12 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     // its currency); otherwise it is requested and paid at the hotel.
     final payable = payInApp && roomQuote?.payTotal != null;
     final unavailable = quoteAsync?.hasError == true
-        ? (roomTypeError ?? 'Could not price these dates')
+        ? (roomTypeError ??
+              stayDayRefusal(quoteAsync?.error) ??
+              'Could not price ${_forDay ? 'that day' : 'these dates'}')
         : (roomQuote != null && !roomQuote.bookable
-              ? roomQuote.reasonLabel ?? 'Not available for these dates'
+              ? roomQuote.reasonFor(forDay: _forDay) ??
+                    'Not available ${_forDay ? 'that day' : 'for these dates'}'
               : null);
     final maxGuests = state.rooms.isEmpty
         ? 10
@@ -543,8 +632,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         checkIn: _checkIn,
         checkOut: _checkOut,
         nights: _nights,
+        forDay: _forDay,
         isBooking: state.isBooking,
-        onReserve: _confirmBooking,
+        onReserve: _bookOnce,
         onChooseDates: _selectDates,
         onChooseRoom: _showRooms,
         colors: colors,
@@ -677,36 +767,57 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                           ),
                         ),
                       ),
-                      IconButton(
-                        key: const ValueKey('hotel-pick-dates'),
-                        tooltip: 'Pick exact dates',
-                        onPressed: _selectDates,
-                        icon: Icon(
-                          HugeIconsStroke.calendar03,
-                          size: 20,
-                          color: colors.textTertiary,
+                      if (!_forDay)
+                        IconButton(
+                          key: const ValueKey('hotel-pick-dates'),
+                          tooltip: 'Pick exact dates',
+                          onPressed: _selectDates,
+                          icon: Icon(
+                            HugeIconsStroke.calendar03,
+                            size: 20,
+                            color: colors.textTertiary,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: AzSpace.sm),
-                  StayDateRibbon(
-                    firstDay: today,
-                    checkIn: _checkIn,
-                    checkOut: _checkOut,
-                    nightlyRate:
-                        cediOnly && selectedRoom?.nightly?.isCedi != true
-                        ? null
-                        : selectedRoom?.nightly?.magnitude,
-                    weekendRate:
-                        cediOnly && selectedRoom?.weekendNightly?.isCedi != true
-                        ? null
-                        : selectedRoom?.weekendNightly?.magnitude,
-                    onRangeChanged: (range) =>
-                        _setDates(range.start, range.end),
-                    onNightAdded: () => AzamanHaptics.threshold(),
-                    colors: colors,
-                  ),
+                  if (hours != null) ...[
+                    StayKindSwitch(
+                      hours: hours,
+                      forDay: _forDay,
+                      colors: colors,
+                      onChanged: _setKind,
+                    ),
+                    const SizedBox(height: AzSpace.md),
+                  ],
+                  if (_forDay)
+                    _DayRow(
+                      words:
+                          _dayWords ??
+                          'Choose a day, ${_hours!.from} to ${_hours!.until}',
+                      colors: colors,
+                      onTap: _selectDates,
+                    )
+                  else
+                    StayDateRibbon(
+                      firstDay: today,
+                      checkIn: _checkIn,
+                      checkOut: _checkOut,
+                      nightlyRate:
+                          cediOnly && selectedRoom?.nightly?.isCedi != true
+                          ? null
+                          : selectedRoom?.nightly?.magnitude,
+                      weekendRate:
+                          cediOnly &&
+                              selectedRoom?.weekendNightly?.isCedi != true
+                          ? null
+                          : selectedRoom?.weekendNightly?.magnitude,
+                      weekendNights: business?.weekendNights,
+                      onRangeChanged: (range) =>
+                          _setDates(range.start, range.end),
+                      onNightAdded: () => AzamanHaptics.threshold(),
+                      colors: colors,
+                    ),
                   const SizedBox(height: AzSpace.md),
                   _GuestsRow(
                     guests: _guests,
@@ -757,8 +868,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                   const SizedBox(height: 4),
                   Text(
                     roomTypeError ??
-                        (_nights == 0
-                            ? 'Pick your dates first to see which rooms are free.'
+                        (!_dated
+                            ? 'Pick your ${_forDay ? 'day' : 'dates'} first to '
+                                  'see which rooms are free.'
                             : pricing
                             ? 'Checking which rooms are free…'
                             : 'Greyed rooms are taken, closed or too small for '
@@ -851,6 +963,60 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       ),
     );
   }
+}
+
+/// The day of a room by the day; a tap opens the calendar.
+class _DayRow extends StatelessWidget {
+  const _DayRow({
+    required this.words,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final String words;
+  final dynamic colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: colors.card,
+    shape: ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(28),
+      side: BorderSide(color: colors.divider, width: 0.6),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      key: const ValueKey('hotel-pick-day'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(
+          children: [
+            Icon(
+              HugeIconsStroke.calendar03,
+              size: 20,
+              color: colors.textSecondary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                words,
+                style: AzText.bodyL.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(
+              HugeIconsStroke.arrowRight01,
+              size: 18,
+              color: colors.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _GuestsRow extends StatelessWidget {

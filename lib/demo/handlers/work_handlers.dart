@@ -668,6 +668,53 @@ Map<String, dynamic> _frontDesk(DemoState state) {
   };
 }
 
+/// Requests that wait for the hotel's answer: nights, and a room for the day.
+List<Map<String, dynamic>> _stayAsks(DemoState state) {
+  final b = state.bucket(_bucketName);
+  Map<String, dynamic> ask(
+    String id,
+    String guest,
+    Map<String, dynamic> when,
+    String priceGhs, {
+    String? note,
+  }) => {
+    'id': id,
+    'reservationRef': 'RSV-$id',
+    'status': 'PENDING',
+    ...when,
+    'partySize': 2,
+    'guest': {'name': guest, 'hasAzaman': true},
+    'room': {'id': 'r-310', 'roomNumber': '310', 'roomType': 'DELUXE'},
+    'amountGhs': priceGhs,
+    'note': note,
+    'waitingFor': b['offer-$id'] == null ? 'BUSINESS' : 'GUEST',
+    'answerBy': _day(1, 12).toUtc().toIso8601String(),
+    'otherDates': b['offer-$id'],
+  };
+  return [
+    if (b['answered-res-demo-ask-1'] == null)
+      ask(
+        'res-demo-ask-1',
+        'efua.s',
+        {
+          'kind': 'NIGHT',
+          'startDatetime': _day(4, 14).toUtc().toIso8601String(),
+          'endDatetime': _day(6, 11).toUtc().toIso8601String(),
+        },
+        '900.00',
+        note: 'We arrive late, after 21:00.',
+      ),
+    if (b['answered-res-demo-ask-2'] == null)
+      ask('res-demo-ask-2', 'kwame.o', {
+        'kind': 'DAY',
+        'from': '09:00',
+        'until': '17:00',
+        'startDatetime': _day(2, 9).toUtc().toIso8601String(),
+        'endDatetime': _day(2, 17).toUtc().toIso8601String(),
+      }, '250.00'),
+  ];
+}
+
 Map<String, dynamic> _housekeeping(DemoState state) {
   final b = state.bucket(_bucketName);
   Map<String, dynamic> task(
@@ -1300,6 +1347,8 @@ DemoReply? workHandler(DemoCall call) {
       // Stay
       case '/business-os/hotel/front-desk':
         return DemoReply.ok({'success': true, ..._frontDesk(state)});
+      case '/business-os/reservations/waiting':
+        return DemoReply.ok({'success': true, 'waiting': _stayAsks(state)});
       case '/business-os/hotel/rooms':
         return DemoReply.ok({
           'success': true,
@@ -1391,6 +1440,34 @@ DemoReply? workHandler(DemoCall call) {
   }
   if (call.method == 'POST' &&
       path == '/business-os/employees/my-ewa-request') {
+    return const DemoReply.ok({'success': true});
+  }
+
+  // Stay: answer a request.
+  final answer = RegExp(
+    r'^/reservations/(res-demo-ask-\d)/(confirm|decline)$',
+  ).firstMatch(path);
+  if (call.method == 'PATCH' && answer != null) {
+    b['answered-${answer.group(1)}'] = answer.group(2);
+    state.poke();
+    return const DemoReply.ok({'success': true});
+  }
+  final dates = RegExp(
+    r'^/business-os/reservations/(res-demo-ask-\d)'
+    r'/(propose|respond)-reschedule$',
+  ).firstMatch(path);
+  if (call.method == 'POST' && dates != null) {
+    if (dates.group(2) == 'respond') {
+      b.remove('offer-${dates.group(1)}');
+    } else {
+      final said = call.body;
+      b['offer-${dates.group(1)}'] = {
+        'startDatetime': said['proposedStartDatetime'],
+        'endDatetime': said['proposedEndDatetime'],
+        'message': said['message'],
+      };
+    }
+    state.poke();
     return const DemoReply.ok({'success': true});
   }
 

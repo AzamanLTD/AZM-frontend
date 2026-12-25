@@ -4,6 +4,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 
@@ -54,6 +55,24 @@ String? stayQuoteErrorMessage(Object? error) {
   };
 }
 
+/// The server's own sentence when a day cannot be sold at all (it is too late
+/// today, or the hotel no longer sells days), or null for any other failure.
+String? stayDayRefusal(Object? error) =>
+    error is ApiException &&
+        const {
+          'DAY_STAY_OFF',
+          'DAY_STAY_TOO_LATE',
+          'DATES_PAST',
+        }.contains(error.code)
+    ? error.message
+    : null;
+
+/// A calendar day as the server reads it.
+String _dateOnly(DateTime t) =>
+    '${t.year.toString().padLeft(4, '0')}-'
+    '${t.month.toString().padLeft(2, '0')}-'
+    '${t.day.toString().padLeft(2, '0')}';
+
 class HotelBusinessDetail {
   final BusinessProfile business;
   final List<HotelRoom> rooms;
@@ -78,14 +97,34 @@ class HotelMarketplaceService {
     required int guests,
     String? roomType,
   }) async {
-    String d(DateTime t) =>
-        '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+    return _quote(
+      bizId,
+      'checkIn=${_dateOnly(checkIn)}&checkOut=${_dateOnly(checkOut)}',
+      guests,
+      roomType,
+    );
+  }
+
+  /// The same for a room by the day, at the hotel's hours.
+  Future<StayQuote> dayQuote({
+    required String bizId,
+    required DateTime day,
+    required int guests,
+    String? roomType,
+  }) => _quote(bizId, 'day=${_dateOnly(day)}', guests, roomType);
+
+  Future<StayQuote> _quote(
+    String bizId,
+    String dates,
+    int guests,
+    String? roomType,
+  ) async {
     final type = roomType == null
         ? ''
         : '&roomType=${Uri.encodeQueryComponent(roomType)}';
     final response = await _client.get(
       '/marketplace/business/$bizId/stay-quote'
-      '?checkIn=${d(checkIn)}&checkOut=${d(checkOut)}&guests=$guests$type',
+      '?$dates&guests=$guests$type',
     );
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (body['success'] != true) {
@@ -108,10 +147,13 @@ class HotelMarketplaceService {
     }
 
     final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final rooms = (data['hotelRooms'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(HotelRoom.fromJson)
-        .toList();
+    final business = data['business'];
+    final dayHours = readDayHours(business is Map ? business['dayStay'] : null);
+    final rooms = [
+      for (final r in data['hotelRooms'] as List? ?? const [])
+        if (r is Map<String, dynamic>)
+          HotelRoom.fromJson(r, dayHours: dayHours),
+    ];
     return HotelBusinessDetail(
       business: BusinessProfile.fromJson(
         (data['business'] as Map?)?.cast<String, dynamic>() ?? const {},
@@ -188,6 +230,36 @@ class HotelMarketplaceService {
       );
     }
 
+    return _book(endpoint, body, operationType, ref);
+  }
+
+  /// Books a room for the day: one day, at the hotel's hours, paid to the
+  /// hotel. The same durable path as nights.
+  Future<Map<String, dynamic>> reserveDay({
+    required String bizId,
+    required String roomId,
+    required DateTime day,
+    required int partySize,
+    required String operationType,
+    required FinancialOperationRef ref,
+  }) => _book(
+    '/marketplace/business/$bizId/reservations',
+    {
+      'roomId': roomId,
+      'stay': 'DAY',
+      'day': _dateOnly(day),
+      'partySize': partySize,
+    },
+    operationType,
+    ref,
+  );
+
+  Future<Map<String, dynamic>> _book(
+    String endpoint,
+    Map<String, dynamic> body,
+    String? operationType,
+    FinancialOperationRef? ref,
+  ) async {
     if (operationType == null) {
       // Legacy unkeyed path: no durable lifecycle — plain transport.
       return _reserveLegacy(endpoint, body);

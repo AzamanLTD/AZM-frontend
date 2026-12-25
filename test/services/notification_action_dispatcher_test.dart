@@ -853,6 +853,43 @@ void main() {
     });
   });
 
+  group('a booking request waiting for the business', () {
+    const about = {
+      'action': 'NEW_RESERVATION',
+      'side': 'BUSINESS',
+      'opens': 'RESERVATION',
+      'businessId': 'biz-1',
+      'reservationId': 'res-1',
+    };
+
+    test('opens the page where it is answered', () {
+      expect(
+        NotificationActionDispatcher.resolve(about).route,
+        '/business-request?business=biz-1&request=res-1',
+      );
+    });
+
+    test('opens for the business that is reading when the notice names none, '
+        'and nothing without a request', () {
+      final unnamed = {...about}..remove('businessId');
+      expect(
+        NotificationActionDispatcher.requestToAnswer(unnamed, business: 'b2'),
+        '/business-request?business=b2&request=res-1',
+      );
+      expect(
+        NotificationActionDispatcher.requestToAnswer(unnamed, business: null),
+        isNull,
+      );
+      expect(
+        NotificationActionDispatcher.requestToAnswer(const {
+          'opens': 'RESERVATION',
+          'reservationId': '../bills',
+        }, business: 'b2'),
+        isNull,
+      );
+    });
+  });
+
   group('routeForAction (a tapped push opens what the bell would)', () {
     test('a payment request opens the requests screen', () {
       expect(

@@ -146,6 +146,21 @@ abstract final class NotificationActionDispatcher {
         null => null,
       };
 
+  /// The page of the booking request that [about] names, for whoever answers
+  /// at [business]. Null when it names none.
+  static String? requestToAnswer(
+    Map<String, dynamic>? about, {
+    required String? business,
+  }) {
+    final request = _text(about?['reservationId']);
+    return about?['opens'] != 'RESERVATION' ||
+            business == null ||
+            request == null ||
+            !_idPattern.hasMatch(request)
+        ? null
+        : AzRoutes.businessRequest(business, request);
+  }
+
   static (BillKind, String)? _bill(Map<String, dynamic>? about) {
     final kind = BillKind.of(_text(about?['kind']));
     final id = _text(about?['billId']);
@@ -209,6 +224,15 @@ abstract final class NotificationActionDispatcher {
       if (payload['side'] == 'WORKER') {
         return const NotificationAction.navigable('/worker');
       }
+    }
+
+    // Somebody asks for a room or a time: the page where it is answered.
+    if (payload['side'] == 'BUSINESS') {
+      final request = requestToAnswer(
+        payload,
+        business: _text(payload['businessId']),
+      );
+      if (request != null) return NotificationAction.navigable(request);
     }
 
     // Seats reserved on the owner's own coach: their business notifications,
@@ -612,6 +636,7 @@ abstract final class NotificationActionDispatcher {
     '/business-vehicles',
     '/business-trips',
     '/business-rooms',
+    '/business-request',
     '/business-goods',
     '/business-place',
     '/business-service',

@@ -47,6 +47,7 @@ import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.dart';
 import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
@@ -62,6 +63,9 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/services/hotel_marketplace_service.dart'
+    show stayDayRefusal;
+import 'package:azaman/widgets/marketplace/stay_kind_switch.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart'
     show HotelFloor, hotelFloors;
 import 'package:azaman/widgets/az_message.dart';
@@ -174,8 +178,9 @@ StayRoomStatus stayRoomStatus(
   required int guests,
   AsyncValue<StayQuote>? quote,
 }) {
+  final day = room.byDay;
   if (!room.isBookable) {
-    return const StayRoomStatus(StayRoomLight.closed, 'Not open for booking');
+    return StayRoomStatus(StayRoomLight.closed, room.whyNotBookable);
   }
   if (room.capacity > 0 && room.capacity < guests) {
     return const StayRoomStatus(
@@ -184,29 +189,40 @@ StayRoomStatus stayRoomStatus(
     );
   }
   if (quote == null) {
-    return const StayRoomStatus(
+    return StayRoomStatus(
       StayRoomLight.open,
-      'Open for booking. Add dates to see if it is free',
+      'Open for booking. ${day ? 'Choose a day' : 'Add dates'} to see if it '
+      'is free',
     );
   }
   if (quote.isLoading) {
-    return const StayRoomStatus(StayRoomLight.checking, 'Checking your dates');
+    return StayRoomStatus(
+      StayRoomLight.checking,
+      day ? 'Checking that day' : 'Checking your dates',
+    );
   }
   final answer = quote.hasError ? null : quote.valueOrNull?.rooms[room.id];
   if (answer == null) {
-    return const StayRoomStatus(
+    return StayRoomStatus(
       StayRoomLight.unknown,
-      'Not confirmed for these dates',
+      day ? 'Not confirmed for that day' : 'Not confirmed for these dates',
     );
   }
   if (answer.bookable) {
-    return const StayRoomStatus(StayRoomLight.free, 'Free for your dates');
+    return StayRoomStatus(
+      StayRoomLight.free,
+      day ? 'Free that day' : 'Free for your dates',
+    );
   }
-  return StayRoomStatus(switch (answer.reason) {
-    'TOO_SMALL' => StayRoomLight.tooSmall,
-    'BOOKED' => StayRoomLight.taken,
-    _ => StayRoomLight.closed,
-  }, answer.reasonLabel ?? 'Not available for these dates');
+  return StayRoomStatus(
+    switch (answer.reason) {
+      'TOO_SMALL' => StayRoomLight.tooSmall,
+      'BOOKED' => StayRoomLight.taken,
+      _ => StayRoomLight.closed,
+    },
+    answer.reasonFor(forDay: day) ??
+        (day ? 'Not available that day' : 'Not available for these dates'),
+  );
 }
 
 /// "3 of 6 free", "None open" or "Checking 6 rooms" for one floor.
@@ -246,7 +262,9 @@ String? _cedi(StayPrice? p) => p != null && p.isCedi ? p.label : null;
   if (light == StayRoomLight.free) {
     final total = _cedi(quote?.total);
     return total == null
-        ? ('—', 'No cedi price for these dates')
+        ? ('—', 'No cedi price for ${room.byDay ? 'that day' : 'these dates'}')
+        : room.byDay
+        ? (total, room.per)
         : (
             total,
             '${gallery ? 'Total' : 'Room total'} for $nights '
@@ -254,6 +272,7 @@ String? _cedi(StayPrice? p) => p != null && p.isCedi ? p.label : null;
           );
   }
   final nightly = _cedi(room.nightly);
+  if (nightly == null && room.byDay) return ('—', 'Not sold for the day');
   if (nightly == null) {
     return (
       'Price unavailable',
@@ -265,14 +284,19 @@ String? _cedi(StayPrice? p) => p != null && p.isCedi ? p.label : null;
   final weekend = _cedi(room.weekendNightly);
   return (
     nightly,
-    weekend == null ? 'a night' : 'a night · $weekend at the weekend',
+    weekend == null ? room.per : 'a night · $weekend at the weekend',
   );
 }
 
-/// "Thu 3 Dec to Sat 5 Dec · 2 nights", or the invitation to choose.
+/// "Thu 3 Dec to Sat 5 Dec · 2 nights", "Thu 3 Dec, 09:00 to 17:00" for the
+/// day, or the invitation to choose.
 String _datesText(StayDecision d) {
-  if (!d.datesChosen) return 'Add your dates';
   final day = DateFormat('EEE d MMM');
+  if (d.hours case final hours?) {
+    final from = d.checkIn == null ? 'Choose a day' : day.format(d.checkIn!);
+    return '$from, ${hours.from} to ${hours.until}';
+  }
+  if (!d.datesChosen) return 'Add your dates';
   final n = d.nights!;
   return '${day.format(d.checkIn!)} to ${day.format(d.checkOut!)} · '
       '$n ${n == 1 ? 'night' : 'nights'}';
@@ -318,8 +342,11 @@ class _StayPlan {
     required this.quote,
     required this.status,
     required this.retry,
+    required this.hours,
   });
 
+  /// The hours a day is sold for here; null when there is no choice to offer.
+  final DayHours? hours;
   final StayDecision decision;
   final int guests;
   final int maxGuests;
@@ -330,6 +357,7 @@ class _StayPlan {
   final VoidCallback retry;
 
   bool get dated => decision.datesChosen;
+  bool get forDay => decision.forDay;
   int get nights => decision.nights ?? 0;
   RoomQuote? quoteOf(HotelRoom r) => quote?.valueOrNull?.rooms[r.id];
 }
@@ -346,6 +374,21 @@ mixin _StayPlanning<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final now = DateTime.now();
     final today = DateUtils.dateOnly(now);
     final d = _decision.state;
+    if (d.forDay) {
+      final first = d.checkIn;
+      final day = await showDatePicker(
+        context: context,
+        firstDate: today,
+        lastDate: DateTime(now.year + 1, now.month, now.day),
+        initialDate: first == null || first.isBefore(today) ? today : first,
+        helpText: 'Which day?',
+      );
+      if (!mounted || day == null) return;
+      _decision.state = _decision.state.copyWith(
+        checkIn: DateUtils.dateOnly(day),
+      );
+      return;
+    }
     final picked = await showDateRangePicker(
       context: context,
       firstDate: today,
@@ -372,6 +415,10 @@ mixin _StayPlanning<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     _decision.state = _decision.state.copyWith(guests: n);
   }
 
+  /// Night or day: the room and the group stay, the dates are asked again.
+  void _setKind(DayHours? hours) =>
+      _decision.state = _decision.state.forKind(hours);
+
   void _clearDates() {
     AzamanHaptics.selection();
     _decision.state = _decision.state.copyWith(clearDates: true);
@@ -387,18 +434,25 @@ _StayPlan _watchStayPlan(WidgetRef ref, String bizId, List<HotelRoom> rooms) {
   final decision = ref.watch(stayDecisionProvider(bizId));
   final maxGuests = stayMaxGuests(rooms);
   final guests = decision.guests.clamp(1, maxGuests);
-  final key = decision.datesChosen
-      ? stayQuoteKey(bizId, decision.checkIn!, decision.checkOut!, guests)
-      : null;
+  final key = !decision.datesChosen
+      ? null
+      : decision.forDay
+      ? dayQuoteKey(bizId, decision.checkIn!, guests)
+      : stayQuoteKey(bizId, decision.checkIn!, decision.checkOut!, guests);
   final quote = key == null ? null : ref.watch(stayQuoteProvider(key));
   return _StayPlan(
     decision: decision,
     guests: guests,
     maxGuests: maxGuests,
     quote: quote,
+    hours: daysSold(rooms),
     status: {
       for (final r in rooms)
-        r.id: stayRoomStatus(r, guests: guests, quote: quote),
+        r.id: stayRoomStatus(
+          r.sold(forDay: decision.forDay),
+          guests: guests,
+          quote: quote,
+        ),
     },
     retry: () {
       if (key != null) ref.invalidate(stayQuoteProvider(key));
@@ -608,7 +662,9 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
           decision: decision,
           guests: guests,
           maxGuests: maxGuests,
+          hours: plan.hours,
           colors: colors,
+          onKind: _setKind,
           onDates: _pickDates,
           onClear: _clearDates,
           onGuests: _setGuests,
@@ -621,6 +677,7 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
           noun: widget.layout.noun,
           colors: colors,
           onRetry: retry,
+          forDay: plan.forDay,
         ),
         const SizedBox(height: AzSpace.md),
         if (_isGallery)
@@ -726,8 +783,8 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
       _Legend(dated: dated, colors: colors),
       const SizedBox(height: AzSpace.sm),
       Text(
-        '${dated ? '' : 'A lit window is open for booking; add dates to see if '
-                  'it is free. '}'
+        '${dated ? '' : 'A lit window is open for booking; add your dates to '
+                  'see if it is free. '}'
         'A diagram of the hotel\'s floors and room numbers, not a floor plan '
         'to scale.',
         style: AzText.bodyS.copyWith(color: colors.textSecondary),
@@ -874,7 +931,7 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
                   width: width,
                   child: _Door(
                     key: ValueKey('stay-door-${r.id}'),
-                    room: r,
+                    room: r.sold(forDay: _decision.state.forDay),
                     layout: widget.layout,
                     status: status[r.id]!,
                     selected: at >= 0 && r.id == rooms[at].id,
@@ -915,12 +972,14 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
 
     // A room that cannot be had points to one of the same type that can.
     final alternative = _alternativeTo(room, widget.rooms, status);
+    final decision = _decision.state;
     return KeyedSubtree(
       key: _roomKey,
       child: _RoomView(
         share: _shareOf(widget.business, room),
         key: ValueKey('stay-look-${room.id}'),
-        room: room,
+        room: room.sold(forDay: decision.forDay),
+        dated: decision.datesChosen,
         layout: widget.layout,
         position: position,
         floorLabel: floorLabel,
@@ -955,7 +1014,9 @@ class _StayInputs extends StatelessWidget {
     required this.decision,
     required this.guests,
     required this.maxGuests,
+    required this.hours,
     required this.colors,
+    required this.onKind,
     required this.onDates,
     required this.onClear,
     required this.onGuests,
@@ -964,6 +1025,10 @@ class _StayInputs extends StatelessWidget {
   final StayDecision decision;
   final int guests;
   final int maxGuests;
+
+  /// The hours a day is sold for; null when nights are all there is.
+  final DayHours? hours;
+  final ValueChanged<DayHours?> onKind;
   final AzamanColors colors;
   final VoidCallback onDates;
   final VoidCallback onClear;
@@ -971,6 +1036,25 @@ class _StayInputs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final days = hours;
+    final inputs = _inputs();
+    if (days == null) return inputs;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StayKindSwitch(
+          hours: days,
+          forDay: decision.forDay,
+          colors: colors,
+          onChanged: onKind,
+        ),
+        const SizedBox(height: AzSpace.sm),
+        inputs,
+      ],
+    );
+  }
+
+  Widget _inputs() {
     final dates = _datesText(decision);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
@@ -1110,8 +1194,10 @@ class _StatusLine extends StatelessWidget {
     required this.noun,
     required this.colors,
     required this.onRetry,
+    this.forDay = false,
   });
 
+  final bool forDay;
   final List<StayRoomLight> lights;
   final AsyncValue<StayQuote>? quote;
   final int guests;
@@ -1129,20 +1215,25 @@ class _StatusLine extends StatelessWidget {
     if (q == null) {
       text = lit == 0
           ? 'No $noun is open for $party right now.'
-          : '$lit ${lit == 1 ? noun : '${noun}s'} open for $party. Add dates '
-                'to see which are free.';
+          : '$lit ${lit == 1 ? noun : '${noun}s'} open for $party. '
+                '${forDay ? 'Choose a day' : 'Add dates'} to see which are '
+                'free.';
     } else if (q.isLoading) {
-      text = 'Checking every $noun for your dates…';
+      text = 'Checking every $noun for ${forDay ? 'that day' : 'your dates'}…';
     } else if (failed) {
-      text = 'Could not check these dates, so no $noun is shown as free.';
+      text =
+          stayDayRefusal(q.error) ??
+          'Could not check ${forDay ? 'that day' : 'these dates'}, so no $noun '
+              'is shown as free.';
     } else if (lit == 0) {
       text =
-          'No $noun is confirmed free for $party on these dates. Try other '
-          'dates or a smaller group.';
+          'No $noun is confirmed free for $party on '
+          '${forDay ? 'that day. Try another day' : 'these dates. Try other dates'} '
+          'or a smaller group.';
     } else {
       text =
-          '$lit ${lit == 1 ? '$noun is' : '${noun}s are'} free for $party on your '
-          'dates.';
+          '$lit ${lit == 1 ? '$noun is' : '${noun}s are'} free for $party on '
+          '${forDay ? 'that day' : 'your dates'}.';
     }
     return Row(
       children: [
@@ -1733,7 +1824,7 @@ class _Door extends StatelessWidget {
       selected: selected,
       label:
           '$name, ${room.displayType}, '
-          '${rate == null ? 'price unavailable' : '$rate a night'}, '
+          '${rate == null ? 'price unavailable' : '$rate ${room.per}'}, '
           '${status.label}',
       hint: gallery
           ? 'Shows this place above'
@@ -1809,7 +1900,7 @@ class _Door extends StatelessWidget {
                         child: Text(
                           rate == null
                               ? 'No price'
-                              : (gallery ? '$rate a night' : rate),
+                              : (gallery ? '$rate ${room.per}' : rate),
                           maxLines: 1,
                           style: AzText.bodyS.copyWith(
                             color: quiet,
@@ -1899,6 +1990,7 @@ class _RoomView extends StatelessWidget {
   const _RoomView({
     this.share,
     this.planner,
+    required this.dated,
     super.key,
     required this.room,
     required this.layout,
@@ -1921,6 +2013,11 @@ class _RoomView extends StatelessWidget {
 
   /// Dates and guests, where the page around the room does not carry them.
   final Widget? planner;
+
+  /// The dates, or the day, are chosen.
+  final bool dated;
+
+  /// As it is sold: for nights or for the day.
   final HotelRoom room;
   final StayLayout layout;
 
@@ -1951,9 +2048,15 @@ class _RoomView extends StatelessWidget {
       : 'room ${r.roomNumber.isEmpty ? '—' : r.roomNumber}';
 
   (String, VoidCallback?) get _action => switch (status.light) {
-    StayRoomLight.open => ('Add dates for this ${layout.noun}', onDates),
+    StayRoomLight.open => (
+      '${room.byDay ? 'Choose a day' : 'Add dates'} for this ${layout.noun}',
+      onDates,
+    ),
     StayRoomLight.free => ('Continue with ${_inline(room)}', onContinue),
-    StayRoomLight.checking => ('Checking your dates…', null),
+    StayRoomLight.checking => (
+      'Checking ${room.byDay ? 'that day' : 'your dates'}…',
+      null,
+    ),
     StayRoomLight.unknown => ('Check again', onRetry),
     StayRoomLight.tooSmall ||
     StayRoomLight.taken ||
@@ -2154,7 +2257,11 @@ class _RoomView extends StatelessWidget {
             onPressed: () => onAlternative(other),
             child: Text(
               'See ${_inline(other)}: same type, '
-              '${nights > 0 ? 'free for your dates' : 'open for booking'}',
+              '${!dated
+                  ? 'open for booking'
+                  : room.byDay
+                  ? 'free that day'
+                  : 'free for your dates'}',
               textAlign: TextAlign.center,
             ),
           ),

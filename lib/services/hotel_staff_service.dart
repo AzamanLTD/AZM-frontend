@@ -8,6 +8,7 @@
 //                POST /business-os/hotel/rooms/:id/problem { note, photoUrl }
 //   Front desk:  GET  /business-os/hotel/front-desk?date=YYYY-MM-DD
 //                POST /reservations/:id/checkin-by-id { azamanId }
+//                PATCH /reservations/:id/checkin (a guest without an account)
 //                PATCH /reservations/:id/checkout
 //                GET  /business-os/hotel/rooms?status=AVAILABLE
 //                POST /business-os/hotel/front-desk/:id/move-room
@@ -132,6 +133,16 @@ class HotelStaffService {
       throw const FormatException('Check-in was not confirmed.');
     }
     return d['paymentHeld'] == true;
+  }
+
+  /// A guest without an Azaman account has no code and no AZM-ID to show: the
+  /// desk looks at their photo ID.
+  Future<void> checkInWithoutAccount(String reservationId) async {
+    await _api.patch(
+      '/reservations/${Uri.encodeComponent(reservationId)}/checkin',
+      body: const <String, dynamic>{},
+      headers: _headers,
+    );
   }
 
   Future<void> checkOut(String reservationId) async {

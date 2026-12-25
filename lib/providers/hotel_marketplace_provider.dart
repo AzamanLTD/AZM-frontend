@@ -80,23 +80,48 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
     String? expectedTotalGhs,
     Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
-  }) async {
+  }) => _booking(
+    () => _service.reserve(
+      bizId: bizId,
+      roomId: roomId,
+      checkIn: checkIn,
+      checkOut: checkOut,
+      partySize: partySize,
+      operationType: operationType,
+      ref: ref,
+      payWithWallet: payWithWallet,
+      expectedTotalUsdc: expectedTotalUsdc,
+      expectedTotalGhs: expectedTotalGhs,
+      expectedTerms: expectedTerms,
+      secondFactor: secondFactor,
+    ),
+  );
+
+  /// A room for the day: requested in the app, paid to the hotel.
+  Future<Map<String, dynamic>> reserveDay({
+    required String bizId,
+    required String roomId,
+    required DateTime day,
+    required int partySize,
+    required String operationType,
+    required FinancialOperationRef ref,
+  }) => _booking(
+    () => _service.reserveDay(
+      bizId: bizId,
+      roomId: roomId,
+      day: day,
+      partySize: partySize,
+      operationType: operationType,
+      ref: ref,
+    ),
+  );
+
+  Future<Map<String, dynamic>> _booking(
+    Future<Map<String, dynamic>> Function() send,
+  ) async {
     state = state.copyWith(isBooking: true, clearError: true);
     try {
-      final reservation = await _service.reserve(
-        bizId: bizId,
-        roomId: roomId,
-        checkIn: checkIn,
-        checkOut: checkOut,
-        partySize: partySize,
-        operationType: operationType,
-        ref: ref,
-        payWithWallet: payWithWallet,
-        expectedTotalUsdc: expectedTotalUsdc,
-        expectedTotalGhs: expectedTotalGhs,
-        expectedTerms: expectedTerms,
-        secondFactor: secondFactor,
-      );
+      final reservation = await send();
       state = state.copyWith(isBooking: false);
       return reservation;
     } catch (e) {
@@ -136,6 +161,13 @@ String stayQuoteKey(
   return roomType == null ? base : '$base|${Uri.encodeComponent(roomType)}';
 }
 
+/// The same for a room by the day: `bizId|yyyy-mm-dd|DAY|guests`.
+String dayQuoteKey(String bizId, DateTime day, int guests, {String? roomType}) {
+  final night = stayQuoteKey(bizId, day, day, guests, roomType: roomType);
+  final parts = night.split('|')..[2] = 'DAY';
+  return parts.join('|');
+}
+
 final stayQuoteProvider = FutureProvider.autoDispose.family<StayQuote, String>((
   ref,
   key,
@@ -146,13 +178,20 @@ final stayQuoteProvider = FutureProvider.autoDispose.family<StayQuote, String>((
     return DateTime(p[0], p[1], p[2]);
   }
 
-  return ref
-      .watch(hotelMarketplaceServiceProvider)
-      .stayQuote(
-        bizId: parts[0],
-        checkIn: day(parts[1]),
-        checkOut: day(parts[2]),
-        guests: int.parse(parts[3]),
-        roomType: parts.length > 4 ? Uri.decodeComponent(parts[4]) : null,
-      );
+  final service = ref.watch(hotelMarketplaceServiceProvider);
+  final roomType = parts.length > 4 ? Uri.decodeComponent(parts[4]) : null;
+  return parts[2] == 'DAY'
+      ? service.dayQuote(
+          bizId: parts[0],
+          day: day(parts[1]),
+          guests: int.parse(parts[3]),
+          roomType: roomType,
+        )
+      : service.stayQuote(
+          bizId: parts[0],
+          checkIn: day(parts[1]),
+          checkOut: day(parts[2]),
+          guests: int.parse(parts[3]),
+          roomType: roomType,
+        );
 });

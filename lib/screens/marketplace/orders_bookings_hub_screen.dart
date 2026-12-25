@@ -31,6 +31,7 @@ import 'package:azaman/launch/money_phase.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/guest_booking_answers.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
@@ -76,6 +77,7 @@ HubTab hubTabFromQuery(String? raw) => switch ((raw ?? '').toLowerCase()) {
 enum HubTaskKind {
   answerBoarding,
   answerCheckIn,
+  answerDates,
   payOrder,
   boardingPass,
   checkIn,
@@ -190,6 +192,24 @@ List<HubTask> hubTasks({
       ),
     );
   }
+  for (final r in reservations) {
+    final offer = r.otherDates;
+    if (offer == null) continue;
+    out.add(
+      HubTask(
+        kind: HubTaskKind.answerDates,
+        title: r.isStay ? 'Other dates?' : 'Another time?',
+        detail: [
+          r.businessName,
+          offer.when.words,
+          ?offer.priceWords,
+        ].join(' · '),
+        tab: HubTab.reservations,
+        route: r.isStay ? '/stays/${r.id}' : null,
+        id: r.id,
+      ),
+    );
+  }
   for (final o in orders) {
     final payment = StoreOrderPayment.fromOrder(o);
     if (payment == null || payDirect != null) continue;
@@ -235,7 +255,13 @@ List<HubTask> hubTasks({
       HubTask(
         kind: HubTaskKind.checkIn,
         title: 'Check-in QR',
-        detail: '${r.businessName} · ${r.start != null ? _day(r.start!) : ''}',
+        detail:
+            '${r.businessName} · '
+            '${r.forDay
+                ? r.when!.words
+                : r.start != null
+                ? _day(r.start!)
+                : ''}',
         tab: HubTab.reservations,
         route: '/marketplace/booking/checkin-qr/${r.id}',
         id: r.id,
@@ -540,6 +566,7 @@ class NeedsYouStrip extends StatelessWidget {
   IconData _icon(HubTaskKind k) => switch (k) {
     HubTaskKind.answerBoarding => HugeIconsStroke.identityCard,
     HubTaskKind.answerCheckIn => HugeIconsStroke.identityCard,
+    HubTaskKind.answerDates => HugeIconsStroke.calendar03,
     HubTaskKind.payOrder => HugeIconsStroke.wallet01,
     HubTaskKind.boardingPass => HugeIconsStroke.qrCode,
     HubTaskKind.checkIn => HugeIconsStroke.qrCode,
@@ -814,81 +841,10 @@ class _ReservationCard extends ConsumerWidget {
     }
   }
 
-  /// What cancelling now returns: the stay price, or (inside the hotel's late
-  /// window) the price less the hotel's share. The fee is not refunded.
-  String get _cancelText {
-    final split = r.isPaidHeld ? r.cancellationSplit(now) : null;
-    if (split == null) {
-      return '${r.businessName} is told you are not coming.';
-    }
-    final shareBps = r.cancellationShareBps(now);
-    final back = split.back?.label;
-    final backLine = back == null
-        ? 'Nothing comes back to your wallet.'
-        : 'You get $back back in your wallet.';
-    if (shareBps > 0) {
-      final kept = split.kept?.label;
-      final pct = (shareBps / 100) == (shareBps / 100).roundToDouble()
-          ? '${(shareBps / 100).toInt()}%'
-          : '${(shareBps / 100).toStringAsFixed(2)}%';
-      final why = r.start != null && !now.isBefore(r.start!)
-          ? 'This is on the check-in day'
-          : 'This is within ${r.lateCancelHours} hours of the check-in day';
-      return '$why, so ${r.businessName} keeps $pct'
-          '${kept == null ? '' : ' ($kept)'}. '
-          '$backLine '
-          'The Azaman fee is not refunded.';
-    }
-    return '$backLine The Azaman fee is not refunded.';
-  }
-
-  Future<void> _cancel(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(r.isStay ? 'Cancel this stay?' : 'Cancel this booking?'),
-        content: Text(_cancelText),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            key: ValueKey('reservation-cancel-confirm-${r.id}'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Cancel it'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(marketplaceBookingServiceProvider).cancelReservation(r.id);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            r.isPaidHeld
-                ? 'Cancelled. The money is back in your wallet.'
-                : 'Cancelled.',
-          ),
-        ),
-      );
-      ref.invalidate(myReservationsProvider);
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            e is ApiException ? e.message : 'Could not cancel. Try again.',
-          ),
-        ),
-      );
-    }
-  }
-
   String get _status => reservationStatusWord(r.status);
 
   String get _when {
+    if (r.forDay) return r.when!.words;
     final s = r.start;
     if (s == null) return '';
     if (r.isStay && r.end != null) {
@@ -989,6 +945,15 @@ class _ReservationCard extends ConsumerWidget {
               ),
             ),
           ],
+          if (r.otherDates != null) ...[
+            const SizedBox(height: 10),
+            OtherDatesCard(
+              booking: r,
+              colors: colors,
+              fill: colors.textPrimary.withValues(alpha: 0.06),
+              now: now,
+            ),
+          ],
           if (r.awaitsCheckInAnswer) ...[
             const SizedBox(height: 10),
             Container(
@@ -1079,15 +1044,11 @@ class _ReservationCard extends ConsumerWidget {
             Row(
               children: [
                 if (r.canCancel(now))
-                  TextButton(
+                  CancelBookingButton(
                     key: ValueKey('reservation-cancel-${r.id}'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.danger,
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () => _cancel(context, ref),
-                    child: Text(r.isStay ? 'Cancel stay' : 'Cancel booking'),
+                    booking: r,
+                    now: now,
+                    color: colors.danger,
                   ),
                 const Spacer(),
                 // The guest's page for this stay: room, dates, QR, money.
