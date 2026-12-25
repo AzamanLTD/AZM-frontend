@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:http_parser/http_parser.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 MediaType? captureType(XFile file) {
   final mime = file.mimeType?.split(';').first.trim().toLowerCase();
@@ -138,7 +139,7 @@ class _CapturedMediaState extends State<CapturedMedia> {
         ),
       );
     }
-    if (_bytes == null) return const Center(child: CircularProgressIndicator());
+    if (_bytes == null) return const Center(child: AzTurning(size: 28));
     return Image.memory(
       _bytes!,
       fit: BoxFit.contain,

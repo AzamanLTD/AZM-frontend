@@ -18,6 +18,7 @@ import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_sheets.dart';
 import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkOnShiftCard extends ConsumerWidget {
   const WorkOnShiftCard({super.key, required this.onClose});
@@ -152,10 +153,7 @@ class WorkOnShiftCard extends ConsumerWidget {
                     child: waiting
                         ? const Padding(
                             padding: EdgeInsets.all(14),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.white,
-                            ),
+                            child: AzTurning(color: Colors.white),
                           )
                         : Icon(
                             HugeIconsStroke.shutDown,

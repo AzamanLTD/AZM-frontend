@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:azaman/services/receipt_request.dart';
 import 'ride_live_data.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 Future<void> showRepairJournal(
   BuildContext context,
@@ -223,14 +224,12 @@ class _Journal extends State<RepairJournal> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              sending
-                  ? 'Upload unconfirmed. Check the service log before trying again.'
-                  : viewing
-                  ? 'Could not open the receipt.'
-                  : 'Choose a JPEG or PNG up to 3 MB.',
-            ),
+          azMessage(
+            sending
+                ? 'Upload unconfirmed. Check the service log before trying again.'
+                : viewing
+                ? 'Could not open the receipt.'
+                : 'Choose a JPEG or PNG up to 3 MB.',
           ),
         );
       }

@@ -32,6 +32,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/contact_service.dart' show kDefaultDialCode;
 import 'package:azaman/services/phone_verification_service.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
   const PhoneVerificationScreen({
@@ -292,11 +293,7 @@ class _PhoneVerificationScreenState
                       minimumSize: const Size.fromHeight(52),
                     ),
                     child: _busy
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const AzTurning()
                         : Text(
                             _stage == _Stage.number
                                 ? 'Send code'

@@ -26,6 +26,7 @@ import 'package:azaman/rewards/rewards_text.dart';
 import 'package:azaman/rewards/rewards_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VoucherCodeScreen extends ConsumerStatefulWidget {
   const VoucherCodeScreen({
@@ -203,7 +204,7 @@ class _VoucherCodeScreenState extends ConsumerState<VoucherCodeScreen> {
     if (_loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       );
     }
     final error = _error;

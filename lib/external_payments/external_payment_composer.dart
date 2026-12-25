@@ -402,7 +402,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       if (snapshot.connectionState != ConnectionState.done) {
         return const Padding(
           padding: EdgeInsets.all(20),
-          child: Center(child: CircularProgressIndicator()),
+          child: AzLoadingRows(rows: 3),
         );
       }
       if (snapshot.hasError) {

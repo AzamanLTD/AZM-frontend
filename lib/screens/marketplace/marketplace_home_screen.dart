@@ -111,6 +111,8 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
 
 enum _ViewMode { list, map }
@@ -2243,9 +2245,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       if (code != null) {
         context.push(AzRoutes.businessProfile(code));
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This store is unavailable.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('This store is unavailable.'));
       }
     }
 
@@ -2413,14 +2415,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(12),
-              child: AzRiveLoader(
-                size: 44,
-                fallback: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              child: AzRiveLoader(size: 44, fallback: AzTurning()),
             ),
           );
         }
@@ -2582,14 +2577,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(12),
-              child: AzRiveLoader(
-                size: 44,
-                fallback: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              child: AzRiveLoader(size: 44, fallback: AzTurning()),
             ),
           );
         }
@@ -2824,13 +2812,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 ),
               ),
               icon: _resolvingLocation
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      size: 16,
+                      color: colors.isDark ? Colors.black : Colors.white,
                     )
                   : const Icon(Icons.location_on_outlined, size: 18),
               label: Text(

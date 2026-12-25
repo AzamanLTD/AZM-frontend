@@ -29,6 +29,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum AzamanButtonVariant { primary, secondary, danger, ghost }
 
@@ -119,11 +120,7 @@ class _AzamanButtonState extends ConsumerState<AzamanButton> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (widget.isLoading)
-            SizedBox(
-              width: spec.iconSize,
-              height: spec.iconSize,
-              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-            )
+            AzTurning(size: spec.iconSize, color: fg)
           else if (widget.icon != null) ...[
             Icon(widget.icon, size: spec.iconSize, color: fg),
             const SizedBox(width: 8),
