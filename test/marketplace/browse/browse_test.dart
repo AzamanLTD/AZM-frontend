@@ -18,6 +18,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/widgets/marketplace/product_banner.dart';
 import 'package:azaman/visual/az_tier.dart';
 
 BrowseCard _card(
@@ -718,6 +719,56 @@ void main() {
         expect(opened.last, '/business/abby?product=301');
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('banners take turns, and two shops do not look the same', (
+      tester,
+    ) async {
+      BrowseBanner shop(String biz, int from) => BrowseBanner(
+        kind: 'SHOP',
+        cards: [
+          for (var i = from; i < from + 3; i++)
+            _card('$i', shop: 'Shop $biz', biz: biz),
+        ],
+      );
+      await _open(
+        tester,
+        _Server(
+          pages: [
+            [for (var i = 0; i < 60; i++) _card('$i', shop: 'S$i')],
+          ],
+          between: [
+            shop('one', 300),
+            BrowseBanner(
+              kind: 'NEW',
+              cards: [for (var i = 200; i < 205; i++) _card('$i', shop: 'S$i')],
+            ),
+            shop('two', 400),
+          ],
+        ),
+      );
+      final piled = <bool>[];
+      for (final id in ['SHOP-one', 'NEW', 'SHOP-two']) {
+        final row = find.byKey(ValueKey('banner-$id'));
+        await tester.scrollUntilVisible(
+          row,
+          250,
+          scrollable: find
+              .descendant(of: _feed, matching: find.byType(Scrollable))
+              .first,
+        );
+        final own = find.descendant(
+          of: row,
+          matching: find.byType(ProductBanner),
+        );
+        if (id == 'NEW') {
+          expect(own, findsNothing);
+        } else {
+          piled.add(!tester.widget<ProductBanner>(own).mosaic);
+        }
+      }
+      expect(piled, [false, true]);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('only the tiles near the screen are built', (tester) async {

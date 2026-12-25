@@ -275,6 +275,12 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
                       return _ShopBannerRow(
                         key: keyOf(slot),
                         banner: banners[-1 - slot],
+                        // Two looks, one after the other down the feed.
+                        piled: banners
+                            .take(-1 - slot)
+                            .where((b) => b.ofOneShop)
+                            .length
+                            .isOdd,
                         colors: widget.colors,
                         onOpen: _open,
                       );
@@ -666,11 +672,15 @@ class _ShopBannerRow extends StatelessWidget {
   const _ShopBannerRow({
     super.key,
     required this.banner,
+    required this.piled,
     required this.colors,
     required this.onOpen,
   });
 
   final BrowseBanner banner;
+
+  /// Its pictures lie on each other, rather than one tall and two small.
+  final bool piled;
   final AzamanColors colors;
   final ValueChanged<BrowseCard> onOpen;
 
@@ -687,7 +697,7 @@ class _ShopBannerRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: _BannerRow._gap),
       child: ProductBanner(
         store: banner.title!,
-        mosaic: true,
+        mosaic: !piled,
         height: ProductBanner.heightFor(context),
         fill: fill,
         ink: fill.computeLuminance() > .18 ? Colors.black : Colors.white,
