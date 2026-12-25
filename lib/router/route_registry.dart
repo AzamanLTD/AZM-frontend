@@ -111,6 +111,7 @@ abstract final class AzRouteNames {
   static const businessRooms = 'business-rooms';
   static const businessGoods = 'business-goods';
   static const businessPlace = 'business-place';
+  static const businessService = 'business-service';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -335,6 +336,10 @@ abstract final class AzRoutes {
   /// The place itself: its branches, hours, tables, words and papers.
   static String businessPlace(String business) =>
       '/business-place?business=${_encode(business)}';
+
+  /// A restaurant at work: its floor, kitchen, bookings and till.
+  static String businessService(String business) =>
+      '/business-service?business=${_encode(business)}';
   static const businessSearch = '/business/search';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.

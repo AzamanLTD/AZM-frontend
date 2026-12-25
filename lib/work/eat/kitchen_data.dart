@@ -12,9 +12,8 @@
 // again and draws what the server says. A refusal or no network is said on the
 // ticket in words, and the ticket stays as it was.
 //
-// PROPOSED (not in the backend yet): a HELD dish state for item-status, and a
-// `holdRequestedAt` field on a dish when a waiter asked the kitchen to hold it.
-// A server without them simply never reports a held dish.
+// A dish a waiter keeps back for a later course is a ticket of its own that
+// waits (HELD with courseHeldAt); only the floor sends it to the kitchen.
 // =============================================================================
 
 import 'dart:async';
@@ -24,8 +23,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/models/floor_models.dart' show FloorBranch;
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/work/eat/service_place.dart';
 
 enum TicketAge { fresh, slowing, late, unknown }
 
@@ -36,26 +36,28 @@ class KitchenItem {
     required this.quantity,
     required this.status,
     this.modifiers = const [],
-    this.holdRequestedAt,
-    this.heldAt,
-    this.heldBy,
-    this.holdReason,
+    this.note,
+    this.station,
   });
 
   final String id;
   final String name;
   final int quantity;
 
-  /// NEW, PREPARING, READY, SERVED, or the proposed HELD.
+  /// NEW, PREPARING, READY, SERVED, or CANCELLED when it ran out.
   final String status;
   final List<String> modifiers;
-  final DateTime? holdRequestedAt;
-  final DateTime? heldAt;
-  final String? heldBy;
-  final String? holdReason;
 
-  bool get isHeld => status == 'HELD';
-  bool get holdAsked => holdRequestedAt != null && !isHeld;
+  /// What the guest asked for: "no pepper".
+  final String? note;
+
+  /// Which part of the kitchen makes it: GRILL, DRINKS.
+  final String? station;
+
+  /// The server writes the note as the last of what was chosen.
+  static const _noteMark = 'Note:';
+
+  bool get isOut => status == 'CANCELLED';
   bool get isDone => status == 'READY' || status == 'SERVED';
 
   factory KitchenItem.fromJson(Map<String, dynamic> j) => KitchenItem(
@@ -64,13 +66,14 @@ class KitchenItem {
     quantity: (j['quantity'] is num) ? (j['quantity'] as num).toInt() : 1,
     status: (_s(j['status']) ?? 'NEW').toUpperCase(),
     modifiers: [
-      if (j['modifiers'] is List)
-        for (final m in j['modifiers'] as List) m.toString(),
+      for (final m in _words(j['modifiers']))
+        if (!m.startsWith(_noteMark)) m,
     ],
-    holdRequestedAt: _d(j['holdRequestedAt']),
-    heldAt: _d(j['heldAt']),
-    heldBy: _s(j['heldBy']),
-    holdReason: _s(j['holdReason']),
+    note: [
+      for (final m in _words(j['modifiers']))
+        if (m.startsWith(_noteMark)) m.substring(_noteMark.length).trim(),
+    ].firstOrNull,
+    station: _s(j['station']),
   );
 }
 
@@ -86,12 +89,14 @@ class KitchenTicket {
     this.isRush = false,
     this.allergies = const [],
     this.note,
+    this.station,
+    this.courseHeld = false,
   });
 
   final String id;
   final int? number;
 
-  /// NEW, PREPARING, READY, SERVED.
+  /// PENDING, HELD, NEW, PREPARING, READY, SERVED.
   final String status;
   final List<KitchenItem> items;
   final String? table;
@@ -100,6 +105,10 @@ class KitchenTicket {
   final bool isRush;
   final List<String> allergies;
   final String? note;
+  final String? station;
+
+  /// Kept back by a waiter, not by a paused kitchen.
+  final bool courseHeld;
 
   factory KitchenTicket.fromJson(Map<String, dynamic> j) {
     final order = j['businessOrder'] is Map
@@ -123,6 +132,8 @@ class KitchenTicket {
           for (final a in j['allergyAlerts'] as List) a.toString(),
       ],
       note: _s(j['specialInstructions']),
+      station: _s(j['station']),
+      courseHeld: j['courseHeldAt'] != null,
       items: [
         if (j['items'] is List)
           for (final i in j['items'] as List)
@@ -152,9 +163,12 @@ class KitchenTicket {
     return TicketAge.late;
   }
 
-  Iterable<KitchenItem> get held => items.where((i) => i.isHeld);
-  Iterable<KitchenItem> get asked => items.where((i) => i.holdAsked);
-  bool get anyOpen => items.any((i) => !i.isDone && !i.isHeld);
+  String stationOf(KitchenItem i) => i.station ?? station ?? 'HOT';
+
+  /// Every dish, or only those one part of the kitchen makes.
+  List<KitchenItem> at(String? place) => place == null
+      ? items
+      : items.where((i) => stationOf(i) == place).toList();
 }
 
 String? _s(Object? v) {
@@ -162,18 +176,76 @@ String? _s(Object? v) {
   return (t == null || t.isEmpty) ? null : t;
 }
 
+List<String> _words(Object? v) => [
+  if (v is List)
+    for (final one in v) one.toString(),
+];
+
 DateTime? _d(Object? v) => v == null ? null : DateTime.tryParse(v.toString());
 
+/// How the kitchen takes orders right now.
+class KitchenRules {
+  const KitchenRules({
+    this.waiterChecks = false,
+    this.paused = false,
+    this.everywhere = true,
+    this.waiting = 0,
+    this.branches = const [],
+  });
+
+  /// A waiter looks at what guests order from their phones first.
+  final bool waiterChecks;
+  final bool paused;
+
+  /// The pause is for every branch, not only the one shown.
+  final bool everywhere;
+
+  /// Tickets a paused kitchen keeps.
+  final int waiting;
+  final List<FloorBranch> branches;
+
+  factory KitchenRules.fromJson(Map<String, dynamic> body) {
+    final s = body['settings'] is Map ? body['settings'] as Map : const {};
+    final hold = s['hold'] is Map ? s['hold'] as Map : const {};
+    return KitchenRules(
+      waiterChecks: s['kitchenRouting'] == 'CONFIRM',
+      paused: hold['holdActive'] == true,
+      everywhere: hold['locationId'] == null || hold['businessWide'] == true,
+      waiting: s['queuedCount'] is num ? (s['queuedCount'] as num).toInt() : 0,
+      branches: [
+        if (body['branches'] is List)
+          for (final b in body['branches'] as List)
+            if (b is Map && _s(b['id']) != null)
+              (id: _s(b['id'])!, name: _s(b['label']) ?? 'Branch'),
+      ],
+    );
+  }
+}
+
 class KitchenService {
-  KitchenService(this._api, {String? workplaceId})
+  KitchenService(this._api, {String? workplaceId, this.branch})
     : _headers = workplaceHeaders(workplaceId);
   final Map<String, String>? _headers;
   final ApiClient _api;
 
+  /// Only this branch's kitchen, or all.
+  final String? branch;
+
   static const _base = '/business-os/restaurant/kds';
 
-  Future<List<KitchenTicket>> _board(String query) async {
-    final res = await _api.get('$_base$query', headers: _headers);
+  static String _query(Map<String, String?> named) {
+    final said = {
+      for (final e in named.entries)
+        if (e.value != null) e.key: e.value!,
+    };
+    return said.isEmpty ? '' : '?${Uri(queryParameters: said).query}';
+  }
+
+  Future<List<KitchenTicket>> _board([String? status]) async {
+    final res = await _api.get(
+      '$_base${_query({'status': status, 'locationId': branch})}',
+      headers: _headers,
+    );
     final body = jsonDecode(res.body);
     final board = body is Map ? body['board'] : null;
     final all = board is Map ? board['allOrders'] : null;
@@ -186,8 +258,8 @@ class KitchenService {
 
   /// Older boards omitted READY. Merge their separate queue by ticket ID.
   Future<List<KitchenTicket>> board() async {
-    final active = await _board('');
-    final ready = await _board('?status=READY');
+    final active = await _board();
+    final ready = await _board('READY');
     final seen = <String>{};
     return [
       for (final t in [...active, ...ready])
@@ -214,13 +286,58 @@ class KitchenService {
       body: {'itemId': itemId, 'status': status},
     );
   }
+
+  /// There is no more of it: it leaves this ticket and the menu.
+  Future<void> ranOut(String id, String itemId) async {
+    await _api.post(
+      '$_base/$id/items/$itemId/out',
+      const {},
+      headers: _headers,
+    );
+  }
+
+  static const _kitchen = '/business-os/restaurant/kitchen';
+
+  Future<KitchenRules> rules() async {
+    final res = await _api.get(
+      '$_kitchen/settings${_query({'locationId': branch})}',
+      headers: _headers,
+    );
+    final body = jsonDecode(res.body);
+    if (body is! Map || body['settings'] is! Map) {
+      throw const FormatException('The kitchen settings could not be read.');
+    }
+    return KitchenRules.fromJson(Map<String, dynamic>.from(body));
+  }
+
+  /// restaurant.kitchen.manage. Starting again lets every waiting ticket in.
+  Future<void> pause(bool on, {bool everywhere = false}) async {
+    await _api.post('$_kitchen/hold', {
+      'on': on,
+      if (branch != null && !everywhere) 'locationId': branch,
+      if (!on) 'releaseQueued': true,
+    }, headers: _headers);
+  }
+
+  /// settings.manage.
+  Future<void> waiterChecks(bool on) async {
+    await _api.put('$_kitchen/settings', {
+      'kitchenRouting': on ? 'CONFIRM' : 'AUTO',
+    }, headers: _headers);
+  }
 }
 
 final kitchenServiceProvider = Provider<KitchenService>(
   (ref) => KitchenService(
     ref.watch(apiClientProvider),
-    workplaceId: ref.watch(activeWorkplaceProvider),
+    workplaceId: ref.watch(serviceBusinessProvider),
+    branch: ref.watch(serviceBranchProvider),
   ),
+);
+
+/// Read again after every change; an error on an older server.
+final kitchenRulesProvider = FutureProvider.autoDispose<KitchenRules>(
+  (ref) => ref.watch(kitchenServiceProvider).rules(),
 );
 
 class KitchenBoardState {
@@ -334,28 +451,28 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
 
   Future<void> start(KitchenTicket t) =>
       _act(t.id, () => _service.setStatus(t.id, 'PREPARING'));
-  Future<void> ready(KitchenTicket t) =>
-      _act(t.id, () => _service.setStatus(t.id, 'READY'));
+
+  /// The whole ticket, or only what one part of the kitchen makes.
+  Future<void> ready(KitchenTicket t, {String? place}) => _act(t.id, () async {
+    if (place == null) return _service.setStatus(t.id, 'READY');
+    for (final i in t.at(place)) {
+      await _oneReady(t.id, i);
+    }
+  });
   Future<void> served(KitchenTicket t) =>
       _act(t.id, () => _service.serve(t.id));
 
-  /// Hold what a waiter asked to hold; with no ask, hold every dish that is
-  /// not made yet.
-  Future<void> hold(KitchenTicket t) => _act(t.id, () async {
-    final target = t.asked.isNotEmpty
-        ? t.asked.toList()
-        : t.items.where((i) => !i.isDone && !i.isHeld).toList();
-    for (final i in target) {
-      await _service.setItem(t.id, i.id, 'HELD');
-    }
-  });
+  Future<void> itemReady(KitchenTicket t, KitchenItem i) =>
+      _act(t.id, () => _oneReady(t.id, i));
+  Future<void> ranOut(KitchenTicket t, KitchenItem i) =>
+      _act(t.id, () => _service.ranOut(t.id, i.id));
 
-  /// Fire every held dish of the ticket again.
-  Future<void> fire(KitchenTicket t) => _act(t.id, () async {
-    for (final i in t.held) {
-      await _service.setItem(t.id, i.id, 'PREPARING');
-    }
-  });
+  /// The server moves a dish one step at a time.
+  Future<void> _oneReady(String id, KitchenItem i) async {
+    if (i.isDone || i.isOut) return;
+    if (i.status == 'NEW') await _service.setItem(id, i.id, 'PREPARING');
+    await _service.setItem(id, i.id, 'READY');
+  }
 
   @override
   void dispose() {

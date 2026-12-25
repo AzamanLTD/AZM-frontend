@@ -143,8 +143,14 @@ class EatItemSheet extends StatefulWidget {
   final AzamanColors colors;
   final ScrollController scrollController;
 
-  /// Called with the chosen selections and quantity when Add is pressed.
-  final void Function(Map<String, String> selections, int quantity) onAdd;
+  /// Called with the choices, how many, and what the kitchen should know
+  /// ("no pepper", or null), when Add is pressed.
+  final void Function(
+    Map<String, String> selections,
+    int quantity,
+    String? note,
+  )
+  onAdd;
 
   /// Why the dish cannot be ordered now, in the customer's words; null when
   /// it can.
@@ -162,6 +168,13 @@ class _EatItemSheetState extends State<EatItemSheet> {
   String? _size;
   final Map<String, Set<String>> _options = {};
   int _quantity = 1;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
 
   RestaurantDish? get _dish => widget.dish;
 
@@ -204,9 +217,11 @@ class _EatItemSheetState extends State<EatItemSheet> {
     ];
     final from = cataloguePriceLabel(product);
 
-    return Column(
+    return Padding(
       key: Key('eat-dish-sheet-${product.id}'),
-      children: [
+      // The note stays above the keyboard.
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(children: [
         Expanded(
           child: ListView(
             controller: widget.scrollController,
@@ -296,11 +311,35 @@ class _EatItemSheetState extends State<EatItemSheet> {
                 if (dish.variants.isNotEmpty) _sizeGroup(dish, c),
                 for (final g in dish.optionGroups) _optionGroup(g, c),
               ],
+              if (reason == null) ...[
+                const SizedBox(height: AzSpace.lg),
+                TextField(
+                  key: const Key('eat-item-note'),
+                  controller: _note,
+                  maxLength: 200,
+                  minLines: 1,
+                  maxLines: 3,
+                  textCapitalization: TextCapitalization.sentences,
+                  scrollPadding: const EdgeInsets.only(bottom: 140),
+                  style: AzText.body.copyWith(color: c.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Anything the kitchen should know?',
+                    hintStyle: AzText.body.copyWith(color: c.textTertiary),
+                    counterText: '',
+                    filled: true,
+                    fillColor: c.textPrimary.withValues(alpha: 0.05),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         if (reason == null) _actionBar(c, quote, canAdd, complete),
-      ],
+      ]),
     );
   }
 
@@ -450,7 +489,12 @@ class _EatItemSheetState extends State<EatItemSheet> {
                 ),
                 onPressed: canAdd
                     ? () {
-                        widget.onAdd(_selections, _quantity);
+                        final note = _note.text.trim();
+                        widget.onAdd(
+                          _selections,
+                          _quantity,
+                          note.isEmpty ? null : note,
+                        );
                         Navigator.of(context).pop();
                       }
                     : null,

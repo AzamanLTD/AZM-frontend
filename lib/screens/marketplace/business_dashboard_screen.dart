@@ -735,6 +735,12 @@ class _BusinessDashboardScreenState
         profile.category == 'FOOD_BEVERAGE' || profile.category == 'RESTAURANT';
     final actions = [
       ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
+      if (eat)
+        (
+          'Tables and kitchen',
+          HugeIconsStroke.restaurantTable,
+          () => context.push(AzRoutes.businessService(profile.id)),
+        ),
       if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
         (
           'Routes',
@@ -810,7 +816,8 @@ class _BusinessDashboardScreenState
             ),
           ),
         ),
-      if (profile.category != 'RETAIL' && profile.category != 'FUEL')
+      // A restaurant's guests are let in from its bookings.
+      if (!eat && profile.category != 'RETAIL' && profile.category != 'FUEL')
         (
           'Check-In',
           HugeIconsStroke.qrCode,

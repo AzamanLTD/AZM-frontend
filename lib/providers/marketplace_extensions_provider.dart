@@ -202,12 +202,14 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
     required String productId,
     Map<String, String> selection = const {},
     int quantity = 1,
+    String? note,
   }) async {
     try {
       final res = await _api.post('/dine-in/tabs/$tabId/customer-items', {
         'productId': productId,
         'selection': selection,
         'quantity': quantity,
+        if (note != null) 'note': note,
       });
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       final itemJson = body['item'];

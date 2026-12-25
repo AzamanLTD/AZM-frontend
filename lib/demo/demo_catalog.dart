@@ -1072,6 +1072,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'business-service',
+    'Tables and kitchen of a restaurant',
+    DemoGroups.business,
+    '/business-service',
+    '/business-service?business=biz-restaurant-001',
+    files: ['service_screen.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'business-place',
     'The place of a business',
     DemoGroups.business,

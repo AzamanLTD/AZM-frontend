@@ -51,7 +51,9 @@ class BusinessApi {
       _upload = upload;
 
   final ApiClient client;
-  final String businessId;
+
+  /// Null lets the server choose, for somebody with one job.
+  final String? businessId;
   final Map<String, String>? headers;
   final BusinessService? _upload;
 

@@ -130,11 +130,13 @@ class EatOrdering {
         unavailableReason: unavailableReason,
         unavailableTag: unavailableTag,
         atTable: atTable,
-        onAdd: (selections, quantity) {
+        onAdd: (selections, quantity, note) {
           // The sheet closes itself after onAdd; add on the next frame so
           // the confirm (at a table) opens over the page, not the sheet.
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) add(context, product, selections, quantity);
+            if (context.mounted) {
+              add(context, product, selections, quantity, note: note);
+            }
           });
         },
       ),
@@ -145,8 +147,9 @@ class EatOrdering {
     BuildContext context,
     BusinessProduct product,
     Map<String, String> selections,
-    int quantity,
-  ) async {
+    int quantity, {
+    String? note,
+  }) async {
     if (!product.orderable || _missingChoices(context, product)) return;
     final dish = dishes[product.id];
     final unitPrice = dish == null
@@ -169,7 +172,7 @@ class EatOrdering {
       return;
     }
     if (atTable) {
-      await _sendToTable(context, product, selections, quantity);
+      await _sendToTable(context, product, selections, quantity, note);
       return;
     }
     // Cedi is the restaurant's own price: a dish priced in cedis only goes
@@ -213,6 +216,7 @@ class EatOrdering {
         quantity: quantity,
         variants: selections,
         notes: mode.cartNote,
+        request: note,
       );
       if (added) tray.markTestingStore(business.id, business.isTesting);
       return added;
@@ -246,6 +250,7 @@ class EatOrdering {
     BusinessProduct product,
     Map<String, String> selections,
     int quantity,
+    String? note,
   ) async {
     final t = tab!;
     final where = t.tableLabel == null || t.tableLabel!.isEmpty
@@ -272,14 +277,14 @@ class EatOrdering {
               ),
               const SizedBox(height: 4),
               Text(
-                'The kitchen starts on it and it goes on your bill.',
+                'It goes on your bill.',
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 16),
               FilledButton(
                 key: const Key('eat-send-to-table'),
                 onPressed: () => Navigator.pop(sheetContext, true),
-                child: const Text('Send to the kitchen'),
+                child: const Text('Send it'),
               ),
             ],
           ),
@@ -294,6 +299,7 @@ class EatOrdering {
           productId: product.id,
           selection: selections,
           quantity: quantity,
+          note: note,
         );
     if (!context.mounted) return;
     if (item == null) {
@@ -303,7 +309,8 @@ class EatOrdering {
     }
     AzamanHaptics.confirm();
     ref.invalidate(myDineInTabsProvider);
-    _say(context, '${product.name} is with the kitchen.');
+    // Some restaurants let a waiter look first; the bill shows which it is.
+    _say(context, '${product.name} is sent. Your bill shows how far it is.');
   }
 
   void _say(BuildContext context, String text) {

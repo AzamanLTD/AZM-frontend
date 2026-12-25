@@ -22,7 +22,6 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/floor_service.dart';
-import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/work/eat/work_floor_tab.dart';
@@ -243,41 +242,40 @@ void main() {
     );
 
     test(
-      'a hold is pending until the kitchen confirms it, then held, then fired',
+      'a dish kept back leaves the cooking work at once, and comes back when sent',
       () async {
         final api = _demoApi();
         final floor = FloorService(api);
         final kitchen = KitchenService(api);
 
-        await floor.holdCourse(
-          'tab-t4',
-          'l-i3',
-          reason: 'Guest wants it with mains',
-        );
-        var t = (await floor.floor()).byTab('tab-t4')!;
-        final fufu = t.lines.firstWhere((l) => l.tabItemId == 'l-i3');
-        expect(fufu.isHoldAsked, isTrue);
-        expect(
-          fufu.isCourseHeld,
-          isFalse,
-          reason: 'the kitchen has not confirmed',
-        );
-
-        final board = await kitchen.board();
-        final tk = board.firstWhere((x) => x.id == 'k409');
-        expect(tk.asked.single.name, 'Fufu light soup');
-
-        await kitchen.setItem('k409', 'i3', 'HELD');
-        t = (await floor.floor()).byTab('tab-t4')!;
-        final held = t.lines.firstWhere((l) => l.tabItemId == 'l-i3');
+        await floor.holdCourse('tab-t7', 'l-i6');
+        final held = (await floor.floor())
+            .byTab('tab-t7')!
+            .lines
+            .firstWhere((l) => l.tabItemId == 'l-i6');
         expect(held.isCourseHeld, isTrue);
-        expect(held.heldBy, 'Chef Esi');
-
-        await floor.fireCourse('tab-t4', 'l-i3');
-        t = (await floor.floor()).byTab('tab-t4')!;
+        var board = await kitchen.board();
         expect(
-          t.lines.firstWhere((l) => l.tabItemId == 'l-i3').isCourseHeld,
-          isFalse,
+          board.firstWhere((x) => x.id == 'k412').items.map((i) => i.name),
+          ['Red red'],
+        );
+        final apart = board.firstWhere(
+          (x) => x.items.any((i) => i.name == 'Kelewele'),
+        );
+        expect(apart.status, 'HELD');
+        expect(apart.courseHeld, isTrue);
+
+        await floor.fireCourse('tab-t7', 'l-i6');
+        board = await kitchen.board();
+        expect(
+          board.firstWhere((x) => x.id == 'k412').items.map((i) => i.name),
+          ['Kelewele', 'Red red'],
+        );
+        // The kitchen has begun: it cannot be kept back any more.
+        await kitchen.setStatus('k412', 'PREPARING');
+        await expectLater(
+          floor.holdCourse('tab-t7', 'l-i6'),
+          throwsA(isA<ApiException>()),
         );
       },
     );
@@ -363,7 +361,7 @@ void main() {
           WorkKitchenTab(tone: WorkTone.of(null), canManage: true),
         );
         expect(find.text('New 2'), findsOneWidget);
-        expect(find.text('Cooking 4'), findsOneWidget);
+        expect(find.text('Cooking 3'), findsOneWidget);
         expect(find.text('Ready 1'), findsOneWidget);
         // New tab: #0412 sent 2 minutes ago.
         expect(
@@ -397,7 +395,7 @@ void main() {
         for (var i = 0; i < 6; i++) {
           await tester.pump(const Duration(milliseconds: 80));
         }
-        expect(find.text('Cooking 3'), findsOneWidget);
+        expect(find.text('Cooking 2'), findsOneWidget);
         expect(find.text('Ready 2'), findsOneWidget);
         expect(find.byKey(const ValueKey('kitchen-ticket-k411')), findsNothing);
       },
@@ -468,42 +466,27 @@ void main() {
       expect(serve.onTap, isNull, reason: 'nothing left to serve');
     });
 
-    testWidgets(
-      'floor: asking for a hold shows pending until the kitchen confirms',
-      (tester) async {
-        await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
-        await tester.tap(find.byKey(const ValueKey('floor-table-tab-t4')));
-        await _frames(tester);
-        await tester.tap(find.byKey(const ValueKey('table-hold')));
-        await _frames(tester);
-        await tester.tap(find.byKey(const ValueKey('hold-pick-l-i3')));
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('hold-send')));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
-        );
-        for (var i = 0; i < 8; i++) {
-          await tester.pump(const Duration(milliseconds: 80));
-        }
-        expect(find.byKey(const ValueKey('hold-pending')), findsOneWidget);
-        expect(find.byKey(const ValueKey('hold-confirmed')), findsNothing);
-
-        // The kitchen confirms; the floor reads it on its next read.
-        await tester.runAsync(
-          () => KitchenService(_demoApi()).setItem('k409', 'i3', 'HELD'),
-        );
-        await tester.runAsync(() async {
-          final c = ProviderScope.containerOf(
-            tester.element(find.byKey(const ValueKey('table-hold'))),
-          );
-          await c.read(floorControllerProvider.notifier).refresh();
-        });
-        for (var i = 0; i < 6; i++) {
-          await tester.pump(const Duration(milliseconds: 80));
-        }
-        expect(find.byKey(const ValueKey('hold-confirmed')), findsOneWidget);
-      },
-    );
+    testWidgets('floor: a dish kept back is held at once', (tester) async {
+      await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
+      await tester.tap(find.byKey(const ValueKey('floor-table-tab-t7')));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('table-hold')));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('hold-pick-l-i6')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('hold-send')));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await _frames(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('table-line-l-i6')),
+          matching: find.text('Held'),
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets(
       'a kitchen reader sees tickets without a false empty state or staff actions',

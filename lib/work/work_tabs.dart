@@ -849,7 +849,7 @@ class WorkToolsTab extends ConsumerWidget {
     final eatTools =
         workplace.vertical.toLowerCase() == 'eat' &&
         access != null &&
-        (access.canWaitTables || access.canViewKitchen || canTakeaway(access));
+        eatViewsFor(access).isNotEmpty;
     final shopTools =
         workplace.vertical.toLowerCase() == 'shop' &&
         access != null &&
@@ -879,7 +879,7 @@ class WorkToolsTab extends ConsumerWidget {
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: shopTools || (eatTools && showingTakeaway(access, ref))
+      onRefresh: shopTools || (eatTools && eatViewOf(access, ref) == EatView.till)
           ? () => refreshShopWork(context, access)
           : fuelTools &&
                 !access.permissions.contains('fuel.pumps.attend') &&

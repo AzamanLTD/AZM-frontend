@@ -149,7 +149,7 @@ void main() {
               colors: colors,
               scrollController: ScrollController(),
               unavailableReason: reason,
-              onAdd: (s, q) => added.add((s, q)),
+              onAdd: (s, q, _) => added.add((s, q)),
             ),
           ),
         ),

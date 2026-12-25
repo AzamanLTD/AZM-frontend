@@ -626,6 +626,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'on the map and its tables.',
         [_work, _notifications],
       );
+    case 'business-service':
+      return AssistantPage._(
+        'Tables and kitchen',
+        'Tap a table to serve it, add dishes or take the bill. Kitchen has the '
+            'orders to cook, Bookings has who is coming and who is waiting at '
+            'the door.',
+        [_work, _notifications],
+      );
     case 'business-goods':
       return AssistantPage._(
         'What we sell',

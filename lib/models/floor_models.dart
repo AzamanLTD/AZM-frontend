@@ -45,22 +45,19 @@ class FloorLine {
   final KitchenState? kitchenState;
   final String? lineTotalGhs;
 
-  /// PROPOSED course-hold fields: when the waiter asked, when the kitchen
-  /// confirmed and who confirmed.
-  final DateTime? holdAskedAt;
+  /// What the kitchen was told about it: "no pepper".
+  final String? note;
+
+  /// Since when a waiter keeps it back for a later course.
   final DateTime? heldAt;
-  final String? heldBy;
-  final String? holdReason;
   const FloorLine({
     required this.tabItemId,
     required this.name,
     required this.quantity,
     this.kitchenState,
     this.lineTotalGhs,
-    this.holdAskedAt,
+    this.note,
     this.heldAt,
-    this.heldBy,
-    this.holdReason,
   });
 
   factory FloorLine.fromJson(Map<String, dynamic> j) => FloorLine(
@@ -69,17 +66,18 @@ class FloorLine {
     quantity: _int(j['quantity']),
     kitchenState: KitchenState.parse(_str(j['kitchenState'])),
     lineTotalGhs: _str(j['lineTotalGhs']),
-    holdAskedAt: _date(j['holdAskedAt']),
+    note: _str(j['note']),
     heldAt: _date(j['heldAt']),
-    heldBy: _str(j['heldBy']),
-    holdReason: _str(j['holdReason']),
   );
 
-  /// The kitchen confirmed the hold.
   bool get isCourseHeld => heldAt != null;
 
-  /// The waiter asked and the kitchen has not confirmed yet.
-  bool get isHoldAsked => holdAskedAt != null && heldAt == null;
+  /// Not with the kitchen's hands on it yet, so it can still be kept back.
+  bool get canHold =>
+      !isCourseHeld &&
+      (kitchenState == KitchenState.awaitingConfirmation ||
+          kitchenState == KitchenState.held ||
+          kitchenState == KitchenState.sent);
 }
 
 class FloorTicketItem {
@@ -178,6 +176,11 @@ class FloorTable {
   final int awaitingTickets;
   final int inKitchenTickets;
 
+  /// What the guest is asked for, the restaurant's tax included. Only on the
+  /// answer for one table, and null while the server cannot say.
+  final String? dueGhs;
+  final String? taxGhs;
+
   const FloorTable({
     required this.tabId,
     required this.status,
@@ -199,6 +202,8 @@ class FloorTable {
     this.readyItems = const [],
     this.awaitingTickets = 0,
     this.inKitchenTickets = 0,
+    this.dueGhs,
+    this.taxGhs,
   });
 
   factory FloorTable.fromJson(Map<String, dynamic> j) {
@@ -213,6 +218,9 @@ class FloorTable {
         : null;
     final counts = j['counts'] is Map
         ? Map<String, dynamic>.from(j['counts'] as Map)
+        : const <String, dynamic>{};
+    final bill = j['bill'] is Map
+        ? Map<String, dynamic>.from(j['bill'] as Map)
         : const <String, dynamic>{};
     return FloorTable(
       tabId: _str(j['tabId']) ?? '',
@@ -235,6 +243,8 @@ class FloorTable {
       readyItems: _maps(j['readyItems']).map(FloorReadyItem.fromJson).toList(),
       awaitingTickets: _int(counts['awaitingConfirmation']),
       inKitchenTickets: _int(counts['inKitchen']),
+      dueGhs: _str(bill['dueGhs']),
+      taxGhs: _str(bill['taxGhs']),
     );
   }
 
@@ -269,6 +279,8 @@ class FloorTable {
   bool get billRequested => billRequestedAt != null;
   bool get isFinalized => status == 'FINALIZED';
   bool get nobodys => waiter == null;
+  Iterable<FloorTicket> get newOrders =>
+      tickets.where((t) => t.awaitingConfirmation);
   int get readyCount => readyItems.fold(0, (n, i) => n + i.quantity);
   int get awaitingDishCount => tickets
       .where((t) => t.awaitingConfirmation)
@@ -284,11 +296,15 @@ class FloorFreeTable {
   final String label;
   final String? locationId;
   final int? seats;
+
+  /// Only a mark: guests can be seated here, and seating them clears it.
+  final bool needsCleaning;
   const FloorFreeTable({
     required this.id,
     required this.label,
     this.locationId,
     this.seats,
+    this.needsCleaning = false,
   });
 
   factory FloorFreeTable.fromJson(Map<String, dynamic> j) => FloorFreeTable(
@@ -296,8 +312,12 @@ class FloorFreeTable {
     label: _str(j['label']) ?? 'Table',
     locationId: _str(j['locationId']),
     seats: _intOrNull(j['seats']),
+    needsCleaning: j['needsCleaning'] == true,
   );
 }
+
+/// One of the places a business has.
+typedef FloorBranch = ({String id, String name});
 
 class FloorSnapshot {
   final int? myUserId;
@@ -305,6 +325,7 @@ class FloorSnapshot {
   final List<FloorTable> tables;
   final List<FloorFreeTable> freeTables;
   final List<FloorWaiter> waiters;
+  final List<FloorBranch> branches;
 
   const FloorSnapshot({
     this.myUserId,
@@ -312,6 +333,7 @@ class FloorSnapshot {
     this.tables = const [],
     this.freeTables = const [],
     this.waiters = const [],
+    this.branches = const [],
   });
 
   factory FloorSnapshot.fromJson(Map<String, dynamic> j) {
@@ -324,8 +346,26 @@ class FloorSnapshot {
       tables: _maps(j['tables']).map(FloorTable.fromJson).toList(),
       freeTables: _maps(j['freeTables']).map(FloorFreeTable.fromJson).toList(),
       waiters: _maps(j['waiters']).map(FloorWaiter.fromJson).toList(),
+      branches: [
+        for (final b in _maps(j['branches']))
+          if (_str(b['id']) case final id?)
+            (id: id, name: _str(b['label']) ?? 'Branch'),
+      ],
     );
   }
+
+  /// The same floor with these tables and free tables.
+  FloorSnapshot withTables(
+    List<FloorTable> tables,
+    List<FloorFreeTable> freeTables,
+  ) => FloorSnapshot(
+    myUserId: myUserId,
+    canAssign: canAssign,
+    tables: tables,
+    freeTables: freeTables,
+    waiters: waiters,
+    branches: branches,
+  );
 
   List<FloorTable> get mine => tables.where((t) => t.mine).toList();
   List<FloorTable> get unassigned => tables.where((t) => t.nobodys).toList();
@@ -350,6 +390,10 @@ class FloorDish {
   final String? priceGhs;
   final bool soldOut;
   final String? imageUrl;
+
+  /// The dish as the server sent it, sizes and extras included, for the sheet
+  /// a guest chooses in too.
+  final Map<String, dynamic> raw;
   const FloorDish({
     required this.id,
     required this.name,
@@ -357,7 +401,13 @@ class FloorDish {
     this.priceGhs,
     this.soldOut = false,
     this.imageUrl,
+    this.raw = const {},
   });
+
+  bool get hasChoices =>
+      (raw['variants'] is List && (raw['variants'] as List).isNotEmpty) ||
+      (raw['modifierGroups'] is List &&
+          (raw['modifierGroups'] as List).isNotEmpty);
 
   /// A cedi tab takes only a dish with a cedi price that is not sold out.
   bool get orderable => !soldOut && priceGhs != null;
@@ -369,6 +419,10 @@ class FloorDish {
     priceGhs: _str(j['priceGhs']),
     soldOut: j['soldOut'] == true,
     imageUrl: _str(j['imageUrl']),
+    raw: {
+      ...j,
+      if (_str(j['imageUrl']) case final picture?) 'imageUrls': [picture],
+    },
   );
 }
 
