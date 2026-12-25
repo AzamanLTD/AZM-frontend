@@ -47,6 +47,8 @@ abstract final class AzRouteNames {
   static const profileEdit = 'profile-edit';
   static const accountActivity = 'account-activity';
   static const accountDelete = 'account-delete';
+  static const support = 'support';
+  static const supportConversation = 'support-conversation';
   static const transactions = 'transactions';
   static const receive = 'receive';
   static const paymentRequests = 'payment-requests';
@@ -192,6 +194,8 @@ abstract final class AzRoutes {
   static const profileEdit = '/profile/edit';
   static const accountActivity = '/account/activity';
   static const accountDelete = '/account/delete';
+  static const support = '/support';
+  static String supportConversation(String id) => '/support/$id';
   static const transactions = '/transactions';
 
   // ── Social ───────────────────────────────────────────────────────────────

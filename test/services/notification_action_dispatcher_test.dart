@@ -641,6 +641,18 @@ void main() {
         },
         '/account/delete',
       ),
+      'an answer from Azaman support': (
+        {
+          'action': 'OPEN_SUPPORT',
+          'route': '/support/c1',
+          'conversationId': 'c1',
+        },
+        '/support/c1',
+      ),
+      'an answer from Azaman support that names no conversation': (
+        {'action': 'OPEN_SUPPORT', 'conversationId': '../send'},
+        '/support',
+      ),
       'susu contract': (
         {'action': 'OPEN_SUSU_CONTRACT', 'susuGroupId': 's1'},
         '/susu/s1/contract',

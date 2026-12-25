@@ -41,6 +41,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/push_notification_service.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/services/support_service.dart';
 import 'package:azaman/router/auth_guard.dart';
 
 enum AuthStatus {
@@ -432,6 +433,7 @@ class AuthProvider with ChangeNotifier {
       if (outbox != null) clears.add(outbox.clear());
       final stories = ref?.read(storyOutboxProvider);
       if (stories != null) clears.add(stories.clear());
+      ref?.read(supportDraftsProvider).clear();
     } catch (_) {
       // Draft clearing must never block the logout itself.
     }
