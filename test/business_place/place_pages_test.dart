@@ -251,6 +251,31 @@ void main() {
     });
   });
 
+  // Google's map closes the app when a build has no key for it.
+  testWidgets('a build without a map takes the place from the phone', (
+    tester,
+  ) async {
+    final server = _Place()..branches = [];
+    await showPage(
+      tester,
+      server,
+      WhereSteps.add(
+        businessId: 'b1',
+        word: 'branch',
+        first: true,
+        findMe: () async => const LatLng(5.6, -0.2),
+      ),
+    );
+    await typeIn(tester, 'where-address', 'Osu, by the bank');
+    await tapKey(tester, 'where-next');
+    expect(find.byType(GoogleMap), findsNothing);
+    await tapKey(tester, 'where-here');
+    expect(find.text('Your place is where you are standing now.'), findsOne);
+    await tapKey(tester, 'where-next');
+    expect(server.last.body['latitude'], 5.6);
+    expect(server.last.body['longitude'], -0.2);
+  });
+
   testWidgets('added without a pin, no place is made up', (tester) async {
     final server = _Place();
     await showPage(

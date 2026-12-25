@@ -8,7 +8,7 @@ import 'package:azaman/kyc/kyc_repository.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:azaman/widgets/private_screen.dart';
+import 'package:azaman/widgets/screen_privacy.dart';
 
 /// Identity verification, driven only by what the server says.
 ///

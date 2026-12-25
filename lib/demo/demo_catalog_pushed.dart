@@ -36,6 +36,7 @@ import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/screens/susu/vouch_form_screen.dart';
 import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
+import 'package:azaman/work/eat/booking_steps.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
@@ -823,6 +824,17 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.business,
     'product_photos_screen.dart',
     (_) => const ProductPhotosScreen(),
+  ),
+  _p(
+    'take-a-booking',
+    'Take a booking',
+    DemoGroups.business,
+    'booking_steps.dart',
+    (_) {
+      final now = DateTime.now().toUtc();
+      final today = DateTime.utc(now.year, now.month, now.day);
+      return PartySteps(businessId: 'demo', today: today, day: today);
+    },
   ),
 ];
 

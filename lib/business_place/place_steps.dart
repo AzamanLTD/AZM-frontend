@@ -17,6 +17,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_place/place_data.dart';
+import 'package:azaman/config.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
@@ -212,9 +213,11 @@ class _WhereStepsState extends ConsumerState<WhereSteps> with SavesOnce {
     setState(() {
       _finding = false;
       if (at == null) {
-        error =
-            'Your phone did not say where it is. Turn its location on, or '
-            'move the map to the place yourself.';
+        error = _hasMap
+            ? 'Your phone did not say where it is. Turn its location on, or '
+                  'move the map to the place yourself.'
+            : 'Your phone did not say where it is. Turn its location on and '
+                  'try again.';
       } else {
         AzamanHaptics.confirm();
         _pin = at;
@@ -261,6 +264,9 @@ class _WhereStepsState extends ConsumerState<WhereSteps> with SavesOnce {
     _step = _order[_order.indexOf(_step) - 1];
   });
 
+  /// Google's map closes the app in a build that has no key for it.
+  bool get _hasMap => widget.map != null || AppConfig.mapsConfigured;
+
   bool get _ready => switch (_step) {
     _Where.name => _name.text.trim().length >= 2,
     _Where.address => _address.text.trim().length >= 3,
@@ -294,8 +300,13 @@ class _WhereStepsState extends ConsumerState<WhereSteps> with SavesOnce {
                       'is near.',
                 _Where.pin =>
                   _pin == null
-                      ? 'People near you find you by this.'
-                      : 'Move the map until the pin stands on the door.',
+                      ? (_hasMap
+                            ? 'People near you find you by this.'
+                            : 'People near you find you by this. Stand at '
+                                  'your door and press the button.')
+                      : _hasMap
+                      ? 'Move the map until the pin stands on the door.'
+                      : 'Your place is where you are standing now.',
               },
               error: error,
               errorKey: const ValueKey('where-error'),
@@ -353,37 +364,38 @@ class _WhereStepsState extends ConsumerState<WhereSteps> with SavesOnce {
         label: _finding ? 'Looking…' : 'Use where I am now',
         onTap: _finding || busy ? null : _here,
       ),
-      const SizedBox(height: 12),
-      ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(30),
-        child: SizedBox(
-          height: 300,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                child:
-                    widget.map?.call(at, _moved, dark) ??
-                    _Map(key: ValueKey(_finding), at: at, moved: _moved),
-              ),
-              // The point of the pin is the middle of the map.
-              IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 44),
-                  child: Opacity(
-                    opacity: _pin == null ? 0.45 : 1,
-                    child: const Icon(
-                      HugeIconsSolid.location01,
-                      size: 44,
-                      color: Color(0xffd23b2c),
+      if (_hasMap) const SizedBox(height: 12),
+      if (_hasMap)
+        ClipRSuperellipse(
+          borderRadius: BorderRadius.circular(30),
+          child: SizedBox(
+            height: 300,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child:
+                      widget.map?.call(at, _moved, dark) ??
+                      _Map(key: ValueKey(_finding), at: at, moved: _moved),
+                ),
+                // The point of the pin is the middle of the map.
+                IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 44),
+                    child: Opacity(
+                      opacity: _pin == null ? 0.45 : 1,
+                      child: const Icon(
+                        HugeIconsSolid.location01,
+                        size: 44,
+                        color: Color(0xffd23b2c),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
     ];
   }
 

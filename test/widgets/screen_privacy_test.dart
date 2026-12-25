@@ -1,4 +1,4 @@
-import 'package:azaman/widgets/private_screen.dart';
+import 'package:azaman/widgets/screen_privacy.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

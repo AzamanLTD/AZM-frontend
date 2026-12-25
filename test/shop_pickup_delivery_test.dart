@@ -548,16 +548,21 @@ void main() {
       );
     });
 
-    testWidgets('a table order has no pickup or delivery choice', (
+    // What is eaten at a table goes on the table's bill, never in the cart.
+    testWidgets('food in the cart is picked up or delivered like the rest', (
       tester,
     ) async {
       final svc = await pumpCart(tester, _FakeApi(), preset: 'DINING_JOURNEY');
       expect(
         find.byKey(const ValueKey('cart-fulfilment-pickup')),
-        findsNothing,
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cart-fulfilment-delivery')),
+        findsOneWidget,
       );
       await checkout(tester);
-      expect(svc.sent.single, {'fulfilment': null, 'addressId': null});
+      expect(svc.sent.single, {'fulfilment': 'PICKUP', 'addressId': null});
     });
   });
 }
