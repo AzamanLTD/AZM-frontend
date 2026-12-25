@@ -24,6 +24,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 @immutable
@@ -203,8 +204,11 @@ class AzProfileHeader extends ConsumerWidget {
                       width: avatarSize,
                       height: avatarSize,
                       padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: colors.background),
-                      child: ClipOval(child: _photo(colors)),
+                      decoration: ShapeDecoration(shape: azSquircle(avatarSize), color: colors.background),
+                      child: ClipPath(
+                        clipper: ShapeBorderClipper(shape: azSquircle(avatarSize - 8)),
+                        child: _photo(colors),
+                      ),
                     ),
                   ),
                 ),

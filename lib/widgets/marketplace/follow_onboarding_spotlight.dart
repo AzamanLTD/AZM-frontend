@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/follow_onboarding_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class FollowOnboardingSpotlight extends ConsumerWidget {
   const FollowOnboardingSpotlight({
@@ -65,8 +66,8 @@ class FollowOnboardingSpotlight extends ConsumerWidget {
               Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
+                decoration: ShapeDecoration(
+                  shape: azSquircle(34),
                   color: colors.accentSurface,
                 ),
                 alignment: Alignment.center,

@@ -21,6 +21,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
@@ -67,16 +68,18 @@ class ShareProfileScreen extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Avatar circle with initial
+              // Avatar with the initial
               Container(
                 width: 80,
                 height: 80,
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.accent.withValues(alpha: 0.3),
-                    width: 2,
+                  shape: azSquircle(
+                    80,
+                    border: BorderSide(
+                      color: colors.accent.withValues(alpha: 0.3),
+                      width: 2,
+                    ),
                   ),
                 ),
                 child: Center(

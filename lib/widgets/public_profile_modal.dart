@@ -3,6 +3,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class Badge {
   final IconData icon;
@@ -79,19 +80,15 @@ class PublicProfileModal extends ConsumerWidget {
           Container(
             width: 88,
             height: 88,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: colors.accent.withValues(alpha: 0.3),
-                width: 2.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.12),
-                  blurRadius: 20,
-                  spreadRadius: -2,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              shape: azSquircle(
+                88,
+                border: BorderSide(
+                  color: colors.accent.withValues(alpha: 0.3),
+                  width: 2.5,
                 ),
-              ],
+              ),
             ),
             child: AzamanRoundPicture(
               radius: 41.5,
