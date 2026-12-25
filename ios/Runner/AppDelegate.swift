@@ -33,12 +33,51 @@ import UIKit
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     phone.setMethodCallHandler { call, result in
-      if call.method == "timeZone" {
+      switch call.method {
+      case "timeZone":
         result(TimeZone.current.identifier)
-      } else {
+      case "privateScreen":
+        PrivateCover.shared.isNeeded = (call.arguments as? Bool) ?? false
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
       }
     }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+/// Covers the app before the phone takes its picture for the app switcher,
+/// while a private page is open: lib/widgets/private_screen.dart.
+final class PrivateCover {
+  static let shared = PrivateCover()
+
+  var isNeeded = false
+  private var covers: [UIView] = []
+
+  private init() {
+    let center = NotificationCenter.default
+    center.addObserver(
+      self, selector: #selector(cover(_:)),
+      name: UIScene.didEnterBackgroundNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(uncover),
+      name: UIScene.willEnterForegroundNotification, object: nil)
+  }
+
+  @objc private func cover(_ note: Notification) {
+    guard isNeeded, let scene = note.object as? UIWindowScene else { return }
+    for window in scene.windows {
+      let view = UIView(frame: window.bounds)
+      view.backgroundColor = .systemBackground
+      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(view)
+      covers.append(view)
+    }
+  }
+
+  @objc private func uncover() {
+    covers.forEach { $0.removeFromSuperview() }
+    covers.removeAll()
   }
 }

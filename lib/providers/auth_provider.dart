@@ -456,6 +456,9 @@ class AuthProvider with ChangeNotifier {
     // STALE LOGOUT — a login landed while this logout was waiting. The
     // session on screen now belongs to that login and must be left alone.
     if (session != _sessionGeneration) return;
+    if (!AppConfig.demoMode) {
+      unawaited(PushNotificationService.instance.forget());
+    }
     _sessionGeneration++;
     // A profile refresh may have started during the wait; it belongs to
     // the ended session and must not restore it.
