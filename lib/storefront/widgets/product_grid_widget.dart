@@ -8,6 +8,7 @@ import '../core/collection_products.dart';
 import '../core/scroll_to_products_notification.dart';
 import '../core/storefront_tracking_scope.dart';
 import '../models/storefront_models.dart';
+import '../../models/store_offer.dart';
 import '../providers/storefront_provider.dart';
 import '../services/storefront_tracking_service.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -394,13 +395,18 @@ class _ProductCard extends StatelessWidget {
     return (first ?? product['imageUrl'] ?? product['image'] ?? '').toString();
   }
 
+  StoreOffer? get _offer {
+    final offer = StoreOffer.read(product['offer']);
+    return offer == null || offer.overAt(DateTime.now()) ? null : offer;
+  }
+
   /// The confirmed cedi price, or words saying there is none.
   String get _price {
     // A row given in the layout itself names its own currency.
     if (product['price'] != null) {
       return _formatPrice(product['price'], product['currency']?.toString());
     }
-    final ghs = product['priceGhs'];
+    final ghs = _offer?.now ?? product['priceGhs'];
     return StorePrice.fromParts(priceGhs: ghs is String ? ghs : null).ghs ??
         StorePrice.unavailable;
   }
@@ -427,8 +433,11 @@ class _ProductCard extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           );
+    final offer = soldOut || price == null ? null : _offer;
     final soldOutText = soldOut
         ? Text('Sold out', style: text.bodySmall?.copyWith(color: look.text))
+        : offer != null
+        ? OfferNote(offer, color: look.text)
         : null;
 
     final words = shape == _Shape.feature

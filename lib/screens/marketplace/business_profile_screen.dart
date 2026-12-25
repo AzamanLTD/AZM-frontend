@@ -76,6 +76,7 @@ import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
 import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
@@ -1342,6 +1343,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    if (product.offerNow case final offer?)
+                      OfferNote(offer, color: colors.textSecondary),
                     if (stockNote != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),

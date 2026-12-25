@@ -19,6 +19,7 @@
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -1016,6 +1017,9 @@ class BusinessProduct {
   /// The catalogue section (a shelf in a shop) it sits in, when it has one.
   final String? catalogSectionId;
 
+  /// The offer as the server sent it; read [offerNow], which ends with it.
+  final StoreOffer? offer;
+
   const BusinessProduct({
     required this.id,
     required this.businessProfileId,
@@ -1040,7 +1044,15 @@ class BusinessProduct {
     this.preparationMins,
     this.stock = ProductStock.untracked,
     this.catalogSectionId,
+    this.offer,
   });
+
+  /// The offer while it is on. A page left open does not go on promising it.
+  StoreOffer? get offerNow =>
+      offer == null || offer!.overAt(DateTime.now()) ? null : offer;
+
+  /// What one piece costs now: with its offer when that changes the price.
+  String? get priceNow => offerNow?.now ?? priceGhs;
 
   /// Orderable right now as far as the product itself goes (a section's
   /// serving window is checked by the menu).
@@ -1103,6 +1115,7 @@ class BusinessProduct {
       preparationMins: _positiveIntOrNull(json['preparationMins']),
       stock: ProductStock.fromJson(json),
       catalogSectionId: json['catalogSectionId']?.toString(),
+      offer: StoreOffer.read(json['offer']),
     );
   }
 
@@ -1144,6 +1157,7 @@ class BusinessProduct {
     preparationMins: preparationMins,
     stock: stock,
     catalogSectionId: catalogSectionId,
+    offer: offer,
   );
 }
 

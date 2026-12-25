@@ -39,6 +39,7 @@ import 'package:azaman/marketplace/store_price.dart'
     show cediDeltaLabel, cediTimes;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/business_service.dart';
@@ -47,6 +48,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/offer_words.dart';
 import 'package:azaman/visual/az_tier.dart' show azReducedMotion;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/product_options_sheet.dart'
@@ -229,8 +231,11 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
     final unitGhs = product.hasOptions
         ? configuredUnitPriceGhs(product.priceGhs, _groups, _selection)
         : product.priceGhs;
-    final unitLabel = AzMoney.ghsExact(unitGhs);
-    final total = AzMoney.ghsExact(cediTimes(unitGhs, _quantity));
+    // The basket keeps the price before the offer; what is shown is after it.
+    final offer = unavailable == null ? product.offerNow : null;
+    final unitNow = offer?.priceFor(unitGhs) ?? unitGhs;
+    final unitLabel = AzMoney.ghsExact(unitNow);
+    final total = AzMoney.ghsExact(cediTimes(unitNow, _quantity));
     final selectionProblem = product.hasOptions
         ? optionSelectionProblem(_groups, _selection)
         : null;
@@ -343,6 +348,15 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                                 ),
                             ],
                           ),
+                          if (offer != null) ...[
+                            const SizedBox(height: AzSpace.xxs),
+                            _OfferLines(
+                              key: const Key('shop-product-offer'),
+                              offer: offer,
+                              was: unitNow == unitGhs ? null : unitGhs,
+                              colors: colors,
+                            ),
+                          ],
                           if (unavailable != null) ...[
                             const SizedBox(height: AzSpace.sm),
                             Text(
@@ -415,7 +429,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                                 : 'Pay the shop directly',
                             body: widget.business.isTesting
                                 ? 'This shop belongs to Azaman and is for trying the app. Nothing is charged and nothing is delivered.'
-                                : 'Wait for the shop to accept and confirm your total. Pay outside Azaman using the approved details, then upload proof for the shop to review.',
+                                : 'Order first. Pay outside Azaman, by mobile money or bank. Then upload proof, a picture of the payment.',
                             colors: colors,
                           ),
                           if (widget.business.isVerified) ...[
@@ -587,6 +601,54 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
           detailStyle: widget.detailStyle,
           moreFromShop: widget.moreFromShop,
         ),
+      ),
+    );
+  }
+}
+
+/// What it was, what comes off, and until when.
+class _OfferLines extends StatelessWidget {
+  const _OfferLines({
+    super.key,
+    required this.offer,
+    required this.was,
+    required this.colors,
+  });
+
+  final StoreOffer offer;
+
+  /// The price of the chosen size before the offer, when each piece costs
+  /// less now.
+  final String? was;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final before = AzMoney.ghsExact(was);
+    final words = [?offer.what, ...offer.asks, ?untilWords(offer.endsAt)];
+    return MergeSemantics(
+      child: Wrap(
+        spacing: AzSpace.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (before != null)
+            Text(
+              before,
+              semanticsLabel: 'Before $before',
+              style: AzText.body.copyWith(
+                color: colors.textSecondary,
+                decoration: TextDecoration.lineThrough,
+                decorationColor: colors.textSecondary,
+              ),
+            ),
+          Text(
+            words.join(', '),
+            style: AzText.body.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

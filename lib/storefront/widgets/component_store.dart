@@ -6,6 +6,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart'
     show eatPhotoOf;
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/glass/az_glass.dart' show AzArtworkBlur;
 import '../models/store_presentation.dart';
@@ -723,6 +724,11 @@ class _ComponentStoreState extends State<ComponentStore> {
             15,
             color: foreground,
           ),
+          if (p.offerNow case final offer?
+              when widget.unavailable[p.id] == null &&
+                  !p.soldOut &&
+                  !p.stock.soldOut)
+            OfferNote(offer, color: foreground, fontSize: 13),
         ],
       ),
     );
@@ -810,6 +816,8 @@ class _ComponentStoreState extends State<ComponentStore> {
         if (widget.design.showDescription &&
             p.description?.trim().isNotEmpty == true)
           text(p.description!, 13, color: quiet, lines: 2),
+        if (p.offerNow case final offer? when reason == null)
+          OfferNote(offer, color: quiet, fontSize: 13),
         if (reason != null || p.stock.shelfNote != null)
           text(reason ?? p.stock.shelfNote!, 13, color: quiet),
         const SizedBox(height: 6),

@@ -184,6 +184,22 @@ class StorefrontService {
       statusCode != 425 &&
       statusCode != 429;
 
+  /// Answers of a checkout that leave no order behind, though they come as a
+  /// 409: checked before anything is written, or the unpaid order was
+  /// withdrawn again. The next try is a new order, so its key is not kept.
+  static const _noOrderCodes = {
+    'TOTAL_CHANGED',
+    'NOT_AT_THIS_BRANCH',
+    'INSUFFICIENT_STOCK',
+    'PROMOTION_LIMIT_REACHED',
+    'PROMOTION_CUSTOMER_LIMIT_REACHED',
+    'PROMOTION_BETTER_ALREADY',
+  };
+
+  static bool leftNoOrder(ApiException e) =>
+      _isDefinitivePreEconomic(e.statusCode) ||
+      (e.statusCode == 409 && _noOrderCodes.contains(e.code));
+
   /// Maps a thrown failure of the live durable storefront economic paths
   /// to its economic class. Pure projection: reuses the SAME definitive
   /// predicate as the disposition ([_isDefinitivePreEconomic]), so the
@@ -217,10 +233,10 @@ class StorefrontService {
         return StorefrontFailureClass.authenticationRequired;
       }
       if (error.statusCode == 429) return StorefrontFailureClass.rateLimited;
-      if (error.statusCode == 409) return StorefrontFailureClass.domainConflict;
-      if (_isDefinitivePreEconomic(error.statusCode)) {
+      if (leftNoOrder(error)) {
         return StorefrontFailureClass.definitivePreEconomic;
       }
+      if (error.statusCode == 409) return StorefrontFailureClass.domainConflict;
       return StorefrontFailureClass.ambiguousOrUnknown; // 5xx / other
     }
     if (error is StorefrontApiException) {
@@ -562,7 +578,7 @@ class StorefrontService {
       // retained otherwise so a same-key retry converges on the committed
       // order. ApiClient.post throws ApiException for every non-2xx — this
       // is the type that actually reaches the seam.
-      if (_isDefinitivePreEconomic(e.statusCode)) {
+      if (leftNoOrder(e)) {
         await _releaseOperation(ref);
       }
       rethrow;
@@ -609,6 +625,62 @@ class StorefrontService {
     // so the server's checkout fingerprint is unchanged for other stores.
     String? fulfilment,
     String? addressId,
+  }) => _checkoutCart(
+    businessProfileId: businessProfileId,
+    items: items,
+    customerNotes: customerNotes,
+    deliveryNotes: deliveryNotes,
+    operationType: operationType,
+    ref: ref,
+    idempotencyKey: idempotencyKey,
+    paymentMode: paymentMode,
+    currency: currency,
+    fulfilment: fulfilment,
+    addressId: addressId,
+  );
+
+  /// [checkoutCart] with what the customer agreed to in the basket: the total
+  /// they saw (`expectedTotalGhs`), a code that is used (`promotionCode`) and
+  /// the branch (`locationId`). Nothing agreed is the same request as before.
+  Future<Map<String, dynamic>> checkoutAgreedCart({
+    required Map<String, String> agreed,
+    required String businessProfileId,
+    required List<Map<String, dynamic>> items,
+    String? customerNotes,
+    String? deliveryNotes,
+    String? operationType,
+    FinancialOperationRef? ref,
+    String paymentMode = 'DIRECT',
+    String? currency,
+    String? fulfilment,
+    String? addressId,
+  }) => _checkoutCart(
+    agreed: agreed,
+    businessProfileId: businessProfileId,
+    items: items,
+    customerNotes: customerNotes,
+    deliveryNotes: deliveryNotes,
+    operationType: operationType,
+    ref: ref,
+    paymentMode: paymentMode,
+    currency: currency,
+    fulfilment: fulfilment,
+    addressId: addressId,
+  );
+
+  Future<Map<String, dynamic>> _checkoutCart({
+    required String businessProfileId,
+    required List<Map<String, dynamic>> items,
+    Map<String, String> agreed = const {},
+    String? customerNotes,
+    String? deliveryNotes,
+    String? operationType,
+    FinancialOperationRef? ref,
+    String? idempotencyKey,
+    required String paymentMode,
+    String? currency,
+    String? fulfilment,
+    String? addressId,
   }) async {
     final body = {
       'items': items,
@@ -618,6 +690,7 @@ class StorefrontService {
       'paymentMode': paymentMode,
       if (fulfilment != null) 'fulfilment': fulfilment,
       if (addressId != null) 'addressId': addressId,
+      ...agreed,
     };
     // r42 OPERATION-INSTANCE MODEL: the body's legacy `idempotencyKey`
     // field carries the durable instance key. EITHER the caller passes a
@@ -688,7 +761,7 @@ class StorefrontService {
         // the classification must run on THIS type — the previous
         // StorefrontApiException catch never fired, silently keeping
         // definitive-failure instances armed.
-        if (_isDefinitivePreEconomic(e.statusCode)) {
+        if (leftNoOrder(e)) {
           await _releaseOperation(ref);
         }
         rethrow;
