@@ -1709,7 +1709,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final list = <InboxEntry>[
       for (final f in provider.friends)
         InboxEntry.fromFriend(f, currentUsername: currentUsername),
-      for (final g in groups) InboxEntry.fromGroup(g),
+      for (final g in groups)
+        InboxEntry.fromGroup(g, currentUsername: currentUsername),
     ]..sort(InboxEntry.compare);
     return list;
   }

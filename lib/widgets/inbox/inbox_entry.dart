@@ -155,10 +155,16 @@ class InboxEntry {
   static int activeMemberCount(GroupSummary g) =>
       g.members.where((m) => m.removedAt == null).length;
 
-  /// The group's description, or else who is in it ("ama, esi, akos"). The
-  /// list payload carries no latest group message, so the row never pretends
-  /// to show one.
+  /// The newest message and who wrote it ("ama: on my way"). While nobody has
+  /// written, or an older server does not say: the group's description, or
+  /// else who is in it ("ama, esi, akos").
   static String groupPreview(GroupSummary g) {
+    final latest = g.latest;
+    if (latest != null) {
+      final said = _latestText(latest);
+      final by = latest.fromMe ? 'You' : latest.senderUsername ?? '';
+      return by.isEmpty ? said : '$by: $said';
+    }
     final d = g.description?.trim();
     if (d != null && d.isNotEmpty) return d;
     final names = [
@@ -168,22 +174,44 @@ class InboxEntry {
     return names.join(', ');
   }
 
-  static InboxEntry fromGroup(GroupSummary g) => InboxEntry(
-    kind: InboxKind.group,
-    id: g.id,
-    title: g.name,
-    avatarUrl: g.avatarUrl,
-    preview: groupPreview(g),
-    lastAt: g.updatedAt,
-    signal: g.isSusuActive
-        ? InboxSignal.susuActive
-        : (g.isSusuConfiguring
-              ? InboxSignal.susuConfiguring
-              : InboxSignal.none),
-    muted: g.muted,
-    archived: g.archived,
-    group: g,
-  );
+  static String _latestText(GroupLatest m) {
+    final text = m.content.trim();
+    if (text.isNotEmpty) return text;
+    return switch (m.type) {
+      'IMAGE' => 'Photo',
+      'VIDEO' => 'Video',
+      'AUDIO' => 'Voice message',
+      'DOCUMENT' => 'File',
+      'STICKER' => 'Sticker',
+      'LINK' => 'Link',
+      'SUSU_EVENT' => 'Susu update',
+      _ => 'Message',
+    };
+  }
+
+  static InboxEntry fromGroup(GroupSummary g, {String currentUsername = ''}) =>
+      InboxEntry(
+        kind: InboxKind.group,
+        id: g.id,
+        title: g.name,
+        avatarUrl: g.avatarUrl,
+        preview: groupPreview(g),
+        lastAt: g.latest?.createdAt ?? g.updatedAt,
+        unread: g.unread ?? 0,
+        mentioned:
+            currentUsername.isNotEmpty &&
+            g.latest != null &&
+            !g.latest!.fromMe &&
+            g.latest!.content.contains('@$currentUsername'),
+        signal: g.isSusuActive
+            ? InboxSignal.susuActive
+            : (g.isSusuConfiguring
+                  ? InboxSignal.susuConfiguring
+                  : InboxSignal.none),
+        muted: g.muted,
+        archived: g.archived,
+        group: g,
+      );
 
   /// Pinned first, then most-recent activity; undated rows sink.
   static int compare(InboxEntry a, InboxEntry b) {

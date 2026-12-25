@@ -19,7 +19,6 @@ const _toDo = <String>{
   'lib/screens/settings_screen.dart',
   'lib/screens/storefront_order_history_screen.dart',
   'lib/screens/storefront_screen.dart',
-  'lib/screens/support_screen.dart',
   'lib/screens/auth/login_screen.dart',
   'lib/screens/friends/friends_hub_screen.dart',
   'lib/screens/group_chat/group_create_screen.dart',
