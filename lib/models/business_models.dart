@@ -1720,6 +1720,9 @@ class BizNotification {
   final bool isRead;
   final DateTime createdAt;
 
+  /// The business it is about.
+  final String? businessId;
+
   const BizNotification({
     required this.id,
     required this.type,
@@ -1728,7 +1731,19 @@ class BizNotification {
     required this.isRead,
     required this.createdAt,
     this.metadata,
+    this.businessId,
   });
+
+  BizNotification get asRead => BizNotification(
+    id: id,
+    type: type,
+    title: title,
+    body: body,
+    metadata: metadata,
+    isRead: true,
+    createdAt: createdAt,
+    businessId: businessId,
+  );
 
   factory BizNotification.fromJson(Map<String, dynamic> json) {
     return BizNotification(
@@ -1741,6 +1756,7 @@ class BizNotification {
           : null,
       isRead: json['isRead'] == true,
       createdAt: _toDateOr0(json['createdAt']),
+      businessId: json['businessProfileId']?.toString(),
     );
   }
 }

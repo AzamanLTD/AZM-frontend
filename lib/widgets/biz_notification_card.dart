@@ -28,112 +28,101 @@ class BizNotificationCard extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final (icon, tint) = _iconFor(notification.type, colors);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: PremiumGlassContainer(
-        blur: 8,
-        opacity: notification.isRead ? 0.03 : 0.06,
-        borderRadius: 14,
-        padding: const EdgeInsets.all(14),
-        margin: const EdgeInsets.only(bottom: 8),
-        enableShadow: false,
-        border: Border.all(
-          color: notification.isRead
-              ? colors.divider
-              : tint.withValues(alpha: 0.2),
-          width: notification.isRead ? 0.5 : 1,
-        ),
-        child: Row(
-          children: [
-            // Icon with glow
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tint.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(11),
-                boxShadow: notification.isRead
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: tint.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                        ),
-                      ],
-              ),
-              child: Icon(icon, color: tint, size: 18),
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        label: notification.isRead ? null : 'New',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: PremiumGlassContainer(
+            blur: 8,
+            opacity: notification.isRead ? 0.03 : 0.06,
+            borderRadius: 14,
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 8),
+            enableShadow: false,
+            border: Border.all(
+              color: notification.isRead
+                  ? colors.divider
+                  : tint.withValues(alpha: 0.2),
+              width: notification.isRead ? 0.5 : 1,
             ),
-            const SizedBox(width: 12),
-            // Content
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(icon, color: tint, size: 18),
+                ),
+                const SizedBox(width: 12),
+                // Content
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Flexible(
-                        child: Text(
-                          notification.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14,
-                            fontWeight: notification.isRead
-                                ? FontWeight.w600
-                                : FontWeight.w800,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              notification.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: notification.isRead
+                                    ? FontWeight.w600
+                                    : FontWeight.w800,
+                              ),
+                            ),
                           ),
+                          if (!notification.isRead) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: colors.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        notification.body,
+                        // Some say what to collect and by when.
+                        maxLines: 6,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                          height: 1.3,
                         ),
                       ),
-                      if (!notification.isRead) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: colors.accent,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: colors.accent.withValues(alpha: 0.4),
-                                blurRadius: 4,
-                              ),
-                            ],
-                          ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _timeAgo(notification.createdAt),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colors.textTertiary,
+                          fontWeight: FontWeight.w500,
                         ),
-                      ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    notification.body,
-                    // A coach reservation says what to collect and by when.
-                    maxLines: notification.type == 'TRANSIT_BOOKING_NEW'
-                        ? 6
-                        : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 12,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _timeAgo(notification.createdAt),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: colors.textTertiary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

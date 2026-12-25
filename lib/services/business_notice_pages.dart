@@ -1,0 +1,99 @@
+// lib/services/business_notice_pages.dart
+// =============================================================================
+// WHICH PAGE A BUSINESS NOTICE OPENS. The server says in `opens` what a notice
+// is about, with its id beside it. This is the one table that turns that word
+// into a page, for the owner's notices, the bell and a push alike.
+//
+// Where no page exists for one thing yet, the nearest one opens: the
+// dashboard for an owner (the front desk is there), Work for staff.
+// =============================================================================
+
+import 'package:azaman/router/route_registry.dart';
+
+/// The trips of one operator, for the owner and the crew.
+const _trips = '/marketplace/business/trips';
+
+/// Whose notice it is.
+enum NoticeFor {
+  /// The owner of the business.
+  owner,
+
+  /// Somebody who works there and may answer it.
+  staff,
+
+  /// Somebody about their own work: their shift, their days off.
+  self,
+}
+
+/// The page, or null when the notice names none this app knows.
+String? businessNoticePage(
+  Map<String, dynamic>? about, {
+  required String? business,
+  required NoticeFor who,
+}) {
+  final opens = _text(about?['opens']);
+  String? id(String field) {
+    final v = _text(about?[field]);
+    return v != null && _id.hasMatch(v) ? v : null;
+  }
+
+  final at = business != null && _id.hasMatch(business) ? business : null;
+  final mine = who == NoticeFor.self;
+  final nearest = who == NoticeFor.owner
+      ? AzRoutes.businessMarketDashboard
+      : AzRoutes.workerHub;
+  // Pages of one business need its name in the address.
+  String of(String Function(String business) page) =>
+      at == null ? nearest : page(at);
+
+  return switch (opens) {
+    'ORDER' => of((b) => AzRoutes.businessOrders(b, order: id('orderId'))),
+    'REVIEW' => of((b) => AzRoutes.businessReviews(b, review: id('reviewId'))),
+    'VEHICLE' => of(AzRoutes.businessVehicles),
+    'TRIP' => _trips,
+    'PERSON' when mine =>
+      id('shiftId') == null ? AzRoutes.workerHub : AzRoutes.workerShifts,
+    'TIME_OFF' when mine => AzRoutes.workerTimeOff,
+    'SWAP' when mine => AzRoutes.workerSwaps,
+    // The person, their days off and their swaps are answered among the people.
+    'PERSON' || 'TIME_OFF' || 'SWAP' => of(AzRoutes.businessPeople),
+    // No page for one of these yet.
+    'RESERVATION' || 'ROOM_TASK' || 'TABLE_BOOKING' => nearest,
+    'CUSTOMER_CHAT' => AzRoutes.messages,
+    _ => null,
+  };
+}
+
+/// The page of one row in the owner's notices. Rows written before `opens`
+/// existed are read by their kind.
+String? ownerNoticePage(
+  String type,
+  Map<String, dynamic>? about, {
+  required String? business,
+}) =>
+    // The papers were looked at; the dashboard says what came of it.
+    type == 'KYB_STATUS_CHANGED'
+    ? AzRoutes.businessMarketDashboard
+    : businessNoticePage(
+        {
+          'opens': switch (type) {
+            _ when _text(about?['opens']) != null => about!['opens'],
+            _ when type.startsWith('ORDER_') || type == 'NEW_ORDER' => 'ORDER',
+            'TRANSIT_BOOKING_NEW' => 'TRIP',
+            _ when type.startsWith('DINE_IN_') => 'TABLE_BOOKING',
+            _ => null,
+          },
+          for (final MapEntry(:key, :value) in (about ?? const {}).entries)
+            if (key != 'opens') key: value,
+        },
+        business: business,
+        who: NoticeFor.owner,
+      );
+
+final _id = RegExp(r'^[A-Za-z0-9_-]{1,200}$');
+
+String? _text(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  // Push data is all strings, so a missing field arrives as a word.
+  return text.isEmpty || text == 'null' || text == 'undefined' ? null : text;
+}
