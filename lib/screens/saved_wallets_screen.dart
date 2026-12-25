@@ -50,6 +50,8 @@ import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
@@ -253,41 +255,20 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final mobileMoney = _wallets.where((w) => !_isCrypto(w)).toList();
     final crypto = _wallets.where((w) => _isCrypto(w)).toList();
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
+    return AzTwoTonePage(
+      title: 'Payout destinations',
+      doodles: DoodlePage.save,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.add01,
+          label: 'Add a payout destination',
+          onTap: () => _showAddSheet(ref.read(themeProvider).colors),
         ),
-        title: Text(
-          'Payout destinations',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Add an account',
-            icon: Icon(HugeIconsStroke.add01, color: colors.accent, size: 24),
-            onPressed: () => _showAddSheet(colors),
-          ),
-        ],
-      ),
+      ],
       body: Column(
         children: [
           _SegmentedTabs(
@@ -898,7 +879,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                 onPressed: _submitting ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                  foregroundColor: AzTwoTone.inkOn(colors.accent),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -906,7 +887,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   elevation: 0,
                 ),
                 child: _submitting
-                    ? const AzTurning(size: 18, color: Colors.black)
+                    ? AzTurning(size: 18, color: AzTwoTone.inkOn(colors.accent))
                     : const Text(
                         'Save',
                         style: TextStyle(fontWeight: FontWeight.w800),

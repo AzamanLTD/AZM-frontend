@@ -9,6 +9,8 @@ import 'package:azaman/screens/worker/shift_cover.dart';
 import 'package:azaman/screens/worker/worker_swaps_screen.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerShiftsScreen extends ConsumerStatefulWidget {
   const WorkerShiftsScreen({super.key});
@@ -139,23 +141,16 @@ class _WorkerShiftsScreenState extends ConsumerState<WorkerShiftsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final shiftsAsync = ref.watch(myShiftsProvider);
     final coversAsync = ref.watch(myShiftCoversProvider);
     final covers = coversAsync.hasError ? null : coversAsync.valueOrNull;
     final businessId = ref.watch(scheduleBusinessIdProvider);
     final workplacesLoading = ref.watch(myWorkplacesProvider).isLoading;
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text(
-          'My Shifts',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'My Shifts',
+      doodles: DoodlePage.settings,
       body: shiftsAsync.when(
         // Trying again after a failure shows that it is working.
         skipLoadingOnRefresh: !shiftsAsync.hasError,

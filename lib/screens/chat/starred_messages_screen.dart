@@ -18,6 +18,8 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
   const StarredMessagesScreen({super.key});
@@ -82,8 +84,9 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Starred Messages')),
+    return AzTwoTonePage(
+      title: 'Starred Messages',
+      doodles: DoodlePage.chat,
       body: AzPullToRefresh(
         onRefresh: _loadStarred,
         child: _isLoading

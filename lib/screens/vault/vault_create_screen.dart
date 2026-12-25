@@ -21,6 +21,10 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/utils/frequency_name.dart';
+import 'package:azaman/widgets/two_tone/az_choice_chip.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VaultCreateScreen extends ConsumerStatefulWidget {
   /// Clock seam: production defaults to the real clock; golden tests
@@ -129,7 +133,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
     // Auto-prompt rules sheet on first build ONLY: the callback lives in
     // build(), so ANY rebuild (a late theme load, an fx snapshot arriving)
@@ -137,34 +141,15 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
     // gates the user must walk twice. The flag makes the prompt one-shot.
     if (!_rulesPromptShown) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_rulesAccepted) _showRules(colors);
+        if (mounted && !_rulesAccepted)
+          _showRules(ref.read(themeProvider).colors);
       });
       _rulesPromptShown = true;
     }
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(
-          'New Vault',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'New Vault',
+      doodles: DoodlePage.save,
       // An unaccepted form cannot take focus behind the rules. If the
       // customer dismisses the sheet they can reopen it without leaving.
       body: SafeArea(
@@ -175,7 +160,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(160, 48),
                   ),
-                  onPressed: () => _showRules(colors),
+                  onPressed: () => _showRules(ref.read(themeProvider).colors),
                   child: const Text('Review vault rules'),
                 ),
               )
@@ -191,7 +176,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                     _input(
                       colors,
                       _target,
-                      hint: '500.00',
+                      hint: 'e.g. 500.00',
                       keyboard: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -283,20 +268,13 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                                 children:
                                     ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']
                                         .map(
-                                          (f) => ChoiceChip(
+                                          (f) => AzChoiceChip(
                                             selected: _autoFreq == f,
-                                            label: Text(f),
-                                            selectedColor: colors.accent
-                                                .withValues(alpha: 0.20),
+                                            label: frequencyName(f),
+
                                             onSelected: (_) =>
                                                 setState(() => _autoFreq = f),
-                                            labelStyle: TextStyle(
-                                              color: _autoFreq == f
-                                                  ? colors.accent
-                                                  : colors.textSecondary,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                            colors: colors,
                                           ),
                                         )
                                         .toList(),
@@ -313,9 +291,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                             onPressed: _submitting ? null : _submit,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: colors.accent,
-                              foregroundColor: colors.isDark
-                                  ? Colors.black
-                                  : Colors.white,
+                              foregroundColor: AzTwoTone.inkOn(colors.accent),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -385,6 +361,8 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),
@@ -598,7 +576,7 @@ class _RulesSheetState extends State<_RulesSheet> {
                   : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.accent,
-                foregroundColor: colors.isDark ? Colors.black : Colors.white,
+                foregroundColor: AzTwoTone.inkOn(colors.accent),
                 disabledBackgroundColor: colors.accent.withValues(alpha: 0.30),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
