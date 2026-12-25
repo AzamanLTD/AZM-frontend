@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/business_payments/receiving_account.dart';
 import 'package:azaman/pay_outside/how_to_pay_page.dart' show PaperNote;
 import 'package:azaman/pay_outside/payment_message.dart' show MomoNetwork;
@@ -809,13 +810,7 @@ class _NumberFaceState extends State<_NumberFace> {
             const SizedBox(height: 16),
             Row(
               children: [
-                SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: look.print,
-                  ),
-                ),
+                AzTurning(size: 18, color: look.print),
                 const SizedBox(width: 10),
                 Expanded(child: Text('Looking for the name', style: said)),
               ],
