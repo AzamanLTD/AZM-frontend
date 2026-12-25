@@ -683,7 +683,8 @@ void main() {
             // Field order: name, TARGET, auto-deposit. Target by hint.
             final targetField = find.byWidgetPredicate(
               (w) =>
-                  w is TextField && (w.decoration?.hintText ?? '') == '500.00',
+                  w is TextField &&
+                  (w.decoration?.hintText ?? '') == 'e.g. 500.00',
             );
             await t.enterText(targetField, '500');
             await t.pump();
