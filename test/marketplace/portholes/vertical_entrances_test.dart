@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:azaman/marketplace/browse/tilted_carousel.dart';
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -141,7 +142,14 @@ void main() {
         final search = tester.getRect(
           find.byKey(const ValueKey('marketplace-top-search-box')),
         );
-        expect(hero.height, kEntranceHeroHeight);
+        // In Eat and Shop the drawn banner is as tall as the turning pictures
+        // that take its place on the other side.
+        expect(
+          hero.height,
+          v == PortholeVertical.eat || v == PortholeVertical.shop
+              ? kTiltedCarouselHeight
+              : kEntranceHeroHeight,
+        );
         expect(search.top, greaterThanOrEqualTo(hero.bottom));
         final actions = tester.getRect(
           find.byKey(const ValueKey('marketplace-places-items')),

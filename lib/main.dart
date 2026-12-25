@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/widgets/security/app_lock_gate.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
@@ -354,24 +355,28 @@ class AzamanApp extends ConsumerWidget {
             child: RouteDepthTrackerHost(
               tracker: routeDepthTracker,
               child: AzMotionHost(
-                child: ThemedAppBackdrop(
-                  child: AzamanConnectivityBanner(
-                    // NEW-C: the depth-aware contextual nav band mounts ABOVE
-                    // the navigator so it can own the bottom edge while a
-                    // pushed route owns the screen (the shell's own pill is
-                    // covered by any router push). The band hides itself at
-                    // depth 0, when no shell is engaged, and whenever an
-                    // imperative route covers the top router page.
-                    child: NavBandChrome(
-                      overlays: const [
-                        AssistantHost(),
-                        // App-wide money privacy gate: relocks when the app
-                        // leaves the foreground. Paints nothing itself.
-                        MoneyLockLifecycleGuard(child: SizedBox.shrink()),
-                      ],
-                      // Pushed pages see the band's footprint in their
-                      // MediaQuery, so nothing ends up underneath it.
-                      child: child ?? const SizedBox.shrink(),
+                // Above every page, sheet and dialog, and under the text size
+                // and motion choices, which it follows too.
+                child: AppLockGate(
+                  child: ThemedAppBackdrop(
+                    child: AzamanConnectivityBanner(
+                      // NEW-C: the depth-aware contextual nav band mounts ABOVE
+                      // the navigator so it can own the bottom edge while a
+                      // pushed route owns the screen (the shell's own pill is
+                      // covered by any router push). The band hides itself at
+                      // depth 0, when no shell is engaged, and whenever an
+                      // imperative route covers the top router page.
+                      child: NavBandChrome(
+                        overlays: const [
+                          AssistantHost(),
+                          // App-wide money privacy gate: relocks when the app
+                          // leaves the foreground. Paints nothing itself.
+                          MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                        ],
+                        // Pushed pages see the band's footprint in their
+                        // MediaQuery, so nothing ends up underneath it.
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

@@ -1,6 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/visual/az_tier.dart';
+
+/// Between the lines of the small words.
+const double _line = 1.3;
 
 class BannerProduct {
   const BannerProduct(
@@ -26,11 +32,35 @@ class ProductBanner extends StatefulWidget {
     required this.mosaic,
     required this.fill,
     required this.ink,
+    this.height,
   });
   final String store;
   final List<BannerProduct> items;
   final bool mosaic;
   final Color fill, ink;
+
+  /// Where the room must be known before it is drawn: [heightFor]. Without it
+  /// the banner is as tall as its words.
+  final double? height;
+
+  /// Room for the longest words it may show, at this text size.
+  static double heightFor(BuildContext context) =>
+      math.max(
+        _pictures,
+        MediaQuery.textScalerOf(context).scale(1) *
+                (_storeSize * 2 * _line +
+                    _nameSize * 1.1 * 3 +
+                    (14 + 12) * _line) +
+            // The gaps, and a little for rounding.
+            32 +
+            48,
+      ) +
+      _around * 2;
+
+  static const double _pictures = 156;
+  static const double _around = 14;
+  static const double _storeSize = 12;
+  static const double _nameSize = 20;
   @override
   State<ProductBanner> createState() => _ProductBannerState();
 }
@@ -78,18 +108,27 @@ class _ProductBannerState extends State<ProductBanner> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: 20,
-              height: 1.08,
+              fontSize: ProductBanner._nameSize,
+              height: 1.1,
             ),
           ),
         ),
         const SizedBox(height: 6),
-        Text(item.price),
+        // A price is never broken over two lines.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            item.price,
+            maxLines: 1,
+            style: AzText.money(ink, size: 14, tracking: 0, height: _line),
+          ),
+        ),
         if (item.status != null)
           Text(item.status!, style: const TextStyle(fontSize: 12)),
       ],
     );
-    return Material(
+    final banner = Material(
       color: widget.fill,
       borderRadius: BorderRadius.circular(28),
       clipBehavior: Clip.antiAlias,
@@ -106,15 +145,16 @@ class _ProductBannerState extends State<ProductBanner> {
         child: InkWell(
           onTap: active.open,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(ProductBanner._around),
             child: Row(
               children: [
                 Expanded(
                   flex: 46,
-                  child: DefaultTextStyle(
-                    style: TextStyle(
+                  child: DefaultTextStyle.merge(
+                    style: AzText.body.copyWith(
                       color: ink,
                       fontSize: 14,
+                      height: _line,
                       fontWeight: FontWeight.w600,
                     ),
                     child: Column(
@@ -126,7 +166,7 @@ class _ProductBannerState extends State<ProductBanner> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: ProductBanner._storeSize,
                             color: ink.withValues(alpha: .84),
                           ),
                         ),
@@ -149,7 +189,7 @@ class _ProductBannerState extends State<ProductBanner> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 10),
                 Expanded(
                   flex: 54,
                   child: AzTierBuilder(
@@ -160,8 +200,11 @@ class _ProductBannerState extends State<ProductBanner> {
                         AzTier.full => const Duration(milliseconds: 270),
                       };
                       final split = widget.mosaic && count >= 3;
+                      final tall = widget.height == null
+                          ? ProductBanner._pictures
+                          : widget.height! - ProductBanner._around * 2;
                       return SizedBox(
-                        height: 156,
+                        height: tall,
                         child: LayoutBuilder(
                           builder: (context, box) {
                             final w = box.maxWidth;
@@ -173,15 +216,15 @@ class _ProductBannerState extends State<ProductBanner> {
                                   ? w * (lead ? .58 : .38)
                                   : w * (.79 - .08 * offset);
                               final height = split
-                                  ? (lead ? 156.0 : 75.0)
-                                  : 138.0 - offset * 15;
+                                  ? (lead ? tall : (tall - 6) / 2)
+                                  : tall - 18 - offset * 15;
                               return AnimatedPositioned(
                                 key: ValueKey(item.id),
                                 duration: duration,
                                 curve: Curves.easeOutCubic,
                                 top: split
-                                    ? (offset == 2 ? 81 : 0)
-                                    : (156 - height) / 2,
+                                    ? (offset == 2 ? (tall + 6) / 2 : 0)
+                                    : (tall - height) / 2,
                                 left: split
                                     ? (lead ? 0 : w * .62)
                                     : offset * w * .18,
@@ -231,5 +274,8 @@ class _ProductBannerState extends State<ProductBanner> {
         ),
       ),
     );
+    return widget.height == null
+        ? banner
+        : SizedBox(height: widget.height, child: banner);
   }
 }
