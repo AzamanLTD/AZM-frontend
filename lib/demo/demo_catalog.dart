@@ -178,7 +178,20 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.start,
     AzRoutes.login,
     AzRoutes.login,
-    files: ['login_screen.dart', 'signup_screen.dart'],
+    files: [
+      'login_screen.dart',
+      'signup_screen.dart',
+      'connect_account_sheet.dart',
+    ],
+    depth: DemoDepth.shell,
+  ),
+  _r(
+    'reset-password',
+    'Reset password',
+    DemoGroups.start,
+    AzRoutes.resetPassword,
+    AzRoutes.resetPassword,
+    files: ['reset_password_screen.dart'],
     depth: DemoDepth.shell,
   ),
   _r(
@@ -615,7 +628,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   ),
   _r(
     'dispute',
-    'A P2P dispute',
+    'A dispute',
     DemoGroups.market,
     '/dispute/:disputeId',
     '/dispute/dispute-1',
@@ -973,7 +986,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Business tools ───────────────────────────────────────────────────────
   _r(
     'business-register',
-    'Register a business',
+    'Open a business',
     DemoGroups.business,
     AzRoutes.businessRegister,
     AzRoutes.businessRegister,
