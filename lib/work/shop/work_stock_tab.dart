@@ -24,6 +24,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 final lowStockProvider = FutureProvider.autoDispose
     .family<List<StockItem>, String?>(
@@ -139,23 +140,26 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     Widget seg(String label, _StockView v) {
       final on = view == v;
       return Expanded(
-        child: GestureDetector(
-          key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _view = v),
-          child: Container(
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? widget.tone.seed : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: on ? Colors.white : colors.textSecondary,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
+        child: AzChoice(
+          selected: on,
+          child: GestureDetector(
+            key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _view = v),
+            child: Container(
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? widget.tone.seed : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: on ? Colors.white : colors.textSecondary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
@@ -246,6 +250,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
                     onTap: _busy ? null : _find,
                     child: const Icon(
                       HugeIconsStroke.search01,
+                      semanticLabel: 'Find in stock',
                       color: Colors.white,
                     ),
                   ),

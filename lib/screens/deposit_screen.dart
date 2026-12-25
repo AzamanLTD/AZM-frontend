@@ -2359,6 +2359,7 @@ class _PaymentSelectorSheetState extends State<_PaymentSelectorSheet> {
                     label: 'Close payment methods',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         Icons.close,

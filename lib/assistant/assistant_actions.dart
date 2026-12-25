@@ -577,7 +577,8 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'dispute':
       return AssistantPage._(
         'Dispute',
-        'This page shows that your dispute is being reviewed.',
+        'See what the dispute is about, what is held and what was decided. '
+            'Write to Azaman from here if you have more to show.',
         [_notifications, _orders, _settings],
       );
 

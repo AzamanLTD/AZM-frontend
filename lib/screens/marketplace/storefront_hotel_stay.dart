@@ -24,6 +24,8 @@
 // PageView, because it sits in a scrolling page.
 // =============================================================================
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,6 +42,7 @@ import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// The hotel's rooms, as the booking flow reads them.
 final storefrontHotelRoomsProvider = FutureProvider.autoDispose
@@ -219,12 +222,14 @@ class StorefrontHotelStay extends ConsumerWidget {
                 title: 'No rooms listed yet',
                 body: 'This stay hasn\'t put its rooms on Azaman yet.',
               )
-            : _stay(list),
+            : _stay(context, list),
       ),
     );
   }
 
-  Widget _stay(List<HotelRoom> rooms) {
+  Widget _stay(BuildContext context, List<HotelRoom> rooms) {
+    // The words under the picture are about 82 tall at ordinary text size.
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final types = hotelRoomTypes(rooms);
     final floors = rooms.map((r) => r.floor).whereType<int>().toSet().length;
     final open = rooms.where((r) => r.isBookable).length;
@@ -251,7 +256,7 @@ class StorefrontHotelStay extends ConsumerWidget {
         Text(facts, style: AzText.bodyS.copyWith(color: colors.textTertiary)),
         const SizedBox(height: AzSpace.md),
         SizedBox(
-          height: 214,
+          height: 214 + 82 * math.max(0, textScale - 1),
           child: ListView.separated(
             key: const Key('storefront-hotel-types'),
             clipBehavior: Clip.none,
@@ -302,8 +307,9 @@ class StorefrontHotelStay extends ConsumerWidget {
               shape: const StadiumBorder(),
             ),
             icon: const Icon(Icons.calendar_month_rounded, size: 20),
-            label: Text(
+            label: AzFitText(
               'Choose dates & room',
+              largeLines: 1,
               style: AzText.bodyL.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,

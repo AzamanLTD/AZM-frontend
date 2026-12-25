@@ -27,6 +27,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 /// A squircle avatar: the photo when there is one, else the initial on the
 /// stage's glass. [size] is the side.
@@ -239,10 +240,10 @@ class SendParty extends StatelessWidget {
                   Positioned(
                     right: -10,
                     top: -10,
-                    child: GestureDetector(
+                    child: AzIconTap(
                       key: const ValueKey('send-recipient-clear'),
+                      label: 'Choose someone else',
                       onTap: onClear,
-                      behavior: HitTestBehavior.opaque,
                       // A 44dp target around the 22dp disc.
                       child: SizedBox(
                         width: 44,

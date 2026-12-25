@@ -128,7 +128,10 @@ class AmountKeypad extends ConsumerWidget {
                 : null,
             child: SizedBox(
               height: rowHeight,
-              child: Center(child: face),
+              child: Center(
+                // The key keeps its height, so a large digit steps down to fit.
+                child: FittedBox(fit: BoxFit.scaleDown, child: face),
+              ),
             ),
           ),
         ),
@@ -227,7 +230,10 @@ class _StageKeyState extends State<_StageKey> {
                 duration: Duration(milliseconds: _down ? 70 : 220),
                 curve: Curves.easeOutCubic,
                 scale: _down ? 0.9 : 1,
-                child: face,
+                child: SizedBox(
+                  height: widget.height,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: face),
+                ),
               ),
             ],
           ),

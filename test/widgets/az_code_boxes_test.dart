@@ -165,6 +165,38 @@ void main() {
     expect(_borderColor(tester, 0), scheme.primary);
   });
 
+  testWidgets('a new row of boxes given a focused node takes the keyboard', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    Widget row(int length) => MaterialApp(
+      home: Scaffold(
+        body: AzCodeBoxes(
+          key: ValueKey(length),
+          controller: controller,
+          focusNode: focus,
+          length: length,
+          autofocus: true,
+        ),
+      ),
+    );
+    await tester.pumpWidget(row(4));
+    await tester.pump();
+    await tester.pumpWidget(row(6));
+    await tester.pump();
+    expect(focus.hasFocus, isTrue);
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(text: '123456'),
+    );
+    await tester.pump();
+    expect(controller.text, '123456');
+  });
+
   testWidgets('the input is numeric and offers one-time-code autofill', (
     tester,
   ) async {

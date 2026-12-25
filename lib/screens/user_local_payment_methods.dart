@@ -123,6 +123,7 @@ class _UserLocalPaymentMethodsScreenState
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -277,6 +278,7 @@ class _UserLocalPaymentMethodsScreenState
             ),
           ),
           IconButton(
+            tooltip: 'Remove $number',
             icon: Icon(Icons.delete_outline, color: colors.danger),
             onPressed: () => _confirmDelete(id, colors),
           ),

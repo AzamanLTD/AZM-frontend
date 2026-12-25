@@ -23,6 +23,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class MixTaxonomyBubbleRail extends ConsumerWidget {
   const MixTaxonomyBubbleRail({super.key});
@@ -47,46 +48,51 @@ class MixTaxonomyBubbleRail extends ConsumerWidget {
         itemBuilder: (_, i) {
           final chip = chips[i];
           final selected = state.taxonomies.contains(chip.id);
-          return GestureDetector(
-            key: ValueKey('mix_taxonomy_bubble_${chip.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              AzamanHaptics.selection();
-              ref.read(marketplaceMixProvider.notifier).toggleTaxonomy(chip.id);
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 60,
-                  height: 60,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? colors.accent.withValues(alpha: 0.16)
-                        : colors.card,
-                    border: Border.all(
-                      color: selected ? colors.accent : colors.divider,
-                      width: selected ? 1.6 : 0.5,
+          return AzChoice(
+            selected: selected,
+            child: GestureDetector(
+              key: ValueKey('mix_taxonomy_bubble_${chip.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                AzamanHaptics.selection();
+                ref
+                    .read(marketplaceMixProvider.notifier)
+                    .toggleTaxonomy(chip.id);
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: selected
+                          ? colors.accent.withValues(alpha: 0.16)
+                          : colors.card,
+                      border: Border.all(
+                        color: selected ? colors.accent : colors.divider,
+                        width: selected ? 1.6 : 0.5,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      chip.icon,
+                      size: 26,
+                      color: selected ? colors.accent : colors.textSecondary,
                     ),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    chip.icon,
-                    size: 26,
-                    color: selected ? colors.accent : colors.textSecondary,
+                  const SizedBox(height: AzSpace.xs),
+                  Text(
+                    chip.label,
+                    style: AzText.caption.copyWith(
+                      color: selected ? colors.accent : colors.textSecondary,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AzSpace.xs),
-                Text(
-                  chip.label,
-                  style: AzText.caption.copyWith(
-                    color: selected ? colors.accent : colors.textSecondary,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },

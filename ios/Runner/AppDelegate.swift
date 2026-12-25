@@ -39,5 +39,6 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+    ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
   }
 }

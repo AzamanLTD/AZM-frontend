@@ -30,6 +30,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/home/home_ticket_motif.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// One ticket tone: a low-saturation surface for light theme and its
 /// deepened sibling for dark theme. Muted by design — no neon, no
@@ -321,13 +322,13 @@ class HomeReminderTicketFace extends StatelessWidget {
           ),
         ),
         SizedBox(height: tall ? 4 : 2),
-        Text(
+        AzFitText(
           card.title,
           style: (tall ? AzText.titleL : AzText.title).copyWith(
             color: ink.primary,
           ),
           maxLines: tall ? 2 : 1,
-          overflow: TextOverflow.ellipsis,
+          largeLines: tall ? 2 : 1,
         ),
         SizedBox(height: tall ? 4 : 2),
         Text(

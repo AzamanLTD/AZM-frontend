@@ -98,7 +98,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.businessMarketDashboard: 'Dashboard',
     AzRouteNames.businessSearch: 'Search',
     AzRouteNames.savedBusinesses: 'Saved Places',
-    AzRouteNames.businessRegister: 'Register a Business',
+    AzRouteNames.businessRegister: 'Open a business',
     AzRouteNames.businessNotifications: 'Notifications',
     AzRouteNames.businessProducts: 'Products',
     AzRouteNames.businessProfile: 'Business Profile',
