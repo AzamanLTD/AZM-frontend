@@ -30,6 +30,8 @@ import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class LiabilityAcceptanceScreen extends ConsumerStatefulWidget {
   final String susuId;
@@ -109,30 +111,10 @@ class _LiabilityAcceptanceScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          'Liability Contract',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
+    return AzTwoTonePage(
+      title: 'Liability Contract',
+      doodles: DoodlePage.susu,
       body: SafeArea(
         child: FutureBuilder<LiabilityContract>(
           future: _contract,
@@ -349,7 +331,10 @@ class _ContractBody extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
-                          ? const AzTurning(size: 16, color: Colors.black)
+                          ? AzTurning(
+                              size: 16,
+                              color: AzTwoTone.inkOn(colors.warning),
+                            )
                           : const Icon(
                               HugeIconsStroke.checkmarkCircle02,
                               size: 16,
@@ -363,7 +348,7 @@ class _ContractBody extends StatelessWidget {
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.warning,
-                        foregroundColor: Colors.black,
+                        foregroundColor: AzTwoTone.inkOn(colors.warning),
                         disabledBackgroundColor: colors.warning.withValues(
                           alpha: 0.30,
                         ),
@@ -431,7 +416,7 @@ class _ErrorView extends StatelessWidget {
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.warning,
-                foregroundColor: Colors.black,
+                foregroundColor: AzTwoTone.inkOn(colors.warning),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),

@@ -29,7 +29,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
+import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
@@ -139,7 +140,7 @@ Widget _host(_Wire wire, AppUnlockGateway caps) => ProviderScope(
     appUnlockGatewayProvider.overrideWithValue(caps),
     authProvider.overrideWith((ref) => AuthProvider()),
   ],
-  child: const MaterialApp(home: SecuritySettingsScreen()),
+  child: const MaterialApp(home: AzamanPinScreen()),
 );
 
 void _sizeForEverything(WidgetTester tester) {

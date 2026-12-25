@@ -211,6 +211,9 @@ void main() {
     testWidgets('Swipe $wire items keeps a single merchant and updates price', (
       tester,
     ) async {
+      // The first card has to be on the screen to be swiped.
+      await tester.binding.setSurfaceSize(const Size(800, 664));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final (gateway, _) = await _pumpHome(
         tester,
         initialCategory: wire,

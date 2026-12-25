@@ -250,7 +250,7 @@ void main() {
       );
       // Field order: Name, Amount — target the amount by its hint.
       final amountField = find.byWidgetPredicate(
-        (w) => w is TextField && (w.decoration?.hintText ?? '') == '100.00',
+        (w) => w is TextField && (w.decoration?.hintText ?? '') == 'e.g. 100.00',
       );
       await tester.enterText(amountField, '100');
       await tester.pump();
@@ -278,7 +278,7 @@ void main() {
         _host(const SmartRouteCreateScreen(), snapshot: _staleSnapshot()),
       );
       final amountField = find.byWidgetPredicate(
-        (w) => w is TextField && (w.decoration?.hintText ?? '') == '100.00',
+        (w) => w is TextField && (w.decoration?.hintText ?? '') == 'e.g. 100.00',
       );
       await tester.enterText(amountField, '100');
       await tester.pump();
@@ -377,7 +377,7 @@ void main() {
       await acceptRules(tester);
       // Field order: name, target, auto-deposit amount.
       final targetField = find.byWidgetPredicate(
-        (w) => w is TextField && (w.decoration?.hintText ?? '') == '500.00',
+        (w) => w is TextField && (w.decoration?.hintText ?? '') == 'e.g. 500.00',
       );
       await tester.enterText(targetField, '500');
       await tester.pump();
@@ -433,7 +433,7 @@ void main() {
       }
       await acceptRules(tester);
       final targetField = find.byWidgetPredicate(
-        (w) => w is TextField && (w.decoration?.hintText ?? '') == '500.00',
+        (w) => w is TextField && (w.decoration?.hintText ?? '') == 'e.g. 500.00',
       );
       await tester.enterText(targetField, '500');
       await tester.pump();
