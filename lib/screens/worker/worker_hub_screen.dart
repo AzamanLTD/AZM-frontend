@@ -21,30 +21,20 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerHubScreen extends ConsumerWidget {
   const WorkerHubScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final dashAsync = ref.watch(workerDashboardProvider);
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: Text(
-          dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
+      doodles: DoodlePage.settings,
       body: dashAsync.when(
         loading: () => AzLoadingRows(),
         error: (_, __) => Center(

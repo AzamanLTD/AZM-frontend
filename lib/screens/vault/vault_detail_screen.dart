@@ -24,6 +24,8 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -130,33 +132,13 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultAsync = ref.watch(vaultDetailProvider(widget.vaultId));
     final depositsAsync = ref.watch(vaultDepositsProvider(widget.vaultId));
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Vault',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Vault',
+      doodles: DoodlePage.save,
       body: vaultAsync.when(
         loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
@@ -518,6 +500,7 @@ class _DepositCard extends StatelessWidget {
               ),
               decoration: InputDecoration(
                 border: InputBorder.none,
+                filled: false,
                 hintText: 'Add to vault',
                 prefixText: '\$ ',
                 hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
@@ -533,7 +516,7 @@ class _DepositCard extends StatelessWidget {
             onPressed: busy ? null : onDeposit,
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.accent,
-              foregroundColor: colors.isDark ? Colors.black : Colors.white,
+              foregroundColor: AzTwoTone.inkOn(colors.accent),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -541,7 +524,7 @@ class _DepositCard extends StatelessWidget {
               elevation: 0,
             ),
             child: busy
-                ? const AzTurning(size: 14, color: Colors.black)
+                ? AzTurning(size: 14, color: AzTwoTone.inkOn(colors.accent))
                 : const Text(
                     'Deposit',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),

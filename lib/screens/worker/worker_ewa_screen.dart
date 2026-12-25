@@ -10,6 +10,8 @@ import 'package:azaman/utils/idempotency_key.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerEwaScreen extends ConsumerStatefulWidget {
   const WorkerEwaScreen({super.key});
@@ -105,19 +107,12 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         _amountController.clear();
       }
     });
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final ewaAsync = ref.watch(myEwaProvider);
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Earned Wage Access',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Earned Wage Access',
+      doodles: DoodlePage.settings,
       body: ewaAsync.when(
         loading: () => AzLoadingRows(),
         error: (_, __) => Center(
@@ -291,14 +286,17 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                           onPressed: _submitting ? null : _requestEwa,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: colors.accent,
-                            foregroundColor: Colors.black,
+                            foregroundColor: AzTwoTone.inkOn(colors.accent),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
                           child: _submitting
-                              ? const AzTurning(size: 18, color: Colors.black)
+                              ? AzTurning(
+                                  size: 18,
+                                  color: AzTwoTone.inkOn(colors.accent),
+                                )
                               : const Text(
                                   'Withdraw Now',
                                   style: TextStyle(

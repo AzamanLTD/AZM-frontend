@@ -30,6 +30,8 @@ import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
@@ -164,43 +166,28 @@ class SharedVaultScreen extends ConsumerStatefulWidget {
 class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultsAsync = ref.watch(sharedVaultsProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
+    return AzTwoTonePage(
+      title: 'Shared Vaults',
+      doodles: DoodlePage.save,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.userAdd01,
+          label: 'Create Shared Vault',
+          onTap: () => _showCreateSheet(ref.read(themeProvider).colors),
         ),
-        title: Text(
-          'Shared Vaults',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.3,
-          ),
+      ],
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: colors.accent,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
+        onPressed: () => _showCreateSheet(ref.read(themeProvider).colors),
+        icon: const Icon(HugeIconsStroke.add01, size: 20),
+        label: const Text(
+          'New Shared Vault',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
-        actions: [
-          IconButton(
-            icon: Icon(
-              HugeIconsStroke.userAdd01,
-              color: colors.textPrimary,
-              size: 20,
-            ),
-            onPressed: () => _showCreateSheet(colors),
-            tooltip: 'Create Shared Vault',
-          ),
-        ],
       ),
       body: AzPullToRefresh(
         color: colors.accent,
@@ -229,16 +216,6 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
               ),
             );
           },
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        onPressed: () => _showCreateSheet(colors),
-        icon: const Icon(HugeIconsStroke.add01, size: 20),
-        label: const Text(
-          'New Shared Vault',
-          style: TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -286,7 +263,8 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
               ),
               const SizedBox(height: 24),
               TextButton(
-                onPressed: () => _showCreateSheet(colors),
+                onPressed: () =>
+                    _showCreateSheet(ref.read(themeProvider).colors),
                 child: Text(
                   'Create your first shared vault →',
                   style: TextStyle(
@@ -761,7 +739,7 @@ class _CreateSharedVaultSheetState
               const SizedBox(height: 6),
               _TextField(
                 controller: _target,
-                hint: '500.00',
+                hint: 'e.g. 500.00',
                 colors: colors,
                 icon: HugeIconsStroke.dollar01,
                 keyboardType: TextInputType.number,
@@ -907,9 +885,7 @@ class _CreateSharedVaultSheetState
                   onPressed: _submitting ? null : _submit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     disabledBackgroundColor: colors.accent.withValues(
                       alpha: 0.3,
                     ),
@@ -919,9 +895,7 @@ class _CreateSharedVaultSheetState
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? AzTurning(
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        )
+                      ? AzTurning(color: AzTwoTone.inkOn(colors.accent))
                       : const Text(
                           'Create & Send Invites',
                           style: TextStyle(
@@ -1005,32 +979,12 @@ class _SharedVaultDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final vaultAsync = ref.watch(sharedVaultDetailProvider(widget.vaultId));
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Shared Vault',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Shared Vault',
+      doodles: DoodlePage.save,
       body: vaultAsync.when(
         loading: () => AzLoadingRows(),
         error: (_, __) => Center(
@@ -1140,7 +1094,10 @@ class _SharedVaultDetailScreenState
                           width: double.infinity,
                           height: 46,
                           child: ElevatedButton.icon(
-                            onPressed: () => _showDepositSheet(vault, colors),
+                            onPressed: () => _showDepositSheet(
+                              vault,
+                              ref.read(themeProvider).colors,
+                            ),
                             icon: const Icon(HugeIconsStroke.add01, size: 18),
                             label: const Text(
                               'Add Contribution',
@@ -1148,9 +1105,7 @@ class _SharedVaultDetailScreenState
                             ),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: colors.accent,
-                              foregroundColor: colors.isDark
-                                  ? Colors.black
-                                  : Colors.white,
+                              foregroundColor: AzTwoTone.inkOn(colors.accent),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -1397,9 +1352,7 @@ class _SharedVaultDetailScreenState
                   onPressed: () => _deposit(vault),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),

@@ -32,6 +32,8 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -53,35 +55,31 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final accountState = ref.watch(tradeAccountProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        centerTitle: false,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Trade Accounts',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
+    return AzTwoTonePage(
+      title: 'Trade Accounts',
+      doodles: DoodlePage.save,
+      actions: [
+        if (accountState.isLoading)
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(child: AzTurning(size: 18, color: colors.accent)),
           ),
+      ],
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: colors.accent,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
+        icon: const Icon(HugeIconsStroke.add01),
+        label: const Text(
+          'Add Account',
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        actions: [
-          if (accountState.isLoading)
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(child: AzTurning(size: 18, color: colors.accent)),
-            ),
-        ],
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          _showAddAccountSheet(ref.read(themeProvider).colors);
+        },
       ),
       body: AzPullToRefresh(
         color: colors.accent,
@@ -91,19 +89,6 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
             : accountState.accounts.isEmpty
             ? _buildEmpty(colors)
             : _buildAccountList(accountState.accounts, colors),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: colors.accent,
-        foregroundColor: Colors.black,
-        icon: const Icon(HugeIconsStroke.add01),
-        label: const Text(
-          'Add Account',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        onPressed: () {
-          HapticFeedback.selectionClick();
-          _showAddAccountSheet(colors);
-        },
       ),
     );
   }
@@ -939,7 +924,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: c.accent,
-                          foregroundColor: Colors.black,
+                          foregroundColor: AzTwoTone.inkOn(c.accent),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -953,9 +938,9 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                             ? Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const AzTurning(
+                                  AzTurning(
                                     size: 16,
-                                    color: Colors.black,
+                                    color: AzTwoTone.inkOn(c.accent),
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
