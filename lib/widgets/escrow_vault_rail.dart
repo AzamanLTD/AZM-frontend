@@ -39,6 +39,7 @@ import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/visual/az_second_clock.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Where the money ends up when this escrow completes.
 enum EscrowSealDestination { buyer, vendor }
@@ -687,7 +688,7 @@ class _PartyNode extends StatelessWidget {
             ),
             color: dot.withValues(alpha: isYou ? 0.18 : 0.12),
           ),
-          child: Icon(Icons.person_outline, size: 13, color: dot),
+          child: Icon(HugeIconsStroke.user, size: 13, color: dot),
         ),
         const SizedBox(height: 5),
         SizedBox(

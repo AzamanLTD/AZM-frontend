@@ -53,6 +53,7 @@ const _boxes = <String, int>{
   'lib/screens/vendor_apply.dart': 1,
   'lib/screens/vendor_settings_screen.dart': 1,
   'lib/screens/withdrawal_screen.dart': 1,
+  'lib/widgets/security/backup_codes.dart': 2,
   'lib/screens/auth/login_screen.dart': 2,
   'lib/screens/auth/signup_screen.dart': 1,
   'lib/screens/bills/bills_home_screen.dart': 1,

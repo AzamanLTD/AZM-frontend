@@ -83,6 +83,47 @@ OAuthCredential buildAppleCredential({
   ).credential(idToken: idToken, rawNonce: rawNonce);
 }
 
+/// What a failed Google sign-in means for the person.
+///
+/// Android answers "cancelled" for two different things: the person closed the
+/// sheet, or they picked an account and Google then refused this app because
+/// its signing certificate is not registered. Taking the second for the first
+/// left the button doing nothing at all, with no word why. Google's own text
+/// tells the two apart ("[16] Account reauth failed", "[28444] Developer
+/// console is not set up correctly").
+@visibleForTesting
+Exception googleSignInFailure(GoogleSignInException e) {
+  const notRegistered = SsoNotConfiguredException(
+    SsoProvider.google,
+    reason:
+        'Google does not know this version of the app yet, so it cannot sign '
+        'you in here.',
+  );
+  switch (e.code) {
+    case GoogleSignInExceptionCode.canceled:
+      final refused = RegExp(
+        r'\[(16|28444)\]|reauth|developer console',
+        caseSensitive: false,
+      ).hasMatch(e.description ?? '');
+      return refused
+          ? notRegistered
+          : const SsoCancelledException(SsoProvider.google);
+    case GoogleSignInExceptionCode.clientConfigurationError:
+      return notRegistered;
+    case GoogleSignInExceptionCode.providerConfigurationError:
+      return const SsoNotConfiguredException(
+        SsoProvider.google,
+        reason:
+            'Google sign-in is not available on this phone. Update Google '
+            'Play services, or add a Google account in the phone settings.',
+      );
+    default:
+      return const SsoException(
+        'Google sign-in did not complete. Please try again.',
+      );
+  }
+}
+
 /// The native provider boundary.
 abstract class SsoGateway {
   /// Returns a FIREBASE id token for a completed Google sign-in.
@@ -197,12 +238,8 @@ class FirebaseSsoGateway implements SsoGateway {
     try {
       account = await GoogleSignIn.instance.authenticate();
     } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled) {
-        throw const SsoCancelledException(SsoProvider.google);
-      }
-      throw const SsoException(
-        'Google sign-in did not complete. Please try again.',
-      );
+      debugPrint('[SSO] Google: ${e.code.name} ${e.description ?? ''}');
+      throw googleSignInFailure(e);
     } catch (e) {
       // PlatformException surfaces here when the OAuth client for this
       // package + signing key is missing. That is configuration, not user
