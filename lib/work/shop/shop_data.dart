@@ -162,6 +162,27 @@ class TillLine {
   );
 }
 
+/// The basket as the sale and the customer's phone are sent it.
+List<Map<String, Object>> saleItems(List<TillLine> lines) => [
+  for (final l in lines)
+    {
+      'productId': l.product.id,
+      'qty': l.qty,
+      if (l.choices.isNotEmpty) 'variants': l.choices,
+      'note': ?l.note,
+    },
+];
+
+/// The receipt that needs no paper: its link, and whether it is on a customer's
+/// phone already.
+typedef PhoneReceipt = ({String url, bool kept});
+
+PhoneReceipt? _phoneReceipt(Object? said) {
+  final j = readMap(said);
+  final url = _httpsUrl(j['url']);
+  return url == null ? null : (url: url, kept: j['kept'] == true);
+}
+
 class TillCartState {
   const TillCartState({this.lines = const [], this.saleKey = ''});
   final List<TillLine> lines;
@@ -287,7 +308,11 @@ class TillReceipt {
     this.tax,
     this.change,
     this.orderId,
+    this.onPhone,
   });
+
+  /// Null when the server gave none.
+  final PhoneReceipt? onPhone;
 
   /// Names the sale when it has to be undone.
   final String? orderId;
@@ -307,9 +332,13 @@ class TillSale {
     required this.words,
     this.amountGhs,
     this.at,
+    this.customer,
   });
 
   final String id;
+
+  /// The first name of whoever had this basket on their phone.
+  final String? customer;
 
   /// "2 × Milk, Bread".
   final String words;
@@ -327,6 +356,7 @@ class TillSale {
       words: items.isEmpty ? '${j['orderRef']}' : items.join(', '),
       amountGhs: j['currency'] == 'GHS' ? readCedis(j['amountGhs']) : null,
       at: readTime(j['createdAt']),
+      customer: readText(readMap(j['tillCustomer'])['name']),
     );
   }
 }
@@ -742,16 +772,6 @@ class TillService {
     }, headers: _headers);
   }
 
-  List<Map<String, Object>> _items(List<TillLine> lines) => [
-    for (final l in lines)
-      {
-        'productId': l.product.id,
-        'qty': l.qty,
-        if (l.choices.isNotEmpty) 'variants': l.choices,
-        'note': ?l.note,
-      },
-  ];
-
   String _money(int pesewas) =>
       '${pesewas ~/ 100}.${(pesewas % 100).toString().padLeft(2, '0')}';
 
@@ -760,12 +780,14 @@ class TillService {
     required int given,
     required String key,
     String? branchId,
+    String? liveBasketId,
   }) async {
     final res = await _api.post('/business-os/pos/order', {
-      'items': _items(lines),
+      'items': saleItems(lines),
       'paymentMethod': 'CASH',
       'cashGiven': _money(given),
       'locationId': ?branchId,
+      'liveBasketId': ?liveBasketId,
       'idempotencyKey': key,
     }, headers: _headers);
     final b = _map(res.body);
@@ -792,7 +814,17 @@ class TillService {
       tax: pesewasOf(b['computedTax']?.toString()),
       change: change,
       orderId: readText(order['id']),
+      onPhone: _phoneReceipt(b['receipt']),
     );
+  }
+
+  /// The receipt of a sale that was made before.
+  Future<PhoneReceipt?> receiptOf(String orderId) async {
+    final res = await _api.get(
+      '/business-os/pos/orders/${Uri.encodeComponent(orderId)}/receipt',
+      headers: _headers,
+    );
+    return _phoneReceipt(_map(res.body)['receipt']);
   }
 
   /// Takes back a sale made at the till. Somebody else having done it already
@@ -851,7 +883,7 @@ class TillService {
     required String key,
   }) async {
     final res = await _api.post('/business-os/pos/payment-intents', {
-      'items': _items(lines),
+      'items': saleItems(lines),
       'method': method,
       if (phone != null) 'phone': phone,
       'idempotencyKey': key,

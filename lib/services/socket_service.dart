@@ -116,6 +116,16 @@ class SocketService {
   // Each listener gets the payload and the event name.
   final Set<void Function(Map<String, dynamic>, String)> _shopOrderListeners =
       <void Function(Map<String, dynamic>, String)>{};
+
+  // till_customer_changed: the customer said yes to the till's basket, or
+  // "Not mine", on their own phone.
+  final _tillCustomerListeners = <void Function(Map<String, dynamic>)>{};
+
+  final _connections = StreamController<void>.broadcast();
+
+  /// The live line is up, for the first time or again: what was said while it
+  /// was down has to be read.
+  Stream<void> get connections => _connections.stream;
   bool _businessOrdersJoined = false;
   String? _businessOrdersWorkplace;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
@@ -255,6 +265,11 @@ class SocketService {
       _outsidePaymentListeners.add(cb);
   void removeOutsidePaymentListener(void Function(Map<String, dynamic>) cb) =>
       _outsidePaymentListeners.remove(cb);
+
+  void onTillCustomerChanged(void Function(Map<String, dynamic>) cb) =>
+      _tillCustomerListeners.add(cb);
+  void removeTillCustomerListener(void Function(Map<String, dynamic>) cb) =>
+      _tillCustomerListeners.remove(cb);
 
   /// shop_order_new { orderId, orderRef, itemCount, fulfilment, currency,
   /// amount } and shop_order_updated { orderId, orderRef, fulfilment, stage,
@@ -417,6 +432,9 @@ class SocketService {
       case 'tab_kitchen_updated':
         _dispatchMapListeners(_tabKitchenListeners, data, event);
         break;
+      case 'till_customer_changed':
+        _dispatchMapListeners(_tillCustomerListeners, data, event);
+        break;
       case 'kds_new_order':
       case 'kds_order_updated':
       case 'kds_pass_ready':
@@ -504,6 +522,7 @@ class SocketService {
         debugPrint('[SocketService] connected id=${socket.id}');
       }
       _restoreRooms(socket);
+      _connections.add(null);
     });
 
     socket.onDisconnect((reason) {
@@ -639,6 +658,14 @@ class SocketService {
         _outsidePaymentListeners,
         data,
         'outside_payment_updated',
+      ),
+    );
+    socket.on(
+      'till_customer_changed',
+      (data) => _dispatchMapListeners(
+        _tillCustomerListeners,
+        data,
+        'till_customer_changed',
       ),
     );
     socket.on(

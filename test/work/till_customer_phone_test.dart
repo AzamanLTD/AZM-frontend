@@ -1,0 +1,321 @@
+// The customer's phone at the till: a code connects it, every change of the
+// basket reaches it, the sale leaves the receipt on it, and nothing about it
+// can stop a sale.
+
+import 'dart:async';
+
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
+import 'package:azaman/work/work_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/business_page_harness.dart';
+import '../support/shop_server.dart';
+import '../support/unlock_test_support.dart';
+
+class _Socket implements SocketService {
+  final listeners = <void Function(Map<String, dynamic>)>{};
+  final line = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get connections => line.stream;
+  @override
+  void onTillCustomerChanged(void Function(Map<String, dynamic>) cb) =>
+      listeners.add(cb);
+  @override
+  void removeTillCustomerListener(void Function(Map<String, dynamic>) cb) =>
+      listeners.remove(cb);
+
+  void tell(Json basket) {
+    for (final cb in listeners.toList()) {
+      cb({'basket': basket});
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Shop extends ShopServer {
+  _Shop() : super(rights: const ['orders.manage'], owner: false) {
+    goods = [
+      {'id': 'soap', 'name': 'Soap', 'priceGhs': '5.00', 'stockQty': 9},
+    ];
+  }
+
+  @override
+  Json get facts => const {'id': 'b1', 'bizId': 'BIZ-1'};
+
+  String status = 'LIVE';
+  String? closedBy;
+  int revision = 0;
+  bool kept = true;
+
+  Json basket([Json more = const {}]) => {
+    'id': 'k1',
+    'status': status,
+    'closedBy': closedBy,
+    'revision': revision,
+    'customer': status == 'LIVE' ? {'name': 'Ama', 'pictureUrl': null} : null,
+    ...more,
+  };
+
+  Iterable<Said> get changes => said.where((s) => s.method == 'PUT');
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path == '/pos/live/k1') {
+      reads.add(path);
+      return (200, {'basket': basket()});
+    }
+    if (path == '/pos/orders/s1/receipt') {
+      return (
+        200,
+        {
+          'receipt': {'url': 'https://azaman.tech/r/abc', 'kept': kept},
+        },
+      );
+    }
+    return super.read(path, query);
+  }
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path == '/pos/live') return (201, {'basket': basket()});
+    if (path == '/pos/live/k1' && method == 'PUT') {
+      revision = body['change'] as int;
+      return (200, {'basket': basket(), 'stale': false});
+    }
+    if (path == '/pos/live/k1/let-go') {
+      status = 'CLOSED';
+      closedBy = 'SHOP';
+      return (200, {'basket': basket()});
+    }
+    if (path == '/pos/order') {
+      return (
+        200,
+        {
+          'success': true,
+          'order': {'id': 's1', 'orderRef': 'POS-1', 'status': 'COMPLETED'},
+          'currency': 'GHS',
+          'computedGrand': '5.00',
+          'change': '0.00',
+          'receipt': {'url': 'https://azaman.tech/r/abc', 'kept': kept},
+        },
+      );
+    }
+    return super.act(method, path, body);
+  }
+}
+
+Future<_Socket> _show(
+  WidgetTester tester,
+  _Shop server, {
+  String? scans,
+  double text = 1,
+  Size size = const Size(390, 1500),
+}) async {
+  final socket = _Socket();
+  addTearDown(socket.line.close);
+  await showPage(
+    tester,
+    server,
+    Scaffold(
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: WorkTillTab(
+          tone: WorkTone.of(null),
+          bizId: 'BIZ-1',
+          workplaceId: 'b1',
+          scanner: (_) async => scans,
+        ),
+      ),
+    ),
+    text: text,
+    size: size,
+    more: [
+      ...unlockedBy(FakePhone(answer: true)),
+      socketServiceProvider.overrideWithValue(socket),
+    ],
+  );
+  await settle(tester);
+  return socket;
+}
+
+Future<void> _connectByCode(WidgetTester tester) async {
+  await tapKey(tester, 'customer-phone');
+  await typeIn(tester, 'customer-code', '482913');
+  await tapKey(tester, 'customer-code-connect');
+}
+
+Future<void> _pay(WidgetTester tester) async {
+  await tapKey(tester, 'till-charge');
+  await tapKey(tester, 'tender-cash');
+  await tapKey(tester, 'cash-chip-Exact');
+  await tapKey(tester, 'cash-confirm');
+}
+
+/// The page goes, so no timer of the basket is left.
+Future<void> _leave(WidgetTester tester) =>
+    tester.pumpWidget(const SizedBox.shrink());
+
+void main() {
+  testWidgets('the typed code connects them and the sale leaves the receipt', (
+    tester,
+  ) async {
+    final server = _Shop();
+    await _show(tester, server);
+    await tapKey(tester, 'till-tile-soap');
+    expect(server.changes, isEmpty, reason: 'nobody is watching');
+    await _connectByCode(tester);
+    expect(server.said.first.body, {'code': '482913'});
+    expect(find.text('Ama'), findsOneWidget);
+    expect(find.text('Sees this on their phone'), findsOneWidget);
+    expect(server.changes.single.body, {
+      'items': [
+        {'productId': 'soap', 'qty': 1},
+      ],
+      'change': 1,
+    });
+
+    await tapKey(tester, 'till-plus-soap');
+    expect(server.changes.last.body['items'], [
+      {'productId': 'soap', 'qty': 2},
+    ]);
+    expect(server.changes.last.body['change'], 2);
+    await tapKey(tester, 'till-minus-soap');
+
+    await _pay(tester);
+    final sale = server.said.lastWhere((s) => s.path == '/pos/order');
+    expect(sale.body['liveBasketId'], 'k1');
+    expect(find.text('The receipt is on Ama’s phone.'), findsOneWidget);
+    expect(byKey('receipt-qr'), findsNothing);
+    final before = server.said.length;
+    await tapKey(tester, 'receipt-new');
+    expect(find.text('Show it on their phone'), findsOneWidget);
+    expect(
+      server.said,
+      hasLength(before),
+      reason: 'a sold basket is not let go',
+    );
+    await _leave(tester);
+  });
+
+  testWidgets('a scan at the till knows a phone from a product', (
+    tester,
+  ) async {
+    final server = _Shop();
+    await _show(tester, server, scans: 'azaman://shop/token');
+    await tapKey(tester, 'till-scan');
+    expect(server.said.first.path, '/pos/live');
+    expect(server.said.first.body['code'], 'azaman://shop/token');
+    expect(find.text('Ama'), findsOneWidget);
+    await _leave(tester);
+    expect(server.said.last.path, '/pos/live/k1/let-go');
+  });
+
+  testWidgets('a refused code is said on the page, and can be tried again', (
+    tester,
+  ) async {
+    final server = _Shop();
+    await _show(tester, server);
+    server.refuse = (404, 'CODE_NOT_FOUND', 'This code does not work.');
+    await _connectByCode(tester);
+    expect(find.text('This code does not work.'), findsOneWidget);
+    await tapKey(tester, 'customer-code-connect');
+    expect(find.text('Ama'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  testWidgets('they are asked by number, and say yes or "Not mine"', (
+    tester,
+  ) async {
+    final server = _Shop()..status = 'ASKING';
+    final socket = await _show(tester, server);
+    await _connectByCode(tester);
+    expect(find.text('Asking their phone'), findsOneWidget);
+    server.status = 'LIVE';
+    socket.tell(server.basket());
+    await settle(tester);
+    expect(find.text('Ama'), findsOneWidget);
+    // An older word than the one held changes nothing.
+    socket.tell(server.basket({'status': 'ASKING'}));
+    await settle(tester);
+    expect(find.text('Ama'), findsOneWidget);
+
+    socket.tell(server.basket({'status': 'CLOSED', 'closedBy': 'CUSTOMER'}));
+    await settle(tester);
+    expect(
+      find.text('Ama took this basket off their phone. Carry on as usual.'),
+      findsOneWidget,
+    );
+    await tapKey(tester, 'customer-gone');
+    expect(byKey('customer-gone'), findsNothing);
+    await _leave(tester);
+  });
+
+  testWidgets('a change that did not arrive is said, then sent again', (
+    tester,
+  ) async {
+    final server = _Shop();
+    await _show(tester, server);
+    await _connectByCode(tester);
+    server.refuse = (503, 'BUSY', 'We are resting.');
+    await tester.tap(byKey('till-tile-soap'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.text('The last change has not reached their phone yet.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(find.text('Sees this on their phone'), findsOneWidget);
+    expect(server.changes.last.body['items'], hasLength(1));
+    await _leave(tester);
+  });
+
+  testWidgets('the basket closed meanwhile, and the sale goes on', (
+    tester,
+  ) async {
+    final server = _Shop()..kept = false;
+    await _show(tester, server);
+    await _connectByCode(tester);
+    server
+      ..status = 'CLOSED'
+      ..closedBy = 'TIME'
+      ..refuse = (409, 'BASKET_CLOSED', 'They are not on it any more.');
+    await tapKey(tester, 'till-tile-soap');
+    expect(byKey('customer-gone'), findsOneWidget);
+    await _pay(tester);
+    final sale = server.said.lastWhere((s) => s.path == '/pos/order');
+    expect(sale.body.containsKey('liveBasketId'), isFalse);
+    expect(byKey('receipt-qr'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  testWidgets('after the line was down the basket is read again', (
+    tester,
+  ) async {
+    final server = _Shop()..status = 'ASKING';
+    final socket = await _show(tester, server);
+    await _connectByCode(tester);
+    server.status = 'LIVE';
+    socket.line.add(null);
+    await settle(tester);
+    expect(find.text('Ama'), findsOneWidget);
+    await _leave(tester);
+    expect(socket.listeners, isEmpty);
+  });
+
+  testWidgets('it fits a small phone with large text', (tester) async {
+    final server = _Shop();
+    await _show(tester, server, text: 1.6, size: const Size(320, 700));
+    await tapKey(tester, 'customer-phone');
+    await typeIn(tester, 'customer-code', '482913');
+    await tapKey(tester, 'customer-code-connect');
+    await tapKey(tester, 'till-tile-soap');
+    expect(tester.takeException(), isNull);
+    await _leave(tester);
+  });
+}

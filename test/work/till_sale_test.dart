@@ -38,6 +38,17 @@ class _Shop extends ShopServer {
 
   @override
   Json get facts => const {'id': 'b1', 'bizId': 'BIZ-1'};
+
+  @override
+  Answer read(String path, Map<String, String> query) =>
+      path == '/pos/orders/s1/receipt'
+      ? (
+          200,
+          {
+            'receipt': {'url': 'https://azaman.tech/r/abc', 'kept': true},
+          },
+        )
+      : super.read(path, query);
 }
 
 Future<FakePhone> _show(
@@ -144,6 +155,7 @@ void main() {
           'currency': 'GHS',
           'amountGhs': '240',
           'createdAt': '2026-12-25T10:00:00Z',
+          'tillCustomer': {'name': 'Ama', 'pictureUrl': null},
           'items': [
             {'name': 'Kente shirt', 'quantity': 2},
           ],
@@ -157,6 +169,7 @@ void main() {
       await tapKey(tester, 'till-sales');
       expect(byKey('till-sale-o1'), findsNothing, reason: 'not a till sale');
       await tapKey(tester, 'till-sale-s1');
+      await tapKey(tester, 'sale-undo');
       await tapKey(tester, 'undo-why-Wrong price');
       server.answer = {
         'order': {'id': 's1', 'status': 'CANCELLED'},
@@ -186,6 +199,7 @@ void main() {
       final server = shop(const ['orders.manage', 'orders.refund']);
       await _show(tester, server, page: const TillSalesPage(workplaceId: 'b1'));
       await tapKey(tester, 'till-sale-s1');
+      await tapKey(tester, 'sale-undo');
       await tapKey(tester, 'undo-why-Wrong price');
       server.refuse = (409, 'SALE_NOT_UNDOABLE', 'This sale cannot be undone.');
       await tapKey(tester, 'undo-do');
@@ -196,7 +210,9 @@ void main() {
       final server = shop(const ['orders.manage']);
       await _show(tester, server, page: const TillSalesPage(workplaceId: 'b1'));
       await tapKey(tester, 'till-sale-s1');
-      expect(byKey('undo-do'), findsNothing);
+      expect(byKey('receipt-on-phone'), findsOneWidget);
+      expect(find.text('The receipt is on Ama’s phone.'), findsOneWidget);
+      expect(byKey('sale-undo'), findsNothing);
     });
   });
 

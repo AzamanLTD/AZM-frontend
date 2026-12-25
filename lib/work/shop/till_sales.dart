@@ -1,6 +1,7 @@
 // lib/work/shop/till_sales.dart
 // =============================================================================
-// SALES THAT WERE MADE AT THE TILL, newest first, and taking one back: why,
+// SALES THAT WERE MADE AT THE TILL, newest first; one of them, with its
+// receipt for the customer's phone; and taking one back: why,
 // proof of who does it, then what to hand to the customer and what went back
 // on the shelf. Also the small page for a note on one line of a sale.
 // =============================================================================
@@ -19,6 +20,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/work/shop/customer_phone.dart' show ReceiptForPhone;
 import 'package:azaman/work/shop/shop_data.dart';
 
 class TillSalesPage extends ConsumerStatefulWidget {
@@ -67,10 +69,10 @@ class _TillSalesPageState extends ConsumerState<TillSalesPage> {
     }
   }
 
-  Future<void> _undo(TillSale sale) async {
+  Future<void> _open(TillSale sale) async {
     final done = await pushWithHorizontalTransition<bool>(
       context,
-      UndoSaleSteps(workplaceId: widget.workplaceId, sale: sale),
+      TillSalePage(workplaceId: widget.workplaceId, sale: sale),
     );
     if (done == true && mounted) {
       setState(() => _sales.removeWhere((s) => s.id == sale.id));
@@ -79,12 +81,6 @@ class _TillSalesPageState extends ConsumerState<TillSalesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mayUndo =
-        ref
-            .watch(handsProvider(widget.workplaceId))
-            .valueOrNull
-            ?.can('orders.refund') ??
-        false;
     return SettingsPage(
       title: 'Till sales',
       onRefresh: () => _read(again: true),
@@ -103,9 +99,9 @@ class _TillSalesPageState extends ConsumerState<TillSalesPage> {
                       look: look,
                       icon: HugeIconsStroke.invoice01,
                       title: s.words,
-                      subtitle: whenWords(s.at),
+                      subtitle: [?s.customer, whenWords(s.at)].join(' · '),
                       value: cedis(s.amountGhs),
-                      onTap: mayUndo ? () => _undo(s) : null,
+                      onTap: () => _open(s),
                     ),
                 ],
               )
@@ -134,6 +130,89 @@ class _TillSalesPageState extends ConsumerState<TillSalesPage> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One earlier sale: its receipt, for a customer who asks for it now, and the
+/// way to undo it.
+class TillSalePage extends ConsumerStatefulWidget {
+  const TillSalePage({
+    super.key,
+    required this.workplaceId,
+    required this.sale,
+  });
+
+  final String workplaceId;
+  final TillSale sale;
+
+  @override
+  ConsumerState<TillSalePage> createState() => _TillSalePageState();
+}
+
+class _TillSalePageState extends ConsumerState<TillSalePage> {
+  late Future<PhoneReceipt?> _receipt = _read();
+
+  Future<PhoneReceipt?> _read() => ref
+      .read(tillServiceProvider(widget.workplaceId))
+      .receiptOf(widget.sale.id);
+
+  Future<void> _undo() async {
+    final done = await pushWithHorizontalTransition<bool>(
+      context,
+      UndoSaleSteps(workplaceId: widget.workplaceId, sale: widget.sale),
+    );
+    if (done == true && mounted) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sale = widget.sale;
+    final mayUndo =
+        ref
+            .watch(handsProvider(widget.workplaceId))
+            .valueOrNull
+            ?.can('orders.refund') ??
+        false;
+    return SettingsPage(
+      title: 'A sale',
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StepQuestion(
+            cedis(sale.amountGhs),
+            look: look,
+            under: [sale.words, ?sale.customer, whenWords(sale.at)].join(' · '),
+          ),
+          FutureBuilder<PhoneReceipt?>(
+            future: _receipt,
+            builder: (context, read) => switch (read) {
+              AsyncSnapshot(connectionState: != ConnectionState.done) =>
+                const AzLoadingRows(rows: 1),
+              AsyncSnapshot(:final error?) => SettingsProblem(
+                tone: tone,
+                text: 'The receipt did not load. ${plainError(error)}',
+                onRetry: () => setState(() => _receipt = _read()),
+              ),
+              AsyncSnapshot(:final data?) => ReceiptForPhone(
+                receipt: data,
+                name: sale.customer,
+              ),
+              _ => SettingsNote('This sale has no receipt.', look: look),
+            },
+          ),
+          if (mayUndo)
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: SettingsButton(
+                key: const ValueKey('sale-undo'),
+                look: look,
+                label: 'Undo this sale',
+                onTap: _undo,
+              ),
+            ),
+        ],
       ),
     );
   }

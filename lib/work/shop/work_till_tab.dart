@@ -12,7 +12,6 @@
 // shows as waiting, in amber, until the customer approves it.
 // =============================================================================
 
-import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -20,7 +19,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
@@ -30,10 +28,13 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart' show staffAccessProvider;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/work/shop/customer_phone.dart';
 import 'package:azaman/work/shop/good_choice.dart';
+import 'package:azaman/work/shop/live_basket.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/till_sales.dart';
+import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -138,6 +139,10 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   Future<void> _lookup(String code, List<TillProduct> shelf) async {
     final text = code.trim();
     if (text.isEmpty) return;
+    // The customer held out their phone, not a product.
+    if (_phone case final phone? when isCustomerCode(text)) {
+      return _connect(phone, text);
+    }
     if (!RegExp(r'^[0-9A-Za-z-]{5,}$').hasMatch(text) ||
         RegExp(r'^[A-Za-z]+$').hasMatch(text)) {
       return;
@@ -169,14 +174,32 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   Future<void> _scan(List<TillProduct> shelf) async {
     final code =
         await (widget.scanner?.call(context) ??
-            Navigator.of(context).push<String>(
-              MaterialPageRoute(builder: (_) => const _BarcodeScanPage()),
-            ));
+            scanAtTill(context, title: 'Scan a barcode'));
     if (code != null && mounted) await _lookup(code, shelf);
+  }
+
+  /// The customer's phone, in a real shop.
+  CustomerPhone? get _phone => widget.workplaceId == null || widget.demo
+      ? null
+      : ref.read(customerPhoneProvider(widget.workplaceId).notifier);
+
+  Future<void> _connect(CustomerPhone phone, String code) async {
+    try {
+      await phone.connect(
+        code,
+        branchId: ref.read(tillBranchProvider(widget.workplaceId)).valueOrNull,
+      );
+      _search.clear();
+      HapticFeedback.mediumImpact();
+      _say(null);
+    } catch (e) {
+      _say(tillErrorText(e));
+    }
   }
 
   /// Another branch keeps another shelf: the basket starts again.
   Future<void> _sellAt(ShopBranch? b) async {
+    _phone?.letGo();
     ref.read(tillCartProvider(widget.workplaceId).notifier).clear();
     await rememberTillBranch(widget.workplaceId, b?.id);
     if (mounted) ref.invalidate(tillBranchProvider(widget.workplaceId));
@@ -215,6 +238,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         poll: widget.poll,
         branchId: ref.read(tillBranchProvider(store)).valueOrNull,
         mayUndo: _mayUndo,
+        phone: _phone,
       ),
     );
     if (done == true && mounted) {
@@ -260,8 +284,8 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (here != null && branches.length > 1)
-          _Line(
-            tileKey: 'till-branch',
+          TillRow(
+            key: const ValueKey('till-branch'),
             icon: HugeIconsStroke.store01,
             words: 'Selling at ${here.label}',
             act: 'Change',
@@ -409,6 +433,14 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
               child: Text('Show more ($_visible of ${shown.length})'),
             ),
           ),
+        if (!widget.demo && store != null) ...[
+          CustomerPhoneRow(
+            workplaceId: store,
+            branchId: at,
+            scanner: widget.scanner,
+          ),
+          const SizedBox(height: 6),
+        ],
         _Basket(
           cart: cart,
           onChange: ref
@@ -420,8 +452,8 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         ),
         if (!widget.demo && store != null) ...[
           const SizedBox(height: 6),
-          _Line(
-            tileKey: 'till-sales',
+          TillRow(
+            key: const ValueKey('till-sales'),
             icon: HugeIconsStroke.invoice01,
             words: 'Earlier sales',
             onTap: () => pushWithHorizontalTransition<void>(
@@ -431,71 +463,6 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// A quiet row: what it is, and what a tap does.
-class _Line extends ConsumerWidget {
-  const _Line({
-    required this.tileKey,
-    required this.icon,
-    required this.words,
-    required this.onTap,
-    this.act,
-  });
-  final String tileKey;
-  final IconData icon;
-  final String words;
-  final String? act;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          key: ValueKey(tileKey),
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: colors.textSecondary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    words,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (act != null)
-                  Text(
-                    act!,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  )
-                else
-                  Icon(
-                    HugeIconsStroke.arrowRight01,
-                    size: 18,
-                    color: colors.textSecondary,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -828,7 +795,11 @@ class _TenderSheet extends ConsumerStatefulWidget {
     required this.poll,
     required this.branchId,
     required this.mayUndo,
+    required this.phone,
   });
+
+  /// Kept while this is open: whoever is on the basket gets the receipt.
+  final CustomerPhone? phone;
   final String? branchId;
   final bool mayUndo;
   final WorkTone tone;
@@ -852,6 +823,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   String? _problem;
   PaymentIntent? _intent;
   TillReceipt? _receipt;
+  String? _customer;
   Timer? _timer;
 
   late final String _saleKey = widget.cart.saleKey;
@@ -900,10 +872,14 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         given: given,
         key: '$_saleKey-cash',
         branchId: widget.branchId,
+        liveBasketId: widget.phone?.idForSale,
       );
       HapticFeedback.mediumImpact();
+      final watching = widget.phone?.customerName;
+      widget.phone?.sold();
       if (mounted) {
         setState(() {
+          _customer = watching;
           _receipt = r;
           _stage = _Stage.receipt;
         });
@@ -1478,6 +1454,10 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                 ],
               ),
             ),
+            if (r.onPhone case final receipt?) ...[
+              const SizedBox(height: 14),
+              ReceiptForPhone(receipt: receipt, name: _customer),
+            ],
             const SizedBox(height: 14),
             WorkButton(
               key: const ValueKey('receipt-new'),
@@ -1591,57 +1571,6 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _BarcodeScanPage extends StatefulWidget {
-  const _BarcodeScanPage();
-
-  @override
-  State<_BarcodeScanPage> createState() => _BarcodeScanPageState();
-}
-
-class _BarcodeScanPageState extends State<_BarcodeScanPage>
-    with HideAssistant<_BarcodeScanPage> {
-  final _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
-    formats: const [
-      BarcodeFormat.ean13,
-      BarcodeFormat.ean8,
-      BarcodeFormat.upcA,
-      BarcodeFormat.upcE,
-      BarcodeFormat.code128,
-      BarcodeFormat.qrCode,
-    ],
-  );
-  bool _done = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('Scan a barcode'),
-      ),
-      body: MobileScanner(
-        controller: _controller,
-        onDetect: (capture) {
-          final text = capture.barcodes.firstOrNull?.rawValue;
-          if (_done || text == null || text.isEmpty) return;
-          _done = true;
-          HapticFeedback.mediumImpact();
-          Navigator.of(context).pop(text);
-        },
       ),
     );
   }
