@@ -973,7 +973,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Business tools ───────────────────────────────────────────────────────
   _r(
     'business-register',
-    'Register a business',
+    'Open a business',
     DemoGroups.business,
     AzRoutes.businessRegister,
     AzRoutes.businessRegister,
