@@ -4,6 +4,8 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
     private var photoStudio: PhotoStudioChannel? = null
@@ -21,6 +23,12 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         photoStudio = PhotoStudioChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // The phone's own time zone, for quiet hours: lib/services/phone_notices.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "timeZone") result.success(TimeZone.getDefault().id)
+                else result.notImplemented()
+            }
         readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
@@ -34,5 +42,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val TABLET_WIDTH_DP = 600
+        const val PHONE_CHANNEL = "azaman/phone"
     }
 }

@@ -6,25 +6,20 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class WorkerPayrollScreen extends ConsumerWidget {
   const WorkerPayrollScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final payrollAsync = ref.watch(myPayrollProvider);
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Payroll',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Payroll',
+      doodles: DoodlePage.settings,
       body: payrollAsync.when(
         loading: () => AzLoadingRows(),
         error: (_, __) => Center(

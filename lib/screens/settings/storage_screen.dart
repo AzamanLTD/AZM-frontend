@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/screens/settings/settings_controls.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -38,9 +39,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     if (!mounted) return;
     ref.invalidate(phoneStorageProvider);
     setState(() => _clearing = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(said), behavior: SnackBarBehavior.floating),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(said));
   }
 
   @override

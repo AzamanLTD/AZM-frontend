@@ -22,16 +22,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/call/call_history_screen.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
-import 'package:azaman/screens/notification_preferences_screen.dart';
+import 'package:azaman/screens/settings/notifications_screen.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/phone_notices.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
   status,
   headers: {'content-type': 'application/json'},
 );
+
+Map<String, dynamic> _choices({bool quiet = true}) => {
+  'pushEnabled': true,
+  'kinds': {
+    'messages': true,
+    'friends': false,
+    'orders': true,
+    'payments': true,
+    'work': true,
+    'news': false,
+  },
+  'alwaysOn': ['security'],
+  'quietHours': {
+    'enabled': quiet,
+    'start': '22:00',
+    'end': '07:00',
+    'timeZone': 'Africa/Accra',
+    'allow': <String, bool>{},
+  },
+};
+
+class _Phone extends PhoneNoticesDoor {
+  const _Phone();
+  @override
+  Future<PhoneNotices?> look() async => PhoneNotices.allowed;
+}
 
 class _RecordingClient extends ApiClient {
   final List<(String method, String path)> calls = [];
@@ -46,35 +76,8 @@ class _RecordingClient extends ApiClient {
   }) async {
     calls.add(('GET', endpoint));
     switch (endpoint) {
-      case '/users/me/notification-preferences':
-        return _json(200, {
-          'data': {
-            'pushEnabled': true,
-            'inAppEnabled': true,
-            'emailEnabled': false,
-            'quietHoursEnabled': true,
-            'quietStart': '22:00',
-            'quietEnd': '07:00',
-            'categories': {
-              'money': true,
-              'social': false,
-              'chat': true,
-              'security': true,
-              'system': false,
-              'vendor': true,
-              'admin': true,
-            },
-            'bypassQuiet': {
-              'money': false,
-              'social': false,
-              'chat': false,
-              'security': true,
-              'system': false,
-              'vendor': false,
-              'admin': false,
-            },
-          },
-        });
+      case '/users/me/notification-choices':
+        return _json(200, {'success': true, 'data': _choices()});
       case '/calls?limit=50':
         return _json(200, {
           'success': true,
@@ -119,13 +122,26 @@ class _RecordingClient extends ApiClient {
     calls.add(('PUT', endpoint));
     putBodies.add(Map<String, dynamic>.from(body));
     if (prefsFail) return _json(500, {'success': false});
-    return _json(200, {'success': true});
+    final quiet = (body['quietHours'] as Map?)?['enabled'] as bool?;
+    return _json(200, {
+      'success': true,
+      'data': _choices(quiet: quiet ?? true),
+    });
   }
 }
 
 Widget _app(Widget home, _RecordingClient client) {
   return ProviderScope(
-    overrides: [apiClientProvider.overrideWithValue(client)],
+    overrides: [
+      apiClientProvider.overrideWithValue(client),
+      phoneNoticesDoorProvider.overrideWithValue(const _Phone()),
+      phoneTimeZoneProvider.overrideWith((ref) async => 'Africa/Accra'),
+      currentUserProvider.overrideWith(
+        (ref) => Stream.value(
+          User(id: 'u1', username: 'kofi', email: '', token: 't', role: 'USER'),
+        ),
+      ),
+    ],
     child: MaterialApp(home: home),
   );
 }
@@ -144,30 +160,30 @@ void main() {
     final client = _RecordingClient();
     _phone(tester);
 
-    await tester.pumpWidget(
-      _app(const NotificationPreferencesScreen(), client),
-    );
+    await tester.pumpWidget(_app(const NotificationsScreen(), client));
     await tester.pumpAndSettle();
 
     // GET the real preferences rail — single-prefixed, response {data: prefs}.
-    expect(
-      client.calls,
-      contains(('GET', '/users/me/notification-preferences')),
-    );
+    expect(client.calls, contains(('GET', '/users/me/notification-choices')));
     // The fetched prefs drove the UI: quiet hours came back ENABLED.
-    expect(find.text('Enable Quiet Hours'), findsOneWidget);
+    final quiet = find.byKey(const ValueKey('notifications-quiet'));
+    expect(quiet, findsOneWidget);
+    expect(tester.widget<SettingsSwitchRow>(quiet).value, isTrue);
+    expect(find.text('10 pm and 7 am'), findsOneWidget);
 
-    // Saving PUTs the same rail with the merged prefs object.
-    await tester.tap(find.text('Save'));
+    // A change PUTs the same rail, and shows once the server has answered.
+    await tester.ensureVisible(quiet);
+    await tester.pumpAndSettle();
+    await tester.tap(quiet);
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(
-      client.calls,
-      contains(('PUT', '/users/me/notification-preferences')),
-    );
-    expect(client.putBodies.single['quietStart'], isNotNull);
-    expect(find.text('Notification preferences saved'), findsOneWidget);
+    expect(client.calls, contains(('PUT', '/users/me/notification-choices')));
+    expect(client.putBodies.single['quietHours'], {
+      'enabled': false,
+      'timeZone': 'Africa/Accra',
+    });
+    expect(tester.widget<SettingsSwitchRow>(quiet).value, isFalse);
 
     // No double-prefixed call was ever constructed.
     for (final (_, path) in client.calls) {

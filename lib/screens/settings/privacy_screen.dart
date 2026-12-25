@@ -4,10 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/screens/settings/choices/privacy_choices.dart';
+import 'package:azaman/screens/settings/choices/server_choices.dart';
+import 'package:azaman/screens/settings/privacy_preview.dart';
+import 'package:azaman/screens/settings/settings_controls.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/services/connectivity_service.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
-/// Who can find the person, and who cannot reach them.
+/// Who can find the person, who can reach them, and what they see.
 class PrivacyScreen extends ConsumerStatefulWidget {
   const PrivacyScreen({super.key});
 
@@ -53,8 +60,102 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     });
   }
 
+  Future<void> _choose(PrivacyChoice choice, String title, Who now) async {
+    final picked = await pickSettingsChoice<Who>(
+      context,
+      title: title,
+      choices: [for (final who in choice.options) (who, choice.words(who))],
+      chosen: now,
+    );
+    if (picked == null || picked == now || !mounted) return;
+    await ref.read(privacyChoicesProvider.notifier).choose(choice, picked);
+  }
+
+  /// A row that names who something is open to.
+  Widget _who(
+    SettingsLook look,
+    Choices<PrivacyChoices> state,
+    PrivacyChoice choice,
+    SettingsDestination d, {
+    required bool online,
+  }) {
+    final now = state.value![choice];
+    final failed = state.notSaved[choice.name];
+    return SettingsChoiceRow(
+      key: ValueKey('privacy-${choice.name}'),
+      look: look,
+      icon: d.icon,
+      title: d.title,
+      value: choice.words(now),
+      saving: state.saving.containsKey(choice.name),
+      problem: state.problem(choice.name, choice.words(now)),
+      onRetry: failed == null || !online
+          ? null
+          : () => ref
+                .read(privacyChoicesProvider.notifier)
+                .choose(choice, failed.choice as Who),
+      onTap: online ? () => _choose(choice, d.title, now) : null,
+    );
+  }
+
+  Widget _seen(
+    AzTwoTone tone,
+    SettingsLook look,
+    Choices<PrivacyChoices> state, {
+    required bool online,
+  }) {
+    const marks = PrivacyChoicesNotifier.readMarks;
+    final notifier = ref.read(privacyChoicesProvider.notifier);
+    final failed = state.notSaved[marks];
+    return SettingsCard(
+      tone: tone,
+      children: [
+        _who(
+          look,
+          state,
+          PrivacyChoice.lastSeen,
+          SettingsDestination.lastSeen,
+          online: online,
+        ),
+        SettingsSwitchRow(
+          key: const ValueKey('privacy-readMarks'),
+          look: look,
+          tone: tone,
+          icon: SettingsDestination.readMarks.icon,
+          title: SettingsDestination.readMarks.title,
+          subtitle: SettingsDestination.readMarks.subtitle,
+          value: state.value!.readMarks,
+          saving: state.saving.containsKey(marks),
+          problem: state.switchProblem(marks),
+          onChanged: online ? notifier.setReadMarks : null,
+          onRetry: failed == null || !online
+              ? null
+              : () => notifier.setReadMarks(failed.choice as bool),
+        ),
+        _who(
+          look,
+          state,
+          PrivacyChoice.stories,
+          SettingsDestination.storyViewers,
+          online: online,
+        ),
+        if (state.value![PrivacyChoice.stories] == Who.closeFriends)
+          SettingsRow(
+            look: look,
+            icon: SettingsDestination.closeFriends.icon,
+            title: SettingsDestination.closeFriends.title,
+            subtitle: SettingsDestination.closeFriends.subtitle,
+            onTap: () => SettingsDestination.closeFriends.open(context),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final state = ref.watch(privacyChoicesProvider);
+    final choices = state.value;
+    final online = ref.watch(isOnlineProvider);
     final card = ref.watch(azamanIdProvider);
     final findable = _findable ?? card.valueOrNull?.discoverable;
     final blocked = ref.watch(blockedPeopleProvider);
@@ -62,9 +163,14 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
 
     return SettingsPage(
       title: 'Privacy',
+      upper: choices == null
+          ? null
+          : (context, tone, look) =>
+                PrivacyPreview(tone: tone, look: look, choices: choices),
       lower: (context, tone, look) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          SettingsOffline(tone: tone, look: look),
           SettingsGroupTitle('Finding you', look: look),
           SettingsCard(
             tone: tone,
@@ -95,7 +201,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
                       ? null
                       : 'Not saved. It is still ${failed ? 'off' : 'on'}.',
                   onRetry: failed == null ? null : () => _setFindable(failed),
-                  onChanged: _setFindable,
+                  onChanged: online ? _setFindable : null,
                 ),
               if (ref.watch(nearbyShopsOfferedProvider))
                 SettingsRow(
@@ -114,6 +220,22 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
           SettingsCard(
             tone: tone,
             children: [
+              if (choices != null) ...[
+                _who(
+                  look,
+                  state,
+                  PrivacyChoice.friendRequests,
+                  SettingsDestination.friendRequests,
+                  online: online,
+                ),
+                _who(
+                  look,
+                  state,
+                  PrivacyChoice.groupAdds,
+                  SettingsDestination.groupAdds,
+                  online: online,
+                ),
+              ],
               SettingsRow(
                 look: look,
                 icon: SettingsDestination.blocked.icon,
@@ -126,6 +248,18 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
               ),
             ],
           ),
+          SettingsNote('Only friends can message you.', look: look),
+          if (choices != null) ...[
+            SettingsGroupTitle('What friends see', look: look),
+            _seen(tone, look, state, online: online),
+          ] else if (state.failed) ...[
+            const SizedBox(height: 12),
+            SettingsProblem(
+              tone: tone,
+              text: 'Your choices are still kept.',
+              onRetry: ref.read(privacyChoicesProvider.notifier).reload,
+            ),
+          ],
         ],
       ),
     );

@@ -148,11 +148,19 @@ class SignInMethods {
     required this.hasPassword,
     this.google = false,
     this.apple = false,
+    this.canSetPassword = false,
+    this.assumed = false,
   });
 
   final bool hasPassword;
   final bool google;
   final bool apple;
+
+  /// There is no password and the server would take a first one.
+  final bool canSetPassword;
+
+  /// The server is from before this question: nothing here is its answer.
+  final bool assumed;
 }
 
 class AccountDeletionService {
@@ -189,11 +197,14 @@ class AccountDeletionService {
         hasPassword: json['hasPassword'] == true,
         google: json['google'] == true,
         apple: json['apple'] == true,
+        canSetPassword: json['canSetPassword'] == true,
       );
     } on ApiException catch (e) {
       // A server from before this route: ask for the password, and let the
       // server say if the account has none.
-      if (e.statusCode == 404) return const SignInMethods(hasPassword: true);
+      if (e.statusCode == 404) {
+        return const SignInMethods(hasPassword: true, assumed: true);
+      }
       rethrow;
     }
   }

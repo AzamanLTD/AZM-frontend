@@ -15,6 +15,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
@@ -40,22 +42,11 @@ class SusuPositionPicker extends ConsumerStatefulWidget {
 class _SusuPositionPickerState extends ConsumerState<SusuPositionPicker> {
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Choose Your Position',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Choose Your Position',
+      doodles: DoodlePage.susu,
       body: SingleChildScrollView(
         child: Column(
           children: [

@@ -3,10 +3,16 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// One of a few, side by side; under each other when the text is large.
 class SettingsSegments<T> extends StatelessWidget {
@@ -17,9 +23,13 @@ class SettingsSegments<T> extends StatelessWidget {
     required this.choices,
     required this.value,
     required this.onChanged,
+    this.bare = false,
   });
 
   final SettingsLook look;
+
+  /// On a fill of its own, without the margins it needs on a card.
+  final bool bare;
 
   /// What is being chosen, for a screen reader.
   final String name;
@@ -47,14 +57,16 @@ class SettingsSegments<T> extends StatelessWidget {
         ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
+      padding: bare
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(14, 2, 14, 10),
       child: Semantics(
         container: true,
         explicitChildNodes: true,
         label: name,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: look.iconTint,
+            color: bare ? Colors.transparent : look.iconTint,
             shape: settingsShape(17),
           ),
           child: Padding(
@@ -247,6 +259,158 @@ class SettingsSteps extends StatelessWidget {
           ),
           letter(21),
         ],
+      ),
+    );
+  }
+}
+
+/// A choice between more than two, picked on a sheet. Like a switch, its value
+/// stays what it was until the answer is in.
+class SettingsChoiceRow extends StatelessWidget {
+  const SettingsChoiceRow({
+    super.key,
+    required this.look,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.subtitle,
+    this.saving = false,
+    this.problem,
+    this.onRetry,
+  });
+
+  final SettingsLook look;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String value;
+
+  /// Null when it cannot be changed now.
+  final VoidCallback? onTap;
+  final bool saving;
+  final String? problem;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsRow(
+        look: look,
+        icon: icon,
+        title: title,
+        subtitle: saving ? 'Saving…' : subtitle,
+        value: value,
+        onTap: saving ? null : onTap,
+      ),
+      if (problem != null && !saving)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(63, 0, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  problem!,
+                  style: TextStyle(
+                    color: look.danger,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 6),
+                SettingsButton(look: look, label: 'Try again', onTap: onRetry),
+              ],
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
+/// The sheet behind a [SettingsChoiceRow]. Null when it was closed.
+Future<T?> pickSettingsChoice<T>(
+  BuildContext context, {
+  required String title,
+  required List<(T, String)> choices,
+  required T chosen,
+}) => AzamanSheet.showWhisper<T>(
+  context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final ink = ref.watch(themeProvider).colors.textPrimary;
+      return SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            for (final (choice, label) in choices)
+              Material(
+                type: MaterialType.transparency,
+                child: Semantics(
+                  inMutuallyExclusiveGroup: true,
+                  checked: choice == chosen,
+                  child: ListTile(
+                    minTileHeight: 52,
+                    onTap: () => Navigator.pop(context, choice),
+                    title: Text(label, style: TextStyle(color: ink)),
+                    trailing: choice == chosen
+                        ? Icon(HugeIconsStroke.tick02, color: ink)
+                        : null,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      );
+    },
+  ),
+);
+
+/// Shown above choices the server keeps while there is no connection.
+class SettingsOffline extends ConsumerWidget {
+  const SettingsOffline({super.key, required this.tone, required this.look});
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(isOnlineProvider)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Semantics(
+        liveRegion: true,
+        child: SettingsCard(
+          tone: tone,
+          children: [
+            SettingsRow(
+              look: look,
+              icon: HugeIconsStroke.wifiDisconnected01,
+              title: 'You are offline',
+              subtitle: 'You can look, but changes wait until you are back',
+            ),
+          ],
+        ),
       ),
     );
   }

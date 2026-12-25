@@ -16,8 +16,6 @@ const _allowed = <String, String>{
   'lib/widgets/home/balance_card_fx.dart': 'named around it',
   // Still to name: these pages are being changed elsewhere.
   'lib/screens/change_password_screen.dart': 'to do',
-  'lib/screens/notification_preferences_screen.dart': 'to do',
-  'lib/screens/security_settings.dart': 'to do',
   'lib/screens/chat/media_viewer_screen.dart': 'to do',
   'lib/screens/group_chat/group_create_screen.dart': 'to do',
   'lib/screens/group_chat/group_list_screen.dart': 'to do',
