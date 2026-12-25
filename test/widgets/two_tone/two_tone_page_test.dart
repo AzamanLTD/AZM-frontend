@@ -153,6 +153,21 @@ void main() {
             );
           }
         }
+        for (final (name, ink) in [
+          ('accent', c.accent),
+          ('danger', c.danger),
+          ('warning', c.warning),
+          ('success', c.success),
+        ]) {
+          for (final ground in [tone.lowerFill, tone.lowerCard]) {
+            final strip = Color.alphaBlend(ink.withValues(alpha: 0.12), ground);
+            expect(
+              _contrast(ink, strip),
+              greaterThanOrEqualTo(4.5),
+              reason: '$name on its own tint, ${card.name}, ${mode.name}',
+            );
+          }
+        }
       }
     }
   });
