@@ -817,6 +817,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['invoice_detail_screen.dart'],
   ),
   _r(
+    'pay-outside',
+    'Pay a shop outside Azaman',
+    DemoGroups.orders,
+    '/pay-outside/:kind/:id',
+    '/pay-outside/invoice/inv-restaurant-001',
+    files: ['outside_payment_flow.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'order-tracking',
     'Track an order',
     DemoGroups.orders,

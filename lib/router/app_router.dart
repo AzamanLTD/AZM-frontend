@@ -127,6 +127,8 @@ import 'package:azaman/screens/marketplace/business_products_screen.dart';
 import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
+import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/marketplace/experiences/hotel/hotel_experience.dart';
@@ -1061,6 +1063,21 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         message: 'This invoice is locked',
         child: InvoiceDetailScreen(
           invoiceId: state.pathParameters['invoiceId']!,
+        ),
+      ),
+    ),
+    GoRoute(
+      path: '/pay-outside/:kind/:id',
+      name: AzRouteNames.payOutside,
+      // The amount owed and the shop's account are on it.
+      redirect: (_, state) => BillKind.of(state.pathParameters['kind']) == null
+          ? AzRoutes.businessMarketInvoices
+          : null,
+      builder: (_, state) => MoneyRouteGuard(
+        message: 'This payment is locked',
+        child: OutsidePaymentFlow(
+          kind: BillKind.of(state.pathParameters['kind'])!,
+          id: state.pathParameters['id']!,
         ),
       ),
     ),
