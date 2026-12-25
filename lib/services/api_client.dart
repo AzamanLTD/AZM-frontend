@@ -666,8 +666,9 @@ class ApiClient {
   /// A delete that proves who asks, or says what to delete, in its body.
   Future<http.Response> deleteWith(
     String endpoint,
-    Map<String, dynamic> body,
-  ) => _delete(endpoint, body: body);
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+  }) => _delete(endpoint, body: body, headers: headers);
 
   Future<http.Response> _delete(
     String endpoint, {
