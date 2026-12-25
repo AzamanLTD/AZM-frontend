@@ -12,12 +12,13 @@
 //   GET    /api/stories/analytics/business/:businessId  business totals
 //
 // NOT implemented by the server, so NOT capabilities:
-//   • reply  — no POST /api/stories/:id/reply route exists (the legacy
-//     StoryFeedNotifier.replyStory posted into a guaranteed 404); analytics
-//     count storyRefId DMs but no route accepts storyRefId either.
+//   • reply  — not one switch for the whole server: the feed says it story by
+//     story (StoryItem.canReply), and services/story_actions.dart sends it.
 //   • react  — no reaction endpoint (StoryReaction rows are counted by
 //     analytics but cannot be created over HTTP).
-//   • share link, viewers list, edit, privacy, lifespan, view-once — absent.
+//   • viewers list — for the author's own story only, through
+//     services/story_actions.dart.
+//   • share link, edit, privacy, lifespan, view-once — absent.
 //
 // UI consults `capabilities` and hides what is missing. No dead buttons, no
 // fabricated success (brief §5 "No dead buttons. No fake success.").
@@ -37,7 +38,7 @@ enum StoryCapability {
   /// POST /api/stories/:id/boost
   boost,
 
-  /// No route — see file header.
+  /// Said per story, not here — see file header.
   reply,
 
   /// No route — see file header.

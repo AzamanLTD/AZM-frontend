@@ -1,6 +1,8 @@
 import 'order_comparison.dart';
 import 'owner_routes.dart';
 
+import 'package:azaman/screens/store_story_screen.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/work/ride/ride_live_section.dart' show RideFleetView;
 import 'package:azaman/work/ride/ride_live_data.dart';
@@ -1287,6 +1289,24 @@ class _BusinessDashboardScreenState
                       ],
                     ),
                   ),
+                  if (ref.watch(storySellerProvider) case final seller?)
+                    IconButton(
+                      key: ValueKey('product-${p.id}-to-story'),
+                      tooltip: 'Sell ${p.name} from a story',
+                      icon: Icon(
+                        HugeIconsStroke.megaphone01,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => StoreStoryScreen(
+                            business: seller,
+                            items: [storySaleProduct(p)],
+                          ),
+                        ),
+                      ),
+                    ),
                   IconButton(
                     tooltip: 'Edit ${p.name}',
                     icon: Icon(
@@ -1343,12 +1363,7 @@ class _BusinessDashboardScreenState
   }
 
   Future<void> _openProductEditor({BusinessProduct? existing}) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _ProductEditorSheet(existing: existing),
-    );
+    final saved = await showProductEditor(context, existing: existing);
     if (saved == true) _loadDashboard();
   }
 
@@ -1373,6 +1388,18 @@ class _BusinessDashboardScreenState
 // ─────────────────────────────────────────────────────────────────────────────
 // Product editor sheet (create / edit)
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Adds a product to the signed-in owner's business, or changes [existing].
+/// True once the server has it.
+Future<bool?> showProductEditor(
+  BuildContext context, {
+  BusinessProduct? existing,
+}) => showModalBottomSheet<bool>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) => _ProductEditorSheet(existing: existing),
+);
 
 class _ProductEditorSheet extends ConsumerStatefulWidget {
   final BusinessProduct? existing;

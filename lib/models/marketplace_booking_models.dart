@@ -12,6 +12,7 @@
 //   - BusinessStory: story linked to a business (viral loop)
 // =============================================================================
 
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/models/hotel_models.dart' show StayPrice;
 
 // ── HELPERS ──────────────────────────────────────────────────────────────────
@@ -853,7 +854,13 @@ class BusinessStory {
     required this.expiresAt,
     this.username,
     this.userProfilePictureUrl,
+    this.offers = const [],
+    this.shop,
   });
+
+  /// What it sells, and whose shop it is.
+  final List<StoryShopItem> offers;
+  final StoryShopBrand? shop;
 
   factory BusinessStory.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>?;
@@ -867,6 +874,11 @@ class BusinessStory {
       expiresAt: _toDate(json['expiresAt']),
       username: user?['username']?.toString(),
       userProfilePictureUrl: user?['profilePictureUrl']?.toString(),
+      offers: [
+        for (final item in json['offers'] is List ? json['offers'] as List : [])
+          ?StoryShopItem.fromJson(item, StoryShopState.unknown),
+      ],
+      shop: StoryShopBrand.fromJson(json['shop']),
     );
   }
 }

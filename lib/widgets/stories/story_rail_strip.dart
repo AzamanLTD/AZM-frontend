@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/widgets/stories/product/story_product_tones.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -118,7 +119,9 @@ class StoryRailStrip extends ConsumerWidget {
           final seen = storyGroupFiltered(g, seen: true);
           final reach = personActions != null && personActions!.canReach(g);
           return _RailItem(
-            label: g.authorUsername,
+            label: g.selling == null
+                ? g.authorUsername
+                : '${g.authorUsername}, something for sale,',
             status: g.unposted?.status,
             onTap: () => onOpenGroup(groups, i - 1),
             // Hold → lean → release: new up, seen down, profile left,
@@ -252,7 +255,10 @@ class StoryPreviewCard extends ConsumerWidget {
         g?.stories.where((s) => !s.seen).firstOrNull ?? g?.stories.firstOrNull;
     // The feed may omit a poster. Never fetch a full video or full-size
     // image just because an author came into view.
-    final poster = (cover ?? item?.thumbnailUrl)?.trim();
+    // A product's picture is small and says what it is before it is opened.
+    final selling = g?.selling;
+    final product = selling?.offers.first.imageUrl;
+    final poster = (cover ?? product ?? item?.thumbnailUrl)?.trim();
     final url = poster != null && poster.isNotEmpty
         ? poster
         : g?.authorAvatarUrl ?? (merchant == null ? null : myAvatar);
@@ -353,6 +359,12 @@ class StoryPreviewCard extends ConsumerWidget {
               ),
             ),
           ),
+          if (selling != null)
+            Positioned(
+              right: 5,
+              top: 5,
+              child: Opacity(opacity: reveal, child: const StorySellingMark()),
+            ),
           Positioned(
             left: 3 * (1 - progress),
             top: 3 * (1 - progress),

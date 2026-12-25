@@ -28,7 +28,6 @@ const _spinnersToDo = <String>{
   'lib/widgets/chat_media_bubble.dart',
   'lib/widgets/marketplace/business_result_card.dart',
   'lib/widgets/marketplace/follow_onboarding_sheet.dart',
-  'lib/widgets/stories/viewer/story_group_page.dart',
 };
 
 /// How many AlertDialogs each file still has. Those left hold a form, a notice

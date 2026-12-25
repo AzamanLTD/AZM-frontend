@@ -24,14 +24,18 @@ import 'package:http_parser/http_parser.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
 import 'package:azaman/screens/story_publish.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/captured_media.dart';
+import 'package:azaman/widgets/stories/store_sale_picker.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
 
 /// The editing canvas. Exported at three times this size: 1080 x 1920.
@@ -387,6 +391,26 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     Navigator.of(context).pop();
   }
 
+  // ── Selling ──
+
+  /// What a shop's owner sells from this story, and the shop. Choosing
+  /// something posts the story in the shop's name.
+  List<StorySaleItem> _selling = const [];
+  BusinessProfile? _seller;
+
+  Future<void> _chooseSale(BusinessProfile seller) async {
+    final chosen = await pickStorySale(
+      context,
+      business: seller,
+      chosen: _selling,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _selling = chosen;
+      _seller = seller;
+    });
+  }
+
   // ── Publishing ──
 
   Future<void> _publish() async {
@@ -404,6 +428,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       _selectedId = null;
       _mode = EditMode.none;
     });
+    final seller = _selling.isEmpty ? null : _seller;
     final Future<StoryPublishFailure?> outcome;
     try {
       final upload = widget.isVideo
@@ -413,7 +438,9 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       final sent = ref
           .read(storyOutboxProvider)
           .post(
-            upload,
+            upload.selling(
+              seller == null ? null : StorySale.of(seller.id, _selling),
+            ),
             video: widget.isVideo,
             path: widget.isVideo ? widget.mediaFile.path : null,
             replacing: _pendingId,
@@ -486,6 +513,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
         : Colors.white;
     final selected = _itemWith(_selectedId);
     final notice = _notice;
+    final seller = ref.watch(storySellerProvider);
 
     return PopScope<Object?>(
       canPop:
@@ -556,6 +584,26 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     ],
                   ),
                 ),
+
+                // Only for somebody with a shop, on a server that takes it.
+                if (seller != null && _mode == EditMode.none)
+                  TextButton.icon(
+                    key: const ValueKey('story-sell'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => _chooseSale(seller),
+                    icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
+                    label: Text(
+                      _selling.isEmpty
+                          ? 'Sell something from ${seller.businessName}'
+                          : 'Selling ${_selling.length} as '
+                                '${seller.businessName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
 
                 // Stays until the next attempt, unlike a snack bar.
                 if (notice != null)

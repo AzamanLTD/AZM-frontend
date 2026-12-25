@@ -1,6 +1,7 @@
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/models/pending_story.dart';
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 
 class StoryItem {
@@ -24,6 +25,45 @@ class StoryItem {
   /// never sent (Overhaul 05 §1, backend services/storyService.js feed map).
   final int? durationSecondsProvided;
 
+  /// The server takes a reply to it from this member. False on a server that
+  /// does not say.
+  final bool canReply;
+
+  /// What a shop sells from it, as it was when the feed was read.
+  final List<StoryShopItem> offers;
+
+  /// Whose shop that is.
+  final StoryShopBrand? shop;
+
+  /// It sells something. The picture or video is shown as any other; tapping
+  /// what is on it opens the price and the choices.
+  bool get isProduct => offers.isNotEmpty && pending == null;
+
+  /// What it sells, in the order it is shown: the one whose picture the shop
+  /// chose for the story leads, then the others in the shop's order.
+  List<StoryShopItem> get shownOffers {
+    final lead = offers.where((o) => o.pictures.contains(mediaUrl)).firstOrNull;
+    return lead == null
+        ? offers
+        : [
+            lead,
+            for (final o in offers)
+              if (!identical(o, lead)) o,
+          ];
+  }
+
+  /// How many pictures it goes through: one for each thing it sells.
+  int get parts => isProduct ? offers.length : 1;
+
+  /// The picture of [part]; the first is the story's own. Empty when that
+  /// product has none.
+  String partPicture(int part) =>
+      part == 0 ? mediaUrl : shownOffers[part].pictures.firstOrNull ?? '';
+
+  /// Who posted it, when that is known for this story alone. The stories of
+  /// one business can come from several people.
+  final int? postedBy;
+
   /// Set when this is a story from this phone that the feed does not carry
   /// yet. It has no server id or address: [mediaUrl] is empty.
   final PendingStory? pending;
@@ -40,8 +80,32 @@ class StoryItem {
     required this.seen,
     required this.createdAt,
     this.durationSecondsProvided,
+    this.canReply = false,
+    this.offers = const [],
+    this.shop,
+    this.postedBy,
     this.pending,
   });
+
+  /// The same story, now seen.
+  StoryItem asSeen() => StoryItem(
+    id: id,
+    mediaUrl: mediaUrl,
+    thumbnailUrl: thumbnailUrl,
+    mediaType: mediaType,
+    caption: caption,
+    linkedBizId: linkedBizId,
+    durationSeconds: durationSeconds,
+    boosted: boosted,
+    seen: true,
+    createdAt: createdAt,
+    durationSecondsProvided: durationSecondsProvided,
+    canReply: canReply,
+    offers: offers,
+    shop: shop,
+    postedBy: postedBy,
+    pending: pending,
+  );
 
   factory StoryItem.fromPending(PendingStory story) => StoryItem(
     id: story.id,
@@ -69,6 +133,9 @@ class StoryItem {
     createdAt:
         DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
     durationSecondsProvided: (j['durationSeconds'] as num?)?.toInt(),
+    canReply: j['canReply'] == true,
+    offers: storyOffersFrom(j['offers']),
+    shop: StoryShopBrand.fromJson(j['shop']),
   );
 }
 
@@ -119,6 +186,13 @@ extension StoryProductLink on StoryItem {
   }
 }
 
+/// The items a story carries. None when it sells nothing, and when the server
+/// could not read them: the story is then shown as the photo it has.
+List<StoryShopItem> storyOffersFrom(Object? raw) => [
+  for (final item in raw is List ? raw : const [])
+    ?StoryShopItem.fromJson(item, StoryShopState.unknown),
+];
+
 class StoryGroup {
   final int authorId;
   final String authorUsername;
@@ -149,6 +223,13 @@ class StoryGroup {
           .toList(),
     );
   }
+}
+
+extension SellingStories on StoryGroup {
+  /// The newest story here that sells something; the unseen ones first.
+  StoryItem? get selling =>
+      stories.where((s) => s.isProduct && !s.seen).firstOrNull ??
+      stories.where((s) => s.isProduct).firstOrNull;
 }
 
 extension UnpostedStories on StoryGroup {
@@ -227,8 +308,11 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
             durationSeconds: 5,
             boosted: false,
             seen: false,
+            offers: s.offers,
+            shop: s.shop,
             createdAt: s.createdAt,
             durationSecondsProvided: null,
+            postedBy: int.tryParse(s.userId),
           ),
         )
         .toList(),

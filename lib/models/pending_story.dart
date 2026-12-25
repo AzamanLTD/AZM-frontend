@@ -3,6 +3,8 @@ import 'dart:io' show File;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import 'package:azaman/models/story_sale.dart';
+
 /// Where a story written on this phone stands with the server.
 enum PendingStoryStage {
   /// The upload is running. Nothing is known yet.
@@ -31,6 +33,7 @@ class PendingStory {
     this.storyId,
     this.bytes,
     this.path,
+    this.sale,
   });
 
   /// This phone's own name for it, never a server id.
@@ -57,6 +60,10 @@ class PendingStory {
 
   /// A copy on the phone.
   final String? path;
+
+  /// What a shop sells from it. Kept with the story, so that trying again
+  /// after a restart posts the same thing for the same business.
+  final StorySale? sale;
 
   /// The one word shown on the ring, or null once it is posted.
   String? get status => switch (stage) {
@@ -93,6 +100,7 @@ class PendingStory {
     storyId: storyId ?? this.storyId,
     bytes: bytes,
     path: path ?? this.path,
+    sale: sale,
   );
 
   Map<String, dynamic> toJson() => {
@@ -105,6 +113,7 @@ class PendingStory {
     'stage': stage.name,
     'mayBePosted': mayBePosted,
     'reason': reason,
+    if (sale != null) 'sale': sale!.toJson(),
   };
 
   /// Null when the record cannot be read. A story that was still sending when
@@ -133,6 +142,7 @@ class PendingStory {
       mayBePosted: !answered || json['mayBePosted'] == true,
       reason: answered ? json['reason'] as String? : null,
       path: path,
+      sale: StorySale.fromJson(json['sale']),
     );
   }
 }

@@ -147,6 +147,7 @@ class StoryOutbox extends ChangeNotifier {
       mayBePosted: earlier?.mayBePosted ?? false,
       bytes: video ? null : upload.bytes,
       path: path,
+      sale: upload.sale,
     );
     _items[story.id] = story;
     _uploads[story.id] = upload;
@@ -250,6 +251,7 @@ class StoryOutbox extends ChangeNotifier {
         bytes: await File(story.path!).readAsBytes(),
         name: story.name,
         type: MediaType.parse(story.mimeType),
+        sale: story.sale,
       );
     } catch (_) {
       throw const StoryPublishFailure(

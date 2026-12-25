@@ -114,6 +114,24 @@ class ChatMessage {
   // For SUSU_EVENT cards
   final Map<String, dynamic>? metadata;
 
+  /// Set when this message answers a story. The server alone writes it.
+  /// `picture` is there while that story is up; the words outlive it.
+  ({bool reaction, String? picture, bool video})? get storyReply {
+    final reply = metadata?['storyReply'];
+    if (reply is! Map || reply['storyId'] == null) return null;
+    final shown = reply['picture'];
+    final until = shown is Map
+        ? DateTime.tryParse('${shown['expiresAt']}')
+        : null;
+    final live = until != null && until.isAfter(DateTime.now());
+    final address = live ? (shown as Map)['mediaUrl']?.toString() : null;
+    return (
+      reaction: reply['reaction'] == true,
+      picture: address == null || address.isEmpty ? null : address,
+      video: live && (shown as Map)['mediaType'] == 'VIDEO',
+    );
+  }
+
   // ── Disappearing messages (Phase 2) ──────────────────────────────────
   /// If non-null, the message auto-disappears after this many seconds.
   final int? disappearAfterSeconds;
