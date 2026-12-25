@@ -42,6 +42,8 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -133,10 +135,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (!mounted) return;
       setState(() => _isCompleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Could not save your setup. Check your connection.',
-          ),
+        azMessage(
+          'Could not save your setup. Check your connection.',
           action: SnackBarAction(
             label: 'Retry',
             onPressed: () => _completeOnboarding(useCase: useCase),
@@ -233,16 +233,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     elevation: 0,
                   ),
                   child: _isCompleting
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              tone.lowerFill,
-                            ),
-                          ),
-                        )
+                      ? AzTurning(color: tone.lowerFill)
                       : const Text(
                           'Continue',
                           style: TextStyle(

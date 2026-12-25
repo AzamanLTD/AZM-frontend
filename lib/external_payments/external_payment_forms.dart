@@ -36,7 +36,7 @@ class _ReceivingDetailsState extends State<_ReceivingDetails> {
               child: const Text('Retry'),
             ),
           ] else
-            const Center(child: CircularProgressIndicator()),
+            const AzLoadingRows(),
         ]),
       );
     },
@@ -187,24 +187,13 @@ class _PaymentFormState extends State<_PaymentForm> {
   }
 
   Future<void> _stopSharing() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Stop sharing receiving details?'),
-        content: const Text(
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: 'Stop sharing receiving details?',
+      message:
           'Friends will no longer see these details on open records. Existing receipts and reviews stay available.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Stop sharing'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Stop sharing',
+      cancelLabel: 'Cancel',
     );
     if (!mounted || confirmed != true || _busy) return;
     if (!await _proved() || !mounted || _busy) return;

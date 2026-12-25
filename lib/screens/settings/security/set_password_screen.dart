@@ -18,6 +18,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -45,13 +47,10 @@ class PasswordPage extends ConsumerWidget {
         lower: (context, tone, look) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 32),
           child: Center(
-            child: SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: look.groundInk,
-                semanticsLabel: 'Checking how you sign in',
-              ),
+            child: AzTurning(
+              size: 24,
+              color: look.groundInk,
+              label: 'Checking how you sign in',
             ),
           ),
         ),
@@ -151,9 +150,9 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
       ..invalidate(signedInDevicesProvider);
     AzamanHaptics.confirm();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Password saved. Your other devices are signed out.'),
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        'Password saved. Your other devices are signed out.',
+        kind: AzMessageKind.done,
       ),
     );
     Navigator.of(context).pop();

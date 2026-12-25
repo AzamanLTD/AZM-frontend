@@ -26,6 +26,7 @@ import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class PremiumChatInput extends ConsumerStatefulWidget {
   final ChatMessage? replyTo;
@@ -140,9 +141,6 @@ class _State extends ConsumerState<PremiumChatInput> {
         context: context,
         showDragHandle: false,
         clipBehavior: Clip.antiAlias,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
         builder: (_) =>
             StickerSheet(onStickerSelected: (path, _) => picked ??= path),
       );
@@ -211,14 +209,12 @@ class _State extends ConsumerState<PremiumChatInput> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is FormatException
-                  ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
-                  : _isUploading
-                  ? 'Upload failed. Try again.'
-                  : 'Cannot open media. Check camera access or choose from your gallery.',
-            ),
+          azMessage(
+            e is FormatException
+                ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
+                : _isUploading
+                ? 'Upload failed. Try again.'
+                : 'Cannot open media. Check camera access or choose from your gallery.',
           ),
         );
       }
@@ -251,9 +247,9 @@ class _State extends ConsumerState<PremiumChatInput> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Upload failed. Try again.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Upload failed. Try again.'));
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
@@ -534,11 +530,7 @@ class _State extends ConsumerState<PremiumChatInput> {
                                       } catch (e) {
                                         if (mounted) {
                                           messenger.showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Voice upload failed.',
-                                              ),
-                                            ),
+                                            azMessage('Voice upload failed.'),
                                           );
                                         }
                                       } finally {

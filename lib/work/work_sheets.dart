@@ -10,6 +10,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 enum WorkChoiceAction { clockIn, myBusiness }
@@ -446,7 +447,7 @@ class _EndShiftSheetState extends ConsumerState<_EndShiftSheet> {
                 loading: () => [
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: AzLoadingRows(rows: 3),
                   ),
                 ],
                 error: (_, __) => [_unknown(colors)],

@@ -31,6 +31,7 @@ import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/az_choice.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
   const BusinessCheckInScreen({super.key});
@@ -602,7 +603,6 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
     final svc = ref.read(marketplaceBookingServiceProvider);
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: colors.surface,
       showDragHandle: true,
       builder: (ctx) => _BoardingRulesSheet(
         load: svc.transitBoardingAllowsIdCheck,
@@ -1051,7 +1051,7 @@ class _BoardingRulesSheetState extends State<_BoardingRulesSheet> {
             if (_allow == null && _error == null)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
+                child: AzLoadingRows(rows: 3),
               )
             else if (_allow != null)
               SwitchListTile(

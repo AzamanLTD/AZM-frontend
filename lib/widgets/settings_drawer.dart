@@ -59,6 +59,7 @@ import 'package:azaman/widgets/qr_profile_popup.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/work/work_on_shift_card.dart';
 import 'package:azaman/work/work_shell_screen.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class SettingsDrawer extends ConsumerStatefulWidget {
   const SettingsDrawer({super.key});
@@ -248,10 +249,6 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
     HapticFeedback.lightImpact();
     final picked = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -382,13 +379,9 @@ class _Header extends StatelessWidget {
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: azamanId));
                   HapticFeedback.selectionClick();
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(
-                      content: Text('Copied $azamanId'),
-                      duration: const Duration(seconds: 2),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
+                  ScaffoldMessenger.maybeOf(
+                    context,
+                  )?.showSnackBar(azMessage('Copied $azamanId'));
                 },
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

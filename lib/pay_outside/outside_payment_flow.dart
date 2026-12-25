@@ -38,6 +38,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/paper/az_paper_page.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// What the bill in front shows of its payment.
 @immutable
@@ -312,12 +313,7 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
     if (written) return;
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Write to $kSupportEmail'),
-        ),
-      );
+      ..showSnackBar(azMessage('Write to $kSupportEmail'));
   }
 
   // ── The page ──────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// What is happening to the order: a mark, one line, and what it means.
 /// Read out by a screen reader each time it changes.
@@ -100,11 +101,7 @@ class OrderWaitingMark extends StatelessWidget {
     if (MediaQuery.disableAnimationsOf(context)) {
       return Icon(Icons.hourglass_empty_rounded, size: 40, color: color);
     }
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: CircularProgressIndicator(strokeWidth: 3, color: color),
-    );
+    return AzTurning(size: 40, color: color);
   }
 }
 

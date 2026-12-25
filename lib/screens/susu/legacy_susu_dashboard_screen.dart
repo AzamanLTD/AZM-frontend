@@ -19,6 +19,8 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class LegacySusuDashboardScreen extends ConsumerWidget {
   final String susuGroupId;
@@ -51,8 +53,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
         ),
       ),
       body: susuAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
         data: (susu) {
           if (susu == null) return const Center(child: Text('Susu not found'));
@@ -244,13 +245,15 @@ class _MyPosition extends StatelessWidget {
           Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.accent.withValues(alpha: 0.10),
-              border: Border.all(
-                color: colors.accent.withValues(alpha: 0.30),
-                width: 0.7,
+            decoration: ShapeDecoration(
+              shape: azSquircle(
+                40,
+                border: BorderSide(
+                  color: colors.accent.withValues(alpha: 0.30),
+                  width: 0.7,
+                ),
               ),
+              color: colors.accent.withValues(alpha: 0.10),
             ),
             alignment: Alignment.center,
             child: Text(

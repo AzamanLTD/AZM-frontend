@@ -21,6 +21,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_reminder_ticket.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart' show AzTwoTone;
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The paper and ink of the tickets, the chips and the header's buttons: the
 /// frame's own button colour on the white tone, where the Home tickets' pale
@@ -498,14 +499,7 @@ class _TicketButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (working && AzMotion.of(context).travel) ...[
-                  SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: text,
-                    ),
-                  ),
+                  AzTurning(size: 15, color: text),
                   const SizedBox(width: 8),
                 ],
                 Flexible(

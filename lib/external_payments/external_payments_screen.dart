@@ -25,6 +25,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import 'external_payments_api.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 part 'external_payment_composer.dart';
 part 'external_payment_detail.dart';
@@ -296,7 +298,7 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
           _records.isEmpty &&
           _shopRecords.isEmpty &&
           _transactions.isEmpty)
-        const Center(child: CircularProgressIndicator()),
+        const AzLoadingRows(),
       if (_error != null) ...[
         _PaymentError(_error!),
         OutlinedButton(

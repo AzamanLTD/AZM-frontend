@@ -26,6 +26,9 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/ride/ride_data.dart';
 import 'package:azaman/work/ride/ride_live_section.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 enum RideView { trip, seats, counter, vehicle }
@@ -162,7 +165,7 @@ class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
         trip.when(
           loading: () => const Padding(
             padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           ),
           error: (e, _) => Column(
             children: [
@@ -286,10 +289,8 @@ String _time(DateTime? t) => t == null
     ? '—'
     : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-Widget _busy() => const Padding(
-  padding: EdgeInsets.all(32),
-  child: Center(child: CircularProgressIndicator()),
-);
+Widget _busy() =>
+    const Padding(padding: EdgeInsets.all(32), child: AzLoadingRows(rows: 3));
 
 // ── 1. My trip ──────────────────────────────────────────────────────────────
 
@@ -443,10 +444,8 @@ class _TripView extends ConsumerWidget {
               onTap: () => canVehicle
                   ? onGo(RideView.vehicle)
                   : ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Assigning a vehicle needs the dispatcher right.',
-                        ),
+                      azMessage(
+                        'Assigning a vehicle needs the dispatcher right.',
                       ),
                     ),
             ),
@@ -996,26 +995,15 @@ class _CounterViewState extends ConsumerState<_CounterView> {
   String? _problem;
 
   Future<void> _close() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Close the counter?'),
-        content: const Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Close the counter?',
+      message:
           'No more seats can be sold at the counter for this trip. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('close-no'),
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Keep open'),
-          ),
-          TextButton(
-            key: const ValueKey('close-yes'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Close counter'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Close counter',
+      cancelLabel: 'Keep open',
+      confirmKey: const ValueKey('close-yes'),
+      cancelKey: const ValueKey('close-no'),
     );
     if (ok != true) return;
     setState(() {

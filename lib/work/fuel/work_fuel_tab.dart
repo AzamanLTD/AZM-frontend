@@ -28,6 +28,7 @@ import 'package:azaman/work/fuel/fuel_data.dart';
 import 'package:azaman/work/fuel/fuel_station_section.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum FuelView { pumps, walkin, shift, station }
 
@@ -52,10 +53,8 @@ List<FuelView> fuelViewsFor(StaffAccess a) {
 
 final _phoneRe = RegExp(r'^0\d{9}$');
 
-Widget _busy() => const Padding(
-  padding: EdgeInsets.all(32),
-  child: Center(child: CircularProgressIndicator()),
-);
+Widget _busy() =>
+    const Padding(padding: EdgeInsets.all(32), child: AzLoadingRows(rows: 3));
 
 Widget _problem(String key, Object e, String fallback) => WorkNote(
   key: ValueKey(key),

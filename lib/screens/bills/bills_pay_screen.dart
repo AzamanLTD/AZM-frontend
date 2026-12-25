@@ -20,6 +20,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BillsPayScreen extends ConsumerStatefulWidget {
   const BillsPayScreen({super.key, required this.accountId});
@@ -169,12 +170,7 @@ class _BillsPayScreenState extends ConsumerState<BillsPayScreen> {
         ),
       ),
       body: _loading
-          ? Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: colors.mutedAccent,
-              ),
-            )
+          ? Center(child: AzTurning(size: 28, color: colors.mutedAccent))
           : ListView(
               padding: navBandScrollPadding(
                 context,

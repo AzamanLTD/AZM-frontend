@@ -22,6 +22,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Picks a picture and uploads it. Null when none was chosen.
 Future<String?> pickGroupPicture() async {
@@ -252,10 +253,7 @@ class _GroupPeoplePickerState extends ConsumerState<_GroupPeoplePicker> {
                           ],
                         )
                       else if (_friends == null)
-                        const Padding(
-                          padding: EdgeInsets.all(AzSpace.xxxl),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
+                        const AzLoadingRows()
                       else if (shown.isEmpty && phone == null)
                         Padding(
                           padding: const EdgeInsets.all(AzSpace.xxl),

@@ -8,6 +8,7 @@ import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/screens/worker/shift_cover.dart';
 import 'package:azaman/screens/worker/worker_swaps_screen.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerShiftsScreen extends ConsumerStatefulWidget {
   const WorkerShiftsScreen({super.key});
@@ -31,8 +32,7 @@ class _WorkerShiftsScreenState extends ConsumerState<WorkerShiftsScreen> {
     }
   }
 
-  Widget _loading(AzamanColors colors) =>
-      Center(child: CircularProgressIndicator(color: colors.accent));
+  Widget _loading(AzamanColors colors) => AzLoadingRows();
 
   Widget _retry(AzamanColors colors, String message, VoidCallback onRetry) =>
       Center(

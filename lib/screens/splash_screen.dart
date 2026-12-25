@@ -18,6 +18,7 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/experience/launch/azaman_intro.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key, this.introStore});
@@ -256,11 +257,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               // ScaffoldMessenger survives the route change, but this
               // context does not (the login page is a different route).
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'No profile found for this account. Please sign up.',
-                  ),
-                ),
+                azMessage('No profile found for this account. Please sign up.'),
               );
               await _exitTo(AzRoutes.login);
               return;

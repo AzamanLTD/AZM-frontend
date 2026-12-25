@@ -19,6 +19,9 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -106,8 +109,7 @@ class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
         ],
       ),
       body: highlights.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (e, _) => Center(
           child: Text(
             'Failed to load highlights',
@@ -213,45 +215,17 @@ class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
     // Navigate to story viewer with highlight items
   }
 
-  void _showDeleteDialog(Map<String, dynamic> highlight) {
+  Future<void> _showDeleteDialog(Map<String, dynamic> highlight) async {
     AzamanHaptics.confirm();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ref.read(themeProvider).colors.surface,
-        title: Text(
-          'Delete highlight?',
-          style: TextStyle(color: ref.read(themeProvider).colors.textPrimary),
-        ),
-        content: Text(
-          'This will permanently remove "${highlight['title']}"',
-          style: TextStyle(color: ref.read(themeProvider).colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: ref.read(themeProvider).colors.textSecondary,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              ref
-                  .read(storyHighlightProvider.notifier)
-                  .deleteHighlight(highlight['id']);
-              Navigator.pop(ctx);
-            },
-            child: Text(
-              'Delete',
-              style: TextStyle(color: ref.read(themeProvider).colors.danger),
-            ),
-          ),
-        ],
-      ),
+    final notifier = ref.read(storyHighlightProvider.notifier);
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'Delete highlight?',
+      message: 'This will permanently remove "${highlight['title']}".',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
+    if (yes == true) await notifier.deleteHighlight(highlight['id']);
   }
 }
 
@@ -333,24 +307,25 @@ class _HighlightTile extends StatelessWidget {
           Container(
             width: 80,
             height: 80,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
+            clipBehavior: Clip.antiAlias,
+            decoration: ShapeDecoration(
+              shape: azSquircle(
+                80,
+                border: BorderSide(color: colors.border, width: 2),
+              ),
               gradient: LinearGradient(
                 colors: [colors.accent, colors.accent.withValues(alpha: 0.6)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              border: Border.all(color: colors.border, width: 2),
             ),
-            child: ClipOval(
-              child: coverUrl != null && coverUrl.isNotEmpty
-                  ? AzamanNetworkImage(
-                      imageUrl: coverUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => _placeholder(),
-                    )
-                  : _placeholder(),
-            ),
+            child: coverUrl != null && coverUrl.isNotEmpty
+                ? AzamanNetworkImage(
+                    imageUrl: coverUrl,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => _placeholder(),
+                  )
+                : _placeholder(),
           ),
           const SizedBox(height: 6),
           Text(

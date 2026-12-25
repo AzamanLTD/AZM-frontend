@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BusinessStoriesScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -97,9 +98,7 @@ class _BusinessStoriesScreenState extends ConsumerState<BusinessStoriesScreen>
               fit: BoxFit.cover,
               placeholder: (_, __) => Container(
                 color: Colors.black,
-                child: const Center(
-                  child: CircularProgressIndicator(color: Colors.white54),
-                ),
+                child: const AzLoadingRows(ink: Colors.white54),
               ),
             ),
             DecoratedBox(

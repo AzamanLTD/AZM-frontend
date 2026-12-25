@@ -15,6 +15,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// How long an answer stands before the server is asked again. Somebody who
 /// belongs to no team is asked about far less often: most people never will.
@@ -511,7 +512,7 @@ class _ConversationState extends ConsumerState<_Conversation>
                 ? Center(
                     child: failed
                         ? const SizedBox.shrink()
-                        : const CircularProgressIndicator(),
+                        : const AzTurning(size: 28),
                   )
                 : messages!.isEmpty
                 ? Center(
@@ -603,10 +604,7 @@ class _ConversationState extends ConsumerState<_Conversation>
                     tooltip: 'Send message',
                     onPressed: busy || messages == null ? null : _send,
                     icon: busy
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const AzTurning()
                         : const Icon(HugeIconsStroke.sent),
                   ),
                 ],

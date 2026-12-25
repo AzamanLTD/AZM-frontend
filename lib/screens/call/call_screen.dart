@@ -19,6 +19,8 @@ import 'package:azaman/services/webrtc_service.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/theme/az_motion.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
@@ -300,11 +302,13 @@ class _AvatarRings extends StatelessWidget {
                   return Container(
                     width: size,
                     height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: opacity),
-                        width: 2,
+                    decoration: ShapeDecoration(
+                      shape: azSquircle(
+                        size,
+                        border: BorderSide(
+                          color: Colors.white.withValues(alpha: opacity),
+                          width: 2,
+                        ),
                       ),
                     ),
                   );
@@ -320,26 +324,15 @@ class _AvatarRings extends StatelessWidget {
                 child: Container(
                   width: 130,
                   height: 130,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: ShapeDecoration(
+                    shape: azSquircle(130),
                     gradient: const LinearGradient(
                       colors: [Color(0xFF6C5CE7), Color(0xFF4834D4)],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6C5CE7).withValues(alpha: 0.4),
-                        blurRadius: 30,
-                        spreadRadius: 2,
-                      ),
-                    ],
                   ),
                   child: avatar != null
-                      ? ClipOval(
-                          child: AzamanNetworkImage(
-                            imageUrl: avatar!,
-                            fit: BoxFit.cover,
-                          ),
-                        )
+                      ? AzamanNetworkImage(imageUrl: avatar!, fit: BoxFit.cover)
                       : Center(
                           child: Text(
                             name.isNotEmpty ? name[0].toUpperCase() : '?',
@@ -383,7 +376,7 @@ class _VideoCallView extends StatelessWidget {
               );
             }
             return const Center(
-              child: CircularProgressIndicator(color: Colors.white),
+              child: AzTurning(size: 28, color: Colors.white),
             );
           },
         ),

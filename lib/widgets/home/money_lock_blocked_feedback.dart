@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Bumped once per refused attempt. The shake listens to this, not to the lock
 /// state, so two refusals in a row each produce their own motion.
@@ -34,13 +35,7 @@ void showMoneyLockedHint(BuildContext context) {
   if (messenger == null) return;
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(
-      const SnackBar(
-        content: Text(kMoneyLockedHint),
-        duration: Duration(milliseconds: 2200),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ..showSnackBar(azMessage(kMoneyLockedHint));
 }
 
 /// Shakes its child when a money action was refused while locked.

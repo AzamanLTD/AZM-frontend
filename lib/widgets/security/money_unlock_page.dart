@@ -36,6 +36,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/pin_strength.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/security/pin_pad.dart';
@@ -553,13 +554,10 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
           Padding(
             padding: const EdgeInsets.only(top: 14),
             child: Center(
-              child: SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: look.groundInk,
-                  semanticsLabel: 'Checking',
-                ),
+              child: AzTurning(
+                size: 22,
+                color: look.groundInk,
+                label: 'Checking',
               ),
             ),
           ),

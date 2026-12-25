@@ -27,6 +27,7 @@ import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/pin_strength.dart';
 import 'package:azaman/utils/support_contact.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/widgets/security/pin_pad.dart';
 import 'package:azaman/widgets/security/step_slider.dart';
@@ -539,14 +540,7 @@ class _PinResetStepsState extends ConsumerState<PinResetSteps> {
   Widget _spinner(SettingsLook look, String says) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: Center(
-      child: SizedBox.square(
-        dimension: 24,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.4,
-          color: look.groundInk,
-          semanticsLabel: says,
-        ),
-      ),
+      child: AzTurning(size: 24, color: look.groundInk, label: says),
     ),
   );
 

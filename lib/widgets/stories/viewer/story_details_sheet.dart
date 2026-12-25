@@ -18,6 +18,7 @@ import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class StoryDetailsSheet extends ConsumerWidget {
   const StoryDetailsSheet({
@@ -96,12 +97,9 @@ class _ReactionChip extends ConsumerWidget {
         if (result case AzOk<void>()) {
           Navigator.of(context).pop();
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result.errorMessage ?? 'Reaction not sent'),
-              duration: const Duration(seconds: 1),
-            ),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(azMessage(result.errorMessage ?? 'Reaction not sent'));
         }
       },
       child: Container(

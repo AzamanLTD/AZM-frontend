@@ -314,9 +314,6 @@ class _ChatMoneyReplyState extends ConsumerState<ChatMoneyReply>
       context: context,
       backgroundColor: c.card,
       sheetAnimationStyle: still ? AnimationStyle.noAnimation : null,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (sheet) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),

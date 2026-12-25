@@ -26,6 +26,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/receipt/az_receipt_card.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The colours of one paper page, worked out from the shop's own colour.
 @immutable
@@ -167,6 +168,9 @@ class AzPaperStage extends ConsumerStatefulWidget {
 
   /// Back, while there is more than one face. The first one leaves the page.
   final VoidCallback onBack;
+
+  /// Give one for the whole life of the stage, or never: adding or taking it
+  /// away rebuilds the faces, and what was typed in them is lost.
   final Future<void> Function()? onRefresh;
   final Key? backKey;
 
@@ -671,10 +675,7 @@ class AzPaperButton extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (busy)
-            SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-            )
+            AzTurning(size: 18, color: ink)
           else
             Icon(icon, size: 18, color: ink),
           const SizedBox(width: 7),
@@ -824,3 +825,101 @@ class _AzPaperCopyLineState extends State<AzPaperCopyLine> {
     );
   }
 }
+
+/// Two or three words side by side, one of them chosen.
+class AzPaperTabs extends StatelessWidget {
+  const AzPaperTabs({
+    super.key,
+    required this.labels,
+    required this.chosen,
+    required this.onChoose,
+    required this.look,
+  });
+
+  final List<String> labels;
+  final int chosen;
+  final ValueChanged<int> onChoose;
+  final AzPaperLook look;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: ShapeDecoration(
+      color: look.print.withValues(alpha: 0.09),
+      shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    child: Row(
+      children: [
+        for (final (i, label) in labels.indexed)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: i == chosen,
+              inMutuallyExclusiveGroup: true,
+              label: label,
+              onTap: () => onChoose(i),
+              excludeSemantics: true,
+              child: ScaleTap(
+                onTap: () {
+                  AzamanHaptics.selection();
+                  onChoose(i);
+                },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: i != chosen
+                      ? null
+                      : ShapeDecoration(
+                          color: look.print,
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                        ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzText.button.copyWith(
+                      color: i == chosen ? look.tone.sheet : look.tone.soft,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// How a field to type in looks on the paper.
+InputDecoration azPaperField(
+  AzPaperLook look,
+  String label, {
+  String? hint,
+  String? error,
+}) => InputDecoration(
+  labelText: label,
+  hintText: hint,
+  errorText: error,
+  errorMaxLines: 4,
+  labelStyle: AzText.body.copyWith(color: look.tone.soft),
+  hintStyle: AzText.body.copyWith(color: look.tone.soft),
+  errorStyle: AzText.bodyS.copyWith(color: look.tone.cancelled),
+  filled: true,
+  fillColor: look.print.withValues(alpha: 0.07),
+  border: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide.none,
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide(color: look.print, width: 1.5),
+  ),
+  focusedErrorBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide(color: look.tone.cancelled, width: 1.5),
+  ),
+);

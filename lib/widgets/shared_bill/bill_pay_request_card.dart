@@ -31,6 +31,7 @@ import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Pays one pay-for-me request by id: loads it from the server, asks for the
 /// second factor, pays, and shows the receipt. Used by a split card's "Pay"
@@ -51,16 +52,12 @@ Future<void> payBillRequestById(
     if (!await askForMoney(context) || !context.mounted) return;
     if (r.amountGhs.isEmpty) {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('The bill amount is unavailable. Try again later.'),
-        ),
+        azMessage('The bill amount is unavailable. Try again later.'),
       );
       return;
     }
     if (!r.canPay) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('This request is no longer open.')),
-      );
+      messenger.showSnackBar(azMessage('This request is no longer open.'));
       return;
     }
     final receipt = await withSecondFactor<BillReceipt>(
@@ -81,12 +78,8 @@ Future<void> payBillRequestById(
     );
   } catch (e) {
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          e is ApiException
-              ? e.message
-              : 'Payment failed. Nothing was charged.',
-        ),
+      azMessage(
+        e is ApiException ? e.message : 'Payment failed. Nothing was charged.',
       ),
     );
   }
@@ -139,12 +132,10 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
     } catch (e) {
       ref.invalidate(billPayRequestProvider(r.id));
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            e is ApiException
-                ? e.message
-                : 'Payment failed. Nothing was charged.',
-          ),
+        azMessage(
+          e is ApiException
+              ? e.message
+              : 'Payment failed. Nothing was charged.',
         ),
       );
     } finally {
@@ -165,10 +156,8 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
       }
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            e is ApiException ? e.message : 'Could not update this request.',
-          ),
+        azMessage(
+          e is ApiException ? e.message : 'Could not update this request.',
         ),
       );
     } finally {

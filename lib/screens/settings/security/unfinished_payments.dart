@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -79,8 +80,9 @@ class _UnfinishedPaymentsState extends ConsumerState<UnfinishedPayments> {
         if (gathered.values.any((v) => v.toString().trim().isEmpty)) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Enter your credentials to resume ${_what(op)}.'),
+            azMessage(
+              'Enter your credentials to resume ${_what(op)}.',
+              kind: AzMessageKind.problem,
             ),
           );
           return;
@@ -92,27 +94,31 @@ class _UnfinishedPaymentsState extends ConsumerState<UnfinishedPayments> {
           .retryRecovered(op, freshSecrets: freshSecrets);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${_what(op)}: resumed and finished.')),
+        azMessage(
+          '${_what(op)}: resumed and finished.',
+          kind: AzMessageKind.done,
+        ),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
       // Retained statuses (401/409/429/5xx) keep the instance armed — it
       // stays listed here until it reaches a terminal outcome.
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('${_what(op)}: ${e.message}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage('${_what(op)}: ${e.message}', kind: AzMessageKind.problem),
+      );
     } on SecondFactorStop catch (e) {
       // The confirmation was closed or not accepted. This retry ran
       // nothing and the operation stays listed (it may have run before).
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('${_what(op)}: ${e.message}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage('${_what(op)}: ${e.message}', kind: AzMessageKind.problem),
+      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Network unavailable — you can still finish it here.'),
+        azMessage(
+          'Network unavailable — you can still finish it here.',
+          kind: AzMessageKind.problem,
         ),
       );
     } finally {

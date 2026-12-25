@@ -21,7 +21,6 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/paper/az_paper_page.dart';
-import 'package:azaman/widgets/scale_tap.dart';
 
 /// The short codes that open each network's own menu.
 const _menus = [
@@ -219,7 +218,12 @@ class _HowToPayPageState extends State<HowToPayPage> {
         ] else ...[
           if (_bill.accounts.length > 1) ...[
             const SizedBox(height: 18),
-            _choice(look),
+            AzPaperTabs(
+              labels: [for (final a in _bill.accounts) a.provider],
+              chosen: _account,
+              onChoose: (i) => setState(() => _account = i),
+              look: look,
+            ),
           ],
           const SizedBox(height: 6),
           AzPaperCopyLine(
@@ -267,58 +271,6 @@ class _HowToPayPageState extends State<HowToPayPage> {
       ],
     );
   }
-
-  /// MoMo or bank.
-  Widget _choice(AzPaperLook look) => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: ShapeDecoration(
-      color: look.print.withValues(alpha: 0.09),
-      shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(28)),
-    ),
-    child: Row(
-      children: [
-        for (final (i, account) in _bill.accounts.indexed)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: i == _account,
-              inMutuallyExclusiveGroup: true,
-              label: account.provider,
-              onTap: () => setState(() => _account = i),
-              excludeSemantics: true,
-              child: ScaleTap(
-                onTap: () {
-                  AzamanHaptics.selection();
-                  setState(() => _account = i);
-                },
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: i != _account
-                      ? null
-                      : ShapeDecoration(
-                          color: look.print,
-                          shape: ContinuousRectangleBorder(
-                            borderRadius: BorderRadius.circular(22),
-                          ),
-                        ),
-                  child: Text(
-                    account.provider,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzText.button.copyWith(
-                      color: i == _account ? look.tone.sheet : look.tone.soft,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 /// How long the item is kept for this customer. A clock: nothing travels.

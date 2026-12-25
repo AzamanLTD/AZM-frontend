@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -306,9 +307,7 @@ class _SecuritySettingsScreenState
     });
     if (problem == null && done != null) {
       AzamanHaptics.confirm();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(done), behavior: SnackBarBehavior.floating),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(done));
     }
     return problem == null;
   }
