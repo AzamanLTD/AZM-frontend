@@ -100,6 +100,7 @@ abstract final class AzRouteNames {
   static const businessMarketOrders = 'business-market-orders';
   static const businessMarketInvoices = 'business-market-invoices';
   static const invoiceDetail = 'invoice-detail';
+  static const payOutside = 'pay-outside';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -287,6 +288,10 @@ abstract final class AzRoutes {
       '/business-market/$bizId/stories';
   static String invoiceDetail(String invoiceId) =>
       '/business-market/invoices/$invoiceId';
+
+  /// Paying a shop directly for one bill. [kind] is the server's name for it.
+  static String payOutside(String kind, String id) =>
+      '/pay-outside/${kind.toLowerCase()}/${Uri.encodeComponent(id)}';
   static const businessSearch = '/business/search';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.

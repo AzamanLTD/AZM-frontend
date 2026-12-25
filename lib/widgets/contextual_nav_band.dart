@@ -95,6 +95,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.businessMarketOrders: 'Orders',
     AzRouteNames.businessMarketInvoices: 'Invoices',
     AzRouteNames.invoiceDetail: 'Invoice',
+    AzRouteNames.payOutside: 'Payment',
     AzRouteNames.businessMarketDashboard: 'Dashboard',
     AzRouteNames.businessSearch: 'Search',
     AzRouteNames.savedBusinesses: 'Saved Places',

@@ -32,20 +32,16 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
 import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/theme/az_text.dart';
-import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/widgets/az_logo_mark.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
-import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
+import 'package:azaman/widgets/paper/az_paper_page.dart';
 import 'package:azaman/widgets/paper/az_paper_stamp.dart';
-import 'package:azaman/widgets/receipt/az_receipt_card.dart';
-import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -67,6 +63,7 @@ class InvoiceDetailScreen extends ConsumerStatefulWidget {
 class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   late final _service = widget.service ?? BusinessService();
   final _slideKey = GlobalKey<SlideToConfirmState>();
+  final _howKey = GlobalKey<SlideToConfirmState>();
   final _tipCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
@@ -209,7 +206,6 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
   Widget _page(BuildContext context) {
     final theme = ref.watch(themeProvider);
-    final dark = theme.colors.isDark;
     final inv = _invoice;
     // The list this page was opened from hears about a payment first.
     ref.listen(myInvoicesProvider, (_, next) {
@@ -222,192 +218,23 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       }
     });
 
-    final shop = _shopColour(inv?.businessAccent, dark: dark);
-    final onShop = shop.computeLuminance() > 0.4
-        ? const Color(0xFF15181C)
-        : Colors.white;
-    final ground = Color.alphaBlend(
-      shop.withValues(alpha: dark ? 0.16 : 0.11),
-      dark ? const Color(0xFF0E1214) : Colors.white,
-    );
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value:
-          (onShop == Colors.white
-                  ? SystemUiOverlayStyle.light
-                  : SystemUiOverlayStyle.dark)
-              .copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        backgroundColor: ground,
-        body: Stack(
-          children: [
-            // Pulling past either end shows the tone that belongs there.
-            Positioned.fill(
-              child: Column(
-                children: [
-                  Expanded(child: ColoredBox(color: shop)),
-                  Expanded(child: ColoredBox(color: ground)),
-                ],
-              ),
-            ),
-            AzPullToRefresh(
-              onRefresh: _load,
-              child: LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: box.maxHeight),
-                    child: ColoredBox(
-                      color: ground,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            height: 300 + MediaQuery.paddingOf(context).top,
-                            child: _upperTone(shop, ground, onShop),
-                          ),
-                          _content(theme.colors, inv, onShop),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+    return OutsidePaymentFlow(
+      kind: BillKind.invoice,
+      id: widget.invoiceId,
+      accent: inv?.businessAccent,
+      active: inv != null && inv.isGhs && inv.status == InvoiceStatus.sent,
+      onRefresh: _load,
+      onPaid: () => unawaited(_load()),
+      backKey: const ValueKey('invoice-back'),
+      bill: (door) => AzPaperPage(
+        title: 'Your bill',
+        accent: inv?.businessAccent,
+        builder: (context, _) => inv == null
+            ? _empty(theme.colors)
+            : _document(theme.colors, inv, door),
       ),
     );
   }
-
-  Widget _content(AzamanColors colors, BusinessInvoice? inv, Color onShop) =>
-      SafeArea(
-        bottom: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: EdgeInsets.only(
-                bottom: navBandClearance(context) + kNavBandGap,
-              ),
-              child: Column(
-                children: [
-                  _bar(onShop),
-                  const SizedBox(height: 26),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: inv == null
-                        ? _empty(colors)
-                        : _document(colors, inv),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-
-  /// The shop's own colour, or Azaman blue for a shop that has none.
-  static Color _shopColour(String? hex, {required bool dark}) {
-    final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex?.trim() ?? '');
-    final colour = m == null
-        ? AzReceiptCard.azamanBlue
-        : Color(0xFF000000 | int.parse(m[1]!, radix: 16));
-    if (!dark) return colour;
-    final hsl = HSLColor.fromColor(colour);
-    return hsl.withLightness((hsl.lightness * 0.72).clamp(0.0, 0.4)).toColor();
-  }
-
-  Widget _upperTone(Color shop, Color ground, Color onShop) => Stack(
-    fit: StackFit.expand,
-    children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [shop, shop, Color.lerp(shop, ground, 0.5)!, ground],
-            stops: const [0, 0.56, 0.82, 1],
-          ),
-        ),
-      ),
-      AzDoodleWallpaper(
-        page: DoodlePage.bills,
-        ink: onShop,
-        opacity: 0.16,
-        fadeBottom: 150,
-      ),
-    ],
-  );
-
-  Widget _bar(Color ink) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 6, 20, 0),
-    child: Row(
-      children: [
-        Tooltip(
-          message: 'Back',
-          child: Semantics(
-            button: true,
-            label: 'Back',
-            excludeSemantics: true,
-            child: ScaleTap(
-              key: const ValueKey('invoice-back'),
-              onTap: () {
-                AzamanHaptics.nav();
-                Navigator.of(context).maybePop();
-              },
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: Center(
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: ink.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      HugeIconsStroke.arrowLeft01,
-                      color: ink,
-                      size: 19,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Your bill',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AzText.display.copyWith(color: ink, fontSize: 26),
-            ),
-          ),
-        ),
-        ExcludeSemantics(
-          child: AzLogoMark(
-            outlineColor: ink,
-            fillColor: ink,
-            fill1: 1,
-            fill2: 1,
-            fill3: 1,
-            size: const Size(23, 22),
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget _empty(AzamanColors colors) {
     final tone = AzPaperTone.of(dark: colors.isDark);
@@ -457,10 +284,14 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
 
   // ── The sheet, and what hangs under it ────────────────────────────────────
 
-  Widget _document(AzamanColors colors, BusinessInvoice inv) {
+  Widget _document(
+    AzamanColors colors,
+    BusinessInvoice inv,
+    OutsidePaymentDoor door,
+  ) {
     final tone = AzPaperTone.of(dark: colors.isDark);
     final print = tone.print(
-      _shopColour(inv.businessAccent, dark: colors.isDark),
+      AzPaperLook.shopColour(inv.businessAccent, dark: colors.isDark),
     );
     final tier = _tier = azTierOf(context, ref);
     final unpaid = inv.status == InvoiceStatus.sent;
@@ -487,7 +318,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         top: AzPaperEdge.tearLine,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
         child: direct
-            ? _directSlip(tone, print, inv)
+            ? _directSlip(tone, print, inv, door)
             : _paySlip(tone, print, inv),
       ),
       InvoiceStatus.paid => _afterPaid(colors, inv),
@@ -584,7 +415,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
       children: [
         Row(
           children: [
-            _ShopMark(
+            AzShopMark(
               name: inv.businessName,
               url: inv.businessLogoUrl,
               colour: print,
@@ -1021,27 +852,93 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     ),
   );
 
-  Widget _directSlip(AzPaperTone tone, Color print, BusinessInvoice inv) =>
-      Column(
-        key: const ValueKey('invoice-pay-direct'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _slipHead(
-            tone,
-            print,
-            'Pay the business',
-            ref.watch(editionMoneyProvider).billTotal(inv),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Pay ${inv.businessName ?? 'them'} directly, in cash or by MoMo. '
-            'Azaman does not take this payment.',
-            style: AzText.body.copyWith(color: tone.soft, height: 1.4),
-          ),
-          const SizedBox(height: 12),
+  /// The shop is paid directly. Where it can be done here the slip slides on
+  /// to the shop's account; until the server has said so it only says how.
+  Widget _directSlip(
+    AzPaperTone tone,
+    Color print,
+    BusinessInvoice inv,
+    OutsidePaymentDoor door,
+  ) {
+    final shop = inv.businessName ?? 'the business';
+    final state = door.payment?.state;
+    final answer = switch (state) {
+      BillState.waiting => (
+        'Waiting for the shop',
+        '$shop is checking its account for your payment.',
+        'See your payment',
+      ),
+      BillState.problem => (
+        'Not confirmed',
+        '$shop could not confirm your payment yet.',
+        'See what they say',
+      ),
+      BillState.paid => (
+        'Confirmed',
+        '$shop has your payment.',
+        'See your payment',
+      ),
+      _ => null,
+    };
+    final here = door.payment?.canSend ?? false;
+    return Column(
+      key: const ValueKey('invoice-pay-direct'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _slipHead(
+          tone,
+          print,
+          answer?.$1 ?? 'Pay the business',
+          ref.watch(editionMoneyProvider).billTotal(inv),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          answer?.$2 ??
+              (here
+                  ? 'Pay $shop with your own MoMo or bank, then show them that '
+                        'you did.'
+                  : 'Pay $shop directly, in cash or by MoMo. '
+                        'Azaman does not take this payment.'),
+          style: AzText.body.copyWith(color: tone.soft, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        if (answer != null)
+          AzPaperButton(
+            key: const ValueKey('invoice-see-payment'),
+            label: answer.$3,
+            icon: HugeIconsStroke.arrowRight01,
+            colour: print,
+            solid: state == BillState.problem,
+            height: 54,
+            onTap: door.open,
+          )
+        else if (here)
+          Semantics(
+            button: true,
+            label: 'See how to pay',
+            onTap: door.open,
+            excludeSemantics: true,
+            // It only turns to the next step, so a tap does as well.
+            child: GestureDetector(
+              key: const ValueKey('invoice-how-to-pay'),
+              onTap: door.open,
+              child: SlideToConfirm(
+                key: _howKey,
+                text: 'Swipe to see how to pay',
+                backgroundColor: print.withValues(alpha: 0.10),
+                thumbColor: print,
+                onConfirmed: () {
+                  door.open();
+                  _howKey.currentState?.reset();
+                },
+              ),
+            ),
+          )
+        else
           _reference(tone, print, inv),
-        ],
-      );
+      ],
+    );
+  }
 
   /// What to write on the MoMo, so the shop can tell who paid.
   Widget _reference(AzPaperTone tone, Color print, BusinessInvoice inv) =>
@@ -1076,7 +973,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            _PaperButton(
+            AzPaperButton(
               key: const ValueKey('invoice-copy-reference'),
               label: _copied ? 'Copied' : 'Copy',
               icon: _copied ? HugeIconsStroke.tick02 : HugeIconsStroke.copy01,
@@ -1119,7 +1016,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
             runSpacing: 8,
             children: [
               if (!_tipOpen)
-                _PaperButton(
+                AzPaperButton(
                   key: const ValueKey('invoice-add-tip'),
                   label: 'Add a tip',
                   icon: HugeIconsStroke.coins01,
@@ -1127,7 +1024,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
                   onTap: () => setState(() => _tipOpen = true),
                 ),
               if (!_noteOpen)
-                _PaperButton(
+                AzPaperButton(
                   key: const ValueKey('invoice-add-note'),
                   label: 'Add a note',
                   icon: HugeIconsStroke.message01,
@@ -1224,7 +1121,9 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
         );
     final ink = colors.isDark
         ? Colors.white
-        : AzPaperTone.day.print(_shopColour(inv.businessAccent, dark: false));
+        : AzPaperTone.day.print(
+            AzPaperLook.shopColour(inv.businessAccent, dark: false),
+          );
     return Padding(
       key: const ValueKey('invoice-paid'),
       padding: const EdgeInsets.only(top: 18),
@@ -1243,7 +1142,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           Row(
             children: [
               Expanded(
-                child: _PaperButton(
+                child: AzPaperButton(
                   key: const ValueKey('invoice-receipt'),
                   label: 'Receipt',
                   icon: HugeIconsStroke.invoice01,
@@ -1264,7 +1163,7 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _PaperButton(
+                child: AzPaperButton(
                   key: const ValueKey('invoice-review'),
                   label: 'Rate the shop',
                   icon: HugeIconsStroke.star,
@@ -1359,128 +1258,6 @@ class _SlipTear extends StatelessWidget {
               )
             : FadeTransition(opacity: t, child: child),
         child: child,
-      ),
-    );
-  }
-}
-
-/// The shop's picture, or its first letter printed in its colour.
-class _ShopMark extends StatelessWidget {
-  const _ShopMark({
-    required this.name,
-    required this.url,
-    required this.colour,
-    required this.ink,
-  });
-
-  final String? name;
-  final String? url;
-  final Color colour;
-  final Color ink;
-
-  @override
-  Widget build(BuildContext context) {
-    final said = name?.trim() ?? '';
-    final letter = Center(
-      child: said.isEmpty
-          ? Icon(HugeIconsStroke.store01, color: ink, size: 22)
-          : Text(
-              said.characters.first.toUpperCase(),
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(
-                fontFamily: 'DMSerifDisplay',
-                color: ink,
-                fontSize: 24,
-                height: 1.1,
-              ),
-            ),
-    );
-    final link = url?.trim() ?? '';
-    return ExcludeSemantics(
-      child: ClipPath(
-        clipper: const ShapeBorderClipper(
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(26)),
-          ),
-        ),
-        child: ColoredBox(
-          color: colour,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: link.isEmpty
-                ? letter
-                : AzamanNetworkImage(
-                    imageUrl: link,
-                    width: 44,
-                    height: 44,
-                    placeholder: (_, _) => letter,
-                    errorWidget: (_, _, _) => letter,
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A soft button in the shop's colour, at least 48 high.
-class _PaperButton extends StatelessWidget {
-  const _PaperButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.colour,
-    required this.onTap,
-    this.solid = false,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color colour;
-  final VoidCallback onTap;
-  final bool solid;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = !solid
-        ? colour
-        : colour.computeLuminance() > 0.4
-        ? const Color(0xFF15181C)
-        : Colors.white;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: ScaleTap(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: ShapeDecoration(
-            color: solid ? colour : colour.withValues(alpha: 0.11),
-            shape: ContinuousRectangleBorder(
-              borderRadius: BorderRadius.circular(30),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18, color: ink),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  label,
-                  style: AzText.button.copyWith(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
