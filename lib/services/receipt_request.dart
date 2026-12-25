@@ -23,10 +23,26 @@ String? receiptSubtype(Uint8List bytes) {
 /// ApiClient retries the same request after refreshing an expired session.
 /// Multipart bodies are single-use, so each attempt builds its own file stream.
 class ReceiptRequest extends http.MultipartRequest {
-  ReceiptRequest(Uri url, this.bytes, this.subtype) : super('POST', url);
+  ReceiptRequest(Uri url, Uint8List bytes, String subtype)
+    : _pictures = [(bytes, subtype)],
+      super('POST', url);
 
-  final Uint8List bytes;
-  final String subtype;
+  /// Several pictures of one payment, in the order they are read. Throws when
+  /// one of them is not a picture the server takes.
+  ReceiptRequest.several(Uri url, List<Uint8List> pictures)
+    : _pictures = [
+        for (final bytes in pictures)
+          (
+            bytes,
+            receiptSubtype(bytes) ??
+                (throw const FormatException(
+                  'Choose a JPEG or PNG picture up to 3 MB.',
+                )),
+          ),
+      ],
+      super('POST', url);
+
+  final List<(Uint8List, String)> _pictures;
 
   @override
   Future<http.StreamedResponse> send() {
@@ -34,14 +50,15 @@ class ReceiptRequest extends http.MultipartRequest {
       ..followRedirects = false
       ..headers.addAll(headers)
       ..fields.addAll(fields)
-      ..files.add(
-        http.MultipartFile.fromBytes(
-          'receipt',
-          bytes,
-          filename: 'receipt.$subtype',
-          contentType: MediaType('image', subtype),
-        ),
-      );
+      ..files.addAll([
+        for (final (i, (bytes, subtype)) in _pictures.indexed)
+          http.MultipartFile.fromBytes(
+            'receipt',
+            bytes,
+            filename: i == 0 ? 'receipt.$subtype' : 'receipt-${i + 1}.$subtype',
+            contentType: MediaType('image', subtype),
+          ),
+      ]);
     return request.send();
   }
 }

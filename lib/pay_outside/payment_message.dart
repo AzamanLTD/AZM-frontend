@@ -5,8 +5,11 @@
 // A customer who paid a shop outside Azaman has a message from the network
 // that says so. The message also says how much money is left in the wallet,
 // which is nobody else's business. This file takes out only the parts a shop
-// needs: how much was paid, to whom, when, and the transaction ID.
+// needs: how much was paid, by whom and to whom, when, the reference and the
+// transaction ID.
 //
+//  - A long message may need several pictures, often of another phone's
+//    screen. They are joined where their words overlap, in any order.
 //  - The balance is cut out before anything else is read. Nothing here can
 //    return it, and the message itself is never kept or sent.
 //  - What the message does not say stays null. The screen shows "—" and lets
@@ -25,6 +28,18 @@ enum MomoNetwork {
 
   const MomoNetwork(this.label);
   final String label;
+}
+
+/// The parts a shop looks for. [wire] is the server's name for each.
+enum PaymentPart {
+  amount('amount', 'the amount'),
+  transactionId('transactionId', 'the transaction ID'),
+  receiver('receiverName', 'who was paid'),
+  reference('reference', 'the reference');
+
+  const PaymentPart(this.wire, this.words);
+  final String wire;
+  final String words;
 }
 
 /// What a message is about. Only [sent] can show that a shop was paid.
@@ -52,6 +67,11 @@ class PaymentMessage {
     this.receiverName,
     this.receiverNumber,
     this.transactionId,
+    this.transactionIdCut = false,
+    this.reference,
+    this.senderName,
+    this.senderNumber,
+    this.senderId,
     this.paidAt,
     this.network,
   });
@@ -64,6 +84,20 @@ class PaymentMessage {
   final String? receiverNumber;
   final String? transactionId;
 
+  /// The picture ended in the middle of the transaction ID.
+  final bool transactionIdCut;
+
+  /// What the customer wrote on the payment. Empty when the message says they
+  /// wrote nothing, null when no picture shows that part.
+  final String? reference;
+
+  /// Whoever the money came from, where the message names them.
+  final String? senderName;
+  final String? senderNumber;
+
+  /// The name the text message came from, like `MobileMoney`.
+  final String? senderId;
+
   /// Ghana keeps UTC all year, so the printed time is held as UTC.
   final DateTime? paidAt;
   final MomoNetwork? network;
@@ -75,6 +109,19 @@ class PaymentMessage {
     return '${pesewas ~/ 100}.${(pesewas % 100).toString().padLeft(2, '0')}';
   }
 
+  /// What another picture might still show, in the order a person would look
+  /// for it. Some messages never print a reference, so its absence alone does
+  /// not mean that a part is missing.
+  List<PaymentPart> get missing {
+    final parts = [
+      if (amountPesewas == null) PaymentPart.amount,
+      if (transactionId == null || transactionIdCut) PaymentPart.transactionId,
+      if (receiverName == null && receiverNumber == null) PaymentPart.receiver,
+    ];
+    if (parts.isNotEmpty && reference == null) parts.add(PaymentPart.reference);
+    return parts;
+  }
+
   bool get hasAnything =>
       amountPesewas != null ||
       transactionId != null ||
@@ -82,9 +129,85 @@ class PaymentMessage {
       receiverNumber != null;
 }
 
+/// The words of several pictures as one text. Two pictures of the same long
+/// message share some words; they are laid over each other there. It does not
+/// matter which was taken first. Pictures that share nothing follow each other
+/// as they were chosen.
+String joinPictures(List<String> pictures) {
+  final waiting = [
+    for (final picture in pictures)
+      if (picture.trim().isNotEmpty) picture.trim().split(RegExp(r'\s+')),
+  ];
+  if (waiting.isEmpty) return '';
+  // The name above the messages is known by standing on its own line, which
+  // joining takes away, so it is put on one again.
+  final sender = pictures.map(_senderId).nonNulls.firstOrNull;
+  var joined = waiting.removeAt(0);
+  while (waiting.isNotEmpty) {
+    var best = (length: 0, first: 0, second: 0);
+    var from = 0;
+    for (var i = 0; i < waiting.length; i++) {
+      final shared = _longestShared(joined, waiting[i]);
+      if (shared.length > best.length) {
+        best = shared;
+        from = i;
+      }
+    }
+    final next = waiting.removeAt(from);
+    // Three words in a row are hardly ever the same by chance.
+    if (best.length < 3) {
+      joined = [...joined, ...next];
+      continue;
+    }
+    // One picture has more before the shared words and one has more after
+    // them. The other's few words there are the phone's own buttons.
+    final a = joined, b = next;
+    final head = best.first >= best.second
+        ? a.sublist(0, best.first)
+        : b.sublist(0, best.second);
+    final afterA = a.sublist(best.first + best.length);
+    final afterB = b.sublist(best.second + best.length);
+    joined = [
+      ...head,
+      ...a.sublist(best.first, best.first + best.length),
+      ...afterA.length >= afterB.length ? afterA : afterB,
+    ];
+  }
+  final text = joined.join(' ');
+  return sender == null ? text : '$sender\n$text';
+}
+
+({int length, int first, int second}) _longestShared(
+  List<String> a,
+  List<String> b,
+) {
+  String plain(String word) => word
+      .toLowerCase()
+      .replaceAll('o', '0')
+      .replaceAll(RegExp('[il]'), '1')
+      .replaceAll(RegExp('[^a-z0-9]'), '');
+  final left = a.map(plain).toList(), right = b.map(plain).toList();
+  var best = (length: 0, first: 0, second: 0);
+  var row = List<int>.filled(right.length + 1, 0);
+  for (var i = 0; i < left.length; i++) {
+    final next = List<int>.filled(right.length + 1, 0);
+    for (var j = 0; j < right.length; j++) {
+      if (left[i] != right[j]) continue;
+      final run = next[j + 1] = row[j] + 1;
+      if (run > best.length) {
+        best = (length: run, first: i - run + 1, second: j - run + 1);
+      }
+    }
+    row = next;
+  }
+  return best;
+}
+
 /// Everything the message or picture says about payments, in the order it
-/// says it. A picture of a message thread often holds more than one.
+/// says it. A picture of a message thread often holds more than one. A message
+/// that is there twice comes back once.
 List<PaymentMessage> readPaymentMessages(String text) {
+  final senderId = _senderId(text);
   final clean = _withoutBalance(_oneLine(text));
   if (clean.isEmpty) return const [];
   final starts = [for (final m in _messageStart.allMatches(clean)) m.start];
@@ -97,25 +220,66 @@ List<PaymentMessage> readPaymentMessages(String text) {
       parts.add(clean.substring(starts[i], end));
     }
   }
-  return parts.map(_readOne).where((read) => read.hasAnything).toList();
+  final read = <PaymentMessage>[];
+  for (final part in parts) {
+    final message = _readOne(part, senderId);
+    if (!message.hasAnything) continue;
+    final same = message.transactionId == null
+        ? -1
+        : read.indexWhere((m) => m.transactionId == message.transactionId);
+    if (same < 0) {
+      read.add(message);
+    } else {
+      read[same] = _together(read[same], message);
+    }
+  }
+  return read;
 }
 
+/// Two messages about the same transaction. A later one that says it was
+/// turned back counts for more than the one that said it went through.
+PaymentMessage _together(PaymentMessage a, PaymentMessage b) => PaymentMessage(
+  kind:
+      a.kind == PaymentMessageKind.notDone ||
+          b.kind == PaymentMessageKind.notDone
+      ? PaymentMessageKind.notDone
+      : a.kind == PaymentMessageKind.unclear
+      ? b.kind
+      : a.kind,
+  amountPesewas: a.amountPesewas ?? b.amountPesewas,
+  receiverName: a.receiverName ?? b.receiverName,
+  receiverNumber: a.receiverNumber ?? b.receiverNumber,
+  transactionId: a.transactionId,
+  transactionIdCut: a.transactionIdCut && b.transactionIdCut,
+  reference: (a.reference ?? '').isEmpty
+      ? b.reference ?? a.reference
+      : a.reference,
+  senderName: a.senderName ?? b.senderName,
+  senderNumber: a.senderNumber ?? b.senderNumber,
+  senderId: a.senderId ?? b.senderId,
+  paidAt: a.paidAt ?? b.paidAt,
+  network: a.network ?? b.network,
+);
+
 /// The message that belongs to this bill: a payment that went out first, then
-/// the right amount, then the right receiver, then the last one, which is the
-/// newest in a thread.
+/// the bill's own reference, then the right amount, then the right receiver,
+/// then the last one, which is the newest in a thread.
 PaymentMessage? messageForBill(
   List<PaymentMessage> messages, {
-  required int expectedPesewas,
+  required int? expectedPesewas,
   String? receiverName,
   String? receiverNumber,
+  String? reference,
 }) {
   PaymentMessage? best;
   var bestScore = -1;
   for (final message in messages) {
     var score = 0;
-    if (message.kind == PaymentMessageKind.sent) score += 8;
-    if (message.kind == PaymentMessageKind.unclear) score += 4;
-    if (message.amountPesewas == expectedPesewas) score += 2;
+    if (message.kind == PaymentMessageKind.sent) score += 16;
+    if (message.kind == PaymentMessageKind.unclear) score += 8;
+    if (referenceAgrees(message, reference) == true) score += 4;
+    if (expectedPesewas != null && message.amountPesewas == expectedPesewas)
+      score += 2;
     final agrees = receiverAgrees(
       message,
       name: receiverName,
@@ -129,6 +293,30 @@ PaymentMessage? messageForBill(
   }
   return best;
 }
+
+/// Whether the customer wrote this bill's reference on the payment. Null when
+/// no picture shows it.
+bool? referenceAgrees(PaymentMessage message, String? expected) {
+  String plain(String text) => text
+      .toUpperCase()
+      .replaceAll('O', '0')
+      .replaceAll(RegExp('[IL]'), '1')
+      .replaceAll(RegExp('[^A-Z0-9]'), '');
+  final written = message.reference;
+  if (written == null || expected == null) return null;
+  final theirs = plain(written), ours = plain(expected);
+  if (theirs.isEmpty || ours.isEmpty) return false;
+  if (theirs.contains(ours)) return true;
+  // On number keys people leave the letters out, and the date.
+  final figures = RegExp(r'\d+$').firstMatch(ours)?.group(0) ?? '';
+  final short = shortReference(expected) ?? figures;
+  return short.length >= 8 && theirs.contains(short);
+}
+
+/// The end of a long bill number, which is enough to tell it by:
+/// `AZM-20261224-481073922` is `481073922`. Null for a number without one.
+String? shortReference(String reference) =>
+    RegExp(r'^[A-Z]+-\d{8}-(\d{8,})$').firstMatch(reference)?.group(1);
 
 /// Whether the message names the shop's own account. Null when the message or
 /// the shop does not say enough to tell.
@@ -204,15 +392,22 @@ String _oneLine(String text) => text
 /// words after it.
 String _withoutBalance(String text) => text.replaceAll(_balance, ' . ');
 
-PaymentMessage _readOne(String text) {
+PaymentMessage _readOne(String text, String? senderId) {
   final body = text.replaceAll(_charges, ' . ');
   final (name, number) = _receiver(body);
+  final (from, fromNumber) = _sender(body);
+  final id = _transactionId(body);
   return PaymentMessage(
     kind: _kind(body),
     amountPesewas: _amount(body),
     receiverName: name,
     receiverNumber: number,
-    transactionId: _transactionId(body),
+    transactionId: id,
+    transactionIdCut: id != null && _endsInside(body, id),
+    reference: _reference(body),
+    senderName: from,
+    senderNumber: fromNumber,
+    senderId: senderId,
     paidAt: _time(body),
     network: _network(body),
   );
@@ -273,7 +468,7 @@ String? _transactionId(String text) {
   ];
   for (final label in labels) {
     final found = RegExp(
-      '$label\\s*\\.?\\s*[:#=-]*\\s*([A-Z0-9][A-Z0-9.]{4,38}[A-Z0-9])',
+      '$label\\s*\\.?\\s*[:#=-]*\\s*([A-Z0-9][A-Z0-9.]{1,38}[A-Z0-9])',
       caseSensitive: false,
     ).firstMatch(text)?.group(1);
     final id = _cleanId(found);
@@ -286,6 +481,82 @@ String? _transactionId(String text) {
       caseSensitive: false,
     ).firstMatch(text)?.group(1),
   );
+}
+
+/// A picture that stops in the middle of a transaction ID leaves a short
+/// figure with nothing after it. The networks use ten figures and more.
+bool _endsInside(String text, String id) =>
+    RegExp(r'^\d+$').hasMatch(id) &&
+    id.length < 9 &&
+    RegExp(r'[A-Z0-9]$', caseSensitive: false).hasMatch(text.trim());
+
+/// The words that open the next part of a message, so a reference without a
+/// full stop does not run into it.
+const _nextPart =
+    r'(?=\s*(?:\.(?:\s|$)|$|\b(?:(?:financial\s+|external\s+)?trans(?:action)?'
+    r'\.?\s*(?:id|no|fee)|txn|tid|fees?|tax|date|time|amount|status'
+    r'|download|do\s+more|dial|thank|options|back|reply)\b))';
+
+String? _reference(String text) {
+  final found = RegExp(
+    '\\b(?:payment\\s+)?(?:reference|ref|narration|note|message)\\b'
+    '\\s*(?:no\\.?|number)?\\s*[:#=-]\\s*(.*?)$_nextPart',
+    caseSensitive: false,
+  ).firstMatch(text)?.group(1);
+  if (found == null) return null;
+  // "Reference: YAW MENSAH, 233500000001,1": MTN puts the receiver in front
+  // of what the customer wrote when the money goes to another network.
+  final pushed = RegExp(
+    r'^[A-Z][^,\d]*,\s*\+?\d{9,13}\s*,\s*(.*)$',
+    caseSensitive: false,
+  ).firstMatch(found);
+  final written = (pushed?.group(1) ?? found)
+      .replaceAll(RegExp(r'^[\s.,:-]+|[\s.,:-]+$'), '')
+      .trim();
+  return written.length > 60 ? written.substring(0, 60).trim() : written;
+}
+
+/// Who paid, where the message says it: "from KOFI MENSAH", "Sender: ...".
+(String?, String?) _sender(String text) {
+  final found = RegExp(
+    '\\b(?:from|sender(?:\\s+name)?)\\b\\s*:?\\s*$_phone?\\s*[-–:,]?\\s*'
+    '([A-Z][^\\d(:]*?)?(?:\\s*\\(?\\s*$_phone\\s*\\)?)?$_nameEnd',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (found == null) return (null, null);
+  final name = _name(found.group(2));
+  final number = _number(found.group(1) ?? found.group(3));
+  // "from your wallet" and "from MTN MOBILE MONEY" name nobody.
+  final nobody =
+      name == null ||
+      _has(
+        name,
+        r'^(?:your|my|the)\b|\b(?:mobile\s*money|momo|wallet|account|cash)\b',
+      );
+  return (nobody ? null : name, number);
+}
+
+/// The name above the messages. It stands on a line of its own, or after
+/// "From:" on a phone with keys.
+String? _senderId(String text) {
+  const known =
+      r'mobile\s?money|mtn\s?(?:momo|mobile\s?money)|momo|t-?cash'
+      r'|(?:telecel|vodafone|vf|voda)[\s-]?cash|at[\s-]?money'
+      r'|airtel\s?tigo(?:\s?money)?|g-?money';
+  for (final line in text.split(RegExp(r'[\r\n]+')).take(12)) {
+    final found = RegExp(
+      '^[^A-Za-z0-9]*(?:(?:from|sender(?:\\s+id)?)\\s*:\\s*)?($known)'
+      '[^A-Za-z0-9]*\$',
+      caseSensitive: false,
+    ).firstMatch(line.trim());
+    if (found != null) return found.group(1);
+    final labelled = RegExp(
+      r'^(?:sender\s+id)\s*:\s*([A-Za-z0-9][\w .-]{1,18}\w)$',
+      caseSensitive: false,
+    ).firstMatch(line.trim());
+    if (labelled != null) return labelled.group(1);
+  }
+  return null;
 }
 
 String? _cleanId(String? raw) {
