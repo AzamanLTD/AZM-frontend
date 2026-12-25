@@ -615,7 +615,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   ),
   _r(
     'dispute',
-    'A P2P dispute',
+    'A dispute',
     DemoGroups.market,
     '/dispute/:disputeId',
     '/dispute/dispute-1',
@@ -804,6 +804,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['invoice_detail_screen.dart'],
   ),
   _r(
+    'pay-outside',
+    'Pay a shop outside Azaman',
+    DemoGroups.orders,
+    '/pay-outside/:kind/:id',
+    '/pay-outside/invoice/inv-restaurant-001',
+    files: ['outside_payment_flow.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'order-tracking',
     'Track an order',
     DemoGroups.orders,
@@ -973,7 +982,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Business tools ───────────────────────────────────────────────────────
   _r(
     'business-register',
-    'Register a business',
+    'Open a business',
     DemoGroups.business,
     AzRoutes.businessRegister,
     AzRoutes.businessRegister,

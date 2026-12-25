@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart' show apiClientProvider;
 import 'package:azaman/services/sso_service.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
@@ -229,9 +230,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             color: inks.body,
             borderRadius: BorderRadius.circular(22),
           ),
-          child: CustomPaint(
-            painter: WelcomePrintPainter(_dotFor(variant, inks), 0),
-            child: Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
+          child: _printed(
+            _dotFor(variant, inks),
+            0,
+            Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
           ),
         ),
       ),
@@ -239,6 +241,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   static const _cardSize = Size(202, 126);
+
+  /// The print under [child]. A picture while it rests, sharp enough for the
+  /// wallet's size, which is larger than the size it is laid out at.
+  Widget _printed(Color dot, double travel, Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      AzStill(
+        sharpness: 1.7,
+        child: CustomPaint(painter: WelcomePrintPainter(dot, travel)),
+      ),
+      child,
+    ],
+  );
   Color _dotFor(BalanceCardVariant variant, PrintInks inks) =>
       variant == BalanceCardVariant.night ? inks.ground : inks.highlight;
 
@@ -380,9 +395,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               opacity: .55 + .45 * p,
                               child: card(
                                 inks.body,
-                                CustomPaint(
-                                  painter: WelcomePrintPainter(dot, travel),
-                                  child: Center(
+                                _printed(
+                                  dot,
+                                  travel,
+                                  Center(
                                     child: Transform.scale(
                                       scale: 1 - travel * .28,
                                       child: Hero(
