@@ -34,6 +34,11 @@ class FriendProvider with ChangeNotifier {
   bool isLoading = false;
   String? error;
 
+  /// Whether the friends list was ever read, and whether the last read failed:
+  /// a screen must not count chats it never saw.
+  bool get friendsRead => _listRead;
+  bool friendsFailed = false;
+
   /// Whether the requests were ever read, and whether the last read failed:
   /// a screen must not say "nobody is asking" when nobody could be asked.
   bool pendingRequestsRead = false;
@@ -220,6 +225,7 @@ class FriendProvider with ChangeNotifier {
     try {
       friends = await _service.getFriends(token);
       _listRead = true;
+      friendsFailed = false;
       // The BE already returns rows ordered by Friendship.updatedAt DESC
       // (which is bumped by every direct message + peer transfer), so the
       // initial response ordering is correct. We re-sort defensively only
@@ -244,6 +250,10 @@ class FriendProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('FriendProvider.fetchFriends error: $e');
+      if (!_isDisposed) {
+        friendsFailed = true;
+        notifyListeners();
+      }
     }
   }
 

@@ -683,7 +683,8 @@ void main() {
             // Field order: name, TARGET, auto-deposit. Target by hint.
             final targetField = find.byWidgetPredicate(
               (w) =>
-                  w is TextField && (w.decoration?.hintText ?? '') == '500.00',
+                  w is TextField &&
+                  (w.decoration?.hintText ?? '') == 'e.g. 500.00',
             );
             await t.enterText(targetField, '500');
             await t.pump();
@@ -918,7 +919,10 @@ void main() {
           dark: dark,
           extraOverrides: vaultOverrides,
           afterPump: (t) async {
-            await t.pump(const Duration(milliseconds: 100));
+            // The cards arrive one after another; the picture is of the
+            // page once they have.
+            await t.pump(const Duration(milliseconds: 200));
+            await t.pump(const Duration(milliseconds: 600));
             // Meaning assertions: the detail screen shows the vault's own
             // USDC figures verbatim. The headline is Text.rich
             // (NativeAmountText), so read its RichText; the target slot

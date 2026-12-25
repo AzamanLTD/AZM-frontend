@@ -29,6 +29,8 @@ import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class InviteLandingScreen extends ConsumerStatefulWidget {
   final String token;
@@ -78,39 +80,21 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final preview = ref.watch(susuInvitePreviewProvider(widget.token));
     final user = ref.watch(authProvider).user;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
-          },
-        ),
-        title: Text(
-          'Susu invite',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Susu invite',
+      doodles: DoodlePage.susu,
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+      },
       body: SafeArea(
         child: preview.when(
           loading: () => AzLoadingRows(),
@@ -277,7 +261,7 @@ class _PreviewBody extends StatelessWidget {
           child: ElevatedButton.icon(
             onPressed: redeeming ? null : onRedeem,
             icon: redeeming
-                ? const AzTurning(size: 16, color: Colors.black)
+                ? AzTurning(size: 16, color: AzTwoTone.inkOn(colors.warning))
                 : const Icon(HugeIconsStroke.checkmarkCircle02, size: 16),
             label: Text(
               redeeming
@@ -292,7 +276,7 @@ class _PreviewBody extends StatelessWidget {
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.warning,
-              foregroundColor: Colors.black,
+              foregroundColor: AzTwoTone.inkOn(colors.warning),
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),

@@ -28,37 +28,19 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class BillsSavedAccountsScreen extends ConsumerWidget {
   const BillsSavedAccountsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Saved bills',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Saved bills',
+      doodles: DoodlePage.bills,
       // A saved bill reference is private money data: while the app is locked
       // the list is not built at all, so no mask reaches the widget tree or the
       // accessibility tree.
@@ -145,7 +127,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
           autofocus: true,
           maxLength: 40,
           decoration: const InputDecoration(
-            hintText: 'My Apartment',
+            hintText: 'e.g. My Apartment',
             counterText: '',
           ),
         ),

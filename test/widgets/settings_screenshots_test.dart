@@ -24,6 +24,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
@@ -246,6 +247,12 @@ void main() {
           launchEditionServerProvider.overrideWith((ref) => false),
           themeProvider.overrideWith((ref) => tp),
           currentUserProvider.overrideWith((ref) => Stream.value(_demoUser())),
+          signedInDevicesProvider.overrideWith(
+            (ref) async => const [
+              SignedInDevice(id: 'a', name: 'Pixel 8', isThisPhone: true),
+              SignedInDevice(id: 'b', name: 'Windows'),
+            ],
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -269,7 +276,7 @@ void main() {
       expect(find.text('@kofi'), findsOneWidget);
       expect(find.text('Your account'), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget);
-      expect(find.text('Biometrics on'), findsOneWidget);
+      expect(find.text('2 devices'), findsOneWidget);
       expect(find.text('Accounts'), findsOneWidget);
 
       await _capture(tester, '${mode}_settings');

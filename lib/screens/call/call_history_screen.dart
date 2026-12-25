@@ -17,6 +17,8 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_resolve_transition.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // Provider for call history
 final callHistoryProvider = FutureProvider<List<dynamic>>((ref) async {
@@ -50,17 +52,16 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
   Widget build(BuildContext context) {
     final callsAsync = ref.watch(callHistoryProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Calls'),
-        actions: [
-          IconButton(
-            tooltip: 'New call',
-            icon: const Icon(HugeIconsStroke.call),
-            onPressed: () => _showNewCallDialog(context),
-          ),
-        ],
-      ),
+    return AzTwoTonePage(
+      title: 'Calls',
+      doodles: DoodlePage.chat,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.call,
+          label: 'New call',
+          onTap: () => _showNewCallDialog(context),
+        ),
+      ],
       body: callsAsync.when(
         loading: () => ListView.builder(
           itemCount: 8,

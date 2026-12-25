@@ -16,7 +16,7 @@ import 'package:azaman/services/account_deletion_service.dart'
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/sso_gateway.dart';
-import 'package:azaman/services/sso_service.dart';
+import 'package:azaman/widgets/security/provider_proof.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
 /// What the person gave. One of [password] and [provider], and [code] once the
@@ -72,7 +72,12 @@ Future<bool> proveOwner(
     password = await factor(SecondFactorKind.password);
     if (password == null) return false;
   } else {
-    provider = await _providerProof(context, methods, title, ssoGateway);
+    provider = await askProviderProof(
+      context,
+      methods,
+      title: title,
+      gateway: ssoGateway,
+    );
     if (provider == null) return false;
   }
 
@@ -118,43 +123,3 @@ Future<bool> proveOwner(
   }
   throw SecondFactorNotVerified(notProved);
 }
-
-/// A fresh Google or Apple sign-in, for an account without a password.
-Future<({String provider, String idToken})?> _providerProof(
-  BuildContext context,
-  SignInMethods methods,
-  String title,
-  SsoGateway? ssoGateway,
-) async {
-  final provider = methods.google && methods.apple
-      ? await _pickProvider(context, title)
-      : methods.apple
-      ? SsoProvider.apple
-      : SsoProvider.google;
-  if (provider == null) return null;
-  final gateway = ssoGateway ?? FirebaseSsoGateway();
-  final idToken = provider == SsoProvider.google
-      ? await gateway.acquireGoogleIdToken()
-      : await gateway.acquireAppleIdToken();
-  return (provider: provider.wire, idToken: idToken);
-}
-
-Future<SsoProvider?> _pickProvider(BuildContext context, String title) =>
-    showDialog<SsoProvider>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(title),
-        children: [
-          SimpleDialogOption(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            onPressed: () => Navigator.pop(ctx, SsoProvider.google),
-            child: const Text('Sign in with Google'),
-          ),
-          SimpleDialogOption(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            onPressed: () => Navigator.pop(ctx, SsoProvider.apple),
-            child: const Text('Sign in with Apple'),
-          ),
-        ],
-      ),
-    );
