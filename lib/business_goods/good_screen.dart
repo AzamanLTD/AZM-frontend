@@ -13,18 +13,23 @@ import 'package:azaman/business_goods/choices_screen.dart';
 import 'package:azaman/business_goods/good_steps.dart';
 import 'package:azaman/business_goods/goods_data.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
+import 'package:azaman/business_goods/offer_data.dart';
+import 'package:azaman/business_goods/offer_steps.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart';
-import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_people/people_data.dart'
+    show Hands, handsProvider;
 import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/models/story_shop.dart' show StoryShopItemKind;
 import 'package:azaman/photo_studio/photo_studio.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/store_story_screen.dart';
 import 'package:azaman/services/store_shelf.dart' show storySellerProvider;
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/offer_words.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -103,6 +108,88 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
       today = answer;
     }
     await _act('sale', (api) => api.soldOut(g.id, out: !on, forToday: today));
+  }
+
+  Future<void> _endOffer(Good g, GoodOffer o) async {
+    final others = o.goods.where((id) => id != g.id).length;
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'End ${o.words}?',
+      message: [
+        '${g.name} goes back to ${cedis(g.price)}.',
+        if (others > 0)
+          'It also ends for ${others == 1 ? '1 other product' : '$others other products'}.',
+        'Orders already made keep their price.',
+      ].join(' '),
+      confirmLabel: 'End the offer',
+      cancelLabel: 'Keep it',
+      confirmKey: const ValueKey('offer-end-yes'),
+      destructive: true,
+    );
+    if (yes != true || !mounted) return;
+    await _act('offer', (api) => api.endOffer(o.id), 'The offer has ended.');
+    if (mounted) ref.invalidate(offersProvider(widget.businessId));
+  }
+
+  /// The offers on this product, or one row to make the first.
+  List<Widget> _offers(Good g, Hands? hands, SettingsLook look) {
+    if (!maySeeOffers(hands)) return const [];
+    final read = ref.watch(offersProvider(widget.businessId));
+    final may = mayMakeOffers(hands) && _saving == null;
+    final all = read.valueOrNull;
+    if (all == null) {
+      return [
+        SettingsRow(
+          key: const ValueKey('good-offer-row'),
+          look: look,
+          icon: HugeIconsStroke.discount01,
+          title: 'Offer',
+          subtitle: read.hasError
+              ? 'Could not be read. Tap to try again.'
+              : null,
+          value: read.hasError ? null : '—',
+          onTap: read.hasError
+              ? () => ref.invalidate(offersProvider(widget.businessId))
+              : null,
+        ),
+      ];
+    }
+    final now = DateTime.now();
+    final on = [
+      for (final o in all)
+        if (o.plain && o.goods.contains(g.id)) o,
+    ];
+    return [
+      for (final (i, o) in on.indexed)
+        SettingsRow(
+          key: ValueKey(i == 0 ? 'good-offer-row' : 'good-offer-${o.id}'),
+          look: look,
+          icon: HugeIconsStroke.discount01,
+          title: o.words,
+          subtitle: [
+            if (o.code != null) 'With the code ${o.code}',
+            if (!o.startedAt(now)) 'from ${dayAndMaybeTime(o.from!)}',
+            ?untilWords(o.until),
+          ].join(', ').capitalised,
+          value: may ? 'End it' : null,
+          onTap: may ? () => _endOffer(g, o) : null,
+        ),
+      if (on.every((o) => o.code != null))
+        SettingsRow(
+          key: ValueKey(on.isEmpty ? 'good-offer-row' : 'good-offer-new'),
+          look: look,
+          icon: HugeIconsStroke.discount01,
+          title: 'Offer',
+          subtitle: may && g.price == null ? 'Set a price first' : null,
+          value: 'None',
+          onTap: may && g.price != null
+              ? () => pushWithHorizontalTransition<void>(
+                  context,
+                  OfferSteps(businessId: widget.businessId, good: g),
+                )
+              : null,
+        ),
+    ];
   }
 
   Future<void> _photo(WholeGood w) async {
@@ -215,6 +302,7 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
                 danger: g.price == null,
                 onTap: ask(GoodQuestion.price),
               ),
+              ..._offers(g, hands, look),
               SettingsRow(
                 key: const ValueKey('good-stock-row'),
                 look: look,
@@ -414,4 +502,6 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
 
 extension on String {
   String? get nullIfEmpty => isEmpty ? null : this;
+  String get capitalised =>
+      isEmpty ? this : '${this[0].toUpperCase()}${substring(1)}';
 }
