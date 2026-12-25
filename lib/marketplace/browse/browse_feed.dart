@@ -30,6 +30,7 @@ import 'package:azaman/widgets/marketplace/product_banner.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// How a banner between the pictures looks: the tone of the top of the page,
 /// what may be read on it, and the words of its category.
@@ -696,7 +697,7 @@ class _ShopBannerRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: _BannerRow._gap),
       child: ProductBanner(
-        store: banner.title!,
+        store: banner.isTesting ? 'Testing · ${banner.title}' : banner.title!,
         mosaic: !piled,
         height: ProductBanner.heightFor(context),
         fill: fill,
@@ -772,7 +773,7 @@ class _TileState extends State<_Tile> {
     final card = widget.card;
     final colors = widget.colors;
     final ground = card.picture?.color ?? colors.softSurface;
-    final words = card.stateWords;
+    final words = card.markWords;
     final price = AzMoney.ghsExact(card.amount);
     return Stack(
       children: [
@@ -784,7 +785,8 @@ class _TileState extends State<_Tile> {
               card.name,
               price ?? 'Price not known',
               'from ${card.businessName}',
-              ?words,
+              if (card.isTesting) kTestingBusinessLabel,
+              ?card.stateWords,
             ].join(', '),
             onTap: widget.onOpen,
             onLongPress: widget.onMore,
@@ -1119,6 +1121,13 @@ class _MoreSheet extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'Why it is here: $why',
+                    style: AzText.body.copyWith(color: colors.textSecondary),
+                  ),
+                ],
+                if (card.isTesting) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    kTestingBusinessLabel,
                     style: AzText.body.copyWith(color: colors.textSecondary),
                   ),
                 ],

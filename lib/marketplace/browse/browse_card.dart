@@ -55,6 +55,7 @@ class BrowseCard {
     this.servedFrom,
     this.saved = false,
     this.reason,
+    this.isTesting = false,
   });
 
   final String id;
@@ -76,6 +77,9 @@ class BrowseCard {
   final bool saved;
   final String? reason;
 
+  /// Of one of Azaman's own shops for trying the app, never a real one.
+  final bool isTesting;
+
   BrowsePicture? get picture => pictures.isEmpty ? null : pictures.first;
 
   /// The words over the picture, or null when it can simply be bought.
@@ -89,6 +93,10 @@ class BrowseCard {
     BrowseStateCode.notForSale => 'Not for sale',
     _ => null,
   };
+
+  /// The words on the picture: that it is only for trying, then its state.
+  String? get markWords =>
+      !isTesting ? stateWords : ['Testing', ?stateWords].join(' · ');
 
   /// Why it is in the feed, or null for a reason this app does not know.
   String? get reasonWords => switch (reason) {
@@ -118,6 +126,7 @@ class BrowseCard {
     servedFrom: servedFrom,
     saved: saved,
     reason: reason,
+    isTesting: isTesting,
   );
 
   /// Null for a row without the four things a card cannot do without.
@@ -164,6 +173,7 @@ class BrowseCard {
       servedFrom: state is Map ? text(state['servedFrom']) : null,
       saved: raw['saved'] == true,
       reason: text(raw['reason']),
+      isTesting: raw['isTesting'] == true,
     );
   }
 
@@ -189,6 +199,8 @@ class BrowseBanner {
   int get shops => {for (final c in cards) c.bizId}.length;
 
   bool get ofOneShop => kind == 'SHOP';
+
+  bool get isTesting => cards.any((c) => c.isTesting);
 
   /// Tells it from the others in one feed.
   String get id => ofOneShop ? 'SHOP-${cards.first.bizId}' : kind;

@@ -29,6 +29,7 @@ BrowseCard _card(
   double ratio = 1,
   bool saved = false,
   String? reason,
+  bool testing = false,
 }) => BrowseCard(
   id: id,
   bizId: biz ?? 'biz-$id',
@@ -40,6 +41,7 @@ BrowseCard _card(
   code: BrowseStateCode.canBuy,
   saved: saved,
   reason: reason,
+  isTesting: testing,
   pictures: [
     BrowsePicture('p$id', width: (1000 * ratio).round(), height: 1000),
   ],
@@ -229,6 +231,25 @@ void main() {
       expect(card.picture!.color, const Color(0xffc9a27b));
       expect(card.stateWords, 'Last one');
       expect(card.reasonWords, 'You follow Osu');
+    });
+
+    test('a thing of a testing shop is marked, together with its state', () {
+      Map<String, Object?> row(Object? testing, String code) => {
+        'id': 'a',
+        'bizId': 'BIZ-1',
+        'businessName': 'Try Out',
+        'isTesting': ?testing,
+        'item': {'name': 'Mug'},
+        'state': {'code': code, 'canBuy': code == 'CAN_BUY'},
+      };
+      final plain = BrowseCard.tryParse(row(true, 'CAN_BUY'))!;
+      expect(plain.markWords, 'Testing');
+      expect(plain.withSaved(true).isTesting, isTrue);
+      expect(
+        BrowseCard.tryParse(row(true, 'SOLD_OUT'))!.markWords,
+        'Testing · Sold out',
+      );
+      expect(BrowseCard.tryParse(row(null, 'CAN_BUY'))!.markWords, isNull);
     });
 
     test('what is not known is left out, not guessed', () {
@@ -607,6 +628,44 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('marketplace-items')));
       await _settle(tester);
       expect(_feed, findsOneWidget);
+    });
+
+    testWidgets('a thing of a testing shop says so, on every kind of card', (
+      tester,
+    ) async {
+      final testing = [
+        for (var i = 0; i < 4; i++)
+          _card('$i', biz: 'try', shop: 'Try Out', testing: true),
+      ];
+      await _open(
+        tester,
+        _Server(
+          pages: [
+            [_card('real'), ...testing],
+          ],
+          banner: [for (var i = 5; i < 8; i++) _card('$i', testing: true)],
+        ),
+      );
+      Finder tag(Finder inside) =>
+          find.descendant(of: inside, matching: find.text('Testing'));
+      expect(tag(find.byKey(const ValueKey('carousel-5'))), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Thing 0'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _settle(tester);
+      expect(tag(_feed), findsWidgets);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Thing 0, .*Testing business\. No real payments\.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Thing real, .*Testing')),
+        findsNothing,
+      );
     });
 
     testWidgets('changing sides moves nothing but what the top shows', (

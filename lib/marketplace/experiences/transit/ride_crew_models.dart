@@ -266,6 +266,17 @@ String newCrewEventId() {
 bool isCounterTicket(String raw) =>
     raw.trim().toUpperCase().startsWith('AZT1.');
 
+/// A ticket's reference as the server writes it, from what was typed:
+/// "AZM-20261225-123456789" with or without its letters and lines, or the short
+/// "TRN-1A2B3C4D" of tickets sold before. Null when it is neither.
+String? readTicketReference(String typed) {
+  final t = typed.toUpperCase().replaceAll(RegExp(r'\s'), '');
+  final long = RegExp(r'^(?:AZM)?-?(\d{8})-?(\d{9})$').firstMatch(t);
+  if (long != null) return 'AZM-${long[1]}-${long[2]}';
+  final short = RegExp(r'^(?:TRN-?)?([0-9A-F]{8})$').firstMatch(t);
+  return short == null ? null : 'TRN-${short[1]}';
+}
+
 /// The two parts of a counter ticket's QR, `AZT1.<booking ref>.<code>`, as the
 /// server reads it (services/transitCounterSaleService.js parseTicket). Null
 /// when it is anything else.
@@ -274,7 +285,7 @@ bool isCounterTicket(String raw) =>
 /// being checked, and is never queued, saved or logged.
 ({String bookingRef, String code})? readCounterTicket(String raw) {
   final m = RegExp(
-    r'^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$',
+    r'^AZT1\.(AZM-\d{8}-\d{9}|TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$',
   ).firstMatch(raw.trim().toUpperCase());
   return m == null ? null : (bookingRef: m[1]!, code: m[2]!);
 }
