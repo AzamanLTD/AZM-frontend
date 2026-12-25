@@ -142,7 +142,6 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                     IconButton(
                       tooltip: 'One fewer',
                       key: const ValueKey('option-qty-minus'),
-                      tooltip: 'One fewer',
                       onPressed: _quantity > 1
                           ? () => setState(() => _quantity--)
                           : null,
@@ -155,7 +154,6 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                     IconButton(
                       tooltip: 'One more',
                       key: const ValueKey('option-qty-plus'),
-                      tooltip: 'One more',
                       onPressed: _quantity < 99
                           ? () => setState(() => _quantity++)
                           : null,
