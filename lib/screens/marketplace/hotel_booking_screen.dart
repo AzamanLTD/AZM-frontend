@@ -20,13 +20,13 @@
 // rooms.
 // =============================================================================
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/services/api_client.dart';
@@ -62,12 +62,6 @@ StayPrice? _reservationPrice(Map<String, dynamic> r) =>
     '${r['currency'] ?? ''}'.toUpperCase() == 'GHS'
     ? StayPrice.of(ghs: ghsFromServerDecimal(r['amountGhs']))
     : StayPrice.of(usdc: double.tryParse('${r['amountUsdc'] ?? ''}'));
-
-// A quote can describe a future wallet option even while the app only
-// accepts a plain hotel request. Never send payment fields at launch.
-final _requestOnly = Provider<bool>(
-  (ref) => kReleaseMode || ref.watch(launchEditionProvider),
-);
 
 class HotelBookingScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -323,7 +317,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     // the app (requested, paid at the hotel).
     final payTotal = roomQuote?.payTotal;
     final payCurrency = roomQuote?.payCurrencyOrInferred;
-    final requestOnly = ref.read(_requestOnly);
+    // A quote can describe a wallet option while the app only takes a plain
+    // request. No payment fields are sent then.
+    final requestOnly = ref.read(payDirectOnlyProvider);
     if (requestOnly && (roomQuote == null || !roomQuote.bookable)) return;
     final paying = !requestOnly && quote?.payInApp == true && payTotal != null;
     final cedis = paying && payCurrency == 'GHS';
@@ -515,7 +511,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final roomQuote = selectedRoom == null
         ? null
         : quote?.rooms[selectedRoom.id];
-    final requestOnly = ref.watch(_requestOnly);
+    final requestOnly = ref.watch(payDirectOnlyProvider);
+    final cediOnly = ref.watch(cediOnlyProvider);
     final payInApp = !requestOnly && quote?.payInApp == true;
     // This room can be paid in the app now (the server named a pay total in
     // its currency); otherwise it is requested and paid at the hotel.
@@ -551,7 +548,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         onChooseDates: _selectDates,
         onChooseRoom: _showRooms,
         colors: colors,
-        cediOnly: requestOnly,
+        cediOnly: cediOnly,
         quotedTotal: payable
             ? (roomQuote?.payTotal ?? roomQuote?.total)
             : roomQuote?.total,
@@ -698,12 +695,11 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                     checkIn: _checkIn,
                     checkOut: _checkOut,
                     nightlyRate:
-                        requestOnly && selectedRoom?.nightly?.isCedi != true
+                        cediOnly && selectedRoom?.nightly?.isCedi != true
                         ? null
                         : selectedRoom?.nightly?.magnitude,
                     weekendRate:
-                        requestOnly &&
-                            selectedRoom?.weekendNightly?.isCedi != true
+                        cediOnly && selectedRoom?.weekendNightly?.isCedi != true
                         ? null
                         : selectedRoom?.weekendNightly?.magnitude,
                     onRangeChanged: (range) =>

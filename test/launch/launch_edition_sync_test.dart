@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/services/api_client.dart';
 
 class _Repo implements LaunchEditionRepository {
@@ -219,6 +220,57 @@ void main() {
       c.read(launchEditionSyncProvider);
       await settle();
       expect(c.read(launchEditionServerProvider), isNull);
+    });
+  });
+
+  group('the money phase', () {
+    LaunchEditionConfig config(Object? phase) => LaunchEditionConfig.fromJson({
+      'launchEdition': false,
+      'lockedFeatures': <String>[],
+      'moneyPhase': ?phase,
+    })!;
+
+    test('is the first phase unless the server names a later one', () {
+      for (final odd in [null, 0, 1, 4, 99, '3', 'holds', 2.5, true]) {
+        expect(config(odd).moneyPhase, MoneyPhase.records, reason: '$odd');
+      }
+      expect(config(2).moneyPhase, MoneyPhase.provider);
+      expect(config(3).moneyPhase, MoneyPhase.holds);
+    });
+
+    test('is applied, kept on the phone and used while offline', () async {
+      final online = containerWith(_Repo(() async => config(3)));
+      online.read(launchEditionSyncProvider);
+      await settle();
+      expect(online.read(moneyPhaseProvider), MoneyPhase.holds);
+
+      final offline = containerWith(
+        _Repo(() async => throw StateError('offline')),
+      );
+      offline.read(launchEditionSyncProvider);
+      await settle();
+      expect(offline.read(moneyPhaseProvider), MoneyPhase.holds);
+    });
+
+    test('goes back when the server goes back', () async {
+      var phase = 3;
+      final c = containerWith(_Repo(() async => config(phase)));
+      c.read(launchEditionSyncProvider);
+      await settle();
+      phase = 1;
+      await c.read(launchEditionSyncProvider.notifier).refresh();
+      expect(c.read(moneyPhaseProvider), MoneyPhase.records);
+    });
+
+    test('an answer kept by an older app is the first phase', () async {
+      SharedPreferences.setMockInitialValues({
+        kLaunchEditionCacheKey:
+            '{"launchEdition":true,"lockedFeatures":["send"]}',
+      });
+      final c = containerWith(_Repo(() async => throw StateError('offline')));
+      c.read(launchEditionSyncProvider);
+      await settle();
+      expect(c.read(moneyPhaseProvider), MoneyPhase.records);
     });
   });
 

@@ -10,10 +10,10 @@
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
-import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -302,7 +302,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   }
 
   Future<void> _pay(Map<String, dynamic> order) => _run(order, () async {
-    if (kReleaseMode || ref.read(launchEditionProvider)) return;
+    if (ref.read(payDirectOnlyProvider)) return;
     final payment = StoreOrderPayment.fromOrder(order);
     if (payment == null) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -702,7 +702,7 @@ class _OrderCard extends ConsumerWidget {
                   status == 'AWAITING_PAYMENT')
                 ShopReceiptButton(orderId: order['id'].toString())
               else if (storeOrderStage(order) == StoreOrderStage.pay &&
-                  (kReleaseMode || ref.watch(launchEditionProvider)))
+                  ref.watch(payDirectOnlyProvider))
                 const Text('Contact the store about this earlier order.')
               else if (storeOrderStage(order) != StoreOrderStage.none) ...[
                 const SizedBox(height: 12),

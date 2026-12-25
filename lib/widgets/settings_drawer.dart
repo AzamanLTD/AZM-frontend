@@ -42,6 +42,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/app_version_provider.dart';
@@ -190,7 +191,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                       onTap: () => _go(route: AzRoutes.settings),
                     ),
                     // Only when something follows it.
-                    if (!ref.watch(launchEditionProvider) || AppConfig.demoMode)
+                    if (!ref.watch(cediOnlyProvider) || AppConfig.demoMode)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
                         child: Divider(
@@ -199,8 +200,8 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                           color: colors.divider,
                         ),
                       ),
-                    // Cedi is the only currency at launch: nothing to choose.
-                    if (!ref.watch(launchEditionProvider))
+                    // Cedi is the only currency: nothing to choose.
+                    if (!ref.watch(cediOnlyProvider))
                       _Row(
                         colors: colors,
                         secondary: true,

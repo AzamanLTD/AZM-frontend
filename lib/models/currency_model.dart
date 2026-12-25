@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// The user's global preferred display currency.
@@ -109,5 +109,5 @@ class CurrencyNotifier extends StateNotifier<DisplayCurrency> {
 
 final currencyProvider =
     StateNotifierProvider<CurrencyNotifier, DisplayCurrency>(
-      (ref) => CurrencyNotifier(cediOnly: ref.watch(launchEditionProvider)),
+      (ref) => CurrencyNotifier(cediOnly: ref.watch(cediOnlyProvider)),
     );

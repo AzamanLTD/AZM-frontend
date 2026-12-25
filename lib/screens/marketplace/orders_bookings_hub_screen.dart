@@ -27,6 +27,7 @@ import 'package:azaman/widgets/expiry_countdown.dart';
 import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -385,7 +386,7 @@ class _OrdersBookingsHubScreenState
         preference: ref.watch(currencyProvider),
         snapshot: ref.watch(fxRateProvider).valueOrNull,
       ),
-      payDirect: ref.watch(launchEditionProvider)
+      payDirect: ref.watch(payDirectOnlyProvider)
           ? ref.watch(editionMoneyProvider)
           : null,
     );
@@ -1231,7 +1232,7 @@ class _TableTabTile extends ConsumerWidget {
                 ),
               ),
               Text(
-                ready && !ref.watch(launchEditionProvider)
+                ready && !ref.watch(payDirectOnlyProvider)
                     ? 'Pay $total'
                     : total,
                 style: TextStyle(

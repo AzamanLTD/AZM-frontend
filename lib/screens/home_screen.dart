@@ -56,6 +56,7 @@ import 'package:azaman/widgets/home/balance_card_pair.dart'
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
@@ -65,7 +66,9 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
 
 final homeExternalRecordsProvider = Provider<bool>(
-  (ref) => LaunchEdition.externalRecords,
+  (ref) =>
+      !ref.watch(moneyPhaseProvider).holdsMoney &&
+      LaunchEdition.externalRecords,
 );
 
 /// [onOpenSettings] — 2026-10-12 Home refresh: the profile button in the

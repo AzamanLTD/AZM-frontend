@@ -20,7 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/models/shared_bill_models.dart';
@@ -636,7 +636,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                       ),
                       const SizedBox(height: 12),
                       if (tab.status == 'FINALIZED' &&
-                          ref.watch(launchEditionProvider))
+                          ref.watch(payDirectOnlyProvider))
                         _payAtTable(colors)
                       else
                         SizedBox(
@@ -915,7 +915,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
 
     if (!table.billReady) return const SizedBox.shrink();
 
-    if (ref.watch(launchEditionProvider)) {
+    if (ref.watch(payDirectOnlyProvider)) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
