@@ -133,6 +133,15 @@ class _AzCodeBoxesState extends State<AzCodeBoxes>
     _lastLength = widget.controller.text.length;
     widget.controller.addListener(_onText);
     _focus.addListener(_onFocus);
+    // The caller's focus node can already hold focus: the sheet moved from one
+    // code to the next and handed the same node to a new row of boxes. The new
+    // field then never sees a focus change, so nothing would connect it to the
+    // keyboard and every digit typed would be lost. Connect it here.
+    if (_focus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.enabled && _focus.hasFocus) _openKeyboard();
+      });
+    }
   }
 
   @override
@@ -186,8 +195,34 @@ class _AzCodeBoxesState extends State<AzCodeBoxes>
 
   void _focusField() {
     if (!widget.enabled) return;
-    _focus.requestFocus();
-    SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    _openKeyboard();
+  }
+
+  /// Focuses the hidden field and connects it to the keyboard. Asking the
+  /// focus node alone is not enough: when it already has focus nothing changes,
+  /// and the keyboard that slides up types into nothing.
+  void _openKeyboard() {
+    final field = _editable();
+    if (field == null) {
+      _focus.requestFocus();
+      return;
+    }
+    field.requestKeyboard();
+  }
+
+  EditableTextState? _editable() {
+    EditableTextState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        found = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    if (mounted) (context as Element).visitChildren(visit);
+    return found;
   }
 
   /// A long press on the boxes pastes the clipboard, for keyboards that offer

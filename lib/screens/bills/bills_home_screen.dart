@@ -37,6 +37,9 @@ import 'package:azaman/widgets/home/home_module_figures.dart'
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class BillsHomeScreen extends ConsumerStatefulWidget {
   const BillsHomeScreen({super.key});
@@ -79,14 +82,7 @@ class _BillsHomeScreenState extends ConsumerState<BillsHomeScreen> {
             upper: (context, tone) => Padding(
               padding: const EdgeInsets.fromLTRB(20, 30, 20, 30),
               child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.4,
-                    color: tone.upper.textSecondary,
-                  ),
-                ),
+                child: AzTurning(size: 22, color: tone.upper.textSecondary),
               ),
             ),
             lower: (context, tone) => const SizedBox.shrink(),
@@ -273,12 +269,10 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is BillsUnavailableException
-                ? (e.message ?? 'That change was not saved.')
-                : 'That change was not saved. Nothing was charged.',
-          ),
+        azMessage(
+          e is BillsUnavailableException
+              ? (e.message ?? 'That change was not saved.')
+              : 'That change was not saved. Nothing was charged.',
         ),
       );
     }
@@ -314,28 +308,18 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
     );
   }
 
-  Future<bool?> _confirmDelete(SavedBillAccount account) => showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Remove this bill?'),
-      // The masked reference is the only identifier ever shown, and it is the
-      // server's own mask: the decrypted number never reaches this screen.
-      content: Text(
+  Future<bool?> _confirmDelete(
+    SavedBillAccount account,
+  ) => AzamanConfirmSheet.show(
+    context,
+    title: 'Remove this bill?',
+    message:
         '${account.displayName} (${account.identifierMasked}) will be removed '
         'from your saved bills. Nothing is paid, cancelled or closed with the '
         'biller.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Keep it'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Remove'),
-        ),
-      ],
-    ),
+    confirmLabel: 'Remove',
+    cancelLabel: 'Keep it',
+    destructive: true,
   );
 
   /// True only when some saved bill could actually be PAID, since that is what
@@ -1065,16 +1049,7 @@ class _Loading extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 18),
-      child: Center(
-        child: SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: colors.mutedAccent,
-          ),
-        ),
-      ),
+      child: Center(child: AzTurning(size: 18, color: colors.mutedAccent)),
     );
   }
 }

@@ -420,13 +420,20 @@ class AzStagePrimaryButton extends StatelessWidget {
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 220),
             style: AzStageType.button(text),
-            child: Text(label),
+            child: _buttonWords(Text(label, maxLines: 1)),
           ),
         ),
       ),
     );
   }
 }
+
+/// A stage button keeps its height, so words too wide for it step down in
+/// size. They are never cut.
+Widget _buttonWords(Widget words) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: FittedBox(fit: BoxFit.scaleDown, child: words),
+    );
 
 /// The quieter twin of [AzStagePrimaryButton]: an outlined pill that takes
 /// its colours from the stage skin (no accent: the accent belongs to the one
@@ -467,9 +474,12 @@ class AzStageSecondaryButton extends StatelessWidget {
               width: 1.4,
             ),
           ),
-          child: Text(
-            label,
-            style: AzStageType.button(enabled ? ink : ink.withValues(alpha: 0.5)),
+          child: _buttonWords(
+            Text(
+              label,
+              maxLines: 1,
+              style: AzStageType.button(enabled ? ink : ink.withValues(alpha: 0.5)),
+            ),
           ),
         ),
       ),

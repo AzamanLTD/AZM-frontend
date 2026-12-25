@@ -20,31 +20,45 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/screens/support_screen.dart';
 
-Future<void> _pump(WidgetTester tester) async {
-  // Tall surface: ListView.builder builds lazily, so every FAQ tile must
-  // fit the viewport for question/answer assertions.
+Future<void> _pump(WidgetTester tester, {bool launch = false}) async {
+  // Tall surface, so every question can be tapped where it is.
   tester.view.physicalSize = const Size(420, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(const MaterialApp(home: SupportScreen()));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [launchEditionServerProvider.overrideWith((ref) => launch)],
+      child: const MaterialApp(home: SupportScreen()),
+    ),
+  );
   await tester.pump();
 }
 
-/// Answers live inside collapsed ExpansionTiles — open every tile before
-/// asserting on answer text. The deposits tile (index 0) is
-/// initiallyExpanded, so tapping it would COLLAPSE it: it is skipped.
+const _everyday = [
+  'Something is wrong with my order',
+  'I cannot sign in',
+  'My identity check failed',
+  'Someone is bothering me',
+];
+
+/// About features that wait at launch.
+const _waiting = [
+  'How do deposits work?',
+  'Where do withdrawals arrive?',
+  'What is my AZM ID?',
+  'How do I protect my account?',
+];
+
 Future<void> _expandAll(WidgetTester tester) async {
-  for (final q in [
-    'Where do withdrawals arrive?',
-    'What does verification (KYC) do?',
-    'What is my AZM ID?',
-    'How do I protect my account?',
-  ]) {
+  for (final q in [..._everyday, ..._waiting]) {
     await tester.tap(find.text(q));
     await tester.pump();
   }
@@ -55,13 +69,7 @@ void main() {
   testWidgets('every FAQ item renders its question', (tester) async {
     await _pump(tester);
     await _expandAll(tester);
-    for (final q in [
-      'How do deposits work?',
-      'Where do withdrawals arrive?',
-      'What does verification (KYC) do?',
-      'What is my AZM ID?',
-        'How do I protect my account?',
-    ]) {
+    for (final q in [..._everyday, ..._waiting]) {
       expect(find.text(q), findsOneWidget, reason: 'lost FAQ: $q');
     }
   });
@@ -87,5 +95,20 @@ void main() {
     expect(find.textContaining('enables withdrawals'), findsNothing);
     // Escrow locks at trade acceptance — NOT "the moment you pay".
     expect(find.textContaining('locked the moment you pay'), findsNothing);
+  });
+
+  testWidgets('at launch only what works at launch is answered', (
+    tester,
+  ) async {
+    await _pump(tester, launch: true);
+    for (final q in _everyday) {
+      expect(find.text(q), findsOneWidget);
+    }
+    for (final q in _waiting) {
+      expect(find.text(q), findsNothing, reason: q);
+    }
+    expect(find.textContaining('withdraw'), findsNothing);
+    expect(find.textContaining('KYC'), findsNothing);
+    expect(find.textContaining('Dojah'), findsNothing);
   });
 }

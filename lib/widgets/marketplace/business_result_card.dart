@@ -54,6 +54,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 // ── Published geometry (pinned by tests) ────────────────────────────────────
 
@@ -385,7 +386,9 @@ String _bodySemanticsLabel(BusinessProfile business, BusinessCategory cat) {
   final offerings = business.additionalOfferedCategories
       .map((w) => BusinessCategories.fromWire(w).label)
       .toList(growable: false);
-  final base = 'Open ${business.businessName}, ${cat.label}';
+  final base =
+      'Open ${business.businessName}, ${cat.label}'
+      '${business.isTesting ? ', testing business' : ''}';
   if (offerings.isEmpty) return base;
   return '$base, also offers ${offerings.join(', ')}';
 }
@@ -451,6 +454,10 @@ class _Body extends StatelessWidget {
                           cat: cat,
                           colors: colors,
                         ),
+                      ],
+                      if (business.isTesting) ...[
+                        const SizedBox(width: 6),
+                        TestingTag(ink: colors.textPrimary),
                       ],
                     ],
                   ),

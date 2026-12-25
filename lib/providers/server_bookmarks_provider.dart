@@ -40,6 +40,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/saved_businesses_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/server_bookmark_service.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ServerBookmarksState {
   /// The caller's bookmarks, newest first (server order).
@@ -288,13 +289,10 @@ Future<bool> toggleBusinessSaved(
   if (!ok) {
     if (!context.mounted) return nowSaved;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          nowSaved
-              ? 'Could not remove this bookmark. Not saved — try again.'
-              : 'Could not save this business. Not saved — try again.',
-        ),
-        duration: const Duration(seconds: 2),
+      azMessage(
+        nowSaved
+            ? 'Could not remove this bookmark. Not saved — try again.'
+            : 'Could not save this business. Not saved — try again.',
       ),
     );
   }

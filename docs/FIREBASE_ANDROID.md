@@ -84,6 +84,11 @@ fingerprint registered from one run would stop matching on the next. That is why
 identity exists (see `docs/RELEASE_SIGNING.md`); until it is configured, the artifact's signer is
 reported in the summary as unstable and should not be registered.
 
+Each build says in its summary whether its own certificate is listed in the
+`google-services.json` it was built with (`tool/ci/report_signer_registration.py`). When it is
+not, the person picks a Google account and Android reports a cancellation; the app now says that
+Google does not know this version of the app.
+
 ## Which artifact is which
 
 | artifact | workflow | purpose | uploadable to Play |
@@ -111,4 +116,4 @@ reported in the summary as unstable and should not be registered.
 3. Registering the fingerprints above (upload key, the dedicated CI debug certificate once it
    exists, and the Play App Signing certificate after the first upload).
 4. Downloading a refreshed `google-services.json` after any further fingerprint registration,
-   if the console changes it.
+   and replacing the `GOOGLE_SERVICES_JSON` secret with it.

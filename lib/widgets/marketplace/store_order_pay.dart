@@ -325,7 +325,6 @@ Future<StoreOrderPayment?> _reviewInSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: ref.read(themeProvider).colors.surface,
     builder: (_) => StoreOrderPaySummary(
       payment: payment,
       notice: notice,

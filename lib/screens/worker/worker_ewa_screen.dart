@@ -7,6 +7,8 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/idempotency_key.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerEwaScreen extends ConsumerStatefulWidget {
   const WorkerEwaScreen({super.key});
@@ -61,19 +63,16 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         _amountController.clear();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('EWA withdrawal successful!'),
-              backgroundColor: Colors.green,
-            ),
+            azMessage('EWA withdrawal successful!', kind: AzMessageKind.done),
           );
         }
       } else {
         final body = jsonDecode(res.body);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(body['message'] ?? 'Request failed'),
-              backgroundColor: Colors.red,
+            azMessage(
+              body['message'] ?? 'Request failed',
+              kind: AzMessageKind.problem,
             ),
           );
         }
@@ -81,11 +80,9 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
     } catch (_) {
       if (mounted && ref.read(activeWorkplaceProvider) == job) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Withdrawal unconfirmed. Check your history before retrying.',
-            ),
-            backgroundColor: Colors.red,
+          azMessage(
+            'Withdrawal unconfirmed. Check your history before retrying.',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -121,8 +118,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: ewaAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: TextButton(
             onPressed: () => ref.invalidate(myEwaProvider),
@@ -301,14 +297,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                             ),
                           ),
                           child: _submitting
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
+                              ? const AzTurning(size: 18, color: Colors.black)
                               : const Text(
                                   'Withdraw Now',
                                   style: TextStyle(

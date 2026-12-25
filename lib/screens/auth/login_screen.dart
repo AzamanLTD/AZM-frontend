@@ -9,9 +9,11 @@ import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/screens/auth/connect_account_sheet.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart' show apiClientProvider;
 import 'package:azaman/services/sso_service.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
@@ -229,9 +231,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             color: inks.body,
             borderRadius: BorderRadius.circular(22),
           ),
-          child: CustomPaint(
-            painter: WelcomePrintPainter(_dotFor(variant, inks), 0),
-            child: Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
+          child: _printed(
+            _dotFor(variant, inks),
+            0,
+            Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
           ),
         ),
       ),
@@ -239,6 +242,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   static const _cardSize = Size(202, 126);
+
+  /// The print under [child]. A picture while it rests, sharp enough for the
+  /// wallet's size, which is larger than the size it is laid out at.
+  Widget _printed(Color dot, double travel, Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      AzStill(
+        sharpness: 1.7,
+        child: CustomPaint(painter: WelcomePrintPainter(dot, travel)),
+      ),
+      child,
+    ],
+  );
   Color _dotFor(BalanceCardVariant variant, PrintInks inks) =>
       variant == BalanceCardVariant.night ? inks.ground : inks.highlight;
 
@@ -380,9 +396,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               opacity: .55 + .45 * p,
                               child: card(
                                 inks.body,
-                                CustomPaint(
-                                  painter: WelcomePrintPainter(dot, travel),
-                                  child: Center(
+                                _printed(
+                                  dot,
+                                  travel,
+                                  Center(
                                     child: Transform.scale(
                                       scale: 1 - travel * .28,
                                       child: Hero(
@@ -715,12 +732,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             : await svc.signInWithApple(ref, referredByCode: referredByCode);
       } on SsoProofRequired catch (challenge) {
         if (!mounted) return;
-        final proof = await showDialog<(String, String)>(
-          context: context,
-          builder: (_) => _SignInProof(challenge),
-        );
-        if (!mounted || proof == null) return;
-        result = await challenge.resume(proof.$1, proof.$2);
+        final answer = await showConnectAccountSheet(context, challenge);
+        if (!mounted) return;
+        switch (answer) {
+          case null:
+            return;
+          case ForgotPasswordAnswer():
+            setState(() => _isLoading = false);
+            context.push(AzRoutes.resetPassword);
+            return;
+          case ConnectedAnswer(result: final connected):
+            result = connected;
+        }
       }
 
       if (!mounted) return;
@@ -871,88 +894,4 @@ class WelcomePrintPainter extends CustomPainter {
   @override
   bool shouldRepaint(WelcomePrintPainter old) =>
       old.ink != ink || old.travel != travel;
-}
-
-class _SignInProof extends StatefulWidget {
-  const _SignInProof(this.challenge);
-  final SsoProofRequired challenge;
-  @override
-  State<_SignInProof> createState() => _SignInProofState();
-}
-
-class _SignInProofState extends State<_SignInProof> {
-  final _password = TextEditingController();
-  final _code = TextEditingController();
-  final _form = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _password.dispose();
-    _code.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final challenge = widget.challenge;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(
-        challenge.password
-            ? 'Link your existing account'
-            : 'Verify your sign-in',
-      ),
-      content: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (challenge.password) ...[
-              const Text(
-                'This email matches an Azaman account. Confirm its password to link this sign-in.',
-              ),
-              TextFormField(
-                controller: _password,
-                autofocus: true,
-                obscureText: true,
-                enableSuggestions: false,
-                autocorrect: false,
-                decoration: const InputDecoration(labelText: 'Azaman password'),
-                validator: (value) => value == null || value.isEmpty
-                    ? 'Enter your password'
-                    : null,
-              ),
-            ],
-            if (challenge.authenticator)
-              TextFormField(
-                controller: _code,
-                autofocus: !challenge.password,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Authenticator code',
-                ),
-                validator: (value) =>
-                    RegExp(r'^[0-9]{6}$').hasMatch(value?.trim() ?? '')
-                    ? null
-                    : 'Enter six digits',
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_form.currentState!.validate()) {
-              Navigator.pop(context, (_password.text, _code.text));
-            }
-          },
-          child: Text(challenge.password ? 'Link and sign in' : 'Verify'),
-        ),
-      ],
-    );
-  }
 }

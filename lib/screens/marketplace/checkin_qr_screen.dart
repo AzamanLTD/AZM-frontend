@@ -23,6 +23,8 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class CheckInQrScreen extends ConsumerStatefulWidget {
   final String reservationId;
@@ -49,10 +51,16 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
     _pulseAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override
@@ -78,7 +86,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
           loading: () => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const AzTurning(size: 28),
               const SizedBox(height: 16),
               Text(
                 'Generating your QR code...',

@@ -10,6 +10,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 enum WorkChoiceAction { clockIn, myBusiness }
 
@@ -184,78 +186,81 @@ class _ChooserSheetState extends ConsumerState<_ChooserSheet> {
         ),
         child: Column(
           children: [
-            InkWell(
-              key: ValueKey('work-chooser-${w.id}'),
-              borderRadius: BorderRadius.circular(20),
-              onTap: disabled ? null : () => setState(() => _selected = w.id),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 72),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      WorkBadge(
-                        vertical: w.vertical,
-                        fill: tone.upper,
-                        size: 46,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              w.businessName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
+            AzChoice(
+              selected: selected,
+              child: InkWell(
+                key: ValueKey('work-chooser-${w.id}'),
+                borderRadius: BorderRadius.circular(20),
+                onTap: disabled ? null : () => setState(() => _selected = w.id),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 72),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        WorkBadge(
+                          vertical: w.vertical,
+                          fill: tone.upper,
+                          size: 46,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                w.businessName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${w.vertical} · ${w.roleLabel}'
-                              '${w.highestRole ? ' · ${start != null ? 'Shift ${workClock(start)}' : (schedule?.known == true ? 'No shift today' : 'Shift: —')}' : ''}',
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 12.5,
+                              Text(
+                                '${w.vertical} · ${w.roleLabel}'
+                                '${w.highestRole ? ' · ${start != null ? 'Shift ${workClock(start)}' : (schedule?.known == true ? 'No shift today' : 'Shift: —')}' : ''}',
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 12.5,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: pillGood
-                              ? const Color(0xFFE5F5EC)
-                              : (w.highestRole
-                                    ? const Color(0xFFE4ECFA)
-                                    : colors.softSurface),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          pillText,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: pillGood
-                                ? const Color(0xFF1A7A48)
-                                : (w.highestRole
-                                      ? const Color(0xFF0A499E)
-                                      : colors.textSecondary),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pillGood
+                                ? const Color(0xFFE5F5EC)
+                                : (w.highestRole
+                                      ? const Color(0xFFE4ECFA)
+                                      : colors.softSurface),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            pillText,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: pillGood
+                                  ? const Color(0xFF1A7A48)
+                                  : (w.highestRole
+                                        ? const Color(0xFF0A499E)
+                                        : colors.textSecondary),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -442,7 +447,7 @@ class _EndShiftSheetState extends ConsumerState<_EndShiftSheet> {
                 loading: () => [
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: AzLoadingRows(rows: 3),
                   ),
                 ],
                 error: (_, __) => [_unknown(colors)],

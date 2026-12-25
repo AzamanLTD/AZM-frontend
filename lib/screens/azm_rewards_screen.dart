@@ -29,6 +29,7 @@ import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// AZM points as "12,450.00 AZM": grouped thousands, two decimals.
 String azmLabel(double v) {
@@ -258,16 +259,7 @@ class _Lower extends StatelessWidget {
             if (state.loadingMore)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Center(
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: tone.lower.textPrimary,
-                    ),
-                  ),
-                ),
+                child: Center(child: AzTurning(color: tone.lower.textPrimary)),
               ),
           ],
         ],

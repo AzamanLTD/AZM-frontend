@@ -12,6 +12,7 @@ import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart'
     show vehicleLayoutFromSeats;
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_geometry.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_painter.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Read-only preview of the next scheduled trip and its real seat map.
 ///
@@ -59,7 +60,7 @@ class TransitSeatPreview extends ConsumerWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       alignment: Alignment.center,
-      child: CircularProgressIndicator(color: colors.accent),
+      child: AzTurning(size: 28, color: colors.accent),
     );
   }
 
@@ -145,7 +146,7 @@ class _TripPreview extends ConsumerWidget {
           height: 280,
           child: seats.when(
             loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.accent)),
+                Center(child: AzTurning(size: 28, color: colors.accent)),
             error: (error, stack) => Center(
               child: Text(
                 'Seat map unavailable right now.',

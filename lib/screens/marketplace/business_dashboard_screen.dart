@@ -9,6 +9,9 @@ import 'package:azaman/work/ride/ride_live_data.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/business_payments/receiving_account.dart';
+import 'package:azaman/business_payments/receiving_account_page.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 // =============================================================================
 // BUSINESS DASHBOARD SCREEN — Flutter V3 Marketplace Sprint (2026-06-21)
 //
@@ -19,6 +22,7 @@ import 'package:azaman/work/work_ui.dart';
 // business is not yet verified.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -194,6 +198,7 @@ class _BusinessDashboardScreenState
         actions: [
           if (profile != null)
             IconButton(
+              tooltip: 'See your public page',
               icon: Icon(HugeIconsStroke.store01, color: colors.textSecondary),
               // NEW-A: canonical business profile route.
               onPressed: () =>
@@ -211,6 +216,7 @@ class _BusinessDashboardScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!profile.isKybVerified) _kybBanner(colors, profile),
+                    _unpaidBanner(colors, profile),
                     if (ride || shop) ...[
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -277,7 +283,7 @@ class _BusinessDashboardScreenState
                         _products.isNotEmpty)
                       KeyedSubtree(
                         key: _productsKey,
-                        child: _productsManagement(colors),
+                        child: _productsManagement(colors, eat: eat),
                       ),
                     const SizedBox(height: 24),
                   ],
@@ -429,6 +435,55 @@ class _BusinessDashboardScreenState
           ),
         ),
       ],
+    );
+  }
+
+  void _openPaymentDetails(BusinessProfile profile) => unawaited(
+    pushWithHorizontalTransition<void>(
+      context,
+      ReceivingAccountPage(
+        businessId: profile.id,
+        name: profile.businessName,
+        logoUrl: profile.logoUrl,
+        accent: profile.brandAccentColor ?? profile.adAccentColor,
+      ),
+    ),
+  );
+
+  /// Shown only once the server said that nothing is saved: customers cannot
+  /// pay this shop directly until there is.
+  Widget _unpaidBanner(AzamanColors colors, BusinessProfile profile) {
+    final saved = ref.watch(receivingStateProvider(profile.id)).valueOrNull;
+    if (saved == null || !saved.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: colors.accentSurface,
+        borderRadius: BorderRadius.circular(20),
+        child: ListTile(
+          key: const ValueKey('dashboard-no-account'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          leading: Icon(HugeIconsStroke.moneyReceive01, color: colors.accent),
+          title: Text(
+            'Say where customers pay you',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            'Add your mobile money or bank account.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+          trailing: Icon(
+            HugeIconsStroke.arrowRight01,
+            color: colors.textPrimary,
+          ),
+          onTap: () => _openPaymentDetails(profile),
+        ),
+      ),
     );
   }
 
@@ -710,6 +765,11 @@ class _BusinessDashboardScreenState
         ),
       if (!serviceDesk)
         ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
+      (
+        'Payment details',
+        HugeIconsStroke.moneyReceive01,
+        () => _openPaymentDetails(profile),
+      ),
       (
         'View Reviews',
         HugeIconsStroke.star,
@@ -1098,7 +1158,7 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _productsManagement(AzamanColors colors) {
+  Widget _productsManagement(AzamanColors colors, {required bool eat}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1128,7 +1188,7 @@ class _BusinessDashboardScreenState
           ],
         ),
         const SizedBox(height: 8),
-        if (_products.isEmpty)
+        if (_products.isEmpty && _productsFailed)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1137,10 +1197,38 @@ class _BusinessDashboardScreenState
               border: Border.all(color: colors.divider),
             ),
             child: Text(
-              _productsFailed
-                  ? 'Products unavailable. Pull down to retry.'
-                  : 'No products yet. Tap “Add” to create one.',
+              'Products unavailable. Pull down to retry.',
               style: TextStyle(color: colors.textTertiary, fontSize: 13),
+            ),
+          )
+        else if (_products.isEmpty)
+          // The first thing a new business needs, as one large button.
+          Material(
+            color: colors.card,
+            shape: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(40),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: const ValueKey('first-product'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 8,
+              ),
+              leading: Icon(HugeIconsStroke.add01, color: colors.textPrimary),
+              title: Text(
+                eat ? 'Add your first dish' : 'Add your first product',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                'A picture, a name and a price are enough. Customers can find '
+                'you once something is for sale.',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+              onTap: () => _openProductEditor(),
             ),
           )
         else
@@ -1220,6 +1308,7 @@ class _BusinessDashboardScreenState
                       ),
                     ),
                   IconButton(
+                    tooltip: 'Edit ${p.name}',
                     icon: Icon(
                       Icons.edit_outlined,
                       size: 18,
@@ -1228,6 +1317,7 @@ class _BusinessDashboardScreenState
                     onPressed: () => _openProductEditor(existing: p),
                   ),
                   IconButton(
+                    tooltip: 'Delete ${p.name}',
                     icon: Icon(
                       Icons.delete_forever_outlined,
                       size: 18,

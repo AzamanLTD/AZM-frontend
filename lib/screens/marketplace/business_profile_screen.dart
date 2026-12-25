@@ -101,6 +101,7 @@ import 'package:azaman/screens/marketplace/business_reviews_section.dart';
 import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/providers/server_bookmarks_provider.dart'
     show isBusinessSaved, toggleBusinessSaved;
+import 'package:azaman/widgets/az_fit_text.dart';
 
 class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -901,6 +902,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           bizId: business.bizId.isNotEmpty ? business.bizId : business.id,
           businessName: business.businessName,
           businessProfileId: business.id,
+          isTesting: business.isTesting,
         ),
       ),
     );
@@ -1312,10 +1314,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AzFitText(
                       product.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 14,
@@ -1337,8 +1337,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                         ),
                       ),
                     const SizedBox(height: 4),
-                    Text(
+                    AzFitText(
                       cataloguePriceLabel(product),
+                      maxLines: 2,
                       style: TextStyle(
                         color: price.isKnown && !soldOut
                             ? colors.textPrimary

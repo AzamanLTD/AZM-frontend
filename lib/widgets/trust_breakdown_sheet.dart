@@ -26,6 +26,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 /// Public entry point — opens the breakdown as a modal bottom sheet.
 Future<void> showTrustBreakdownSheet(
@@ -87,9 +88,9 @@ class _TrustBreakdownSheet extends ConsumerWidget {
           // Header row
           Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: colors.accent.withValues(alpha: 0.15),
+              AzSquircle(
+                side: 36,
+                color: colors.accent.withValues(alpha: 0.15),
                 child: Text(
                   username.isNotEmpty ? username[0].toUpperCase() : '?',
                   style: TextStyle(

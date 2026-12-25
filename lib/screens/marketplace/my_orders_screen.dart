@@ -29,6 +29,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class MyOrdersScreen extends ConsumerStatefulWidget {
   const MyOrdersScreen({super.key});
@@ -250,6 +251,10 @@ class _OrderCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (order.isTesting) ...[
+                        const SizedBox(height: 4),
+                        TestingTag(ink: colors.textPrimary),
+                      ],
                       const SizedBox(height: 6),
                       Row(
                         children: [

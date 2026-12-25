@@ -1,0 +1,666 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/marketplace/browse/browse_card.dart';
+import 'package:azaman/marketplace/browse/browse_gateway.dart';
+import 'package:azaman/marketplace/browse/browse_grid.dart';
+import 'package:azaman/marketplace/browse/browse_providers.dart';
+import 'package:azaman/marketplace/browse/tilted_carousel.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/visual/az_tier.dart';
+
+BrowseCard _card(
+  String id, {
+  String shop = 'Osu Juice Bar',
+  String category = 'FOOD_BEVERAGE',
+  double ratio = 1,
+  bool saved = false,
+  String? reason,
+}) => BrowseCard(
+  id: id,
+  bizId: 'biz-$id',
+  businessName: shop,
+  businessCategory: category,
+  name: 'Thing $id',
+  amount: '18.00',
+  canBuy: true,
+  code: BrowseStateCode.canBuy,
+  saved: saved,
+  reason: reason,
+  pictures: [
+    BrowsePicture('p$id', width: (1000 * ratio).round(), height: 1000),
+  ],
+);
+
+class _Server extends BrowseGateway {
+  _Server({
+    this.pages = const [],
+    this.savedPages = const [],
+    this.banner = const [],
+  });
+
+  List<List<BrowseCard>> pages;
+  List<List<BrowseCard>> savedPages;
+  List<BrowseCard> banner;
+  Object? refuse;
+  Object? refuseMark;
+  bool personal = true;
+  Completer<void>? wait;
+  final asked = <String>[];
+  final sent = <({String batch, List<String> kinds})>[];
+
+  BrowsePage _give(List<List<BrowseCard>> pages, String? cursor) {
+    final at = int.parse(cursor ?? '0');
+    return (
+      cards: pages.isEmpty ? const [] : pages[at],
+      next: at + 1 < pages.length ? '${at + 1}' : null,
+    );
+  }
+
+  @override
+  Future<BrowsePage> feed(
+    String category, {
+    String? subcategory,
+    String? query,
+    String? cursor,
+  }) async {
+    asked.add('$category|${subcategory ?? ''}|${query ?? ''}|${cursor ?? ''}');
+    final (why, answer) = (refuse, pages);
+    await wait?.future;
+    if (why != null) throw why;
+    return _give(answer, cursor);
+  }
+
+  @override
+  Future<BrowsePage> saved({String? cursor}) async => _give(savedPages, cursor);
+
+  @override
+  Future<List<BrowseCard>> carousel(String category) async => banner;
+
+  @override
+  Future<List<BrowseSubcategory>> subcategories(String category) async =>
+      const [BrowseSubcategory('DRINKS', 'Drinks')];
+
+  @override
+  Future<void> setSaved(String id, bool on) async {
+    if (refuseMark case final why?) throw why;
+    asked.add('save $id $on');
+  }
+
+  @override
+  Future<void> setHidden(String id, bool on) async {
+    if (refuseMark case final why?) throw why;
+    asked.add('hide $id $on');
+  }
+
+  @override
+  Future<bool> signals(
+    String batchId,
+    List<({String id, String kind})> events,
+  ) async {
+    sent.add((
+      batch: batchId,
+      kinds: [for (final e in events) '${e.kind} ${e.id}'],
+    ));
+    if (refuse case final why?) throw why;
+    return personal;
+  }
+}
+
+class _Shops extends BusinessSearchNotifier {
+  _Shops() : super(BusinessService());
+
+  @override
+  Future<void> search(
+    String query, {
+    String? category,
+    bool? verified,
+    String? subcategory,
+  }) async {
+    state = BusinessSearchState(
+      query: query,
+      results: [
+        for (var i = 0; i < 12; i++)
+          BusinessProfile.fromJson({
+            'id': '$i',
+            'bizId': i == 0 ? 'osu' : 'shop-$i',
+            'businessName': i == 0 ? 'Osu Kitchen' : 'Shop $i',
+            'category': 'FOOD_BEVERAGE',
+          }),
+      ],
+    );
+  }
+}
+
+Future<List<String>> _open(
+  WidgetTester tester,
+  _Server server, {
+  String category = 'FOOD_BEVERAGE',
+  double scale = 1,
+  Size size = const Size(390, 844),
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final opened = <String>[];
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => MarketplaceHomeScreen(initialCategory: category),
+      ),
+      GoRoute(
+        path: '/business/:id',
+        builder: (_, state) {
+          opened.add(state.uri.toString());
+          return const Scaffold(body: Text('shop page'));
+        },
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        browseGatewayProvider.overrideWithValue(server),
+        businessSearchProvider.overrideWith((ref) => _Shops()),
+      ],
+      child: MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: true,
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: child!,
+        ),
+      ),
+    ),
+  );
+  await _settle(tester);
+  return opened;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 150));
+  }
+}
+
+final _feed = find.byKey(const ValueKey('browse-feed'));
+final _shopList = find.byKey(const ValueKey('marketplace_results_list'));
+
+void main() {
+  group('what the server says', () {
+    test('a full card is read, money stays as it was written', () {
+      final card = BrowseCard.tryParse({
+        'id': 'a',
+        'bizId': 'osu',
+        'businessName': 'Osu',
+        'item': {'name': 'Juice'},
+        'pricing': {'amount': '1200.50', 'currency': 'GHS'},
+        'pictures': [
+          {'url': 'u', 'width': 800, 'height': 1200, 'color': '#C9A27B'},
+        ],
+        'state': {'code': 'LAST_ONES', 'canBuy': true, 'left': 1},
+        'reason': 'SHOP_YOU_FOLLOW',
+      })!;
+      expect(card.amount, '1200.50');
+      expect(card.picture!.ratio, closeTo(.667, .001));
+      expect(card.picture!.color, const Color(0xffc9a27b));
+      expect(card.stateWords, 'Last one');
+      expect(card.reasonWords, 'You follow Osu');
+    });
+
+    test('what is not known is left out, not guessed', () {
+      final card = BrowseCard.tryParse({
+        'id': 'a',
+        'bizId': 'osu',
+        'businessName': 'Osu',
+        'item': {'name': 'Juice'},
+        'pricing': {'amount': '3.00', 'currency': 'USD'},
+        'pictures': [
+          {'url': 'u', 'width': null, 'height': null, 'color': null},
+        ],
+        'state': {'code': 'SOMETHING_NEW'},
+        'reason': 'SOMETHING_NEW',
+      })!;
+      expect(card.amount, isNull);
+      expect(card.picture!.ratio, 1);
+      expect(card.stateWords, isNull);
+      expect(card.reasonWords, isNull);
+      expect(card.canBuy, isFalse);
+      expect(BrowseCard.tryParse({'id': 'a'}), isNull);
+    });
+  });
+
+  test('demo mode serves the feed, the banner and the kinds', () {
+    Map<String, dynamic> get(String path) =>
+        jsonDecode(DemoInterceptor.tryGet(path)!.body) as Map<String, dynamic>;
+    for (final category in browseCategories) {
+      final rows = get('/discovery/feed?category=$category')['items'] as List;
+      final cards = [for (final row in rows) BrowseCard.tryParse(row)!];
+      expect(cards, isNotEmpty);
+      expect(cards.every((c) => c.businessCategory == category), isTrue);
+      expect(cards.every((c) => c.amount != null && c.canBuy), isTrue);
+    }
+    final kinds = get('/discovery/subcategories?category=FOOD_BEVERAGE');
+    expect(kinds['categories'][0]['subcategories'], isNotEmpty);
+    expect(
+      get('/discovery/carousel?category=FOOD_BEVERAGE')['items'],
+      hasLength(greaterThanOrEqualTo(3)),
+    );
+  });
+
+  group('two columns', () {
+    BrowseGridLayout layout(List<double> ratios, {double across = 390}) =>
+        BrowseGridDelegate(ratios: ratios, captionHeight: 50).getLayout(
+          SliverConstraints(
+            axisDirection: AxisDirection.down,
+            growthDirection: GrowthDirection.forward,
+            userScrollDirection: ScrollDirection.idle,
+            scrollOffset: 0,
+            precedingScrollExtent: 0,
+            overlap: 0,
+            remainingPaintExtent: 800,
+            crossAxisExtent: across,
+            crossAxisDirection: AxisDirection.right,
+            viewportMainAxisExtent: 800,
+            remainingCacheExtent: 1000,
+            cacheOrigin: 0,
+          ),
+        );
+
+    test('the next one goes under the shorter column and none overlap', () {
+      final l = layout([.7, 1.3, 1, 1, .8, 1.2, .1, 9]);
+      expect(l.tiles[0].crossAxisOffset, 0);
+      expect(l.tiles[1].crossAxisOffset, 200);
+      // The first is tall, so the third goes under the second.
+      expect(l.tiles[2].crossAxisOffset, 200);
+      expect(l.tiles[2].scrollOffset, l.tiles[1].trailingScrollOffset);
+      for (var a = 0; a < l.tiles.length; a++) {
+        for (var b = a + 1; b < l.tiles.length; b++) {
+          final (x, y) = (l.tiles[a], l.tiles[b]);
+          if (x.crossAxisOffset != y.crossAxisOffset) continue;
+          expect(y.scrollOffset, greaterThanOrEqualTo(x.trailingScrollOffset));
+        }
+      }
+    });
+
+    test('every tile that touches the screen is in the range asked for', () {
+      final l = layout([for (var i = 0; i < 80; i++) .6 + (i * 7 % 10) / 10]);
+      final end = l.computeMaxScrollOffset(80);
+      for (var at = 0.0; at < end; at += 137) {
+        final first = l.getMinChildIndexForScrollOffset(at);
+        final last = l.getMaxChildIndexForScrollOffset(at + 600);
+        for (var i = 0; i < 80; i++) {
+          final t = l.tiles[i];
+          if (t.trailingScrollOffset > at && t.scrollOffset < at + 600) {
+            expect(i, inInclusiveRange(first, last));
+          }
+        }
+        expect(last - first, lessThan(20), reason: 'only what is near');
+      }
+    });
+
+    test('a wide screen gets more columns', () {
+      final l = layout([1, 1, 1, 1], across: 900);
+      expect({for (final t in l.tiles) t.crossAxisOffset}, hasLength(3));
+    });
+  });
+
+  group('the feed', () {
+    BrowseNotifier open(_Server server) {
+      final n = BrowseNotifier(server, 'FOOD_BEVERAGE');
+      addTearDown(n.dispose);
+      return n;
+    }
+
+    test('switched off, unreachable or empty: there is no feed', () async {
+      for (final server in [
+        _Server()..refuse = const BrowseOffException(),
+        _Server()..refuse = TimeoutException('slow'),
+        _Server(pages: [[]]),
+      ]) {
+        final n = open(server);
+        await pumpEventQueue();
+        expect(n.state.phase, BrowsePhase.none);
+      }
+    });
+
+    test('empty and short pages are walked through, repeats dropped', () async {
+      final n = open(
+        _Server(
+          pages: [
+            [],
+            [_card('1')],
+            [_card('1'), for (var i = 2; i < 9; i++) _card('$i')],
+            [_card('9')],
+          ],
+        ),
+      );
+      await pumpEventQueue();
+      expect(n.state.cards.map((c) => c.id), [
+        for (var i = 1; i < 9; i++) '$i',
+      ]);
+      expect(n.state.next, isNotNull);
+      await n.more();
+      expect(n.state.cards.last.id, '9');
+      expect(n.state.next, isNull);
+    });
+
+    test('a place that is no longer kept starts again from the top', () async {
+      final server = _Server(
+        pages: [
+          [for (var i = 0; i < 8; i++) _card('$i')],
+          [_card('x')],
+        ],
+      );
+      final n = open(server);
+      await pumpEventQueue();
+      server.refuse = const BrowseCursorException();
+      final more = n.more();
+      server.refuse = null;
+      await more;
+      await pumpEventQueue();
+      expect(server.asked.last, 'FOOD_BEVERAGE|||');
+      expect(n.state.cards, hasLength(8));
+    });
+
+    test('an answer to an older choice is dropped', () async {
+      final server = _Server(
+        pages: [
+          [_card('1')],
+        ],
+      );
+      final n = open(server);
+      await pumpEventQueue();
+      n.showSubcategory('DRINKS');
+      server.pages = [
+        [_card('2')],
+      ];
+      n.search('juice');
+      await pumpEventQueue();
+      expect(n.state.query, 'juice');
+      expect(n.state.subcategory, 'DRINKS');
+      expect(n.state.cards.single.id, '2');
+    });
+
+    test('Saved shows only the things of this category', () async {
+      final n = open(
+        _Server(
+          pages: [
+            [_card('1')],
+          ],
+          savedPages: [
+            [_card('s', category: 'RETAIL')],
+            [_card('f', saved: true)],
+          ],
+        ),
+      );
+      await pumpEventQueue();
+      n.showSaved();
+      await pumpEventQueue();
+      expect(n.state.cards.single.id, 'f');
+    });
+
+    test('a heart the server refused goes back', () async {
+      final server = _Server(
+        pages: [
+          [_card('1')],
+        ],
+      );
+      final n = open(server);
+      await pumpEventQueue();
+      server.refuseMark = TimeoutException('slow');
+      final done = n.setSaved(n.state.cards.single, true);
+      expect(n.state.cards.single.saved, isTrue);
+      expect(await done, isFalse);
+      expect(n.state.cards.single.saved, isFalse);
+      expect(await n.hide(n.state.cards.single), isFalse);
+      expect(n.state.cards, hasLength(1));
+    });
+  });
+
+  group('what was looked at', () {
+    test('once per thing, and again under the same name when lost', () async {
+      final server = _Server()..refuse = TimeoutException('slow');
+      final signals = BrowseSignals(server)
+        ..seen('1')
+        ..seen('1');
+      await signals.flush();
+      server.refuse = null;
+      await signals.flush();
+      expect(server.sent.map((s) => s.kinds), [
+        ['SEEN 1'],
+        ['SEEN 1'],
+      ]);
+      expect(server.sent[0].batch, server.sent[1].batch);
+    });
+
+    test('nothing more is sent once "Picks for you" is off', () async {
+      final server = _Server()..personal = false;
+      final signals = BrowseSignals(server)..seen('1');
+      await signals.flush();
+      signals.opened('2');
+      await signals.flush();
+      expect(server.sent, hasLength(1));
+    });
+  });
+
+  group('on the page', () {
+    final cards = [
+      for (var i = 0; i < 30; i++) _card('$i', ratio: .7 + (i % 5) / 8),
+    ];
+    final banner = [for (var i = 100; i < 105; i++) _card('$i')];
+
+    testWidgets('Eat opens on the pictures; places are one tap away', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        _Server(pages: [cards], banner: banner),
+      );
+      expect(_feed, findsOneWidget);
+      expect(find.byKey(const ValueKey('tilted-carousel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('entrance-hero-eat')), findsNothing);
+
+      await tester.tap(find.text('Thing 0'));
+      await _settle(tester);
+      expect(opened.last, '/business/biz-0?product=0');
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('marketplace-places')));
+      await _settle(tester);
+      expect(_feed, findsNothing);
+      expect(_shopList, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await _settle(tester);
+      expect(_feed, findsOneWidget);
+    });
+
+    testWidgets('only the tiles near the screen are built', (tester) async {
+      await _open(
+        tester,
+        _Server(
+          pages: [
+            [for (var i = 0; i < 300; i++) _card('$i')],
+          ],
+        ),
+      );
+      expect(find.byType(InkWell).evaluate().length, lessThan(60));
+      expect(find.textContaining('Thing '), findsWidgets);
+      expect(
+        find.textContaining('Thing ', skipOffstage: false).evaluate().length,
+        lessThan(20),
+      );
+    });
+
+    testWidgets('no feed on the server: the page is the one it was', (
+      tester,
+    ) async {
+      await _open(tester, _Server()..refuse = const BrowseOffException());
+      expect(_feed, findsNothing);
+      expect(_shopList, findsOneWidget);
+      expect(find.byKey(const ValueKey('entrance-hero-eat')), findsOneWidget);
+    });
+
+    testWidgets('a slow feed holds up nobody, and takes no page away', (
+      tester,
+    ) async {
+      final server = _Server(pages: [cards], banner: banner)
+        ..wait = Completer<void>();
+      await _open(tester, server);
+      expect(_shopList, findsOneWidget);
+      tester.widget<ListView>(_shopList).controller!.jumpTo(1);
+      server.wait!.complete();
+      await _settle(tester);
+      expect(_shopList, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await _settle(tester);
+      expect(_feed, findsOneWidget);
+    });
+
+    testWidgets('Stay never asks for a feed', (tester) async {
+      final server = _Server(pages: [cards], banner: banner);
+      await _open(tester, server, category: 'HOSPITALITY');
+      expect(server.asked, isEmpty);
+      expect(_feed, findsNothing);
+      expect(find.byKey(const ValueKey('entrance-hero-stay')), findsOneWidget);
+    });
+
+    testWidgets('a kind narrows it and Shop keeps My sizes', (tester) async {
+      final server = _Server(pages: [cards], banner: banner);
+      await _open(tester, server, category: 'RETAIL');
+      expect(find.text('My sizes'), findsOneWidget);
+      await tester.ensureVisible(find.text('Drinks'));
+      await tester.tap(find.text('Drinks'));
+      await _settle(tester);
+      expect(server.asked.last, 'RETAIL|DRINKS||');
+    });
+
+    testWidgets('a search shows things and the shops it fits', (tester) async {
+      final server = _Server(pages: [cards], banner: banner);
+      final opened = await _open(tester, server);
+      await tester.enterText(find.byType(TextField).first, 'osu');
+      await _settle(tester);
+      expect(server.asked.last, 'FOOD_BEVERAGE||osu|');
+      expect(find.text('Osu Kitchen'), findsOneWidget);
+      await tester.tap(find.text('Osu Kitchen'));
+      await _settle(tester);
+      expect(opened.last, '/business/osu');
+    });
+
+    testWidgets('"do not show me this" can be undone', (tester) async {
+      final server = _Server(
+        pages: [
+          [_card('0', reason: 'NEAR_YOU'), ...cards.skip(1).take(3)],
+        ],
+      );
+      await _open(tester, server);
+      await tester.tap(find.byKey(const ValueKey('more-0')));
+      await _settle(tester);
+      expect(find.textContaining('From a shop near you'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('browse-act-hide')));
+      await _settle(tester);
+      expect(find.text('Thing 0'), findsNothing);
+      await tester.tap(find.text('Undo'));
+      await _settle(tester);
+      expect(find.text('Thing 0'), findsOneWidget);
+      expect(server.asked.last, 'hide 0 false');
+    });
+
+    testWidgets('fits a small phone with large type', (tester) async {
+      for (final scale in [1.0, 1.6, 2.0]) {
+        await _open(
+          tester,
+          _Server(pages: [cards], banner: banner),
+          scale: scale,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await _settle(tester);
+      }
+    });
+  });
+
+  group('the banner', () {
+    final cards = [for (var i = 0; i < 4; i++) _card('$i')];
+    Future<List<String>> show(WidgetTester tester, AzTier tier) async {
+      final opened = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: TiltedCarousel(
+                cards: cards,
+                tier: tier,
+                buyWord: 'Order',
+                onOpen: (c) => opened.add(c.id),
+              ),
+            ),
+          ),
+        ),
+      );
+      return opened;
+    }
+
+    Finder middle(String id) => find.byKey(ValueKey('carousel-$id'));
+
+    testWidgets('the middle opens; a side one comes to the middle first', (
+      tester,
+    ) async {
+      final opened = await show(tester, AzTier.still);
+      await tester.tap(middle('0'));
+      expect(opened, ['0']);
+      final centre = tester.getCenter(find.byType(TiltedCarousel));
+      await tester.tapAt(centre + const Offset(150, 0));
+      await tester.pump();
+      expect(opened, ['0']);
+      expect(middle('1'), findsOneWidget);
+    });
+
+    testWidgets('it has no end, and one flick is one card', (tester) async {
+      await show(tester, AzTier.still);
+      await tester.fling(
+        find.byType(TiltedCarousel),
+        const Offset(60, 0),
+        1500,
+      );
+      await tester.pump();
+      expect(middle('3'), findsOneWidget);
+    });
+
+    testWidgets('Full turns by itself until it is touched', (tester) async {
+      await show(tester, AzTier.full);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(middle('1'), findsOneWidget);
+      await tester.tap(middle('1'));
+      await tester.pump(const Duration(seconds: 11));
+      expect(middle('1'), findsOneWidget);
+    });
+
+    testWidgets('Lite and Still wait for a hand', (tester) async {
+      for (final tier in [AzTier.lite, AzTier.still]) {
+        await show(tester, tier);
+        await tester.pump(const Duration(seconds: 11));
+        expect(middle('0'), findsOneWidget);
+      }
+    });
+  });
+}
