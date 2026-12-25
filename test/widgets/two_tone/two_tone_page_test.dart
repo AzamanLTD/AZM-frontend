@@ -146,7 +146,8 @@ void main() {
         ]) {
           for (final ground in [tone.lowerFill, tone.lowerCard]) {
             expect(
-              _contrast(ink, ground),
+              // As it lands on the ground, not as if it were solid.
+              _contrast(Color.alphaBlend(ink, ground), ground),
               greaterThanOrEqualTo(4.5),
               reason: '$name, ${card.name}, ${mode.name}',
             );

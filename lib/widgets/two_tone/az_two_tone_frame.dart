@@ -105,10 +105,13 @@ class AzTwoTone {
       return x > y ? x / y : y / x;
     }
 
+    // A see-through ink is judged as it lands: its own luminance ignores how
+    // much of the ground comes through.
+    final solid = Color.alphaBlend(ink, grounds.first);
     final light = grounds.first.computeLuminance() > 0.179;
     final end = light ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
     for (var step = 0; step < 20; step++) {
-      final c = Color.lerp(ink, end, step / 20)!;
+      final c = Color.lerp(solid, end, step / 20)!;
       if (grounds.every((g) => contrast(c, g) >= 4.5)) return c;
     }
     return end;
