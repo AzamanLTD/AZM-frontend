@@ -193,8 +193,8 @@ void main() {
       ),
       (
         'SWAP',
-        '/business-people?business=b1',
-        '/business-people?business=b1',
+        '/business-shifts?business=b1',
+        '/business-shifts?business=b1',
         '/worker/swaps',
       ),
       (

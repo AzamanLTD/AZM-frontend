@@ -603,6 +603,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'is said in words before it is made, and the person is told.',
         [_work, _notifications],
       );
+    case 'business-shifts':
+      return AssistantPage._(
+        'Shifts',
+        'Choose a day to see who works. Plan a shift for one person or '
+            'several, or plan an empty week like the one before. The people '
+            'are told.',
+        [_work, _notifications],
+      );
     case 'business-vehicles':
       return AssistantPage._(
         'Vehicles',

@@ -132,6 +132,7 @@ import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
 import 'package:azaman/business_people/people_screen.dart';
+import 'package:azaman/business_people/shifts_screen.dart';
 import 'package:azaman/business_ride/fleet_screen.dart';
 import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
@@ -1133,6 +1134,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           PeopleScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-shifts',
+      name: AzRouteNames.businessShifts,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          ShiftsScreen(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
       path: '/business-vehicles',

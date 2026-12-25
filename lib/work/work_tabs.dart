@@ -229,6 +229,41 @@ class _PeopleTile extends ConsumerWidget {
   }
 }
 
+/// The way to everybody's shifts, for those who plan them. Whoever only works
+/// them has their own above.
+class _ShiftsTile extends ConsumerWidget {
+  const _ShiftsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  static const _plans = [
+    'shifts.create',
+    'shifts.publish',
+    'shifts.update',
+    'shifts.approve_swap',
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !access.can('shifts.view') ||
+        !_plans.any(access.can)) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-shifts'),
+      icon: HugeIconsStroke.calendar03,
+      title: 'Shifts',
+      body: 'Who works when',
+      onTap: () => context.push(AzRoutes.businessShifts(access.business.id)),
+    );
+  }
+}
+
 /// Whether the place somebody works at is one of [kinds]. A right alone does
 /// not say so: whoever holds every right holds those of other trades too.
 bool _isA(StaffAccess access, List<String> kinds) =>
@@ -1108,6 +1143,7 @@ class WorkTeamTab extends ConsumerWidget {
           onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
         _PeopleTile(colors: colors, tone: tone),
+        _ShiftsTile(colors: colors, tone: tone),
         if (people.isNotEmpty && !people.first.canChat)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
@@ -1689,6 +1725,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
           onTap: openTeam,
         ),
         _PeopleTile(colors: colors, tone: tone),
+        _ShiftsTile(colors: colors, tone: tone),
         _TripsTile(colors: colors, tone: tone),
         _VehiclesTile(colors: colors, tone: tone),
         _RoomsTile(colors: colors, tone: tone),

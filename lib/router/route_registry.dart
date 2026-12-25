@@ -107,6 +107,7 @@ abstract final class AzRouteNames {
   static const paymentsToCheck = 'payments-to-check';
   static const paymentToCheck = 'payment-to-check';
   static const businessPeople = 'business-people';
+  static const businessShifts = 'business-shifts';
   static const businessVehicles = 'business-vehicles';
   static const businessTrips = 'business-trips';
   static const businessRooms = 'business-rooms';
@@ -324,6 +325,10 @@ abstract final class AzRoutes {
   /// The people who work for a business, for those who may see them.
   static String businessPeople(String business) =>
       '/business-people?business=${_encode(business)}';
+
+  /// Who works when, for those who may see it.
+  static String businessShifts(String business) =>
+      '/business-shifts?business=${_encode(business)}';
 
   /// The vehicles of a transport business.
   static String businessVehicles(String business) =>

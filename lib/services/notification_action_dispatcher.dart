@@ -623,6 +623,7 @@ abstract final class NotificationActionDispatcher {
     '/pay-outside/:id/:id',
     '/payment-requests',
     '/business-people',
+    '/business-shifts',
     '/business-vehicles',
     '/business-trips',
     '/business-rooms',

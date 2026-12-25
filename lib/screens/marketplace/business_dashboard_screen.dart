@@ -779,6 +779,11 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessPeople(profile.id)),
       ),
       (
+        'Shifts',
+        HugeIconsStroke.calendar03,
+        () => context.push(AzRoutes.businessShifts(profile.id)),
+      ),
+      (
         'Payments to check',
         HugeIconsStroke.invoice01,
         () => context.push(AzRoutes.paymentsToCheck(profile.id)),
