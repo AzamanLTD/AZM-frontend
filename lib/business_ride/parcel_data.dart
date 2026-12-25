@@ -218,11 +218,10 @@ class ParcelApi {
   Future<NewCode> newCode(String id) async =>
       _coded(await _api.post('$_root/${inPath(id)}/code'));
 
-  Future<void> step(String id, ParcelState to, {String? reason}) =>
-      _api.patch('$_root/${inPath(id)}/status', {
-        'status': to.wire,
-        'reason': ?reason,
-      });
+  Future<void> step(String id, ParcelState to, {String? reason}) => _api.patch(
+    '$_root/${inPath(id)}/status',
+    {'status': to.wire, 'reason': ?reason},
+  );
 
   Future<void> handOver(String id, String code) =>
       _api.post('$_root/${inPath(id)}/handover', {'code': code});

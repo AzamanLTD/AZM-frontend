@@ -266,8 +266,7 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
     final total = mine.length < _picked.length ? null : map.totalFor(mine);
     final phone = _phone.text.trim();
     final badPhone = phone.isNotEmpty && !ridePhoneOk(phone);
-    final ready =
-        _name.text.trim().isNotEmpty && !badPhone && (total ?? 0) > 0;
+    final ready = _name.text.trim().isNotEmpty && !badPhone && (total ?? 0) > 0;
     return [
       StepQuestion(
         'Who travels?',

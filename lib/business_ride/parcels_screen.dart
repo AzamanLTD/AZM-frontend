@@ -116,9 +116,8 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
               solid: true,
               icon: HugeIconsStroke.add01,
               label: 'Take a parcel in',
-              onTap: () => _go(
-                TakeInSteps(businessId: widget.businessId, trip: trip),
-              ),
+              onTap: () =>
+                  _go(TakeInSteps(businessId: widget.businessId, trip: trip)),
             ),
             rideGap,
           ],
@@ -362,7 +361,8 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
         look: look,
         under: [
           p.needsTrip ? 'It needs another trip' : p.state.words,
-          if (p.state == ParcelState.way && steps.lastOrNull?.words == 'Arrived')
+          if (p.state == ParcelState.way &&
+              steps.lastOrNull?.words == 'Arrived')
             'arrived',
           if (p.fragile) 'breaks easily',
         ].join(' · '),
@@ -379,10 +379,8 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
           act(
             'parcel-load',
             'It is on the coach',
-            () => _do(
-              () => _api.step(p.id, ParcelState.coach),
-              'On the coach.',
-            ),
+            () =>
+                _do(() => _api.step(p.id, ParcelState.coach), 'On the coach.'),
           )
         else if (p.next.contains(ParcelState.handed))
           act(
@@ -469,10 +467,8 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
                   : null,
               onTap: _busy
                   ? null
-                  : () => _do(
-                      () async => _code = await _api.newCode(p.id),
-                      null,
-                    ),
+                  : () =>
+                        _do(() async => _code = await _api.newCode(p.id), null),
             ),
             if (p.next.contains(ParcelState.returned))
               SettingsRow(
@@ -538,11 +534,7 @@ class ParcelHistory extends StatelessWidget {
                     ? HugeIconsStroke.checkmarkCircle02
                     : HugeIconsStroke.clock01,
                 title: s.words,
-                subtitle: [
-                  dayAndClock(s.at),
-                  ?s.by,
-                  ?s.note,
-                ].join(' · '),
+                subtitle: [dayAndClock(s.at), ?s.by, ?s.note].join(' · '),
               ),
           ],
         );

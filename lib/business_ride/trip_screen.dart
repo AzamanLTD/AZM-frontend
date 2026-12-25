@@ -62,9 +62,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   }
 
   Future<void> _move(Trip trip) async {
-    final to = await _go<DateTime>(
-      MoveTripSteps(businessId: _biz, trip: trip),
-    );
+    final to = await _go<DateTime>(MoveTripSteps(businessId: _biz, trip: trip));
     if (to != null && mounted) setState(() => _day = dayOf(to));
   }
 
@@ -333,9 +331,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 title: 'Price of a seat',
                 value: cedis(trip.fare),
                 onTap: prices
-                    ? () => _go<void>(
-                        TripPriceStep(businessId: _biz, trip: trip),
-                      )
+                    ? () =>
+                          _go<void>(TripPriceStep(businessId: _biz, trip: trip))
                     : null,
               ),
               if (plans)
@@ -345,9 +342,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   icon: HugeIconsStroke.cancelCircle,
                   danger: true,
                   title: 'Cancel this trip',
-                  onTap: () => _go<void>(
-                    CancelTripSteps(businessId: _biz, trip: trip),
-                  ),
+                  onTap: () =>
+                      _go<void>(CancelTripSteps(businessId: _biz, trip: trip)),
                 ),
             ],
           ),

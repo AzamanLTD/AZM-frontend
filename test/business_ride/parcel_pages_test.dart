@@ -1,0 +1,262 @@
+// Parcels: taken in one question at a time with a code shown once, loaded,
+// handed over by the code, returned or not found with a reason, moved to
+// another trip; and what the sender and the receiver see.
+
+import 'package:azaman/business_ride/parcels_screen.dart';
+import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/business_page_harness.dart';
+import '../support/ride_business_server.dart';
+
+const _page = ParcelsScreen(businessId: 'b1');
+
+void main() {
+  testWidgets('one is taken in, and its code is shown', (tester) async {
+    final server = RideServer();
+    await showRide(tester, server, _page);
+    expect(find.textContaining('No parcels yet'), findsOneWidget);
+    await tapKey(tester, 'parcel-add');
+    await tapKey(tester, 'onto-t1');
+    await typeIn(tester, 'parcel-what', 'A box of plates');
+    await tapKey(tester, 'parcel-It breaks easily');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-kilos', '4.5');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-sender', 'Esi');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-receiver', 'Kwame');
+    // The receiver is called when it arrives: their number is needed.
+    await tapKey(tester, 'parcel-next');
+    expect(find.text('Who collects it?'), findsOneWidget);
+    await typeIn(tester, 'parcel-receiver-phone', '0244000002');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-price', '25');
+    server.refuse = (409, 'TRIP_CLOSED', 'This trip has left.');
+    await tapKey(tester, 'parcel-next');
+    expect(find.text('This trip has left.'), findsOneWidget);
+    server.said.clear();
+    await tester.tap(byKey('parcel-next'));
+    await tester.tap(byKey('parcel-next'), warnIfMissed: false);
+    await settle(tester);
+
+    expect(server.said, hasLength(1));
+    expect(server.last.path, '/transit/cargo');
+    expect(server.last.body, {
+      'transitTripId': 't1',
+      'description': 'A box of plates',
+      'weightKg': 4.5,
+      'fragile': true,
+      'senderName': 'Esi',
+      'receiverName': 'Kwame',
+      'receiverPhone': '0244000002',
+      'priceGhs': '25.00',
+    });
+    expect(find.text('482915'), findsOneWidget);
+    expect(find.text('W-7KQ2M9'), findsOneWidget);
+    expect(find.textContaining('You see this code only now'), findsOneWidget);
+  });
+
+  testWidgets('those without a trip stand first and move together', (
+    tester,
+  ) async {
+    final server = RideServer()
+      ..trips = [
+        rideTrip('t1', status: 'CANCELLED'),
+        rideTrip('t5', at: '2027-01-04T15:00:00.000Z'),
+      ]
+      ..parcels = [
+        rideParcel('2', status: 'IN_TRANSIT'),
+        rideParcel('1', needsTrip: true),
+        rideParcel('3', needsTrip: true),
+      ];
+    await showRide(tester, server, _page);
+    double top(String key) => tester.getTopLeft(byKey(key)).dy;
+    expect(top('parcel-1'), lessThan(top('parcel-2')));
+    await tapKey(tester, 'parcels-stranded');
+    await tapKey(tester, 'onto-t5');
+    await tapKey(tester, 'parcels-move');
+    expect(server.last.path, '/transit/cargo/move');
+    expect(server.last.body, {
+      'parcelIds': ['1', '3'],
+      'tripId': 't5',
+    });
+  });
+
+  testWidgets('found by its number, then put on the coach', (tester) async {
+    final server = RideServer()..parcels = [rideParcel('1')];
+    await showRide(tester, server, _page);
+    await typeIn(tester, 'parcel-find', 'W-NOPE');
+    await tapKey(tester, 'parcel-find-go');
+    expect(find.text('No parcel has this number.'), findsOneWidget);
+    await typeIn(tester, 'parcel-find', 'W-7KQ2M1');
+    await tapKey(tester, 'parcel-find-go');
+    expect(find.text('For Kwame'), findsOneWidget);
+    expect(find.text('GH₵\u00A025.00'), findsOneWidget);
+    expect(find.textContaining('ama'), findsOneWidget);
+    await tapKey(tester, 'parcel-load');
+    expect(server.last.path, '/transit/cargo/1/status');
+    expect(server.last.body, {'status': 'LOADED'});
+  });
+
+  testWidgets('handed over by the code; a wrong one is said', (tester) async {
+    final server = RideServer()
+      ..parcels = [
+        rideParcel(
+          '1',
+          status: 'IN_TRANSIT',
+          next: const ['DELIVERED', 'RETURNED', 'LOST'],
+        ),
+      ]
+      ..refuse = (409, 'CODE_WRONG', 'That code is not right.');
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-hand');
+    await typeIn(tester, 'hand-code', '111111');
+    await tapKey(tester, 'hand-over');
+    expect(find.text('That code is not right.'), findsOneWidget);
+    await typeIn(tester, 'hand-code', '482915');
+    await tapKey(tester, 'hand-over');
+    expect(server.last.path, '/transit/cargo/1/handover');
+    expect(server.last.body, {'code': '482915'});
+    expect(find.text('Handed over to Kwame.'), findsOneWidget);
+  });
+
+  testWidgets('without the code only after a question', (tester) async {
+    final server = RideServer()
+      ..parcels = [
+        rideParcel('1', status: 'IN_TRANSIT', next: const ['DELIVERED']),
+      ];
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-hand');
+    await tapKey(tester, 'hand-without');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'without-yes');
+    expect(server.last.body, {'status': 'DELIVERED'});
+  });
+
+  testWidgets('returned needs a reason; a price and a code can be new', (
+    tester,
+  ) async {
+    final server = RideServer()..parcels = [rideParcel('1')];
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-return');
+    await tapKey(tester, 'reason-save');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'reason-Nobody collected it');
+    await tapKey(tester, 'reason-save');
+    expect(server.last.body, {
+      'status': 'RETURNED',
+      'reason': 'Nobody collected it',
+    });
+    await tapKey(tester, 'parcel-price-row');
+    await typeIn(tester, 'new-price', '30');
+    await tapKey(tester, 'price-save');
+    expect(server.last.method, 'PATCH');
+    expect(server.last.body, {'priceGhs': '30.00'});
+    await tapKey(tester, 'parcel-new-code');
+    expect(server.last.path, '/transit/cargo/1/code');
+    expect(find.text('777111'), findsOneWidget);
+  });
+
+  testWidgets('who only looks has no buttons', (tester) async {
+    final server = RideServer(
+      owner: false,
+      rights: const ['transit.cargo.view'],
+    )..parcels = [rideParcel('1', needsTrip: true)];
+    await showRide(tester, server, _page);
+    expect(byKey('parcel-add'), findsNothing);
+    expect(byKey('parcels-stranded'), findsNothing);
+    await tapKey(tester, 'parcel-1');
+    for (final key in [
+      'parcel-move-first',
+      'parcel-load',
+      'parcel-new-code',
+      'parcel-return',
+      'parcel-lost',
+    ]) {
+      expect(byKey(key), findsNothing, reason: key);
+    }
+  });
+
+  testWidgets('fits a small phone with large text', (tester) async {
+    final server = RideServer()..parcels = [rideParcel('1', needsTrip: true)];
+    await showRide(
+      tester,
+      server,
+      _page,
+      text: 1.6,
+      size: const Size(320, 640),
+    );
+    expect(tester.takeException(), isNull);
+    await tapKey(tester, 'parcel-1');
+    expect(tester.takeException(), isNull);
+    await tapKey(tester, 'parcel-new-code');
+    await tapKey(tester, 'parcel-lost');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the receiver sees where it is and the code to say', (
+    tester,
+  ) async {
+    await showRide(tester, _MyParcels(), const MyParcelsScreen());
+    expect(find.text('From Esi · Arrived'), findsOneWidget);
+    await tapKey(tester, 'my-parcel-m1');
+    expect(find.text('Say this code to collect it'), findsOneWidget);
+    expect(find.text('482915'), findsOneWidget);
+    expect(find.text('On the way'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _MyParcels extends RideServer {
+  @override
+  Answer read(String path, Map<String, String> query) => (
+    200,
+    {
+      'success': true,
+      'parcels': [
+        {
+          'id': 'm1',
+          'waybillNumber': 'W-7KQ2M1',
+          'you': 'RECEIVER',
+          'status': 'IN_TRANSIT',
+          'description': 'A bag of clothes',
+          'senderName': 'Esi',
+          'receiverName': 'Kwame',
+          'operator': {'id': 'b1', 'name': 'Volta Coaches'},
+          'trip': {
+            'origin': 'Accra',
+            'destination': 'Ho',
+            'departureAt': '2027-01-04T10:00:00.000Z',
+          },
+          'handoverCode': '482915',
+          'steps': [
+            {
+              'step': 'IN_TRANSIT',
+              'text': 'On the way',
+              'at': '2027-01-04T10:01:00.000Z',
+            },
+            {
+              'step': 'ARRIVED',
+              'text': 'Arrived',
+              'at': '2027-01-04T12:31:00.000Z',
+            },
+          ],
+        },
+      ],
+    },
+  );
+}

@@ -80,8 +80,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
     }
   }
 
-  void _turn(int days) =>
-      setState(() => _day = _day.add(Duration(days: days)));
+  void _turn(int days) => setState(() => _day = _day.add(Duration(days: days)));
 
   @override
   Widget build(BuildContext context) {
@@ -147,11 +146,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                         look: look,
                         trip: t,
                         onTap: () => _go(
-                          TripScreen(
-                            businessId: _biz,
-                            tripId: t.id,
-                            day: _day,
-                          ),
+                          TripScreen(businessId: _biz, tripId: t.id, day: _day),
                         ),
                       ),
                   ],

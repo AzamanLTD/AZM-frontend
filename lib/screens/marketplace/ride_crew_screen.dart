@@ -905,12 +905,17 @@ class _BigTap extends StatelessWidget {
               children: [
                 Icon(icon, size: 20, color: fg),
                 const SizedBox(width: 10),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: AzText.sizeBodyL,
-                    fontWeight: FontWeight.w800,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: AzText.sizeBodyL,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
               ],

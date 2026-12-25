@@ -1,0 +1,677 @@
+// The daily work of a transport business: the trips of a day, routes, seats
+// nobody paid yet, the counter and the crew. Who is told and what is owed is
+// said before the tap, a refusal stays on the page in words, a tap sends once,
+// and nothing is offered without the right to it.
+
+import 'package:azaman/business_ride/trips_screen.dart';
+import 'package:azaman/business_ride/unpaid_seats_screen.dart';
+import 'package:azaman/work/ride/my_journeys.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/business_page_harness.dart';
+import '../support/ride_business_server.dart';
+
+const _trips = TripsScreen(businessId: 'b1');
+const _tripPage = TripsScreen(businessId: 'b1', openTrip: 't1');
+
+/// Two taps before the server can answer.
+Future<void> _tapTwice(WidgetTester tester, String key) async {
+  await tester.ensureVisible(byKey(key).last);
+  await tester.pump();
+  await tester.tap(byKey(key).last);
+  await tester.tap(byKey(key).last, warnIfMissed: false);
+  await settle(tester);
+}
+
+void main() {
+  group('the trips of a day', () {
+    testWidgets('unpaid seats first, then every trip with what matters', (
+      tester,
+    ) async {
+      final server = RideServer()
+        ..unpaid = [
+          unpaidSeat('late', minutes: 90, until: '2027-01-04T09:30:00.000Z'),
+          unpaidSeat('soon'),
+        ]
+        ..trips = [
+          rideTrip('t1', crew: [crewOf('a1', 'Kojo')]),
+          rideTrip('t0', at: '2027-01-04T09:00:00.000Z'),
+          rideTrip('gone', status: 'CANCELLED'),
+        ];
+      await showRide(tester, server, _trips);
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('2 seats not paid yet'), findsOneWidget);
+      expect(find.text('Back on sale at 08:20, in 20 min'), findsOneWidget);
+      expect(find.text('10:00  Accra to Ho'), findsNWidgets(2));
+      expect(find.text('3 of 14 sold · 1 not paid'), findsNWidgets(3));
+      expect(find.textContaining('Kojo'), findsOneWidget);
+      expect(find.text('Nobody drives it yet'), findsOneWidget);
+      // The soonest one to leave stands first, the cancelled one last.
+      double top(String id) => tester.getTopLeft(byKey('trip-$id')).dy;
+      expect(top('t0'), lessThan(top('t1')));
+      expect(top('t1'), lessThan(top('gone')));
+    });
+
+    testWidgets('another day is read when it is shown', (tester) async {
+      final server = RideServer();
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'day-next');
+      expect(server.days.last, '2027-01-05');
+      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(find.textContaining('No trips on this day'), findsOneWidget);
+    });
+
+    testWidgets('one trip from a route: only what is not known is asked', (
+      tester,
+    ) async {
+      final server = RideServer();
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trip-plan');
+      await tapKey(tester, 'from-route-r1');
+      await tapKey(tester, 'often-1');
+      await tapKey(tester, 'day-Tomorrow');
+      await tapKey(tester, 'plan-next');
+      // Two usual times: one trip leaves at one of them.
+      await tapKey(tester, 'time-06:00');
+      await tapKey(tester, 'plan-next');
+      expect(find.text('Is this right?'), findsOneWidget);
+      expect(find.text('GH₵\u00A0120.00'), findsOneWidget);
+      await _tapTwice(tester, 'plan-make');
+
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/marketplace/business/trips');
+      expect(server.last.body, {
+        'vehicleId': 'v1',
+        'routeName': 'Accra to Ho',
+        'origin': 'Accra',
+        'destination': 'Ho',
+        'departureAt': '2027-01-05T06:00:00.000Z',
+        'arrivalAt': '2027-01-05T08:30:00.000Z',
+        'fareGhs': '120.00',
+      });
+      expect(find.text('The trip is on sale.'), findsOneWidget);
+      expect(server.days.last, '2027-01-05');
+    });
+
+    testWidgets('a week: what is missing is kept on the route first', (
+      tester,
+    ) async {
+      final server = RideServer()..routes = [rideRoute('r1', fare: null)];
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trip-plan');
+      await tapKey(tester, 'from-route-r1');
+      await tapKey(tester, 'often-7');
+      await tapKey(tester, 'plan-next');
+      // No vehicle off the road is offered.
+      expect(byKey('ride-vehicle-v4'), findsNothing);
+      await tapKey(tester, 'ride-vehicle-v2');
+      await typeIn(tester, 'plan-price', '95.5');
+      await tapKey(tester, 'plan-next');
+      expect(find.text('Make 14 trips?'), findsOneWidget);
+      expect(find.textContaining('also kept on the route'), findsOneWidget);
+      await tapKey(tester, 'plan-make');
+
+      expect(server.said.first.body, {
+        'vehicleId': 'v2',
+        'typicalFareGhs': '95.50',
+        'defaultDepartureTimes': ['06:00', '10:00'],
+      });
+      expect(server.last.path, '/transit/routes/generate-trips');
+      expect(server.last.body, {
+        'templateId': 'r1',
+        'startDate': '2027-01-04',
+        'daysAhead': 7,
+      });
+      expect(
+        find.text('13 trips are on sale. 1 left out: the time had passed.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a refusal stays on the page with everything chosen', (
+      tester,
+    ) async {
+      final server = RideServer()
+        ..refuse = (409, 'VEHICLE_BUSY', 'This vehicle is on another trip.');
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trip-plan');
+      await tapKey(tester, 'from-route-r1');
+      await tapKey(tester, 'often-1');
+      await tapKey(tester, 'plan-next');
+      await tapKey(tester, 'time-10:00');
+      await tapKey(tester, 'plan-next');
+      await tapKey(tester, 'plan-make');
+      expect(find.text('This vehicle is on another trip.'), findsOneWidget);
+      expect(find.text('Is this right?'), findsOneWidget);
+    });
+
+    testWidgets('without the rights there is nothing to change', (
+      tester,
+    ) async {
+      final server =
+          RideServer(owner: false, rights: const ['transit.trips.view'])
+            ..trips = [
+              rideTrip('t1', crew: [crewOf('a1', 'Kojo')]),
+            ];
+      await showRide(tester, server, _trips);
+      expect(byKey('trip-plan'), findsNothing);
+      expect(byKey('trips-parcels'), findsNothing);
+      await tapKey(tester, 'trip-t1');
+      for (final door in [
+        'trip-riders',
+        'trip-sell',
+        'trip-boarding',
+        'trip-parcels',
+        'trip-cancel',
+        'crew-add-conductor',
+      ]) {
+        expect(byKey(door), findsNothing, reason: door);
+      }
+      // The time is there to read, and is no button.
+      await tapKey(tester, 'trip-time');
+      expect(find.text('When does it leave?'), findsNothing);
+    });
+
+    testWidgets('a list that did not come can be read again', (tester) async {
+      final server = _DownOnce();
+      await showRide(tester, server, _trips);
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(byKey('trip-t1'), findsOneWidget);
+    });
+  });
+
+  group('changing a trip', () {
+    testWidgets('a new time: who is told, then how many were', (tester) async {
+      final server = RideServer()
+        ..trips = [
+          rideTrip('t1', crew: [crewOf('a1', 'Kojo')]),
+        ];
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-time');
+      expect(byKey('move-hears'), findsNothing);
+      await tapKey(tester, 'day-Tomorrow');
+      expect(
+        find.textContaining('4 people with a ticket and the crew are told'),
+        findsOneWidget,
+      );
+      await _tapTwice(tester, 'move-save');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/marketplace/business/trips/t1');
+      expect(server.last.body, {'departureAt': '2027-01-05T10:00:00.000Z'});
+      expect(
+        find.text(
+          'Now Tue 5 Jan, 10:00. 3 passengers were told. 1 could not be '
+          'reached: call them. The crew was told.',
+        ),
+        findsOneWidget,
+      );
+      // The page follows the trip to its new day.
+      expect(find.text('Tue 5 Jan, 10:00'), findsOneWidget);
+    });
+
+    testWidgets('another vehicle needs room, and the page follows the trip', (
+      tester,
+    ) async {
+      final server = RideServer();
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-vehicle');
+      expect(byKey('ride-vehicle-v1'), findsNothing);
+      expect(byKey('ride-vehicle-v3'), findsNothing);
+      expect(byKey('ride-vehicle-v4'), findsNothing);
+      await tapKey(tester, 'ride-vehicle-v2');
+      await tapKey(tester, 'swap-save');
+      expect(server.last.path, '/transit/irops/reassign');
+      expect(server.last.body, {'sourceTripId': 't1', 'targetVehicleId': 'v2'});
+      expect(
+        find.textContaining('1 passenger has another seat.'),
+        findsOneWidget,
+      );
+      expect(byKey('trip-time'), findsOneWidget);
+    });
+
+    testWidgets('cancelling says what is owed, asks who it is, and then lists '
+        'whom to pay back', (tester) async {
+      final server = RideServer();
+      final phone = await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-cancel');
+      await tapKey(tester, 'why-The vehicle broke down');
+      await tapKey(tester, 'cancel-next');
+      expect(find.text('Cash to give back'), findsOneWidget);
+      expect(find.text('GH₵\u00A0120.00'), findsOneWidget);
+      expect(find.text('GH₵\u00A0240.00'), findsOneWidget);
+      expect(find.textContaining('4 people with a ticket are'), findsOneWidget);
+      await tapKey(tester, 'cancel-do');
+      expect(phone.asked, 1);
+      expect(server.last.path, '/transit/trips/t1/cancel');
+      expect(server.last.body, {'reason': 'The vehicle broke down'});
+      expect(find.textContaining('3 passengers were told'), findsOneWidget);
+      expect(find.text('Yaw'), findsOneWidget);
+      expect(find.text('0244000009'), findsOneWidget);
+      expect(find.text('1 parcel still to travel'), findsOneWidget);
+    });
+
+    testWidgets('nothing is cancelled when it was not proved', (tester) async {
+      final server = RideServer();
+      await showRide(tester, server, _tripPage, proves: false);
+      await tapKey(tester, 'trip-cancel');
+      await typeIn(tester, 'why-own', 'Flood at Sogakope');
+      await tapKey(tester, 'cancel-next');
+      await tapKey(tester, 'cancel-do');
+      await tapKey(tester, 'unlock-close');
+      expect(server.said, isEmpty);
+      expect(find.text('Cancel this trip?'), findsOneWidget);
+    });
+
+    testWidgets('the owner can drive, and somebody can be taken off', (
+      tester,
+    ) async {
+      final server = RideServer()
+        ..people = [
+          {'id': 'e1', 'role': 'DRIVER', 'status': 'ACTIVE', 'user': {}},
+          {'id': 'e2', 'role': 'CASHIER', 'status': 'ACTIVE', 'user': {}},
+        ];
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'crew-add-driver');
+      // A cashier does not drive.
+      expect(byKey('crew-to-e2'), findsNothing);
+      await _tapTwice(tester, 'crew-owner');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/drivers/assign');
+      expect(server.last.body, {
+        'tripId': 't1',
+        'asOwner': true,
+        'role': 'DRIVER',
+      });
+
+      server.trips = [
+        rideTrip('t1', crew: [crewOf('a7', 'Kojo')]),
+      ];
+      await tapKey(tester, 'crew-add-conductor');
+      await tapKey(tester, 'crew-to-e2');
+      expect(server.last.body, {
+        'tripId': 't1',
+        'employeeId': 'e2',
+        'role': 'CONDUCTOR',
+      });
+      await tapKey(tester, 'crew-a7');
+      await tapKey(tester, 'crew-off-yes');
+      expect(server.last.method, 'DELETE');
+      expect(server.last.path, '/transit/drivers/a7');
+    });
+
+    Json duty(String status) => {
+      'id': 'a1',
+      'businessProfileId': 'b1',
+      'status': status,
+      'role': 'DRIVER',
+      'assignmentDate': '2027-01-04T00:00:00.000Z',
+      'trip': {
+        'id': 't1',
+        'routeName': 'Accra to Ho',
+        'departureAt': '2027-01-04T10:00:00.000Z',
+        'arrivalAt': null,
+        'status': 'SCHEDULED',
+      },
+      'vehicle': {'licensePlate': 'GR 1-22'},
+    };
+
+    testWidgets('an owner who drives sees their own journey and says so', (
+      tester,
+    ) async {
+      final server = RideServer()..journeys = [duty('ASSIGNED')];
+      await showRide(tester, server, _trips);
+      expect(find.text('You drive'), findsOneWidget);
+      await _tapTwice(tester, 'journey-here-a1');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/drivers/my-schedule/a1/check-in');
+    });
+
+    testWidgets('then the next tap opens the crew page of that trip', (
+      tester,
+    ) async {
+      final server = RideServer()..journeys = [duty('CHECKED_IN')];
+      await showRide(tester, server, _trips);
+      expect(find.text('Next: Start boarding'), findsOneWidget);
+      await tapKey(tester, 'journey-next-a1');
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('crew-step-BOARDING')));
+      await settle(tester);
+      final sure = find.byKey(const Key('crew-step-yes'));
+      if (sure.evaluate().isNotEmpty) {
+        await tester.tap(sure);
+        await settle(tester);
+      }
+      expect(server.last.path, '/transit/trips/t1/status');
+      expect(server.last.body['status'], 'BOARDING');
+    });
+
+    testWidgets('a driver sees the same in Work', (tester) async {
+      final server = RideServer(
+        owner: false,
+        rights: const ['transit.manifests.view', 'transit.manifests.manage'],
+      )..journeys = [duty('ASSIGNED')];
+      await showRide(
+        tester,
+        server,
+        const Scaffold(
+          body: SingleChildScrollView(
+            child: MyJourneys(job: (businessId: 'b1', employeeId: 'e1')),
+          ),
+        ),
+      );
+      await tapKey(tester, 'journey-here-a1');
+      expect(server.last.path, '/transit/drivers/my-schedule/a1/check-in');
+    });
+  });
+
+  group('routes', () {
+    testWidgets('a new one needs only the two places', (tester) async {
+      final server = RideServer()..routes = [];
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trips-routes');
+      expect(find.textContaining('No routes yet'), findsOneWidget);
+      await tapKey(tester, 'route-add');
+      await typeIn(tester, 'route-from', 'Accra');
+      await typeIn(tester, 'route-to', 'Kumasi');
+      await tapKey(tester, 'route-next');
+      await typeIn(tester, 'route-hours', '5');
+      await typeIn(tester, 'route-minutes', '30');
+      await tapKey(tester, 'route-next');
+      await tapKey(tester, 'time-07:00');
+      await tapKey(tester, 'route-next');
+      expect(find.text('Not now'), findsOneWidget);
+      await tapKey(tester, 'route-next');
+      await _tapTwice(tester, 'route-next');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/routes');
+      expect(server.last.body, {
+        'origin': 'Accra',
+        'destination': 'Kumasi',
+        'name': 'Accra to Kumasi',
+        'typicalDurationMins': 330,
+        'defaultDepartureTimes': ['07:00'],
+      });
+    });
+
+    testWidgets('one thing is corrected, and a route is put away', (
+      tester,
+    ) async {
+      final server = RideServer();
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trips-routes');
+      await tapKey(tester, 'route-r1');
+      await tapKey(tester, 'route-fare');
+      await typeIn(tester, 'route-price', '130');
+      server.refuse = (400, 'FARE_INVALID', 'That price is not allowed.');
+      await tapKey(tester, 'route-next');
+      expect(find.text('That price is not allowed.'), findsOneWidget);
+      await tapKey(tester, 'route-next');
+      expect(server.last.method, 'PATCH');
+      expect(server.last.path, '/transit/routes/r1');
+      expect(server.last.body, {'typicalFareGhs': '130.00'});
+      await tapKey(tester, 'route-use');
+      expect(server.last.body, {'isActive': false});
+    });
+
+    testWidgets('who only looks cannot change one', (tester) async {
+      final server = RideServer(
+        owner: false,
+        rights: const ['transit.trips.view'],
+      );
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trips-routes');
+      expect(byKey('route-add'), findsNothing);
+      await tapKey(tester, 'route-r1');
+      expect(byKey('route-use'), findsNothing);
+      await tapKey(tester, 'route-fare');
+      expect(find.text('What does a seat cost?'), findsNothing);
+    });
+  });
+
+  group('seats not paid yet', () {
+    const page = UnpaidSeatsScreen(businessId: 'b1');
+
+    testWidgets('paid here asks how, then who is asking, and sends once', (
+      tester,
+    ) async {
+      final server = RideServer()..unpaid = [unpaidSeat('u1')];
+      final phone = await showRide(tester, server, page);
+      expect(find.text('Seat 2A'), findsOneWidget);
+      await tapKey(tester, 'paid-u1');
+      expect(find.text('How did they pay GH₵\u00A0120.00?'), findsOneWidget);
+      await tapKey(tester, 'way-MOMO');
+      await _tapTwice(tester, 'paid-confirm');
+      expect(phone.asked, 1);
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/reservations/u1/confirm');
+      expect(server.last.body, {'paid': true, 'method': 'MOMO'});
+    });
+
+    testWidgets('kept until later, or let go after a question', (tester) async {
+      final server = RideServer()..unpaid = [unpaidSeat('u1')];
+      await showRide(tester, server, page);
+      await tapKey(tester, 'paid-u1');
+      await tapKey(tester, 'way-LATER');
+      await tapKey(tester, 'paid-confirm');
+      expect(server.last.body, {'paid': false});
+      await tapKey(tester, 'let-go-u1');
+      expect(server.said, hasLength(1));
+      await tapKey(tester, 'let-go-yes');
+      expect(server.last.path, '/transit/reservations/u1/release');
+    });
+
+    testWidgets('a refusal is said on the page', (tester) async {
+      final server = RideServer()
+        ..unpaid = [unpaidSeat('u1')]
+        ..refuse = (409, 'EXPIRED', 'The seat was already sold again.');
+      await showRide(tester, server, page);
+      await tapKey(tester, 'paid-u1');
+      await tapKey(tester, 'way-CASH');
+      await tapKey(tester, 'paid-confirm');
+      expect(find.text('The seat was already sold again.'), findsOneWidget);
+    });
+
+    testWidgets('no buttons on their own seats, on a payment to check, or '
+        'without the right', (tester) async {
+      final server = RideServer()
+        ..unpaid = [
+          unpaidSeat('mine', yours: true),
+          unpaidSeat('proof', toCheck: true),
+        ];
+      await showRide(tester, server, page);
+      expect(byKey('paid-mine'), findsNothing);
+      expect(find.textContaining('somebody else confirms it'), findsOneWidget);
+      expect(byKey('paid-proof'), findsNothing);
+      expect(byKey('check-proof'), findsOneWidget);
+
+      final looks = RideServer(
+        owner: false,
+        rights: const ['transit.manifests.view'],
+      )..unpaid = [unpaidSeat('u1')];
+      await tester.pumpWidget(const SizedBox());
+      await showRide(tester, looks, page);
+      expect(find.text('Esi'), findsOneWidget);
+      expect(byKey('paid-u1'), findsNothing);
+      expect(byKey('let-go-u1'), findsNothing);
+    });
+  });
+
+  group('the counter', () {
+    testWidgets('the owner sells a seat for cash and shows the ticket', (
+      tester,
+    ) async {
+      final server = RideServer()..sms = true;
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-sell');
+      // A sold seat cannot be picked.
+      await tester.tap(byKey('live-seat-1B'));
+      await tester.pump();
+      expect(byKey('sell-total'), findsNothing);
+      await tapKey(tester, 'live-seat-1A');
+      expect(find.text('1 seat: GH₵\u00A0120.00'), findsOneWidget);
+      await tapKey(tester, 'sell-buyer');
+      await typeIn(tester, 'sell-name', 'Yaw');
+      await typeIn(tester, 'sell-phone', '0244000009');
+      await tapKey(tester, 'sell-cash');
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'cash-yes');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/counter/sales');
+      expect(server.last.body, {
+        'tripId': 't1',
+        'seatIds': ['1A'],
+        'buyerName': 'Yaw',
+        'buyerPhone': '0244000009',
+        'expectedTotalGhs': '120.00',
+      });
+      expect(find.text('Sold'), findsOneWidget);
+      expect(find.text('RIDE-B9'), findsOneWidget);
+      await _tapTwice(tester, 'ticket-sms');
+      expect(server.said, hasLength(2));
+      expect(find.text('Sent by SMS'), findsOneWidget);
+      await tapKey(tester, 'sell-next');
+      expect(find.text('Which seats?'), findsOneWidget);
+    });
+
+    testWidgets('a refused sale says that nothing was sold', (tester) async {
+      final server = RideServer()
+        ..refuse = (409, 'SEATS_TAKEN', 'Seat 1A was just sold.');
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-sell');
+      await tapKey(tester, 'live-seat-1A');
+      await tapKey(tester, 'sell-buyer');
+      await typeIn(tester, 'sell-name', 'Yaw');
+      await tapKey(tester, 'sell-cash');
+      await tapKey(tester, 'cash-yes');
+      expect(
+        find.text('Seat 1A was just sold. Nothing was sold.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a sale without an answer has to be checked first', (
+      tester,
+    ) async {
+      final server = RideServer()..refuse = (500, 'X', 'x');
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-sell');
+      await tapKey(tester, 'live-seat-1A');
+      await tapKey(tester, 'sell-buyer');
+      await typeIn(tester, 'sell-name', 'Yaw');
+      await tapKey(tester, 'sell-cash');
+      await tapKey(tester, 'cash-yes');
+      expect(byKey('sell-unsure'), findsOneWidget);
+      server.passengers = [
+        {
+          'id': 'b9',
+          'channel': 'COUNTER',
+          'status': 'CONFIRMED',
+          'buyerName': 'Yaw',
+          'seats': [
+            {'seatId': '1A'},
+          ],
+        },
+      ];
+      await tapKey(tester, 'sell-check');
+      expect(find.text('Sold'), findsOneWidget);
+    });
+
+    testWidgets('the passengers: who is on board and who still pays', (
+      tester,
+    ) async {
+      final server = RideServer()
+        ..passengers = [
+          {
+            'id': 'b1',
+            'status': 'IN_PROGRESS',
+            'channel': 'APP',
+            'paid': true,
+            'passenger': {'displayName': 'Esi'},
+            'seats': [
+              {'seatId': '2A'},
+              {'seatId': '2B'},
+            ],
+          },
+          {
+            'id': 'b9',
+            'status': 'CONFIRMED',
+            'channel': 'COUNTER',
+            'paid': false,
+            'buyerName': 'Yaw',
+            'seats': [
+              {'seatId': '1A'},
+            ],
+          },
+        ];
+      await showRide(tester, server, _tripPage);
+      await tapKey(tester, 'trip-riders');
+      expect(find.text('2 of 3 on board'), findsOneWidget);
+      expect(
+        find.text('Seat 1A · ticket from the counter · not paid yet'),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'rider-b9');
+      expect(find.text('RIDE-B9'), findsOneWidget);
+    });
+  });
+
+  testWidgets('everything fits a small phone with large text', (tester) async {
+    Future<void> show(Widget page, RideServer server) async {
+      await tester.pumpWidget(const SizedBox());
+      await showRide(
+        tester,
+        server,
+        page,
+        text: 1.6,
+        size: const Size(320, 640),
+      );
+    }
+
+    RideServer full() => RideServer()
+      ..unpaid = [unpaidSeat('u1')]
+      ..trips = [
+        rideTrip('t1', crew: [crewOf('a1', 'Kojo Antwi Boasiako')]),
+      ];
+    await show(_trips, full());
+    await tapKey(tester, 'trip-t1');
+    for (final key in ['trip-time', 'trip-price', 'trip-cancel']) {
+      await tapKey(tester, key);
+      expect(tester.takeException(), isNull, reason: key);
+      Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+      await settle(tester);
+    }
+    await tapKey(tester, 'trip-sell');
+    await tapKey(tester, 'live-seat-1A');
+    await tapKey(tester, 'sell-buyer');
+    expect(tester.takeException(), isNull);
+
+    await show(_trips, full());
+    await tapKey(tester, 'trip-plan');
+    await tapKey(tester, 'from-route-r1');
+    await tapKey(tester, 'often-7');
+    await tapKey(tester, 'plan-next');
+    expect(find.text('Make 14 trips?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await show(const UnpaidSeatsScreen(businessId: 'b1'), full());
+    await tapKey(tester, 'paid-u1');
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _DownOnce extends RideServer {
+  bool _down = true;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path == '/transit/trips' && _down) {
+      _down = false;
+      return (500, {'success': false});
+    }
+    return super.read(path, query);
+  }
+}

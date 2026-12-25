@@ -31,9 +31,7 @@ List<UnpaidSeats> soonestFirst(List<UnpaidSeats> all) {
   final never = DateTime.utc(9999);
   DateTime when(UnpaidSeats u) => u.until ?? u.leaves ?? never;
   return [...all]..sort(
-    (a, b) => a.kept != b.kept
-        ? (a.kept ? 1 : -1)
-        : when(a).compareTo(when(b)),
+    (a, b) => a.kept != b.kept ? (a.kept ? 1 : -1) : when(a).compareTo(when(b)),
   );
 }
 
@@ -253,10 +251,7 @@ class _Seats extends StatelessWidget {
                   ],
                 ),
               ),
-              if (buttons case final all?) ...[
-                const SizedBox(height: 12),
-                all,
-              ],
+              if (buttons case final all?) ...[const SizedBox(height: 12), all],
             ],
           ),
         ),

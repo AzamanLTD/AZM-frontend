@@ -765,7 +765,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.ride,
     '/marketplace/transit/my-trips',
     '/marketplace/transit/my-trips',
-    files: ['my_transit_trips_screen.dart'],
+    files: ['my_transit_trips_screen.dart', 'give_up_seat_screen.dart'],
   ),
   _r(
     'ride-boarding',

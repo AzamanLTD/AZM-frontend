@@ -101,26 +101,26 @@ class _RoutesScreenState extends ConsumerState<RoutesScreen> {
     );
   }
 
-  Widget _card(AzTwoTone tone, SettingsLook look, List<RideRoute> all) =>
-      SettingsCard(
-        tone: tone,
-        children: [
-          for (final r in all)
-            SettingsRow(
-              key: ValueKey('route-${r.id}'),
-              look: look,
-              icon: HugeIconsStroke.location05,
-              title: r.route,
-              subtitle: r.times.isEmpty
-                  ? 'No usual times yet'
-                  : r.times.join(', '),
-              value: cedis(r.fare),
-              onTap: () => _go(
-                RouteScreen(businessId: widget.businessId, routeId: r.id),
-              ),
-            ),
-        ],
-      );
+  Widget _card(
+    AzTwoTone tone,
+    SettingsLook look,
+    List<RideRoute> all,
+  ) => SettingsCard(
+    tone: tone,
+    children: [
+      for (final r in all)
+        SettingsRow(
+          key: ValueKey('route-${r.id}'),
+          look: look,
+          icon: HugeIconsStroke.location05,
+          title: r.route,
+          subtitle: r.times.isEmpty ? 'No usual times yet' : r.times.join(', '),
+          value: cedis(r.fare),
+          onTap: () =>
+              _go(RouteScreen(businessId: widget.businessId, routeId: r.id)),
+        ),
+    ],
+  );
 }
 
 List<RideRoute> byName(Iterable<RideRoute> routes) =>
@@ -148,9 +148,10 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await ref
-          .read(tripApiProvider(widget.businessId))
-          .correctRoute(route.id, {'isActive': used});
+      await ref.read(tripApiProvider(widget.businessId)).correctRoute(
+        route.id,
+        {'isActive': used},
+      );
       if (!mounted) return;
       AzamanHaptics.confirm();
       say(

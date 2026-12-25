@@ -646,16 +646,13 @@ class TripApi {
     return readList(body['reservations'], UnpaidSeats.fromJson);
   }
 
-  Future<void> paidHere(String id, String way) =>
-      _api.post('$_root/reservations/${inPath(id)}/confirm', {
-        'paid': true,
-        'method': way,
-      });
-
-  Future<void> keepSeats(String id) => _api.post(
+  Future<void> paidHere(String id, String way) => _api.post(
     '$_root/reservations/${inPath(id)}/confirm',
-    {'paid': false},
+    {'paid': true, 'method': way},
   );
+
+  Future<void> keepSeats(String id) =>
+      _api.post('$_root/reservations/${inPath(id)}/confirm', {'paid': false});
 
   Future<void> letGo(String id) =>
       _api.post('$_root/reservations/${inPath(id)}/release');
@@ -663,9 +660,7 @@ class TripApi {
   // ── A ticket by SMS ───────────────────────────────────────────────────────
 
   Future<bool> smsWorks() async =>
-      readMap(
-        (await _api.read('$_root/counter/setup'))['sms'],
-      )['available'] ==
+      readMap((await _api.read('$_root/counter/setup'))['sms'])['available'] ==
       true;
 
   /// Whether it is on its way; else nothing was sent.

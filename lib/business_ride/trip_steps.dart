@@ -374,12 +374,7 @@ class _TripStepsState extends ConsumerState<TripSteps> with SavesOnce {
                 ? dayWords(_day, now)
                 : '${dayWords(_day, now)} to ${dayWords(last, now)}',
           ),
-          row(
-            _Ask.time,
-            HugeIconsStroke.clock01,
-            'Leaves',
-            _sorted.join(', '),
-          ),
+          row(_Ask.time, HugeIconsStroke.clock01, 'Leaves', _sorted.join(', ')),
           row(
             _Ask.vehicle,
             HugeIconsStroke.bus01,

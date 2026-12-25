@@ -280,9 +280,6 @@ class OwnJourneys extends ConsumerWidget {
 final ownJourneysProvider = FutureProvider.autoDispose
     .family<List<DriverJourney>, String>(
       (ref, businessId) => ref.watch(
-        driverJourneysProvider((
-          businessId: businessId,
-          employeeId: '',
-        )).future,
+        driverJourneysProvider((businessId: businessId, employeeId: '')).future,
       ),
     );

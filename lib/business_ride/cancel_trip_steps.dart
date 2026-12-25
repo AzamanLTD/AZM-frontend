@@ -280,9 +280,9 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
             key: const ValueKey('cancel-parcels'),
             look: look,
             icon: HugeIconsStroke.package,
-            title:
-                '${many(done.parcels.length, 'parcel')} still to travel',
-            subtitle: 'Move ${done.parcels.length == 1 ? 'it' : 'them'} to '
+            title: '${many(done.parcels.length, 'parcel')} still to travel',
+            subtitle:
+                'Move ${done.parcels.length == 1 ? 'it' : 'them'} to '
                 'another trip',
             onTap: mayRide(ref, widget.businessId, seeParcels)
                 ? () => pushWithHorizontalTransition<void>(

@@ -24,11 +24,7 @@ String whoHears(Trip trip) {
         ? 'Nobody has a ticket yet. The crew is told.'
         : 'Nobody has a ticket yet, so nobody has to be told.';
   }
-  final who = many(
-    tickets,
-    'person with a ticket',
-    'people with a ticket',
-  );
+  final who = many(tickets, 'person with a ticket', 'people with a ticket');
   return crew
       ? '$who and the crew are told at once.'
       : '$who ${tickets == 1 ? 'is' : 'are'} told at once.';

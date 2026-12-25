@@ -23,6 +23,7 @@ import 'package:azaman/utils/held_until.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/widgets/marketplace/transit/ask_operator.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+import 'package:azaman/widgets/marketplace/transit/trip_changed_note.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// Opens the ticket for [trip]. [onBoardingQr] runs after the sheet closes.
@@ -32,6 +33,8 @@ Future<void> showRideTicketSheet(
   required AzamanColors colors,
   VoidCallback? onBoardingQr,
   VoidCallback? onPaid,
+  VoidCallback? onGiveUp,
+  DateTime? was,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -43,7 +46,14 @@ Future<void> showRideTicketSheet(
     builder: (sheetContext) => RideTicketSheet(
       trip: trip,
       colors: colors,
+      was: was,
       onPaid: onPaid,
+      onGiveUp: onGiveUp == null
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              onGiveUp();
+            },
       onBoardingQr: onBoardingQr == null
           ? null
           : () {
@@ -61,6 +71,8 @@ class RideTicketSheet extends StatelessWidget {
     required this.colors,
     this.onBoardingQr,
     this.onPaid,
+    this.onGiveUp,
+    this.was,
   });
 
   final TransitBookingSummary trip;
@@ -69,6 +81,12 @@ class RideTicketSheet extends StatelessWidget {
 
   /// The passenger came back from paying the operator.
   final VoidCallback? onPaid;
+
+  /// Opens the page to give the seats up. Null hides it.
+  final VoidCallback? onGiveUp;
+
+  /// When it left before the operator moved it.
+  final DateTime? was;
 
   String get _vehicleName {
     final parts = [
@@ -172,6 +190,12 @@ class RideTicketSheet extends StatelessWidget {
                     fontFeatures: AzText.tabular,
                   ),
                 ),
+                TripChangedNote(
+                  key: const ValueKey('ride-ticket-changed'),
+                  trip: trip,
+                  was: was,
+                  colors: colors,
+                ),
                 const SizedBox(height: 14),
                 RideTripStatusStrip(
                   journey: trip.journey,
@@ -246,6 +270,18 @@ class RideTicketSheet extends StatelessWidget {
                     ),
                     icon: const Icon(HugeIconsStroke.message01, size: 20),
                     label: const Text('Ask the operator'),
+                  ),
+                ],
+                if (trip.canGiveUp && onGiveUp != null) ...[
+                  const SizedBox(height: 4),
+                  TextButton(
+                    key: const ValueKey('ride-ticket-give-up'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: colors.danger,
+                    ),
+                    onPressed: onGiveUp,
+                    child: const Text('Give up the seat'),
                   ),
                 ],
               ],

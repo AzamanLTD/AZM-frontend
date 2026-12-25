@@ -899,6 +899,34 @@ void main() {
       );
     });
 
+    test('a trip opens for whoever runs it, and a parcel for its people', () {
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'TRANSIT_SEATS_RESERVED',
+          const {
+            'opens': 'TRIP',
+            'side': 'BUSINESS',
+            'businessId': 'b1',
+            'tripId': 't1',
+          },
+        ),
+        '/business-trips?business=b1&trip=t1',
+      );
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'TRANSIT_TRIP_MOVED',
+          const {'opens': 'TRIP', 'side': 'WORKER', 'tripId': 't1'},
+        ),
+        '/worker',
+      );
+      expect(
+        NotificationActionDispatcher.routeForAction('OPEN_PARCEL', const {
+          'parcelId': 'p1',
+        }),
+        '/bookings?tab=trips',
+      );
+    });
+
     test('an action the app does not know opens nothing', () {
       expect(
         NotificationActionDispatcher.routeForAction('SOMETHING_NEW', const {}),

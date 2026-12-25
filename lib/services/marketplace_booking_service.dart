@@ -653,11 +653,34 @@ class MarketplaceBookingService {
 
   /// Cancel a transit booking.
   Future<bool> cancelBooking(String bookingId) async {
+    await giveUpSeats(bookingId);
+    return true;
+  }
+
+  /// The passenger gives up every seat of a booking. [paidDirectly] is true
+  /// when they had paid the operator themselves: Azaman holds none of it, and
+  /// the operator was told the amount.
+  Future<GivenUpSeats> giveUpSeats(String bookingId) async {
     final res = await _client.delete(
-      '/marketplace/transit/bookings/$bookingId',
+      '/marketplace/transit/bookings/${Uri.encodeComponent(bookingId)}',
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    return body['success'] == true;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        'The server did not confirm this. Look at your trips before you try '
+        'again.',
+      );
+    }
+    final paid = body['paidDirectly'];
+    final refund = body['refund'];
+    return (
+      seats: [for (final s in body['seatIds'] as List? ?? const []) '$s'],
+      paidDirectly: paid is Map,
+      paidGhs: paid is Map ? paid['amountGhs']?.toString() : null,
+      refundGhs: refund is Map && refund['outcome'] == 'REFUNDED'
+          ? refund['amountGhs']?.toString()
+          : null,
+    );
   }
 
   /// Transit check-in (business side).

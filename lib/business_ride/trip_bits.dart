@@ -153,7 +153,8 @@ class StepDays extends ConsumerWidget {
       keyName: 'day',
       all: [...days.keys, ?far, other],
       chosen: (one) =>
-          picked != null && (days[one] == picked || (far != null && one == far)),
+          picked != null &&
+          (days[one] == picked || (far != null && one == far)),
       onTap: (one) async {
         if (days[one] case final day?) {
           onChosen(day);
