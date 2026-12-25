@@ -150,7 +150,7 @@ class _ProductBannerState extends State<ProductBanner> {
               children: [
                 Expanded(
                   flex: 46,
-                  child: DefaultTextStyle(
+                  child: DefaultTextStyle.merge(
                     style: AzText.body.copyWith(
                       color: ink,
                       fontSize: 14,
