@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_pictures.dart';
 import 'balance_card_brand.dart';
+import 'wallet_grain_tile.dart';
 import 'wallet_material.dart';
 
 /// The pouch changes the finish without changing text or action colours.
@@ -13,16 +15,22 @@ class PrintField extends StatelessWidget {
     final wallet = material ?? theme.extension<PrintTheme>()?.material;
     if (wallet == null || MediaQuery.highContrastOf(context)) return child;
     return CustomPaint(
-      painter: _Finish(wallet, theme.brightness),
+      painter: _Finish(
+        wallet,
+        theme.brightness,
+        MediaQuery.devicePixelRatioOf(context),
+      ),
       child: child,
     );
   }
 }
 
 class _Finish extends CustomPainter {
-  const _Finish(this.wallet, this.brightness);
+  _Finish(this.wallet, this.brightness, this.pixelRatio)
+    : super(repaint: AzPictures.instance);
   final WalletMaterial wallet;
   final Brightness brightness;
+  final double pixelRatio;
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
@@ -35,18 +43,19 @@ class _Finish extends CustomPainter {
     switch (wallet) {
       case WalletMaterial.carbonLeather:
       case WalletMaterial.tanLeather:
+        // One small tile repeated by the GPU. Drawn mark by mark, a page took
+        // nine thousand draw calls on every frame, and a long one far more.
         final carbon = wallet == WalletMaterial.carbonLeather;
-        pen.color = ink.withValues(alpha: carbon ? .045 : .023);
-        final pitch = carbon ? 6.0 : 9.0;
-        for (double y = 2; y < size.height; y += pitch) {
-          for (double x = 2; x < size.width; x += pitch) {
-            if (carbon) {
-              canvas.drawLine(Offset(x, y), Offset(x + 1.5, y + 1.5), pen);
-            } else {
-              canvas.drawCircle(Offset(x, y), .7, pen);
-            }
-          }
-        }
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = WalletGrainTile.shader(
+              wallet,
+              ink: ink,
+              pixelRatio: pixelRatio,
+            )
+            ..color = Colors.black.withValues(alpha: carbon ? .045 : .023),
+        );
       case WalletMaterial.canvas:
         pen
           ..color = ink.withValues(alpha: .38)
@@ -99,5 +108,7 @@ class _Finish extends CustomPainter {
 
   @override
   bool shouldRepaint(_Finish old) =>
-      wallet != old.wallet || brightness != old.brightness;
+      wallet != old.wallet ||
+      brightness != old.brightness ||
+      pixelRatio != old.pixelRatio;
 }

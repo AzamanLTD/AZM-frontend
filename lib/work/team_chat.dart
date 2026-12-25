@@ -16,6 +16,11 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
+/// How long an answer stands before the server is asked again. Somebody who
+/// belongs to no team is asked about far less often: most people never will.
+const Duration _workUnreadFresh = Duration(seconds: 45);
+const Duration _workUnreadNoTeam = Duration(minutes: 15);
+
 final workUnreadProvider = FutureProvider.autoDispose<int?>((ref) async {
   if (AppConfig.demoMode ||
       ref.watch(authProvider.select((a) => a.user?.id)) == null) {
@@ -25,9 +30,16 @@ final workUnreadProvider = FutureProvider.autoDispose<int?>((ref) async {
       .watch(apiClientProvider)
       .get('/business-os/employees/team/unread');
   final data = jsonDecode(response.body);
-  return data['success'] == true && data['canChat'] == true
-      ? data['unreadCount'] as int?
-      : null;
+  final inTeam = data['success'] == true && data['canChat'] == true;
+  // Every page change drops the label and builds it again. Without this the
+  // same question went to the server on each of them.
+  final link = ref.keepAlive();
+  final expiry = Timer(
+    data['success'] == true && !inTeam ? _workUnreadNoTeam : _workUnreadFresh,
+    link.close,
+  );
+  ref.onDispose(expiry.cancel);
+  return inTeam ? data['unreadCount'] as int? : null;
 });
 
 class WorkUnreadLabel extends ConsumerStatefulWidget {
@@ -47,17 +59,23 @@ class _WorkUnreadLabelState extends ConsumerState<WorkUnreadLabel>
     WidgetsBinding.instance.addObserver(this);
     timer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (foreground && ModalRoute.of(context)?.isCurrent == true) {
-        ref.invalidate(workUnreadProvider);
+        _askAgain();
       }
     });
+  }
+
+  /// Somebody the server says is in no team is left alone until that answer
+  /// runs out; everybody else gets a fresh count.
+  void _askAgain() {
+    final known = ref.read(workUnreadProvider);
+    if (known.hasValue && !known.hasError && known.value == null) return;
+    ref.invalidate(workUnreadProvider);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     setState(() => foreground = state == AppLifecycleState.resumed);
-    if (foreground) {
-      ref.invalidate(workUnreadProvider);
-    }
+    if (foreground) _askAgain();
   }
 
   @override

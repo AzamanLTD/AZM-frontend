@@ -154,6 +154,7 @@ import 'package:azaman/screens/orders/order_tracking_screen.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/story_creation_screen.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/disputes/dispute_page.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/services/password_reset.dart';
@@ -373,7 +374,9 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: AzRoutes.verifyPhone,
       name: 'verify-phone',
-      builder: (context, state) => const PhoneVerificationScreen(),
+      builder: (context, state) => PhoneVerificationScreen(
+        opensBusiness: state.uri.queryParameters['then'] == 'business',
+      ),
     ),
     GoRoute(
       path: AzRoutes.forceUpdate,
@@ -403,8 +406,11 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       path: '/dispute/:disputeId',
       name: AzRouteNames.dispute,
       builder: (context, state) {
-        final disputeId = state.pathParameters['disputeId']!;
-        return _DisputeScreen(disputeId: disputeId);
+        // It says what is held and for what: the member's money.
+        return MoneyRouteGuard(
+          message: 'This dispute is locked',
+          child: DisputePage(disputeId: state.pathParameters['disputeId']!),
+        );
       },
     ),
 
@@ -1428,53 +1434,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     ),
   ],
 );
-
-class _DisputeScreen extends ConsumerWidget {
-  final String disputeId;
-
-  const _DisputeScreen({required this.disputeId});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider.select((t) => t.colors));
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        title: Text(
-          'Dispute #$disputeId',
-          style: TextStyle(color: colors.textPrimary, fontSize: 16),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.gavel, size: 64, color: colors.danger),
-              const SizedBox(height: 16),
-              Text(
-                'Dispute #$disputeId',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'This dispute is being reviewed.',
-                style: TextStyle(color: colors.textSecondary, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // =============================================================================
 // Opening a notification

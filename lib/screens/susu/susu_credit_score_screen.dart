@@ -94,6 +94,7 @@ class _SusuCreditScoreScreenState extends ConsumerState<SusuCreditScoreScreen> {
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),

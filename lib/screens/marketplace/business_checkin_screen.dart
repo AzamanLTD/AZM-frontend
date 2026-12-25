@@ -29,6 +29,7 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/widgets/az_choice.dart';
 import 'package:azaman/theme/az_motion.dart';
 
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
@@ -292,22 +293,25 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
 
   Widget _modeButton(String label, _CheckInMode m, dynamic colors) {
     final active = _mode == m;
-    return GestureDetector(
-      onTap: () => setState(() => _mode = m),
-      child: AnimatedContainer(
-        duration: 200.ms,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? colors.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active
-                ? (colors.isDark ? Colors.black : Colors.white)
-                : colors.textPrimary,
-            fontWeight: active ? FontWeight.bold : FontWeight.normal,
+    return AzChoice(
+      selected: active,
+      child: GestureDetector(
+        onTap: () => setState(() => _mode = m),
+        child: AnimatedContainer(
+          duration: 200.ms,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? colors.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: active
+                  ? (colors.isDark ? Colors.black : Colors.white)
+                  : colors.textPrimary,
+              fontWeight: active ? FontWeight.bold : FontWeight.normal,
+            ),
           ),
         ),
       ),

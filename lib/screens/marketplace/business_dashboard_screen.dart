@@ -192,6 +192,7 @@ class _BusinessDashboardScreenState
         actions: [
           if (profile != null)
             IconButton(
+              tooltip: 'See your public page',
               icon: Icon(HugeIconsStroke.store01, color: colors.textSecondary),
               // NEW-A: canonical business profile route.
               onPressed: () =>
@@ -275,7 +276,7 @@ class _BusinessDashboardScreenState
                         _products.isNotEmpty)
                       KeyedSubtree(
                         key: _productsKey,
-                        child: _productsManagement(colors),
+                        child: _productsManagement(colors, eat: eat),
                       ),
                     const SizedBox(height: 24),
                   ],
@@ -1096,7 +1097,7 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _productsManagement(AzamanColors colors) {
+  Widget _productsManagement(AzamanColors colors, {required bool eat}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1126,7 +1127,7 @@ class _BusinessDashboardScreenState
           ],
         ),
         const SizedBox(height: 8),
-        if (_products.isEmpty)
+        if (_products.isEmpty && _productsFailed)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1135,10 +1136,38 @@ class _BusinessDashboardScreenState
               border: Border.all(color: colors.divider),
             ),
             child: Text(
-              _productsFailed
-                  ? 'Products unavailable. Pull down to retry.'
-                  : 'No products yet. Tap “Add” to create one.',
+              'Products unavailable. Pull down to retry.',
               style: TextStyle(color: colors.textTertiary, fontSize: 13),
+            ),
+          )
+        else if (_products.isEmpty)
+          // The first thing a new business needs, as one large button.
+          Material(
+            color: colors.card,
+            shape: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(40),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: const ValueKey('first-product'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 8,
+              ),
+              leading: Icon(HugeIconsStroke.add01, color: colors.textPrimary),
+              title: Text(
+                eat ? 'Add your first dish' : 'Add your first product',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                'A picture, a name and a price are enough. Customers can find '
+                'you once something is for sale.',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+              onTap: () => _openProductEditor(),
             ),
           )
         else
@@ -1200,6 +1229,7 @@ class _BusinessDashboardScreenState
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Edit ${p.name}',
                     icon: Icon(
                       Icons.edit_outlined,
                       size: 18,
@@ -1208,6 +1238,7 @@ class _BusinessDashboardScreenState
                     onPressed: () => _openProductEditor(existing: p),
                   ),
                   IconButton(
+                    tooltip: 'Delete ${p.name}',
                     icon: Icon(
                       Icons.delete_forever_outlined,
                       size: 18,
