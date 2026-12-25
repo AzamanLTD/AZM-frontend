@@ -28,6 +28,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
@@ -172,7 +173,11 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -186,7 +191,11 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         ),
         actions: [
           IconButton(
-            icon: Icon(Icons.person_add, color: colors.textPrimary, size: 20),
+            icon: Icon(
+              HugeIconsStroke.userAdd01,
+              color: colors.textPrimary,
+              size: 20,
+            ),
             onPressed: () => _showCreateSheet(colors),
             tooltip: 'Create Shared Vault',
           ),
@@ -223,7 +232,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: colors.accent,
         foregroundColor: colors.isDark ? Colors.black : Colors.white,
         onPressed: () => _showCreateSheet(colors),
-        icon: const Icon(Icons.add, size: 20),
+        icon: const Icon(HugeIconsStroke.add01, size: 20),
         label: const Text(
           'New Shared Vault',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -247,7 +256,11 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
                   shape: BoxShape.circle,
                   color: colors.accent.withValues(alpha: 0.08),
                 ),
-                child: Icon(Icons.groups, size: 36, color: colors.accent),
+                child: Icon(
+                  HugeIconsStroke.userGroup,
+                  size: 36,
+                  color: colors.accent,
+                ),
               ),
               const SizedBox(height: 20),
               Text(
@@ -499,7 +512,7 @@ class _SharedVaultCard extends ConsumerWidget {
                   Row(
                     children: [
                       Icon(
-                        Icons.schedule,
+                        HugeIconsStroke.clock01,
                         size: 12,
                         color: colors.textTertiary,
                       ),
@@ -736,7 +749,7 @@ class _CreateSharedVaultSheetState
                 controller: _name,
                 hint: 'e.g. Family Trip to Cape Coast',
                 colors: colors,
-                icon: Icons.label_outline,
+                icon: HugeIconsStroke.label,
               ),
               const SizedBox(height: 16),
 
@@ -747,7 +760,7 @@ class _CreateSharedVaultSheetState
                 controller: _target,
                 hint: '500.00',
                 colors: colors,
-                icon: Icons.attach_money,
+                icon: HugeIconsStroke.dollar01,
                 keyboardType: TextInputType.number,
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
@@ -792,7 +805,7 @@ class _CreateSharedVaultSheetState
                   child: Row(
                     children: [
                       Icon(
-                        Icons.calendar_today,
+                        HugeIconsStroke.calendar03,
                         size: 18,
                         color: colors.textTertiary,
                       ),
@@ -815,7 +828,7 @@ class _CreateSharedVaultSheetState
                           minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
-                            Icons.close,
+                            HugeIconsStroke.cancel01,
                             size: 16,
                             color: colors.textTertiary,
                           ),
@@ -840,7 +853,7 @@ class _CreateSharedVaultSheetState
                           controller: entry.value,
                           hint: '@azaman_id',
                           colors: colors,
-                          icon: Icons.alternate_email,
+                          icon: HugeIconsStroke.at,
                         ),
                       ),
                       if (_inviteControllers.length > 1) ...[
@@ -852,7 +865,7 @@ class _CreateSharedVaultSheetState
                             setState(() => _inviteControllers.removeAt(i));
                           },
                           child: Icon(
-                            Icons.remove_circle,
+                            HugeIconsStroke.minusSignCircle,
                             color: colors.danger,
                             size: 22,
                           ),
@@ -867,7 +880,11 @@ class _CreateSharedVaultSheetState
                 onPressed: () => setState(
                   () => _inviteControllers.add(TextEditingController()),
                 ),
-                icon: Icon(Icons.add, size: 18, color: colors.accent),
+                icon: Icon(
+                  HugeIconsStroke.add01,
+                  size: 18,
+                  color: colors.accent,
+                ),
                 label: Text(
                   'Add another',
                   style: TextStyle(
@@ -995,7 +1012,11 @@ class _SharedVaultDetailScreenState
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -1117,7 +1138,7 @@ class _SharedVaultDetailScreenState
                           height: 46,
                           child: ElevatedButton.icon(
                             onPressed: () => _showDepositSheet(vault, colors),
-                            icon: const Icon(Icons.add, size: 18),
+                            icon: const Icon(HugeIconsStroke.add01, size: 18),
                             label: const Text(
                               'Add Contribution',
                               style: TextStyle(fontWeight: FontWeight.w700),
@@ -1289,7 +1310,7 @@ class _SharedVaultDetailScreenState
                         // Navigate to linked chat
                       },
                       icon: Icon(
-                        Icons.chat_bubble_outline,
+                        HugeIconsStroke.message01,
                         size: 18,
                         color: colors.accent,
                       ),
@@ -1359,7 +1380,7 @@ class _SharedVaultDetailScreenState
                 controller: _depositAmount,
                 hint: 'Amount in USDC',
                 colors: colors,
-                icon: Icons.attach_money,
+                icon: HugeIconsStroke.dollar01,
                 keyboardType: TextInputType.number,
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),

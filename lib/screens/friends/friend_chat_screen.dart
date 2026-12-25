@@ -998,12 +998,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 // The profile opens from the name and avatar.
                 actions: [
                   ChatHeaderAction(
-                    icon: Icons.search_rounded,
+                    icon: HugeIconsStroke.search01,
                     tooltip: 'Search messages',
                     onTap: _openSearch,
                   ),
                   ChatHeaderAction(
-                    icon: Icons.timer_outlined,
+                    icon: HugeIconsStroke.timer02,
                     tooltip: chatState.disappearAfterSeconds != null
                         ? 'Disappearing: ${chatState.disappearLabel}'
                         : 'Disappearing messages',
@@ -1033,7 +1033,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.visibility, color: c.accent, size: 16),
+                      Icon(HugeIconsStroke.view, color: c.accent, size: 16),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1475,7 +1475,7 @@ class _ChatHeaderTitle extends ConsumerWidget {
               Tooltip(
                 message: 'Verified vendor',
                 child: Icon(
-                  Icons.check_circle_outline,
+                  HugeIconsStroke.checkmarkCircle02,
                   color: colors.accent,
                   size: 14,
                 ),
@@ -1542,7 +1542,7 @@ class _ChatHeaderTitle extends ConsumerWidget {
 
     if (metrics.rating != null) {
       children.addAll([
-        Icon(Icons.star_outline, color: colors.warning, size: 12),
+        Icon(HugeIconsStroke.star, color: colors.warning, size: 12),
         const SizedBox(width: 2),
         Text(
           metrics.rating!.toStringAsFixed(1),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LocationMapWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -37,7 +38,7 @@ class LocationMapWidget extends StatelessWidget {
               children: [
                 Center(
                   child: Icon(
-                    Icons.location_on,
+                    HugeIconsStroke.location01,
                     size: 48,
                     color: Theme.of(context).colorScheme.primary,
                   ),

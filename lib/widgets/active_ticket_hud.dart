@@ -28,6 +28,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ActiveTicketHud extends ConsumerStatefulWidget {
   final List<Ticket> tickets;
@@ -270,8 +271,8 @@ class _TabBody extends StatelessWidget {
         children: [
           Icon(
             dragProgress > 0.4
-                ? Icons.arrow_back_ios_rounded
-                : Icons.lock_rounded,
+                ? HugeIconsStroke.arrowLeft01
+                : HugeIconsStroke.lockKey,
             color: _dark,
             size: 14,
           ),
@@ -320,7 +321,7 @@ class _TicketPickerSheet extends StatelessWidget {
           Row(
             children: [
               const Icon(
-                Icons.lock_rounded,
+                HugeIconsStroke.lockKey,
                 color: Color(0xFFF59E0B),
                 size: 18,
               ),
@@ -381,7 +382,7 @@ class _TicketPickerSheet extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      Icons.chevron_right,
+                      HugeIconsStroke.arrowRight01,
                       color: colors.textTertiary,
                       size: 18,
                     ),

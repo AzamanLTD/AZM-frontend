@@ -35,6 +35,7 @@ import 'studio_controller.dart';
 import 'studio_export.dart';
 import 'studio_models.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Saves the exported files (an upload, usually) and returns what the editor
 /// should hand back to whoever opened it. Throw [StudioSaveFailure] with a
@@ -72,12 +73,12 @@ Future<String?> pickStudioPhoto(ImageSource source) async {
 }
 
 enum StudioTool {
-  cutOut('Cut out', Icons.auto_fix_high_rounded),
-  brush('Brush', Icons.brush_rounded),
-  background('Background', Icons.wallpaper_rounded),
-  shadow('Shadow', Icons.blur_on_rounded),
-  adjust('Adjust', Icons.tune_rounded),
-  frame('Frame', Icons.crop_rounded);
+  cutOut('Cut out', HugeIconsStroke.magicWand01),
+  brush('Brush', HugeIconsStroke.paintBrush01),
+  background('Background', HugeIconsStroke.paintBoard),
+  shadow('Shadow', HugeIconsStroke.blur),
+  adjust('Adjust', HugeIconsStroke.slidersHorizontal),
+  frame('Frame', HugeIconsStroke.crop);
 
   const StudioTool(this.label, this.icon);
   final String label;
@@ -422,7 +423,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           iconButton(
             'studio-close',
             'Close',
-            Icons.close_rounded,
+            HugeIconsStroke.cancel01,
             _saving ? null : _close,
           ),
           Expanded(
@@ -444,13 +445,13 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           iconButton(
             'studio-undo',
             'Undo',
-            Icons.undo_rounded,
+            HugeIconsStroke.undo02,
             ready && _controller.canUndo ? _controller.undo : null,
           ),
           iconButton(
             'studio-redo',
             'Redo',
-            Icons.redo_rounded,
+            HugeIconsStroke.redo02,
             ready && _controller.canRedo ? _controller.redo : null,
           ),
           Tooltip(
@@ -480,9 +481,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
                   width: 48,
                   height: 48,
                   child: Icon(
-                    _comparing
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_outlined,
+                    _comparing ? HugeIconsSolid.view : HugeIconsStroke.view,
                     color: ready ? StudioPalette.text : StudioPalette.textFaint,
                   ),
                 ),
@@ -593,7 +592,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             bottom: 12,
             child: _Pill(
               key: const ValueKey('studio-fit-view'),
-              icon: Icons.fit_screen_rounded,
+              icon: HugeIconsStroke.fitToScreen,
               label: 'Whole photo',
               onTap: () => _brushKey.currentState?.resetView(),
             ),
@@ -816,16 +815,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           accent: widget.accent,
           onChanged: (m) => setState(() => _brushMode = m),
           options: const [
-            (
-              MaskStrokeMode.erase,
-              'Erase',
-              Icons.remove_circle_outline_rounded,
-            ),
-            (
-              MaskStrokeMode.restore,
-              'Restore',
-              Icons.add_circle_outline_rounded,
-            ),
+            (MaskStrokeMode.erase, 'Erase', HugeIconsStroke.minusSignCircle),
+            (MaskStrokeMode.restore, 'Restore', HugeIconsStroke.addCircle),
           ],
           keyPrefix: 'studio-brush',
         ),
@@ -1007,14 +998,14 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             children: [
               _AddTile(
                 key: const ValueKey('studio-bg-camera'),
-                icon: Icons.photo_camera_rounded,
+                icon: HugeIconsStroke.camera01,
                 label: 'Take',
                 spoken: 'Take a photo for a background',
                 onTap: () => unawaited(_addBackdrop(ImageSource.camera)),
               ),
               _AddTile(
                 key: const ValueKey('studio-bg-gallery'),
-                icon: Icons.photo_library_rounded,
+                icon: HugeIconsStroke.image02,
                 label: 'Choose',
                 spoken: 'Choose a photo for a background',
                 onTap: () => unawaited(_addBackdrop(ImageSource.gallery)),
@@ -1123,13 +1114,13 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             (d) => d.copyWith(shadow: d.shadow.copyWith(kind: k)),
           ),
           options: const [
-            (StudioShadowKind.none, 'None', Icons.block_rounded),
+            (StudioShadowKind.none, 'None', HugeIconsStroke.unavailable),
             (
               StudioShadowKind.contact,
               'On a surface',
-              Icons.horizontal_rule_rounded,
+              HugeIconsStroke.minusSign,
             ),
-            (StudioShadowKind.drop, 'Lifted', Icons.layers_rounded),
+            (StudioShadowKind.drop, 'Lifted', HugeIconsStroke.layers01),
           ],
           keyPrefix: 'studio-shadow',
         ),
@@ -1307,9 +1298,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
                 f,
                 f.label,
                 switch (f) {
-                  StudioFrame.square => Icons.crop_square_rounded,
-                  StudioFrame.landscape => Icons.crop_landscape_rounded,
-                  StudioFrame.portrait => Icons.crop_portrait_rounded,
+                  StudioFrame.square => HugeIconsStroke.square,
+                  StudioFrame.landscape => HugeIconsStroke.smartPhoneLandscape,
+                  StudioFrame.portrait => HugeIconsStroke.smartPhone01,
                 },
               ),
           ],
@@ -1321,7 +1312,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             _Choice(
               key: const ValueKey('studio-frame-centre'),
               label: 'Centre and fit',
-              icon: Icons.center_focus_strong_rounded,
+              icon: HugeIconsStroke.searchFocus,
               selected: false,
               enabled: moved,
               accent: widget.accent,
@@ -1332,7 +1323,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
             _Choice(
               key: const ValueKey('studio-frame-turn'),
               label: 'Turn',
-              icon: Icons.rotate_90_degrees_cw_rounded,
+              icon: HugeIconsStroke.rotate02,
               selected: false,
               accent: widget.accent,
               onTap: () => _controller.apply(
@@ -1350,7 +1341,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           _Choice(
             key: const ValueKey('studio-align-shirt'),
             label: _checkingShirt ? 'Checking shirt?' : 'Straighten shirt',
-            icon: Icons.straighten_rounded,
+            icon: HugeIconsStroke.ruler,
             selected: false,
             enabled: !_checkingShirt,
             accent: widget.accent,
@@ -1440,7 +1431,9 @@ class _Notice extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
+            isError
+                ? HugeIconsStroke.alertCircle
+                : HugeIconsStroke.informationCircle,
             size: 18,
             color: isError ? StudioPalette.erase : StudioPalette.textDim,
           ),
@@ -1467,7 +1460,7 @@ class _Notice extends StatelessWidget {
             onPressed: onClose,
             constraints: const BoxConstraints.tightFor(width: 48, height: 48),
             icon: const Icon(
-              Icons.close_rounded,
+              HugeIconsStroke.cancel01,
               size: 18,
               color: StudioPalette.textDim,
             ),
@@ -2000,7 +1993,7 @@ class _BackdropTile extends StatelessWidget {
             errorBuilder: (_, _, _) => const ColoredBox(
               color: StudioPalette.raised,
               child: Icon(
-                Icons.broken_image_outlined,
+                HugeIconsStroke.imageNotFound01,
                 size: 18,
                 color: StudioPalette.textFaint,
               ),

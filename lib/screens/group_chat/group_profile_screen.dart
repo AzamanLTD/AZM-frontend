@@ -60,7 +60,11 @@ class GroupProfileScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -170,7 +174,7 @@ class GroupProfileScreen extends ConsumerWidget {
                         TextButton.icon(
                           onPressed: () => _addMember(context, ref, group),
                           icon: Icon(
-                            Icons.person_add_outlined,
+                            HugeIconsStroke.userAdd01,
                             size: 15,
                             color: colors.accent,
                           ),
@@ -309,7 +313,7 @@ class GroupProfileScreen extends ConsumerWidget {
                         if (proj.ready) ...[
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.check_circle_outline,
+                            HugeIconsStroke.checkmarkCircle02,
                             color: colors.success,
                             size: 14,
                           ),
@@ -722,11 +726,7 @@ class _InitiateCta extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.account_balance_outlined,
-                color: colors.warning,
-                size: 18,
-              ),
+              Icon(HugeIconsStroke.bank, color: colors.warning, size: 18),
               const SizedBox(width: 8),
               Text(
                 'Start a Susu in this group',
@@ -754,7 +754,7 @@ class _InitiateCta extends StatelessWidget {
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: canStart ? onTap : null,
-              icon: const Icon(Icons.rocket_launch_outlined, size: 16),
+              icon: const Icon(HugeIconsStroke.rocket01, size: 16),
               label: Text(
                 canStart
                     ? 'Initiate Susu'
@@ -816,7 +816,7 @@ class _InitiationSummary extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.access_time, color: colors.warning, size: 16),
+              Icon(HugeIconsStroke.clock01, color: colors.warning, size: 16),
               const SizedBox(width: 6),
               Text(
                 'Susu configuring',
@@ -935,7 +935,11 @@ class _ActiveSusuBadge extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.check_circle_outline, color: colors.success, size: 16),
+          Icon(
+            HugeIconsStroke.checkmarkCircle02,
+            color: colors.success,
+            size: 16,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1048,7 +1052,11 @@ class _ActiveSusuPreview extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.workspaces_outline, color: colors.success, size: 16),
+                Icon(
+                  HugeIconsStroke.dashboardCircle,
+                  color: colors.success,
+                  size: 16,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'ACTIVE SUSU',
@@ -1060,7 +1068,11 @@ class _ActiveSusuPreview extends ConsumerWidget {
                   ),
                 ),
                 const Spacer(),
-                Icon(Icons.chevron_right, color: colors.textTertiary, size: 18),
+                Icon(
+                  HugeIconsStroke.arrowRight01,
+                  color: colors.textTertiary,
+                  size: 18,
+                ),
               ],
             ),
             const SizedBox(height: 12),

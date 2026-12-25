@@ -538,7 +538,7 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                 onPressed: _cancel,
                 tooltip: 'Close the card selector',
                 icon: Icon(
-                  Icons.close,
+                  HugeIconsStroke.cancel01,
                   color: Colors.white.withValues(alpha: 0.9),
                 ),
               ),
@@ -697,7 +697,7 @@ class _SelectorCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.check,
+                        HugeIconsStroke.tick02,
                         size: 11,
                         color: kCardPalettes[variant]!.inkPrimary,
                       ),

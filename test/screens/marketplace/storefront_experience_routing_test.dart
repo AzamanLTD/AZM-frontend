@@ -40,6 +40,7 @@ import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -702,7 +703,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('storefront-tray')),
-          matching: find.byIcon(Icons.shopping_bag_rounded),
+          matching: find.byIcon(HugeIconsStroke.shoppingBag01),
         ),
         findsOneWidget,
         reason: 'a shop tray is a bag, not a plate',

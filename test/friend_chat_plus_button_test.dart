@@ -12,6 +12,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 void main() {
   testWidgets('FriendChatScreen + LiquidMenuButton tap does not throw', (
@@ -55,7 +56,7 @@ void main() {
     }
 
     // Find the LiquidMenuButton's GestureDetector (the + trigger) and tap it.
-    final plusFinder = find.byIcon(Icons.add);
+    final plusFinder = find.byIcon(HugeIconsStroke.add01);
     if (plusFinder.evaluate().isNotEmpty) {
       await tester.tap(plusFinder.first, warnIfMissed: false);
       await tester.pump(); // start open animation
@@ -65,7 +66,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
     } else {
       // ignore: avoid_print
-      print('COULD NOT FIND + BUTTON (Icons.add) IN WIDGET TREE');
+      print('COULD NOT FIND + BUTTON (HugeIconsStroke.add01) IN WIDGET TREE');
     }
 
     exception = tester.takeException();

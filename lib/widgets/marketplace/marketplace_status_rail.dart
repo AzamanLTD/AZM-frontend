@@ -32,6 +32,7 @@ import 'package:azaman/widgets/stories/story_rail_compact.dart'
 import 'package:azaman/widgets/stories/story_rail_strip.dart'
     show StoryRailMetrics, StoryPreviewCard;
 import 'package:azaman/theme/az_space.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MarketplaceCollapsedAvatars extends ConsumerWidget {
   final VoidCallback onTap;
@@ -247,7 +248,7 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                               ),
                             ),
                             child: Icon(
-                              Icons.explore_rounded,
+                              HugeIconsStroke.discoverCircle,
                               color: colors.accent,
                               size: 26,
                             ),

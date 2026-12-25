@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/smart_route_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SmartRouteCard extends ConsumerWidget {
   final SmartRoute route;
@@ -22,11 +23,11 @@ class SmartRouteCard extends ConsumerWidget {
   const SmartRouteCard({super.key, required this.route, required this.colors});
 
   IconData get _icon => switch (route.action) {
-    'WITHDRAW_MOMO' => Icons.smartphone_outlined,
-    'INTERNAL_TRANSFER' => Icons.swap_horiz,
-    'SAVINGS_DEPOSIT' => Icons.savings_outlined,
-    'VAULT_DEPOSIT' => Icons.lock_outline,
-    _ => Icons.turn_left,
+    'WITHDRAW_MOMO' => HugeIconsStroke.smartPhone01,
+    'INTERNAL_TRANSFER' => HugeIconsStroke.arrowDataTransferHorizontal,
+    'SAVINGS_DEPOSIT' => HugeIconsStroke.piggyBank,
+    'VAULT_DEPOSIT' => HugeIconsStroke.lockKey,
+    _ => HugeIconsStroke.route01,
   };
 
   Color _accent() => switch (route.action) {

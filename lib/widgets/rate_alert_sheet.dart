@@ -7,6 +7,7 @@ import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 // =============================================================================
@@ -134,7 +135,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
             Row(
               children: [
                 Icon(
-                  Icons.notifications_outlined,
+                  HugeIconsStroke.notification01,
                   color: colors.accent,
                   size: 22,
                 ),
@@ -209,7 +210,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                       hintText: 'Target USDC/GHS rate (e.g. 15.50)',
                       hintStyle: TextStyle(color: colors.textTertiary),
                       prefixIcon: Icon(
-                        Icons.swap_horiz,
+                        HugeIconsStroke.arrowDataTransferHorizontal,
                         color: colors.accent,
                         size: 20,
                       ),
@@ -230,7 +231,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                     children: [
                       _DirectionChip(
                         label: 'ABOVE',
-                        icon: Icons.analytics_outlined,
+                        icon: HugeIconsStroke.analytics01,
                         isSelected: _direction == 'ABOVE',
                         colors: colors,
                         onTap: () => setState(() => _direction = 'ABOVE'),
@@ -238,7 +239,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                       const SizedBox(width: 10),
                       _DirectionChip(
                         label: 'BELOW',
-                        icon: Icons.analytics_outlined,
+                        icon: HugeIconsStroke.analytics01,
                         isSelected: _direction == 'BELOW',
                         colors: colors,
                         onTap: () => setState(() => _direction = 'BELOW'),
@@ -253,7 +254,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                       hintText: 'Label (optional)',
                       hintStyle: TextStyle(color: colors.textTertiary),
                       prefixIcon: Icon(
-                        Icons.label_outline,
+                        HugeIconsStroke.label,
                         color: colors.textTertiary,
                         size: 18,
                       ),
@@ -340,7 +341,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                   child: Column(
                     children: [
                       Icon(
-                        Icons.notifications_outlined,
+                        HugeIconsStroke.notification01,
                         size: 36,
                         color: colors.textTertiary,
                       ),
@@ -473,7 +474,7 @@ class _AlertTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
-              Icons.analytics_outlined,
+              HugeIconsStroke.analytics01,
               size: 16,
               color: isTriggered
                   ? colors.textTertiary
@@ -541,7 +542,7 @@ class _AlertTile extends StatelessWidget {
             IconButton(
               tooltip: 'Delete this alert',
               icon: Icon(
-                Icons.cancel_outlined,
+                HugeIconsStroke.cancelCircle,
                 size: 18,
                 color: colors.textTertiary,
               ),

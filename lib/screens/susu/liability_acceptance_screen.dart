@@ -29,6 +29,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LiabilityAcceptanceScreen extends ConsumerStatefulWidget {
   final String susuId;
@@ -116,7 +117,11 @@ class _LiabilityAcceptanceScreenState
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -203,7 +208,11 @@ class _ContractBody extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.refresh, color: colors.warning, size: 16),
+                    Icon(
+                      HugeIconsStroke.refresh,
+                      color: colors.warning,
+                      size: 16,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -231,7 +240,11 @@ class _ContractBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.gavel, color: colors.danger, size: 16),
+                  Icon(
+                    HugeIconsStroke.legalHammer,
+                    color: colors.danger,
+                    size: 16,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -337,7 +350,10 @@ class _ContractBody extends StatelessWidget {
                       onPressed: agreed && !busy ? onAccept : null,
                       icon: busy
                           ? const AzTurning(size: 16, color: Colors.black)
-                          : const Icon(Icons.check_circle_outline, size: 16),
+                          : const Icon(
+                              HugeIconsStroke.checkmarkCircle02,
+                              size: 16,
+                            ),
                       label: Text(
                         busy ? 'Recording…' : 'Accept Contract',
                         style: const TextStyle(
@@ -391,7 +407,7 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 48, color: colors.danger),
+            Icon(HugeIconsStroke.alertCircle, size: 48, color: colors.danger),
             const SizedBox(height: 12),
             Text(
               'Could not load the contract',
@@ -411,7 +427,7 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 14),
             ElevatedButton.icon(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh, size: 16),
+              icon: const Icon(HugeIconsStroke.refresh, size: 16),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.warning,

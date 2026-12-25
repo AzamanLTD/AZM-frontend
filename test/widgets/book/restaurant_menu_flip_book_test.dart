@@ -6,6 +6,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/book/book.dart';
 import 'package:azaman/widgets/restaurant_menu_flip_book.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 AzamanColors get _colors => ThemeProvider.getColors(AzamanTheme.dark);
 
@@ -114,7 +115,7 @@ void main() {
     expect(find.text('Waakye'), findsOneWidget);
     expect(find.textContaining('GH₵8.50'), findsWidgets);
     expect(find.text('Mains'), findsOneWidget);
-    expect(find.byIcon(Icons.local_fire_department_outlined), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.fire), findsOneWidget);
   });
 
   testWidgets(

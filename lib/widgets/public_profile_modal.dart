@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class Badge {
   final IconData icon;
@@ -95,7 +96,7 @@ class PublicProfileModal extends ConsumerWidget {
               backgroundColor: colors.card,
               imageUrl: avatarUrl,
               fallback: Icon(
-                Icons.person_outline,
+                HugeIconsStroke.user,
                 size: 44,
                 color: colors.textTertiary,
               ),
@@ -122,7 +123,7 @@ class PublicProfileModal extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  Icons.calendar_today_outlined,
+                  HugeIconsStroke.calendar03,
                   size: 12,
                   color: colors.accent,
                 ),
@@ -158,7 +159,7 @@ class PublicProfileModal extends ConsumerWidget {
           child: Column(
             children: [
               Icon(
-                Icons.emoji_events_outlined,
+                HugeIconsStroke.award01,
                 size: 32,
                 color: colors.textTertiary.withValues(alpha: 0.4),
               ),
@@ -183,7 +184,7 @@ class PublicProfileModal extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.emoji_events_outlined, size: 16, color: colors.accent),
+              Icon(HugeIconsStroke.award01, size: 16, color: colors.accent),
               const SizedBox(width: 6),
               Text(
                 'Badges (${badges.length})',

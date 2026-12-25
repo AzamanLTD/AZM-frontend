@@ -8,6 +8,7 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Notification bell with a ONE-SHOT attention animation (milestone
 /// 2026-09-30). The old version ran an infinite `.repeat(reverse: true)`
@@ -106,7 +107,7 @@ class _NotificationBellState extends ConsumerState<NotificationBell>
             children: [
               // Bell icon
               Icon(
-                Icons.notifications_none_rounded,
+                HugeIconsStroke.notification01,
                 size: 22,
                 color: colors.textSecondary,
               ),

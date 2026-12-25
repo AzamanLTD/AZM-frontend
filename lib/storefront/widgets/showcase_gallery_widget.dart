@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ShowcaseGalleryWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -36,7 +37,7 @@ class ShowcaseGalleryWidget extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                Icons.image,
+                HugeIconsStroke.image01,
                 size: 36,
                 color: Theme.of(ctx).colorScheme.primary,
               ),

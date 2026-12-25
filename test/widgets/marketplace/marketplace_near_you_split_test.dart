@@ -8,6 +8,7 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// G2 — the Near You / Map CONTROL SPLIT. Near You and Map are separate
 /// controls with separate state:
@@ -171,7 +172,7 @@ void main() {
     // The VIEW never changed: the list seg is still the active surface —
     // the screen still renders the SEARCH list container, not a map
     // location prompt.
-    expect(find.byIcon(Icons.view_agenda_outlined), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.viewAgenda), findsOneWidget);
     expect(
       find.text('Find businesses near you'),
       findsNothing,
@@ -299,7 +300,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     // Now switch to the map surface via the segmented control.
-    await tester.tap(find.byIcon(Icons.location_on_outlined).first);
+    await tester.tap(find.byIcon(HugeIconsStroke.location01).first);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -309,7 +310,7 @@ void main() {
 
     // Back to list: the near-you feed state survives the view round-trip
     // (separate controls, separate state).
-    await tester.tap(find.byIcon(Icons.view_agenda_outlined).first);
+    await tester.tap(find.byIcon(HugeIconsStroke.viewAgenda).first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(
       find.byKey(const Key('marketplace-nearby-location-error')),
