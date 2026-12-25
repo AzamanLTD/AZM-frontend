@@ -309,23 +309,37 @@ class _StayDateRibbonState extends State<StayDateRibbon> {
       ),
       child: Column(
         children: [
-          Text(
-            day.day == 1 ? _months[day.month - 1] : _weekdays[day.weekday - 1],
-            style: AzText.caption.copyWith(
-              color: inSpan ? widget.colors.accent : widget.colors.textTertiary,
+          // Large words shrink to the strip's own height.
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topCenter,
+              child: Column(
+                children: [
+                  Text(
+                    day.day == 1
+                        ? _months[day.month - 1]
+                        : _weekdays[day.weekday - 1],
+                    style: AzText.caption.copyWith(
+                      color: inSpan
+                          ? widget.colors.accent
+                          : widget.colors.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: AzSpace.xs),
+                  Text(
+                    '${day.day}',
+                    style: AzText.bodyS.copyWith(
+                      color: inSpan
+                          ? widget.colors.textPrimary
+                          : widget.colors.textSecondary,
+                      fontWeight: inSpan ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: AzSpace.xs),
-          Text(
-            '${day.day}',
-            style: AzText.bodyS.copyWith(
-              color: inSpan
-                  ? widget.colors.textPrimary
-                  : widget.colors.textSecondary,
-              fontWeight: inSpan ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-          const Spacer(),
           const SizedBox(height: AzSpace.xs),
           Container(
             width: 14,

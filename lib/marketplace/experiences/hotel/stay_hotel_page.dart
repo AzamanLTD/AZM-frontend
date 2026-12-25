@@ -851,11 +851,13 @@ class _Pill extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: tint),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: AzText.bodyS.copyWith(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w600,
+        Flexible(
+          child: Text(
+            label,
+            style: AzText.bodyS.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],

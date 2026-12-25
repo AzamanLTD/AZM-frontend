@@ -931,7 +931,7 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
                   width: width,
                   child: _Door(
                     key: ValueKey('stay-door-${r.id}'),
-                    room: r,
+                    room: r.sold(forDay: _decision.state.forDay),
                     layout: widget.layout,
                     status: status[r.id]!,
                     selected: at >= 0 && r.id == rooms[at].id,
@@ -1824,7 +1824,7 @@ class _Door extends StatelessWidget {
       selected: selected,
       label:
           '$name, ${room.displayType}, '
-          '${rate == null ? 'price unavailable' : '$rate a night'}, '
+          '${rate == null ? 'price unavailable' : '$rate ${room.per}'}, '
           '${status.label}',
       hint: gallery
           ? 'Shows this place above'
@@ -1900,7 +1900,7 @@ class _Door extends StatelessWidget {
                         child: Text(
                           rate == null
                               ? 'No price'
-                              : (gallery ? '$rate a night' : rate),
+                              : (gallery ? '$rate ${room.per}' : rate),
                           maxLines: 1,
                           style: AzText.bodyS.copyWith(
                             color: quiet,

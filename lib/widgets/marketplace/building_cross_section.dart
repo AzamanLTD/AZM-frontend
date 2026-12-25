@@ -327,11 +327,14 @@ class _RoomFootprint extends StatelessWidget {
                 size: 18,
                 color: selected ? colors.accent : colors.textTertiary,
               ),
-              Text(
-                room.roomNumber,
-                style: AzText.title.copyWith(
-                  color: selected ? colors.accent : colors.textPrimary,
-                  fontWeight: FontWeight.w800,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  room.roomNumber,
+                  style: AzText.title.copyWith(
+                    color: selected ? colors.accent : colors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               Text(
