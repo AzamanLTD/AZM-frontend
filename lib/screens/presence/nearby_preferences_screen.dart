@@ -14,6 +14,8 @@ import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class NearbyPreferencesScreen extends ConsumerWidget {
   const NearbyPreferencesScreen({super.key});
@@ -41,30 +43,17 @@ class NearbyPreferencesScreen extends ConsumerWidget {
               final status = ref.read(presenceStatusProvider).valueOrNull;
               if (!ref.read(presenceVisibleProvider) || status == null) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Store detection is currently unavailable.'),
-                  ),
+                  azMessage('Store detection is currently unavailable.'),
                 );
                 return;
               }
-              final agreed = await showDialog<bool>(
-                context: context,
-                builder: (dialog) => AlertDialog(
-                  title: const Text('Find stores using Bluetooth?'),
-                  content: const Text(
+              final agreed = await AzamanConfirmSheet.show(
+                context,
+                title: 'Find stores using Bluetooth?',
+                message:
                     'While Marketplace is open, Azaman can send nearby store device identifiers and signal strength bands to match registered branches. This does not check you in or share your profile with a store. Turn it off here anytime.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialog, false),
-                      child: const Text('Not now'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(dialog, true),
-                      child: const Text('Allow discovery'),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Allow discovery',
+                cancelLabel: 'Not now',
               );
               if (!context.mounted ||
                   agreed != true ||
@@ -87,9 +76,7 @@ class NearbyPreferencesScreen extends ConsumerWidget {
               } catch (_) {
                 if (context.mounted)
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not enable discovery. Try again.'),
-                    ),
+                    azMessage('Could not enable discovery. Try again.'),
                   );
               }
             },

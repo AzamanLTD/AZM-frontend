@@ -22,6 +22,9 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class SavedMomoAccountsScreen extends ConsumerWidget {
   const SavedMomoAccountsScreen({super.key});
@@ -55,8 +58,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: colors.card,
         onRefresh: () => ref.read(savedMomoProvider.notifier).refresh(),
         child: accountsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (e, _) => Center(child: Text(plainError(e))),
           data: (accounts) {
             if (accounts.isEmpty) {
@@ -225,35 +227,14 @@ class _MomoTile extends ConsumerWidget {
             ),
             onPressed: () async {
               HapticFeedback.mediumImpact();
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  backgroundColor: colors.card,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  title: Text(
-                    'Delete account?',
-                    style: TextStyle(color: colors.textPrimary),
-                  ),
-                  content: Text(
+              final ok = await AzamanConfirmSheet.show(
+                context,
+                title: 'Delete account?',
+                message:
                     'Remove "${account.nickname}" from your saved deposit addresses?',
-                    style: TextStyle(color: colors.textSecondary),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(
-                        'Delete',
-                        style: TextStyle(color: colors.danger),
-                      ),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Delete',
+                cancelLabel: 'Cancel',
+                destructive: true,
               );
               if (ok != true) return;
               try {
@@ -262,7 +243,7 @@ class _MomoTile extends ConsumerWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(
                     context,
-                  ).showSnackBar(SnackBar(content: Text(plainError(e))));
+                  ).showSnackBar(azMessage(plainError(e)));
                 }
               }
             },
@@ -308,9 +289,9 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
 
   Future<void> _lookup() async {
     if (_phone.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a phone number to look up.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a phone number to look up.'));
       return;
     }
     setState(() => _busy = true);
@@ -324,9 +305,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -337,13 +316,13 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
     if (_verifiedName == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Look up the name first.')));
+      ).showSnackBar(azMessage('Look up the name first.'));
       return;
     }
     if (_password.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Confirm with your password.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Confirm with your password.'));
       return;
     }
     setState(() => _busy = true);
@@ -365,9 +344,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -3,23 +3,29 @@
 //
 //   • every answer describes something the app does today; an answer about a
 //     feature that waits is not shown while it waits;
-//   • one real contact: the support address (utils/support_contact). No
+//   • two real ways to reach us: a message in the app, where the server has
+//     the support desk, and the support address (utils/support_contact). No
 //     answer time is promised, because none is set;
 //   • "Report a problem" starts an email the person can read before sending.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/app_version_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/screens/support/support_parts.dart';
+import 'package:azaman/services/support_service.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/support_contact.dart';
@@ -95,11 +101,56 @@ const _money = <_Answer>[
   ),
 ];
 
-class SupportScreen extends ConsumerWidget {
-  const SupportScreen({super.key});
+class SupportScreen extends ConsumerStatefulWidget {
+  const SupportScreen({super.key, this.inApp = false});
+
+  /// Asks the server whether people can write to Azaman in the app. Until it
+  /// says yes, only the email address is offered.
+  final bool inApp;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SupportScreen> createState() => _SupportScreenState();
+}
+
+class _SupportScreenState extends ConsumerState<SupportScreen> {
+  /// The person's conversations with Azaman, or null while the server has not
+  /// said that it takes messages.
+  SupportList? _desk;
+  StreamSubscription<String>? _news;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.inApp) return;
+    _news = ref.read(supportNewsProvider).listen((_) => _ask());
+    _ask();
+  }
+
+  @override
+  void dispose() {
+    _news?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    try {
+      final desk = await ref.read(supportServiceProvider).list();
+      if (mounted) setState(() => _desk = desk);
+    } catch (e) {
+      // The address is still there, and so is what was already shown.
+      debugPrint('[Support] could not be asked: ${e.runtimeType}');
+    }
+  }
+
+  Future<void> _go(Future<void> Function() page) async {
+    AzamanHaptics.nav();
+    await page();
+    if (mounted) await _ask();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desk = _desk;
     final version = ref.watch(appVersionProvider).valueOrNull;
     final early = ref.watch(labsProvider).enabledCount;
     final answers = [
@@ -114,21 +165,34 @@ class SupportScreen extends ConsumerWidget {
         final write = SettingsButton(
           look: look,
           label: 'Write to us',
-          icon: HugeIconsStroke.mail01,
+          icon: desk == null
+              ? HugeIconsStroke.mail01
+              : HugeIconsStroke.bubbleChat,
           solid: true,
-          onTap: () => writeToSupportOrCopy(context),
+          onTap: desk == null
+              ? () => writeToSupportOrCopy(context)
+              : () => _go(() => writeToAzaman(context)),
         );
-        final copy = Tooltip(
-          message: 'Copy the address',
-          child: SettingsButton(
-            look: look,
-            label: 'Copy address',
-            icon: HugeIconsStroke.copy01,
-            fill: tone.chipFill,
-            ink: tone.upper.textPrimary,
-            onTap: () => copySupportAddress(context, 'Address copied.'),
-          ),
-        );
+        final other = desk != null
+            ? SettingsButton(
+                look: look,
+                label: 'Send an email',
+                icon: HugeIconsStroke.mail01,
+                fill: tone.chipFill,
+                ink: tone.upper.textPrimary,
+                onTap: () => writeToSupportOrCopy(context),
+              )
+            : Tooltip(
+                message: 'Copy the address',
+                child: SettingsButton(
+                  look: look,
+                  label: 'Copy address',
+                  icon: HugeIconsStroke.copy01,
+                  fill: tone.chipFill,
+                  ink: tone.upper.textPrimary,
+                  onTap: () => copySupportAddress(context, 'Address copied.'),
+                ),
+              );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -141,6 +205,11 @@ class SupportScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 2),
+            if (desk != null)
+              Text(
+                desk.hours.line,
+                style: TextStyle(color: tone.upper.textSecondary, fontSize: 14),
+              ),
             Text(
               kSupportEmail,
               style: TextStyle(color: tone.upper.textSecondary, fontSize: 14),
@@ -149,13 +218,13 @@ class SupportScreen extends ConsumerWidget {
             if (settingsStacks(context)) ...[
               write,
               const SizedBox(height: 8),
-              copy,
+              other,
             ] else
               Row(
                 children: [
                   Expanded(child: write),
                   const SizedBox(width: 8),
-                  Expanded(child: copy),
+                  Expanded(child: other),
                 ],
               ),
           ],
@@ -174,6 +243,24 @@ class SupportScreen extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (desk != null && desk.conversations.isNotEmpty) ...[
+              SettingsCard(
+                tone: tone,
+                children: [
+                  SettingsRow(
+                    look: look,
+                    icon: HugeIconsStroke.inbox,
+                    title: 'Your messages',
+                    subtitle: desk.conversations.any((c) => c.unread)
+                        ? 'You have a new answer'
+                        : 'What you wrote and our answers',
+                    onTap: () =>
+                        _go(() => context.push<void>(AzRoutes.support)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             SettingsGroupTitle('Quick answers', look: look),
             SettingsCard(
               tone: tone,

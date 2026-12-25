@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerFeedbackScreen extends ConsumerWidget {
   const WorkerFeedbackScreen({super.key});
@@ -23,8 +24,7 @@ class WorkerFeedbackScreen extends ConsumerWidget {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: feedbackAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: TextButton(
             onPressed: () => ref.invalidate(myFeedbackProvider),

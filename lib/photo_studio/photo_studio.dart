@@ -21,6 +21,7 @@ import '../services/business_service.dart';
 import 'photo_studio_screen.dart';
 import 'studio_canvas.dart';
 import 'studio_export.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// A product picture made in the studio, uploaded.
 class ProductPhoto {
@@ -270,12 +271,10 @@ Future<ProductPhoto?> openProductPhotoStudio(
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            source == ImageSource.camera
-                ? 'The camera could not be opened. Allow camera access for Azaman in this phone\'s settings.'
-                : 'Your photos could not be opened. Allow photo access for Azaman in this phone\'s settings.',
-          ),
+        azMessage(
+          source == ImageSource.camera
+              ? 'The camera could not be opened. Allow camera access for Azaman in this phone\'s settings.'
+              : 'Your photos could not be opened. Allow photo access for Azaman in this phone\'s settings.',
         ),
       );
     }

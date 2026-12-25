@@ -4,6 +4,7 @@ import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerTeamScreen extends ConsumerWidget {
   const WorkerTeamScreen({super.key});
@@ -24,8 +25,7 @@ class WorkerTeamScreen extends ConsumerWidget {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: dashAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Unable to load team',

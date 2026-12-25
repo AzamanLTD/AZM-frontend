@@ -35,6 +35,8 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_step_slides.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -230,9 +232,9 @@ class _BusinessRegisterScreenState
       if (!mounted) return;
       AzamanHaptics.commit();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('${profile.businessName} is on Azaman.'),
+        azMessage(
+          '${profile.businessName} is on Azaman.',
+          kind: AzMessageKind.done,
         ),
       );
       // The page sees the business and leaves for it.
@@ -267,7 +269,7 @@ class _BusinessRegisterScreenState
           }
         });
       }
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(body: AzLoadingRows());
     }
     return AzLeaveGuard(
       fields: [_name, _address, _phone, _about, _website, _email],
@@ -747,15 +749,7 @@ class _BusinessRegisterScreenState
       shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(40)),
     ),
     child: busy
-        ? SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: tone.lowerFill,
-              semanticsLabel: 'Opening your business',
-            ),
-          )
+        ? AzTurning(color: tone.lowerFill, label: 'Opening your business')
         : Text(
             label,
             textAlign: TextAlign.center,

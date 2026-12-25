@@ -26,6 +26,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/receipt/az_receipt_card.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The colours of one paper page, worked out from the shop's own colour.
 @immutable
@@ -674,10 +675,7 @@ class AzPaperButton extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (busy)
-            SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-            )
+            AzTurning(size: 18, color: ink)
           else
             Icon(icon, size: 18, color: ink),
           const SizedBox(width: 7),

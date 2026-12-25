@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/widgets/chat_product_preview.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ChatLinkText extends StatefulWidget {
   const ChatLinkText(this.text, {super.key, required this.style});
@@ -128,9 +129,8 @@ Future<bool> _launch(Uri uri) async {
   }
 }
 
-void _say(BuildContext context, String words) => ScaffoldMessenger.maybeOf(
-  context,
-)?.showSnackBar(SnackBar(content: Text(words)));
+void _say(BuildContext context, String words) =>
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(azMessage(words));
 
 Future<bool?> _confirm(BuildContext context, ChatLink link) => showDialog<bool>(
   context: context,

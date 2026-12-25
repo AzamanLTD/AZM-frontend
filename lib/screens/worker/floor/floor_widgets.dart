@@ -15,6 +15,7 @@ import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The table's mark: a squircle with its short label.
 class FloorTableMark extends StatelessWidget {
@@ -317,14 +318,7 @@ class FloorTableCard extends StatelessWidget {
                           ),
                         ),
                         child: busy
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: c.surface,
-                                ),
-                              )
+                            ? AzTurning(size: 16, color: c.surface)
                             : Text(
                                 quickLabel!,
                                 style: const TextStyle(
@@ -357,9 +351,6 @@ Future<FloorTable?> showSeatGuestsSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: c.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-    ),
     builder: (_) => _SeatSheet(free: free),
   );
 }
@@ -528,14 +519,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
                   style: billPrimaryButton(context, c),
                   onPressed: canSeat ? _seat : null,
                   child: _busy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.onAccent,
-                          ),
-                        )
+                      ? AzTurning(size: 18, color: c.onAccent)
                       : const Text('Seat them'),
                 ),
               ),
@@ -559,9 +543,6 @@ Future<FloorTable?> showAddDishesSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: c.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-    ),
     builder: (_) => _AddDishesSheet(table: table),
   );
 }
@@ -684,9 +665,7 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
               future: _menu,
               builder: (context, snap) {
                 if (snap.connectionState != ConnectionState.done) {
-                  return Center(
-                    child: CircularProgressIndicator(color: c.accent),
-                  );
+                  return AzLoadingRows(rows: 3);
                 }
                 if (snap.hasError) {
                   return Center(
@@ -814,10 +793,7 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
                   child: busy
                       ? Padding(
                           padding: const EdgeInsets.all(8),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.accent,
-                          ),
+                          child: AzTurning(size: 28, color: c.accent),
                         )
                       : Icon(
                           HugeIconsStroke.addCircle,
@@ -846,9 +822,6 @@ Future<int?> showAssignSheet(
   return showModalBottomSheet<int>(
     context: context,
     backgroundColor: c.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-    ),
     builder: (ctx) => SafeArea(
       top: false,
       child: Padding(

@@ -24,6 +24,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 final lowStockProvider = FutureProvider.autoDispose
@@ -115,9 +117,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     ref.invalidate(lowStockProvider(store));
     if (saved != null) {
       setState(() => _found = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(saved)));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(saved));
     }
   }
 
@@ -192,7 +192,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           if (low.isLoading && !low.hasValue)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
+              child: AzLoadingRows(rows: 3),
             )
           else if (low.hasError && !low.hasValue)
             const WorkNote(

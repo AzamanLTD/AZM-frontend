@@ -27,6 +27,7 @@ import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 const Duration kFloorAttentionEvery = Duration(seconds: 15);
 
@@ -285,9 +286,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       _chime();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sounds are off for the whole app in Settings.'),
-        ),
+        azMessage('Sounds are off for the whole app in Settings.'),
       );
     }
   }

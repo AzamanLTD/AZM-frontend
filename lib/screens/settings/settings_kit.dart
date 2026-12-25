@@ -26,6 +26,7 @@ import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/doodles/az_doodle_band.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 ShapeBorder settingsShape(double radius) =>
     RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius));
@@ -522,14 +523,7 @@ class SettingsButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (busy) ...[
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: text,
-                      ),
-                    ),
+                    AzTurning(size: 16, color: text),
                     const SizedBox(width: 8),
                   ] else if (icon != null) ...[
                     Icon(icon, size: 18, color: text),
