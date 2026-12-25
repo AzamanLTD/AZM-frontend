@@ -562,22 +562,8 @@ class _CheckReceiptPageState extends State<CheckReceiptPage> {
 
   Widget _form(AzPaperLook look) {
     final tone = look.tone;
-    InputDecoration field(String label, {String? hint}) => InputDecoration(
-      labelText: label,
-      hintText: hint,
-      labelStyle: AzText.body.copyWith(color: tone.soft),
-      hintStyle: AzText.body.copyWith(color: tone.soft),
-      filled: true,
-      fillColor: look.print.withValues(alpha: 0.07),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: look.print, width: 1.5),
-      ),
-    );
+    InputDecoration field(String label, {String? hint}) =>
+        azPaperField(look, label, hint: hint);
     final typed = AzText.bodyL.copyWith(color: tone.ink);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
