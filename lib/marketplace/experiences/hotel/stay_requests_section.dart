@@ -297,6 +297,8 @@ class _ExtrasCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Another night, late checkout and early check-in belong to nights.
+    if (stay.forDay) return const SizedBox.shrink();
     final async = ref.watch(stayExtrasProvider(stay.id));
     final x = async.valueOrNull;
     // Nothing to offer, or not the guest who booked: nothing to show.

@@ -729,6 +729,10 @@ class BusinessProfile {
   /// switches it on). False when the server doesn't say.
   final bool acceptsReservations;
 
+  /// The nights a hotel charges its weekend price, 0 Sunday to 6 Saturday;
+  /// null when the server does not say.
+  final List<int>? weekendNights;
+
   /// Live facts for the place card (see [BusinessCardFacts]); null when the
   /// server sent none.
   final BusinessCardFacts? cardFacts;
@@ -796,6 +800,7 @@ class BusinessProfile {
     this.isTesting = false,
     this.selfServiceDineIn = false,
     this.acceptsReservations = false,
+    this.weekendNights,
     this.cardFacts,
     required this.username,
     this.description,
@@ -855,6 +860,7 @@ class BusinessProfile {
         isTesting: isTesting,
         selfServiceDineIn: selfServiceDineIn,
         acceptsReservations: acceptsReservations,
+        weekendNights: weekendNights,
         cardFacts: cardFacts,
         username: username,
         description: description,
@@ -944,6 +950,12 @@ class BusinessProfile {
       isTesting: json['isTesting'] == true,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
       acceptsReservations: json['acceptsReservations'] == true,
+      weekendNights: json['weekendNights'] is List
+          ? [
+              for (final n in json['weekendNights'] as List)
+                if (n is num) n.toInt(),
+            ]
+          : null,
       cardFacts: json['cardFacts'] is Map<String, dynamic>
           ? BusinessCardFacts.fromJson(
               json['cardFacts'] as Map<String, dynamic>,

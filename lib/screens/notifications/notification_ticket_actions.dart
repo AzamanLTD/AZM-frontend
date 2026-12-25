@@ -124,6 +124,20 @@ final ticketAnswerProvider = Provider<TicketAnswer>((ref) {
         await bookings.confirmStayIdCheckIn(item.id);
         ref.invalidate(myReservationsProvider);
         return 'Thanks for confirming that you checked in.';
+      case NeedsYouVerb.acceptDates:
+      case NeedsYouVerb.declineDates:
+        final yes = verb == NeedsYouVerb.acceptDates;
+        try {
+          await bookings.answerOtherDates(item.id, accept: yes);
+        } on ApiException {
+          // The offer may be over or changed: read it again.
+          ref.invalidate(myReservationsProvider);
+          rethrow;
+        }
+        ref.invalidate(myReservationsProvider);
+        return yes
+            ? 'Booked. The new dates are in your bookings.'
+            : 'Declined. Your own booking stays as it was.';
       case NeedsYouVerb.reportCheckIn:
         final already = await bookings.reportStayIdCheckIn(item.id);
         ref.invalidate(myReservationsProvider);

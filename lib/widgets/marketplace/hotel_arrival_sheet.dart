@@ -43,6 +43,9 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
   final DateTime checkIn;
   final int nights;
 
+  /// "12 Jan, 09:00 to 17:00" for a room by the day; null for nights.
+  final String? dayWords;
+
   /// The stay's price as the server answered it (cedis first), or null
   /// when it has none (said as such, never 0).
   final StayPrice? total;
@@ -67,6 +70,7 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
     required this.checkIn,
     required this.nights,
     required this.total,
+    this.dayWords,
     this.hotelName,
     this.guests = 1,
     this.paid,
@@ -83,6 +87,7 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
     required DateTime checkIn,
     required int nights,
     required StayPrice? total,
+    String? dayWords,
     String? hotelName,
     int guests = 1,
     StayPrice? paid,
@@ -97,6 +102,7 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
         checkIn: checkIn,
         nights: nights,
         total: total,
+        dayWords: dayWords,
         hotelName: hotelName,
         guests: guests,
         paid: paid,
@@ -221,21 +227,30 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
                 'Room',
                 '${room.displayType} · Room ${room.roomNumber}',
               ),
+              if (widget.dayWords case final day?)
+                _row(colors, HugeIconsStroke.sun03, 'For the day', day)
+              else ...[
+                _row(
+                  colors,
+                  HugeIconsStroke.calendar03,
+                  'Check-in',
+                  MaterialLocalizations.of(
+                    context,
+                  ).formatMediumDate(widget.checkIn),
+                ),
+                _row(
+                  colors,
+                  HugeIconsStroke.moon02,
+                  'Nights',
+                  '${widget.nights}',
+                ),
+              ],
               _row(
                 colors,
-                HugeIconsStroke.calendar03,
-                'Check-in',
-                MaterialLocalizations.of(
-                  context,
-                ).formatMediumDate(widget.checkIn),
+                HugeIconsStroke.userMultiple,
+                'Guests',
+                '${widget.guests}',
               ),
-              _row(
-                colors,
-                HugeIconsStroke.moon02,
-                'Nights',
-                '${widget.nights}',
-              ),
-              _row(colors, HugeIconsStroke.userMultiple, 'Guests', '${widget.guests}'),
               _row(
                 colors,
                 HugeIconsStroke.money01,

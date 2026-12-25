@@ -25,7 +25,7 @@ class StayStepIndicator extends ConsumerWidget {
     final travel = AzMotion.of(context).travel;
     final duration = travel ? MotionTokens.control : Duration.zero;
     final idx = StayStep.values.indexOf(current);
-    return Row(
+    final steps = Row(
       key: ValueKey('stay_step_${current.name}'),
       children: [
         for (var i = 0; i < StayStep.values.length; i++) ...[
@@ -57,6 +57,16 @@ class StayStepIndicator extends ConsumerWidget {
           ),
         ],
       ],
+    );
+    // Large words on a narrow phone shrink to fit instead of running out.
+    return LayoutBuilder(
+      builder: (context, box) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: box.maxWidth),
+          child: IntrinsicWidth(child: steps),
+        ),
+      ),
     );
   }
 }

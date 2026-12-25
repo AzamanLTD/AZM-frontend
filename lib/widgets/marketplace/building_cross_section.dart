@@ -129,7 +129,8 @@ class _BuildingCrossSectionState extends State<BuildingCrossSection> {
   Widget build(BuildContext context) {
     if (_bands.isEmpty) return _emptyState();
     return SizedBox(
-      height: 200,
+      // The rooms, and a floor line as tall as the reader's own words.
+      height: 176 + MediaQuery.textScalerOf(context).scale(24),
       child: PageView.builder(
         controller: _pageController,
         scrollDirection: Axis.vertical,
@@ -238,10 +239,15 @@ class _FloorBand extends StatelessWidget {
                 band.floor == null ? 'Ground level' : 'Floor ${band.floor}',
                 style: AzText.label.copyWith(color: colors.textPrimary),
               ),
-              const Spacer(),
-              Text(
-                '$available of ${band.rooms.length} available',
-                style: AzText.caption.copyWith(color: colors.textTertiary),
+              const SizedBox(width: AzSpace.xs),
+              Expanded(
+                child: Text(
+                  '$available of ${band.rooms.length} available',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.caption.copyWith(color: colors.textTertiary),
+                ),
               ),
             ],
           ),
@@ -296,7 +302,7 @@ class _RoomFootprint extends StatelessWidget {
       button: bookable,
       selected: selected,
       label:
-          '${room.displayType} room ${room.roomNumber}, ${room.nightly == null ? 'no price set' : '${room.nightly!.label} a night'}${bookable ? '' : ', unavailable'}',
+          '${room.displayType} room ${room.roomNumber}, ${room.nightly == null ? 'no price set' : '${room.nightly!.label} ${room.per}'}${bookable ? '' : ', unavailable'}',
       child: GestureDetector(
         onTap: bookable ? onTap : null,
         child: Container(

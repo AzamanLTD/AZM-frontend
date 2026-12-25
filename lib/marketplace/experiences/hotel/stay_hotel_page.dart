@@ -57,6 +57,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/marketplace/stay_kind_switch.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The icon for an amenity the hotel lists, by what its words say.
@@ -116,6 +117,18 @@ String? stayFromPriceLabel(List<HotelRoom> rooms) {
     if (ghs != null) return ghs;
   }
   return null;
+}
+
+/// The lowest price for the day, or null when no room is let for the day.
+String? stayFromDayPriceLabel(List<HotelRoom> rooms) {
+  StayPrice? least;
+  for (final r in rooms) {
+    final p = r.isBookable ? r.dayPrice : null;
+    if (p != null && (least == null || p.magnitude < least.magnitude)) {
+      least = p;
+    }
+  }
+  return least?.label;
 }
 
 class StayHotelPage extends ConsumerStatefulWidget {
@@ -230,6 +243,9 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
         widget.publishedDesign ??
         StorePresentation.fromExperience(experience, 'HOSPITALITY');
     final listed = rooms.valueOrNull ?? const <HotelRoom>[];
+    final forDay = ref.watch(
+      stayDecisionProvider(b.bizId).select((d) => d.forDay),
+    );
     final offer = watchStayLeadOffer(
       ref,
       design: design,
@@ -266,7 +282,10 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           colors: colors,
           price: rooms.valueOrNull == null
               ? null
+              : forDay
+              ? stayFromDayPriceLabel(rooms.valueOrNull!)
               : stayFromPriceLabel(rooms.valueOrNull!),
+          forDay: forDay,
           offer: offer,
           loading: rooms.isLoading,
           hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
@@ -790,6 +809,13 @@ class _Facts extends StatelessWidget {
               _Pill(
                 '${list.where((r) => r.isBookable).length} rooms open',
                 HugeIconsStroke.bed,
+                colors.textSecondary,
+                colors,
+              ),
+            if (daysSold(list ?? const []) case final hours?)
+              _Pill(
+                'By the day, ${hours.from} to ${hours.until}',
+                HugeIconsStroke.sun03,
                 colors.textSecondary,
                 colors,
               ),
@@ -1760,6 +1786,7 @@ class _StickyBar extends StatelessWidget {
   const _StickyBar({
     required this.colors,
     required this.price,
+    required this.forDay,
     required this.offer,
     required this.loading,
     required this.hasRooms,
@@ -1770,6 +1797,9 @@ class _StickyBar extends StatelessWidget {
 
   /// The property's lowest cedi rate, used while there is no [offer].
   final String? price;
+
+  /// The guest is looking for a room for the day.
+  final bool forDay;
 
   /// The one stay the button books, when the page shows one at a time.
   final StayLeadOffer? offer;
@@ -1783,7 +1813,12 @@ class _StickyBar extends StatelessWidget {
     final offer = this.offer;
     final label = offer?.name ?? (price == null ? 'Price unavailable' : 'From');
     final amount = offer?.amount ?? price;
-    final per = offer == null ? '/ night' : offer.per;
+    final per = offer != null
+        ? offer.per
+        : forDay
+        ? 'for the day'
+        : '/ night';
+    final choose = forDay ? 'Choose a day' : 'Choose dates';
     final words = loading
         ? const SkeletonBlock(height: 34, width: 120)
         : Column(
@@ -1839,8 +1874,8 @@ class _StickyBar extends StatelessWidget {
         ),
       ),
       child: Text(
-        'Choose dates',
-        semanticsLabel: offer == null ? null : 'Choose dates for ${offer.name}',
+        choose,
+        semanticsLabel: offer == null ? null : '$choose for ${offer.name}',
         textAlign: TextAlign.center,
         style: AzText.bodyL.copyWith(color: ink, fontWeight: FontWeight.w800),
       ),

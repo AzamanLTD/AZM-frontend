@@ -232,6 +232,16 @@ class MarketplaceBookingService {
     await _client.patch('/reservations/$reservationId/cancel', body: const {});
   }
 
+  /// The guest's yes or no to the other dates the business offered. Yes books
+  /// them at the price offered; no leaves the booking as it was.
+  Future<void> answerOtherDates(
+    String reservationId, {
+    required bool accept,
+  }) async {
+    final answer = accept ? 'accept-counter' : 'decline-counter';
+    await _client.post('/reservations/$reservationId/$answer', const {});
+  }
+
   /// The guest confirms an ID-check check-in ("That was me"): the hotel is
   /// paid now instead of after the 24-hour hold.
   Future<void> confirmStayIdCheckIn(String reservationId) async {
