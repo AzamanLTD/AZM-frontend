@@ -10,17 +10,15 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
-import 'package:azaman/storefront/models/store_presentation.dart';
-import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/marketplace/category_merchant_card.dart';
-import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/visual/az_tier.dart';
 
@@ -855,8 +853,11 @@ class _StopState extends ConsumerState<_Stop> {
                   final stops =
                       snapshot.requireData
                           .where(
+                            // The public list does not repeat whose they are.
                             (s) =>
-                                s.isActive && s.businessProfileId == station.id,
+                                s.isActive &&
+                                (s.businessProfileId.isEmpty ||
+                                    s.businessProfileId == station.id),
                           )
                           .toList()
                         ..sort(
@@ -884,6 +885,7 @@ class _StopState extends ConsumerState<_Stop> {
                           ink: widget.ink,
                           brand: station.storefrontAccent,
                           testing: station.isTesting,
+                          bizId: station.bizId,
                         ),
                     ],
                   );
@@ -927,7 +929,7 @@ class _NearbyStop extends StatelessWidget {
         ),
         _BranchPanel(
           color: panel,
-          child: _Branch(stop: stop, ink: ink, near: true),
+          child: _Branch(stop: stop, ink: ink, near: true, bizId: stop.bizId),
         ),
       ],
     ),
@@ -941,9 +943,24 @@ void _openStation(
   bool testing = false,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => _AtStation(stop: stop, brand: brand, testing: testing),
+    builder: (_) => PumpNotePage(
+      businessId: stop.businessProfileId,
+      station: stop,
+      title: stop.businessName ?? stop.label,
+      isTesting: stop.businessTesting || testing,
+      brand: brand,
+    ),
   ),
 );
+
+/// The station itself: open or not, the way there, who to call.
+void _seeStation(BuildContext context, String bizId, BusinessLocation stop) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            BusinessProfileScreen(bizId: bizId, initialStationId: stop.id),
+      ),
+    );
 
 class _Branch extends StatelessWidget {
   const _Branch({
@@ -952,8 +969,12 @@ class _Branch extends StatelessWidget {
     this.near = false,
     this.brand,
     this.testing = false,
+    this.bizId,
   });
   final bool testing;
+
+  /// The business it belongs to, to open its page. Null when not known.
+  final String? bizId;
   final Color? brand;
   final Color ink;
   final BusinessLocation stop;
@@ -986,62 +1007,39 @@ class _Branch extends StatelessWidget {
               style: detail,
             ),
           if (address.isNotEmpty) Text(address, style: detail),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _gold,
-              foregroundColor: _ink,
-              minimumSize: const Size(48, 52),
+          if (switch (stop.openStateWire) {
+                'open' => 'Open now',
+                'closed' => 'Closed now',
+                _ => null,
+              }
+              case final state?)
+            Text(
+              state,
+              style: detail.copyWith(color: ink, fontWeight: FontWeight.w700),
             ),
-            icon: const Icon(HugeIconsStroke.fuelStation),
+          const SizedBox(height: 8),
+          if (bizId case final id? when id.isNotEmpty)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: _gold,
+                foregroundColor: _ink,
+                minimumSize: const Size(48, 52),
+              ),
+              icon: const Icon(HugeIconsStroke.location01),
+              label: const Text('See the station'),
+              onPressed: () => _seeStation(context, id, stop),
+            ),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: ink,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(HugeIconsStroke.fuelStation, size: 20),
             label: const Text('Choose pump'),
             onPressed: () =>
                 _openStation(context, stop, brand, testing: testing),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _AtStation extends ConsumerWidget {
-  const _AtStation({required this.stop, this.brand, this.testing = false});
-  final bool testing;
-  final BusinessLocation stop;
-  final Color? brand;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    topRouteObserver.labelMarketRoute(ModalRoute.of(context), 'Fuel');
-    final provider = storefrontExperienceProvider(stop.businessProfileId);
-    final experience = ref.watch(provider);
-    return Scaffold(
-      appBar: AppBar(
-        title: NameWithTestingTag(
-          isTesting: stop.businessTesting || testing,
-          name: Text(stop.businessName ?? stop.label),
-        ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.only(
-            bottom: navBandClearance(context) + kNavBandGap,
-          ),
-          child: experience.when(
-            data: (data) => FuelPumpJourney(
-              design: StorePresentation.fromExperience(data, 'FUEL'),
-              branches: [stop],
-              brand: brand ?? const Color(0xff103d33),
-              retry: () => ref.invalidate(provider),
-            ),
-            loading: () => const LinearProgressIndicator(),
-            error: (_, _) => Center(
-              child: TextButton(
-                onPressed: () => ref.invalidate(provider),
-                child: const Text('Retry station'),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

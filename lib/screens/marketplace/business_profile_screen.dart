@@ -74,7 +74,6 @@ import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/widgets/component_store.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
-import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -90,6 +89,9 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/marketplace/fuel/station_page.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/featured_products_section.dart';
@@ -111,6 +113,9 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String? initialProductId;
   final String? initialRoomId;
 
+  /// The branch of a fuel business to show first.
+  final String? initialStationId;
+
   /// Injectable business-data seam. Production leaves this null (a real
   /// BusinessService is created); widget tests pass a counting fake so
   /// load-once invariants (e.g. invoices) can be proven.
@@ -123,6 +128,7 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
     this.onOpenSections,
     this.initialProductId,
     this.initialRoomId,
+    this.initialStationId,
     this.service,
   });
 
@@ -143,6 +149,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   String? _error;
   BusinessProfile? _business;
   List<StationDetails> _stations = const [];
+  bool _stationsFailed = false;
   List<BusinessLocation> _locations = const [];
 
   /// The server's answer on which experience this store opens into, or
@@ -255,6 +262,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       }
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
+      _stationsFailed = false;
       try {
         if (business.category.toUpperCase() == 'FUEL' &&
             widget.service == null) {
@@ -268,6 +276,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         }
       } catch (_) {
         _stations = const [];
+        _stationsFailed = true;
       }
       if (!mounted) return;
       setState(() {
@@ -2065,58 +2074,28 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
 
     if (business.category.toUpperCase() == 'FUEL' && !business.isSuspended) {
-      final published = widget.publishedDesign;
-      final provider = storefrontExperienceProvider(business.id);
-      Widget journey(StorePresentation? design) => FuelPumpJourney(
-        key: ValueKey((business.id, design?.template)),
-        design: design,
-        brand: business.storefrontAccent ?? colors.accent,
-        branches: [
-          for (final station in _stations)
-            if (station.place.businessProfileId == business.id) station.place,
-        ],
-        retry: _load,
-      );
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(business.businessName),
-          actions: [
-            IconButton(
-              tooltip: 'Share station',
-              icon: const Icon(HugeIconsStroke.share01),
-              onPressed: () => _shareBusiness(business),
-            ),
-            IconButton(
-              tooltip: 'Report station',
-              icon: const Icon(HugeIconsStroke.flag01),
-              onPressed: () => reportStore(context, business),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            child:
-                published != null &&
-                    StorePresentation.templates['FUEL']!.contains(
-                      published.template,
-                    )
-                ? journey(published)
-                : ref
-                      .watch(provider)
-                      .when(
-                        data: (data) => journey(
-                          StorePresentation.fromExperience(data, 'FUEL'),
-                        ),
-                        loading: () => const LinearProgressIndicator(),
-                        error: (_, _) => Center(
-                          child: TextButton(
-                            onPressed: () => ref.invalidate(provider),
-                            child: const Text('Retry station'),
-                          ),
-                        ),
-                      ),
+      return StationPage(
+        business: business,
+        // They were asked for by this business, so every one is its own.
+        stations: _stations,
+        failed: _stationsFailed,
+        stationId: widget.initialStationId,
+        onOpen: _launch,
+        onReviews: _openReviews,
+        onPump: (station) => pushWithHorizontalTransition<void>(
+          context,
+          PumpNotePage(
+            businessId: business.id,
+            station: station.place,
+            title: business.businessName,
+            isTesting: business.isTesting,
+            brand: business.storefrontAccent ?? colors.accent,
+            design: widget.publishedDesign,
           ),
         ),
+        onShare: () => _shareBusiness(business),
+        onReport: () => reportStore(context, business),
+        onRetry: _load,
       );
     }
     final experience = _experience;

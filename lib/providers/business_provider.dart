@@ -480,7 +480,7 @@ final businessProductsProvider = FutureProvider.family<ProductPage, String>((
   ref,
   bizId,
 ) {
-  return BusinessService().getBusinessProducts(bizId);
+  return ref.watch(businessServiceProvider).getBusinessProducts(bizId);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
