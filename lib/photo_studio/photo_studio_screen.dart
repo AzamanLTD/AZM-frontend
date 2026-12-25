@@ -34,6 +34,7 @@ import 'studio_canvas.dart';
 import 'studio_controller.dart';
 import 'studio_export.dart';
 import 'studio_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Saves the exported files (an upload, usually) and returns what the editor
 /// should hand back to whoever opened it. Throw [StudioSaveFailure] with a
@@ -1399,11 +1400,7 @@ class _Busy extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: 30,
-          height: 30,
-          child: CircularProgressIndicator(strokeWidth: 2.6, color: accent),
-        ),
+        AzTurning(size: 30, color: accent),
         const SizedBox(height: 14),
         Semantics(
           container: true,

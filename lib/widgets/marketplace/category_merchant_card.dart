@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class CategoryMerchantCard extends StatelessWidget {
   const CategoryMerchantCard({
@@ -13,6 +14,7 @@ class CategoryMerchantCard extends StatelessWidget {
     required this.eyebrow,
     required this.onTap,
     this.alternate = false,
+    this.testing = false,
     this.routeNames,
     this.phone,
     this.coverUrl,
@@ -27,6 +29,9 @@ class CategoryMerchantCard extends StatelessWidget {
   final Widget? badge, action, cover;
   final VoidCallback onTap;
   final bool alternate;
+
+  /// One of Azaman's own testing businesses: the card carries the tag.
+  final bool testing;
   @override
   Widget build(BuildContext context) {
     const charcoal = Color(0xff23262d);
@@ -172,6 +177,14 @@ class CategoryMerchantCard extends StatelessWidget {
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                     ),
+                                  ),
+                                if (testing)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 4,
+                                      bottom: 5,
+                                    ),
+                                    child: TestingTag(ink: ink),
                                   ),
                                 Text(
                                   title,

@@ -37,6 +37,7 @@ import 'package:azaman/work/ride/ride_live_section.dart'
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class _Page extends StatelessWidget {
   const _Page({
@@ -1486,11 +1487,14 @@ class _ServiceLinks extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      CircleAvatar(
-                        backgroundColor: tone.seed.withValues(alpha: .14),
-                        foregroundColor: colors.textPrimary,
-                        radius: 23,
-                        child: Icon(link.$2, size: 23),
+                      AzSquircle(
+                        side: 46,
+                        color: tone.seed.withValues(alpha: .14),
+                        child: Icon(
+                          link.$2,
+                          size: 23,
+                          color: colors.textPrimary,
+                        ),
                       ),
                       const SizedBox(height: 7),
                       Text(

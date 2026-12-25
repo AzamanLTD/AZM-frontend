@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// A premium animated bank card sheet for sending and requesting money in chats.
 class ChatTransferSheet extends ConsumerStatefulWidget {
@@ -36,7 +37,13 @@ class _ChatTransferSheetState extends ConsumerState<ChatTransferSheet>
     _sheenController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3200),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sheenController.loopInMotion(context, reverse: true);
   }
 
   @override

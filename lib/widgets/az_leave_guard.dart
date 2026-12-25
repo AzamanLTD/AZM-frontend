@@ -19,6 +19,7 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class AzLeaveGuard extends StatefulWidget {
   const AzLeaveGuard({
@@ -77,12 +78,7 @@ class _AzLeaveGuardState extends State<AzLeaveGuard> {
     if (widget.sending) {
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(widget.sendingMessage),
-          ),
-        );
+        ..showSnackBar(azMessage(widget.sendingMessage));
       return;
     }
     _asking = true;

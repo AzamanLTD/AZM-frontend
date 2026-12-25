@@ -25,6 +25,8 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/idempotency_key.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The words somebody has written under one story, and the last send that was
 /// not confirmed.
@@ -110,7 +112,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
       if (messenger == null || !messenger.mounted) return;
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(text)));
+        ..showSnackBar(azMessage(text));
     }
 
     setState(() {
@@ -275,13 +277,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
           ),
         ),
         icon: _sending
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
+            ? const AzTurning(size: 18, color: Colors.white, label: 'Sending')
             : const Icon(HugeIconsStroke.sent, size: 20),
       );
     },

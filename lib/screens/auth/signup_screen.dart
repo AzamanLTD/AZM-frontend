@@ -19,6 +19,8 @@ import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -297,13 +299,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     elevation: 0,
                   ),
                   child: _isLoading
-                      ? SizedBox(
-                          height: 22,
-                          width: 22,
-                          child: CircularProgressIndicator(
-                            color: colors.isDark ? Colors.black : Colors.white,
-                            strokeWidth: 2,
-                          ),
+                      ? AzTurning(
+                          size: 22,
+                          color: colors.isDark ? Colors.black : Colors.white,
                         )
                       : Text(
                           'Create Account',
@@ -427,15 +425,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (!mounted) return;
       final needsSetup = await accountNeedsSetup(ref.read(apiClientProvider));
       if (!mounted) return;
-      final colors = ref.read(themeProvider).colors;
       context.go(needsSetup ? AzRoutes.onboarding : AzRoutes.shell);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.fullMessage),
-          backgroundColor: result.referralApplied == false
-              ? colors.textSecondary
-              : colors.success,
-          behavior: SnackBarBehavior.floating,
+        azMessage(
+          result.fullMessage,
+          kind: result.referralApplied == false
+              ? AzMessageKind.plain
+              : AzMessageKind.done,
         ),
       );
     } on SsoCancelledException {

@@ -21,14 +21,13 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/sso_gateway.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
-import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/security/owner_proof.dart';
 
 const _months = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
@@ -147,110 +146,22 @@ class _AccountDeactivationScreenState
   Future<bool> _prove(DeletionStatus status) async {
     final methods = await _service.signInMethods();
     if (!mounted) return false;
-
-    String? password;
-    ({String provider, String idToken})? proof;
-    if (methods.hasPassword) {
-      password = await _factor(SecondFactorKind.password);
-      if (password == null) return false;
-    } else {
-      proof = await _providerProof(methods);
-      if (proof == null) return false;
-    }
-
-    var code = '';
-    for (var i = 0; i < SecondFactorGate.maxPrompts; i++) {
-      final SecondFactorKind next;
-      final String? why;
-      try {
-        await _service.request(
-          reason: _reason,
-          acknowledgeForfeit: status.forfeits != null && _agreesToForfeit,
-          password: password,
-          providerProof: proof,
-          code: code,
-        );
-        return true;
-      } on ApiException catch (e) {
-        if (e.code == 'PASSWORD_INVALID') {
-          (next, why) = (
-            SecondFactorKind.password,
-            'That password did not match. Try again.',
-          );
-        } else if (e.code == SecondFactorCodes.authenticatorRequired) {
-          (next, why) = (SecondFactorKind.authenticator, null);
-        } else if (e.code == SecondFactorCodes.totpReplayed) {
-          (next, why) = (
-            SecondFactorKind.authenticator,
-            'That code was already used. Wait for the next one.',
-          );
-        } else if (e.statusCode == 401 && e.code == null && code.isNotEmpty) {
-          (next, why) = (
-            SecondFactorKind.authenticator,
-            'That code did not work. Enter the current one.',
-          );
-        } else {
-          rethrow;
-        }
-      }
-      if (!mounted) return false;
-      final answer = await _factor(next, why: why);
-      if (answer == null) return false;
-      if (next == SecondFactorKind.password) {
-        password = answer;
-      } else {
-        code = answer;
-      }
-    }
-    throw const SecondFactorNotVerified(
-      'That could not be confirmed, so nothing was asked for.',
+    return proveOwner(
+      context,
+      methods: methods,
+      title: 'Confirm it is you',
+      actionLabel: 'Ask for deletion',
+      notProved: 'That could not be confirmed, so nothing was asked for.',
+      ssoGateway: widget.ssoGateway,
+      send: (proof) => _service.request(
+        reason: _reason,
+        acknowledgeForfeit: status.forfeits != null && _agreesToForfeit,
+        password: proof.password,
+        providerProof: proof.provider,
+        code: proof.code,
+      ),
     );
   }
-
-  Future<String?> _factor(SecondFactorKind kind, {String? why}) async =>
-      (await showSecondFactorSheet(
-        context,
-        kind: kind,
-        title: 'Confirm it is you',
-        actionLabel: 'Ask for deletion',
-        errorText: why,
-      ))?.value;
-
-  /// A fresh Google or Apple sign-in, for an account without a password.
-  Future<({String provider, String idToken})?> _providerProof(
-    SignInMethods methods,
-  ) async {
-    final provider = methods.google && methods.apple
-        ? await _pickProvider()
-        : methods.apple
-        ? SsoProvider.apple
-        : SsoProvider.google;
-    if (provider == null) return null;
-    final gateway = widget.ssoGateway ?? FirebaseSsoGateway();
-    final idToken = provider == SsoProvider.google
-        ? await gateway.acquireGoogleIdToken()
-        : await gateway.acquireAppleIdToken();
-    return (provider: provider.wire, idToken: idToken);
-  }
-
-  Future<SsoProvider?> _pickProvider() => showDialog<SsoProvider>(
-    context: context,
-    builder: (ctx) => SimpleDialog(
-      title: const Text('Confirm it is you'),
-      children: [
-        SimpleDialogOption(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          onPressed: () => Navigator.pop(ctx, SsoProvider.google),
-          child: const Text('Sign in with Google'),
-        ),
-        SimpleDialogOption(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          onPressed: () => Navigator.pop(ctx, SsoProvider.apple),
-          child: const Text('Sign in with Apple'),
-        ),
-      ],
-    ),
-  );
 
   Future<bool> _confirm(DeletionStatus status) async {
     final colors = ref.read(themeProvider).colors;

@@ -91,6 +91,14 @@ class DemoInterceptor {
       );
     }
 
+    // Browsing by picture in Eat and Shop: the same things as above, in the
+    // shape the feed is served in.
+    if (path.startsWith('/discovery/')) {
+      final query = Uri.parse(endpoint).queryParameters;
+      final browse = DemoMarketplaceSeed.browse(path, query);
+      if (browse != null) return browse;
+    }
+
     // ── Exact matches ────────────────────────────────────────────────────
     switch (path) {
       // ── Health/version gate (fail-open in demo) ──────────────────────

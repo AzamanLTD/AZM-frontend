@@ -737,7 +737,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                 ink: tone.groundInk,
                                 paper: tone.groundFill,
                                 name: Text(
-                                  msg.senderUsername ?? '',
+                                  (msg.senderUsername ?? '').isEmpty
+                                      ? 'Member'
+                                      : msg.senderUsername!,
                                   style: TextStyle(
                                     color: tone.groundSoftInk,
                                     fontSize: 12,

@@ -273,9 +273,9 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
           .where((r) => r.id == id && r.businessProfileId == widget.business.id)
           .firstOrNull;
       if (room == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This room is no longer listed.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('This room is no longer listed.'));
         return;
       }
       _open(room);

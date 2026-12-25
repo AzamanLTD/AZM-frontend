@@ -32,6 +32,7 @@ import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/work/stay/stay_requests_data.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum StayView { requests, arrivals, rooms }
 
@@ -374,7 +375,7 @@ class _RequestsState extends ConsumerState<_Requests> {
     if (st.requests.isLoading && list == null) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       );
     }
     if (list == null) {
@@ -796,7 +797,7 @@ class _Arrivals extends ConsumerWidget {
         ],
       );
     }
-    if (!data.hasValue) return const Center(child: CircularProgressIndicator());
+    if (!data.hasValue) return const AzLoadingRows(rows: 3);
     final board = data.requireValue;
     final first = board.arrivals.firstOrNull;
     bool ready(FrontDeskStay s) =>

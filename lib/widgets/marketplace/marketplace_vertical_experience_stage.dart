@@ -424,6 +424,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                               business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
+                              isTesting: business.isTesting,
                               retailOf: _retailOf,
                             ),
                           ),
@@ -436,6 +437,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                               business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
+                              isTesting: business.isTesting,
                               shelfKey: row.wallKey,
                               title: row.name,
                               retailOf: _retailOf,
@@ -492,6 +494,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                             business: business,
                             businessProfileId: business.id,
                             businessName: business.businessName,
+                            isTesting: business.isTesting,
                             retailOf: _retailOf,
                           ),
                         ),
@@ -541,6 +544,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                                   business: business,
                                   businessProfileId: business.id,
                                   businessName: business.businessName,
+                                  isTesting: business.isTesting,
                                   shelfKey: shelf.wallKey,
                                   title: shelf.name,
                                   retailOf: _retailOf,
@@ -665,6 +669,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       ref,
       businessProfileId: business.id,
       businessName: business.businessName,
+      isTesting: business.isTesting,
       product: product,
     );
     if (added && context.mounted) {
@@ -766,6 +771,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           product: product,
           businessProfileId: business.id,
           businessName: business.businessName,
+          isTesting: business.isTesting,
         ),
       ],
     );

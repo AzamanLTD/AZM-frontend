@@ -38,6 +38,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 typedef _Icon = ({BitmapDescriptor picture, Offset anchor});
 
@@ -219,14 +220,9 @@ class _NearbyMapState extends ConsumerState<NearbyMap>
 
   /// Several businesses at one address, or everything on the map.
   void _list(List<BusinessLocation> places) {
-    final colors = ref.read(themeProvider).colors;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: colors.surface,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
       builder: (sheet) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -675,13 +671,7 @@ class _NearbyMapState extends ConsumerState<NearbyMap>
           ] else if (widget.loading)
             Padding(
               padding: const EdgeInsets.all(14),
-              child: SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.textSecondary,
-                ),
-              ),
+              child: AzTurning(size: 18, color: colors.textSecondary),
             )
           else if (widget.failed && empty)
             _action('Try again', widget.onRetry, colors)

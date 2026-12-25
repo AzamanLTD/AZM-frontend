@@ -18,6 +18,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class LoyaltyStampCard extends ConsumerWidget {
   final UserLoyaltyCard card;
@@ -118,7 +119,9 @@ class LoyaltyStampCard extends ConsumerWidget {
                           ),
                         ),
                       )
-                      .animate(onPlay: (c) => c.repeat(reverse: true))
+                      .animate(
+                        onPlay: (c) => c.loopInMotion(context, reverse: true),
+                      )
                       .shimmer(
                         duration: 1500.ms,
                         color: Colors.white.withValues(alpha: 0.3),

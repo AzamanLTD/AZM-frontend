@@ -30,6 +30,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// One printed page: a run of one section's dishes.
 class EatBookPage {
@@ -478,6 +479,10 @@ class _Cover extends StatelessWidget {
             height: 1.1,
           ),
         ),
+        if (business.isTesting) ...[
+          const SizedBox(height: 8),
+          Center(child: TestingTag(ink: c.textPrimary)),
+        ],
         const SizedBox(height: 6),
         Text(
           'M E N U',

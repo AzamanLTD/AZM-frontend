@@ -5,6 +5,9 @@ import 'package:azaman/providers/rate_alert_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/rate_alert_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 // =============================================================================
 // AZAMAN — RATE ALERT SHEET (Phase Q12-FE)
@@ -69,9 +72,9 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
     final rateText = _rateController.text.trim();
     final rate = double.tryParse(rateText);
     if (rate == null || rate <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid USDC/GHS target rate')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a valid USDC/GHS target rate'));
       return;
     }
 
@@ -95,18 +98,16 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
       _rateController.clear();
       _noteController.clear();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'USDC/GHS alert set: notify when rate goes $_direction $rateText',
-          ),
-          backgroundColor: Colors.green,
+        azMessage(
+          'USDC/GHS alert set: notify when rate goes $_direction $rateText',
+          kind: AzMessageKind.done,
         ),
       );
     } else {
       final err = ref.read(rateAlertProvider).error ?? 'Failed to create alert';
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+      ).showSnackBar(azMessage(err, kind: AzMessageKind.problem));
     }
   }
 
@@ -288,15 +289,11 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                         elevation: 0,
                       ),
                       child: _isCreating
-                          ? SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                color: colors.isDark
-                                    ? Colors.black
-                                    : Colors.white,
-                                strokeWidth: 2,
-                              ),
+                          ? AzTurning(
+                              size: 18,
+                              color: colors.isDark
+                                  ? Colors.black
+                                  : Colors.white,
                             )
                           : const Text(
                               'Create Alert',
@@ -315,7 +312,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
-                  child: CircularProgressIndicator(color: colors.accent),
+                  child: AzTurning(size: 28, color: colors.accent),
                 ),
               )
             else if (alertState.alerts.isNotEmpty) ...[
@@ -392,39 +389,42 @@ class _DirectionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? colors.accent.withValues(alpha: 0.12)
-                : colors.background,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? colors.accent : colors.divider,
-              width: isSelected ? 1.5 : 1,
+      child: AzChoice(
+        selected: isSelected,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? colors.accent.withValues(alpha: 0.12)
+                  : colors.background,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? colors.accent : colors.divider,
+                width: isSelected ? 1.5 : 1,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isSelected ? colors.accent : colors.textTertiary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? colors.accent : colors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: isSelected ? colors.accent : colors.textTertiary,
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isSelected ? colors.accent : colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -539,6 +539,7 @@ class _AlertTile extends StatelessWidget {
           ),
           if (!isTriggered)
             IconButton(
+              tooltip: 'Delete this alert',
               icon: Icon(
                 Icons.cancel_outlined,
                 size: 18,

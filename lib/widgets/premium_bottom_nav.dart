@@ -345,9 +345,13 @@ class PremiumBottomNav extends ConsumerWidget {
     cb(i);
   }
 
+  /// The Work button, the pill and the + are three panes of one glass: the
+  /// page behind them is blurred once for all three.
+  static final BackdropKey _glass = BackdropKey();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = ref.watch(themeProvider.select((t) => t.colors));
     // Marketplace mode: a provider-driven REORGANISATION of this band
     // while the Marketplace root tab is selected — the shell sets the flag
     // on tab selection, the back circle clears it (staying on
@@ -549,12 +553,15 @@ class PremiumBottomNav extends ConsumerWidget {
           },
         );
 
-        return _SafeBandPad(
-          child: _BandModeSwitch(
-            marketplaceMode: marketplaceFocused,
-            reduceMotion: reduceMotion,
-            normal: normalBand,
-            marketplace: marketplaceBand,
+        return BackdropGroup(
+          backdropKey: _glass,
+          child: _SafeBandPad(
+            child: _BandModeSwitch(
+              marketplaceMode: marketplaceFocused,
+              reduceMotion: reduceMotion,
+              normal: normalBand,
+              marketplace: marketplaceBand,
+            ),
           ),
         );
       },

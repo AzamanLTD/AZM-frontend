@@ -41,6 +41,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 /// The colours of a two-tone page, derived from the same helpers Home and the
 /// chat list use.
@@ -127,6 +128,21 @@ class AzTwoTone {
     _cacheKey = key;
     return tone;
   }
+
+  /// The same page with plain grey cards and buttons on the light panel, for
+  /// pages whose upper tone is mostly cards: the card colour stays below.
+  AzTwoTone get withPlainChips => upper.isDark
+      ? this
+      : AzTwoTone._(
+          upperFill: upperFill,
+          lowerFill: lowerFill,
+          upper: upper,
+          lower: lower,
+          chipFill: const Color(0xFFE8EAEE),
+          lowerCard: lowerCard,
+          lowerSecondaryInk: lowerSecondaryInk,
+          lowerTrack: lowerTrack,
+        );
 }
 
 /// Publishes the page's [AzTwoTone] to the widgets inside the frame.
@@ -158,6 +174,8 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.scrollKey,
     this.pinUpper = false,
     this.doodles,
+    this.headerBackdrop,
+    this.plainChips = false,
   });
 
   /// The page's doodle pack, drawn on the upper tone only (owner, 8 Dec
@@ -165,6 +183,13 @@ class AzTwoToneFrame extends ConsumerWidget {
   /// pattern, thinning out to nothing before the lower tone starts. Null:
   /// no doodles.
   final DoodlePage? doodles;
+
+  /// Drawn behind the header only, when the page's cards leave the header as
+  /// the one open part of the upper tone. Not used together with [doodles].
+  final Widget? headerBackdrop;
+
+  /// See [AzTwoTone.withPlainChips].
+  final bool plainChips;
 
   /// How far above the lower tone the doodles have thinned out to nothing.
   static const double doodleFade = 56;
@@ -206,7 +231,9 @@ class AzTwoToneFrame extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
-    final tone = AzTwoTone.of(theme);
+    final tone = plainChips
+        ? AzTwoTone.of(theme).withPlainChips
+        : AzTwoTone.of(theme);
     final overlay = tone.upper.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
@@ -332,6 +359,8 @@ class AzTwoToneFrame extends ConsumerWidget {
                       child: _HeaderHeight.measure(
                         child: Stack(
                           children: [
+                            if (headerBackdrop != null)
+                              Positioned.fill(child: headerBackdrop!),
                             if (doodles != null)
                               Positioned.fill(
                                 child: AzDoodleWallpaper(
@@ -448,11 +477,9 @@ class _Header extends StatelessWidget {
           Expanded(
             child: Semantics(
               header: true,
-              child: Text(
+              child: AzFitText(
                 title,
                 key: titleKey,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AzText.display.copyWith(
                   color: tone.upper.textPrimary,
                   fontSize: showBack ? 26 : 30,
@@ -578,10 +605,8 @@ class AzFrameAction extends StatelessWidget {
                 child: Icon(icon, color: iconInk, size: 22),
               ),
               const SizedBox(height: 8),
-              Text(
+              AzFitText(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: AzText.label.copyWith(
                   color: tone.upper.textPrimary,

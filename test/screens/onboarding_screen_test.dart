@@ -63,8 +63,14 @@ Future<void> _pump(
       ),
       GoRoute(
         path: AzRoutes.verifyPhone,
-        builder: (context, state) =>
-            const Scaffold(body: Text('PHONE VERIFICATION DESTINATION')),
+        builder: (context, state) => Scaffold(
+          body: Column(
+            children: [
+              const Text('PHONE VERIFICATION DESTINATION'),
+              Text('then: ${state.uri.queryParameters['then']}'),
+            ],
+          ),
+        ),
       ),
     ],
   );
@@ -329,6 +335,36 @@ void main() {
 
       expect(recorder.body['primaryUseCase'], 'Stay');
       expect(find.text('PHONE VERIFICATION DESTINATION'), findsOneWidget);
+    });
+
+    testWidgets('every choice sends only what the server knows', (
+      tester,
+    ) async {
+      // services/onboarding/onboardingAnswers.js refuses any other word, and
+      // the person was then told to check their connection.
+      const known = {'Eat', 'Shop', 'Stay', 'Ride', 'Fuel'};
+      for (final choice in [...known, 'Business']) {
+        final recorder = _Recorder();
+        await _pump(tester, recorder: recorder, launchEdition: true);
+        await tester.ensureVisible(find.text(choice));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(choice));
+        await tester.pumpAndSettle();
+        final go = find.widgetWithText(ElevatedButton, 'Continue');
+        await tester.ensureVisible(go);
+        await tester.pumpAndSettle();
+        await tester.tap(go);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final sells = choice == 'Business';
+        expect(recorder.body['primaryUseCase'], sells ? isNull : choice);
+        expect(
+          find.text('then: ${sells ? 'business' : null}'),
+          findsOneWidget,
+          reason: 'someone who sells goes on to opening their business',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('every choice is at least 48dp tall', (tester) async {

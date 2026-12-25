@@ -235,6 +235,58 @@ void main() {
     });
   });
 
+  group('the sensor', () {
+    late StreamController<AzTilt> sensor;
+    late ProviderContainer container;
+    late List<AzTilt> heard;
+
+    void open() {
+      sensor = StreamController<AzTilt>.broadcast(sync: true);
+      heard = [];
+      container = ProviderContainer(
+        overrides: [
+          azTiltSourceProvider.overrideWithValue(_FakeTilt(sensor.stream)),
+        ],
+      );
+      container.listen(azTiltProvider, (_, next) {
+        final tilt = next.valueOrNull;
+        if (tilt != null) heard.add(tilt);
+      });
+      addTearDown(() {
+        container.dispose();
+        // Not awaited: its end never comes inside a widget test's clock.
+        unawaited(sensor.close());
+      });
+    }
+
+    testWidgets('a hand that only trembles draws nothing', (tester) async {
+      open();
+      await tester.pump(const Duration(milliseconds: 1));
+      for (var i = 0; i < 50; i++) {
+        sensor.add(AzTilt(i.isEven ? .2 : -.2, .1));
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(heard, isEmpty);
+    });
+
+    testWidgets('nothing listens to it while the app is in the background', (
+      tester,
+    ) async {
+      open();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(sensor.hasListener, isTrue);
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(sensor.hasListener, isFalse);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(sensor.hasListener, isTrue);
+    });
+  });
+
   group('AzLightBuilder', () {
     final controller = StreamController<AzTilt>.broadcast();
     tearDownAll(controller.close);

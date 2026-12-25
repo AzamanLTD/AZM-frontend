@@ -23,8 +23,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
@@ -216,6 +218,19 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             controller: _currentCtrl,
             obscure: _obscureCurrent,
             onToggle: () => setState(() => _obscureCurrent = !_obscureCurrent),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _loading
+                  ? null
+                  : () => context.push(AzRoutes.resetPassword),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: colors.textSecondary,
+              ),
+              child: const Text('Forgot your current password?'),
+            ),
           ),
           const SizedBox(height: 14),
           _passwordField(

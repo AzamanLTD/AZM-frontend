@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class ActiveTicketHud extends ConsumerStatefulWidget {
   final List<Ticket> tickets;
@@ -74,7 +75,7 @@ class _ActiveTicketHudState extends ConsumerState<ActiveTicketHud>
     _floatCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
+    );
     _floatAnim = Tween<double>(
       begin: -3.0,
       end: 3.0,
@@ -93,6 +94,12 @@ class _ActiveTicketHudState extends ConsumerState<ActiveTicketHud>
       if (mounted) setState(() => _dragX = _snapAnim.value);
     };
     _snapCtrl.addListener(_snapListener);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _floatCtrl.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override
@@ -134,7 +141,7 @@ class _ActiveTicketHudState extends ConsumerState<ActiveTicketHud>
         _isDragging = false;
         _passedThreshold = false;
       });
-      _floatCtrl.repeat(reverse: true);
+      _floatCtrl.loopInMotion(context, reverse: true, rest: 0.5);
       _openDestination();
     } else {
       // Snap back with elastic
@@ -150,7 +157,7 @@ class _ActiveTicketHudState extends ConsumerState<ActiveTicketHud>
         _isDragging = false;
         _passedThreshold = false;
       });
-      _floatCtrl.repeat(reverse: true);
+      _floatCtrl.loopInMotion(context, reverse: true, rest: 0.5);
     }
   }
 

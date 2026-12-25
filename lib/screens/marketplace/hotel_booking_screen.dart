@@ -53,6 +53,7 @@ import 'package:azaman/widgets/marketplace/stay_summary_bar.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The booked stay's price from the reservation the server answered: cedis
 /// for a cedi stay, else USDC; null when it has none (never 0).
@@ -613,7 +614,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                           ),
                         ),
                       ),
-                      if (business?.isVerified == true)
+                      if (business?.isTesting == true)
+                        TestingTag(ink: colors.textPrimary)
+                      else if (business?.isVerified == true)
                         Icon(Icons.verified, color: colors.accent, size: 18),
                     ],
                   ),
@@ -621,7 +624,11 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                   Row(
                     children: [
                       if (business != null && business.averageRating > 0) ...[
-                        RatingStars(rating: business.averageRating, size: 14),
+                        RatingStars(
+                          rating: business.averageRating,
+                          size: 14,
+                          showNumber: false,
+                        ),
                         const SizedBox(width: 5),
                         Text(
                           business.averageRating.toStringAsFixed(1),

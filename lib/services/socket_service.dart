@@ -21,6 +21,30 @@ final socketServiceProvider = Provider<SocketService>((ref) {
   return SocketService.instance;
 });
 
+/// How the app opens its live connection.
+///
+/// A phone has one way in: a web socket. The library offers "polling" there by
+/// name only. It opens a web socket all the same and tells the server it is
+/// polling, so the server answers it as polling and the connection never opens:
+/// it times out after twenty seconds, waits, and starts again for as long as
+/// the app is open, and nothing live ever arrives. Polling is a real second
+/// choice in a browser, and only there.
+@visibleForTesting
+List<String> liveTransports({required bool web}) =>
+    web ? const ['websocket', 'polling'] : const ['websocket'];
+
+@visibleForTesting
+Map<String, dynamic> liveConnectionOptions(String token) => io.OptionBuilder()
+    .setTransports(liveTransports(web: kIsWeb))
+    .enableAutoConnect()
+    .enableReconnection()
+    .enableForceNew()
+    .enableForceNewConnection()
+    .setReconnectionAttempts(double.infinity)
+    .setReconnectionDelay(AppConfig.socketReconnectDelayMs)
+    .setAuth({'token': token})
+    .build();
+
 class SocketService {
   SocketService._internal();
   static final SocketService instance = SocketService._internal();
@@ -72,6 +96,10 @@ class SocketService {
   final Set<void Function(String, Map<String, dynamic>)> _floorListeners =
       <void Function(String, Map<String, dynamic>)>{};
   bool _kitchenJoined = false;
+
+  // outside_payment_updated: a bill paid outside Azaman moved on. The payload
+  // names the bill and its state, never an amount or an account.
+  final _outsidePaymentListeners = <void Function(Map<String, dynamic>)>{};
 
   // Store orders: shop_order_new (staff, in the store's orders room) and
   // shop_order_updated (staff, and the customer through their user room).
@@ -211,6 +239,11 @@ class SocketService {
 
   @visibleForTesting
   bool get kitchenJoinedForTesting => _kitchenJoined;
+
+  void onOutsidePayment(void Function(Map<String, dynamic>) cb) =>
+      _outsidePaymentListeners.add(cb);
+  void removeOutsidePaymentListener(void Function(Map<String, dynamic>) cb) =>
+      _outsidePaymentListeners.remove(cb);
 
   /// shop_order_new { orderId, orderRef, itemCount, fulfilment, currency,
   /// amount } and shop_order_updated { orderId, orderRef, fulfilment, stage,
@@ -428,19 +461,7 @@ class SocketService {
         return;
       }
 
-      final socket = io.io(
-        _resolvedHost,
-        io.OptionBuilder()
-            .setTransports(['polling', 'websocket'])
-            .enableAutoConnect()
-            .enableReconnection()
-            .enableForceNew()
-            .enableForceNewConnection()
-            .setReconnectionAttempts(double.infinity)
-            .setReconnectionDelay(AppConfig.socketReconnectDelayMs)
-            .setAuth({'token': token})
-            .build(),
-      );
+      final socket = io.io(_resolvedHost, liveConnectionOptions(token));
 
       _socket = socket;
       _attachListeners(socket);
@@ -587,6 +608,14 @@ class SocketService {
     for (final event in floorEvents) {
       socket.on(event, (data) => _dispatchFloor(event, data));
     }
+    socket.on(
+      'outside_payment_updated',
+      (data) => _dispatchMapListeners(
+        _outsidePaymentListeners,
+        data,
+        'outside_payment_updated',
+      ),
+    );
     socket.on(
       'shop_order_new',
       (data) => _dispatchShopOrder(data, 'shop_order_new'),
@@ -914,6 +943,7 @@ class SocketService {
     _onBizNotification = null;
     _onBizNotificationsUpdated = null;
     _dineInTabEventListeners.clear();
+    _outsidePaymentListeners.clear();
     _tabKitchenListeners.clear();
     _floorListeners.clear();
     _onBusinessOrderDelivered = null;

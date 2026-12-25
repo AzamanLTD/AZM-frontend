@@ -29,6 +29,7 @@ import 'package:azaman/widgets/vault/vault_progress_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VaultListScreen extends ConsumerWidget {
   const VaultListScreen({super.key});
@@ -124,16 +125,7 @@ class VaultListScreen extends ConsumerWidget {
           body = vaultsAsync.when(
             loading: () => Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: tone.lowerInk,
-                  ),
-                ),
-              ),
+              child: Center(child: AzTurning(size: 22, color: tone.lowerInk)),
             ),
             error: (e, _) => _ErrorView(
               tone: tone,

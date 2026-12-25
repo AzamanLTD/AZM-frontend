@@ -17,6 +17,8 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // =============================================================================
 // SAVE — the member's savings, in Home's two tones.
@@ -379,18 +381,14 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
 
     if (name.isEmpty || target == null || amount == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a goal name, target, and deposit amount.'),
-        ),
+        azMessage('Enter a goal name, target, and deposit amount.'),
       );
       return;
     }
 
     if (target <= 0 || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Target and deposit amount must be greater than zero.'),
-        ),
+        azMessage('Target and deposit amount must be greater than zero.'),
       );
       return;
     }
@@ -413,17 +411,13 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(e.message));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'transfer', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'transfer', sameKeyRetry: false),
           ),
         );
       }
@@ -559,14 +553,7 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
                 ),
               ),
               child: _isSubmitting
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: primaryTextOnAccent,
-                      ),
-                    )
+                  ? AzTurning(color: primaryTextOnAccent)
                   : const Text(
                       'Create goal',
                       style: TextStyle(
