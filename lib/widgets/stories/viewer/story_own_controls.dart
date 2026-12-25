@@ -22,6 +22,8 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
@@ -56,7 +58,7 @@ Future<bool> showOwnStoryMenu(
 
   void say(String text) {
     if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(text)));
+      messenger.showSnackBar(azMessage(text));
     }
   }
 
@@ -116,13 +118,7 @@ class StoryDeletingVeil extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox.square(
-              dimension: 28,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: Colors.white,
-              ),
-            ),
+            const AzTurning(size: 28, color: Colors.white, label: 'Deleting'),
             const SizedBox(height: AzSpace.md),
             Text(
               'Deleting your story…',
@@ -214,7 +210,7 @@ class _ViewersList extends ConsumerWidget {
         padding: const EdgeInsets.all(AzSpace.xl),
         children: [
           if (seen.isLoading)
-            const Center(child: CircularProgressIndicator())
+            const AzLoadingRows(rows: 3, padding: EdgeInsets.zero)
           else if (value != null)
             Text('Nobody has seen this story yet.', style: words)
           else ...[
