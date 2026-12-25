@@ -29,7 +29,6 @@ const _allowed = <String, String>{
   'lib/screens/marketplace/my_orders_screen.dart': 'to do',
   'lib/screens/storefront_screen.dart': 'to do',
   'lib/screens/story_editor_screen.dart': 'to do',
-  'lib/widgets/business_card.dart': 'to do',
   'lib/widgets/marketplace/business_grid_card.dart': 'to do',
   'lib/widgets/marketplace/business_result_card.dart': 'to do',
   'lib/widgets/marketplace/nearby_business_row.dart': 'to do',
