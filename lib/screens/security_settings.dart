@@ -27,7 +27,6 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_lock.dart';
-import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -245,8 +244,6 @@ class _SecuritySettingsScreenState
       reload: false,
     );
     if (!out || !mounted) return;
-    // The server forgot this phone too: its PIN signs nobody in now.
-    unawaited(ref.read(knownPhonesProvider).forget());
     try {
       await ref.read(authProvider).logout();
     } catch (e) {

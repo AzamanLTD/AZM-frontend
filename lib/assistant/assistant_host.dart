@@ -155,7 +155,7 @@ bool showRaisedAssistant(String path, {required bool focusedMarket}) {
       !path.startsWith('/marketplace/booking/checkin-qr/') &&
       !path.startsWith('/marketplace/transit/boarding/') &&
       !RegExp(
-        r'^/(login|reset-password|reset-pin|approve-phone|intro|welcome|onboarding|force-update|verify-phone|presence|kyc|pin|unlock|story-camera|camera|scanner|send|withdraw|checkout|account/delete|request)(/|$)',
+        r'^/(login|reset-password|reset-pin|intro|welcome|onboarding|force-update|verify-phone|presence|kyc|pin|unlock|story-camera|camera|scanner|send|withdraw|checkout|account/delete|request)(/|$)',
       ).hasMatch(path);
 }
 

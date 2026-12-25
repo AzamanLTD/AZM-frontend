@@ -6,8 +6,7 @@
 // grants a session — the server returns a VERDICT, never a token.
 //
 //   GET    /security/app-unlock/capabilities   → what THIS account can use
-//   POST   /security/app-unlock/pin/verify     → { pin }, and asks the server to
-//                                                know this phone (known_phone.dart)
+//   POST   /security/app-unlock/pin/verify     → { pin }
 //   POST   /security/app-unlock/totp/verify    → { token }
 //   POST   /security/pin/set                   → { pin }  (first PIN only here)
 //
@@ -22,9 +21,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/services/pin_reset.dart' show PinResetWays;
 
 /// The unlock challenges the member may be asked for.
@@ -118,14 +115,9 @@ abstract class AppUnlockGateway {
 }
 
 class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
-  HttpAppUnlockGateway(this._api, {this.phones, this.account});
+  HttpAppUnlockGateway(this._api);
 
   final ApiClient _api;
-
-  /// Where this phone's own secret is kept, and who is signed in now. With
-  /// both, a right PIN also makes this phone one that can sign in with it.
-  final KnownPhones? phones;
-  final User? Function()? account;
 
   static const String _base = '/security/app-unlock';
 
@@ -151,20 +143,7 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
 
   @override
   Future<void> verifyPin(String pin) async {
-    final who = account?.call();
-    final answer = await _post('$_base/pin/verify', {
-      'pin': pin,
-      if (who != null) ...?await phones?.asking(),
-    }, fallback: 'PIN_REJECTED');
-    if (who == null || account?.call()?.id != who.id) return;
-    try {
-      final body = _decode(answer);
-      final data = body is Map ? body['data'] : null;
-      final secret = data is Map ? data['deviceToken'] : null;
-      if (secret != null) await phones?.signedIn(who, secret);
-    } on FormatException {
-      // The PIN was right all the same.
-    }
+    await _post('$_base/pin/verify', {'pin': pin}, fallback: 'PIN_REJECTED');
   }
 
   @override
@@ -182,7 +161,7 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
     }, fallback: 'TOTP_REJECTED');
   }
 
-  Future<http.Response> _post(
+  Future<void> _post(
     String endpoint,
     Map<String, dynamic> body, {
     required String fallback,
@@ -190,7 +169,7 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
     try {
       // The server answers 200 + { unlocked: true } or a refusal; a 2xx is the
       // only thing that counts, and there is no client-side "probably fine".
-      return await _api.post(endpoint, body);
+      await _api.post(endpoint, body);
     } on ApiException catch (e) {
       throw _refusal(e, fallback: fallback);
     }

@@ -26,7 +26,6 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/providers/money_access_provider.dart';
-import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/widgets/home/money_unlock_sheet.dart';
 
@@ -41,11 +40,7 @@ final appUnlockGatewayProvider = Provider<AppUnlockGateway>((ref) {
     final userId = ref.watch(currentUserProvider).value?.id.toString();
     if (userId == DemoSeedData.demoUserId) return DemoAppUnlockGateway();
   }
-  return HttpAppUnlockGateway(
-    ref.watch(apiClientProvider),
-    phones: ref.watch(knownPhonesProvider),
-    account: () => ref.read(currentUserProvider).value,
-  );
+  return HttpAppUnlockGateway(ref.watch(apiClientProvider));
 });
 
 /// Device-specific, account-scoped preference. The METHOD only.

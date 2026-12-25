@@ -168,8 +168,6 @@ void main() {
         expect(rec.lastBody, {
           'idToken': 'fb-id-token-google',
           'provider': 'google',
-          // The phone may come back with the PIN (known_phone.dart).
-          'rememberDevice': true,
         });
         expect(
           hydrated?.id,
@@ -400,7 +398,6 @@ void main() {
           expect(requests.first, {
             'provider': 'google',
             'idToken': 'firebase-test',
-            'rememberDevice': true,
           });
           expect(requests.last, {
             ...requests.first,
@@ -469,8 +466,7 @@ void main() {
             svc.signInWithGoogle(_refOf(container())),
             throwsA(isA<SsoException>()),
           );
-          // Read once, to say which phone is asking. Nothing written.
-          expect(writes, ['read']);
+          expect(writes, isEmpty);
         },
       );
     }

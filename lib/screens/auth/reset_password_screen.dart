@@ -9,8 +9,6 @@
 // tone, the fields are on the lower one.
 // =============================================================================
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +18,6 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/services/password_reset.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
@@ -237,8 +234,6 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   /// The server ended every session, this phone's too.
   Future<void> _toSignIn() async {
-    // With a new password no phone is known any more, and this one neither.
-    unawaited(ref.read(knownPhonesProvider).forget());
     if (AuthGuard.isAuthenticated) {
       setState(() => _busy = true);
       await ref.read(authProvider).logout();

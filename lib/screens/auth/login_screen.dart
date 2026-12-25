@@ -4,20 +4,14 @@ import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/config.dart';
 import 'package:flutter/material.dart';
-import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/screens/auth/connect_account_sheet.dart';
-import 'package:azaman/screens/auth/known_phone_sign_in.dart';
-import 'package:azaman/screens/auth/new_phone_sign_in.dart';
-import 'package:azaman/screens/auth/welcome_look.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart' show apiClientProvider;
-import 'package:azaman/services/known_phone.dart';
-import 'package:azaman/services/pin_sign_in.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
@@ -29,7 +23,6 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The login page's own fixed colours. The provider surfaces are
@@ -69,18 +62,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   static const int _stepProviders = 0;
   static const int _stepReferral = 1;
-
-  /// The account this phone knows: its PIN is enough.
-  static const int _stepKnown = 2;
-
-  /// Email and PIN on a phone the account has not used, then the email.
-  static const int _stepNewPhone = 3;
   int _step = _stepProviders;
-
-  KnownPhone? _known;
-
-  /// This phone asked to be let in before the page was opened.
-  NewPhoneRequest? _waiting;
 
   @override
   void initState() {
@@ -97,25 +79,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(
           CurvedAnimation(parent: _fadeController, curve: Curves.easeOutCubic),
         );
-    // The start-up page has read it by now; the phone is asked again below.
-    _known = ref.read(knownPhonesProvider).current;
-    if (_known != null) _step = _stepKnown;
-    unawaited(_lookHere());
-  }
-
-  /// What this phone remembers. It never moves a person who has begun.
-  Future<void> _lookHere() async {
-    final known = await ref.read(knownPhonesProvider).load();
-    if (!mounted) return;
-    final waiting = await ref.read(pinSignInProvider).waiting();
-    if (!mounted || _isLoading) return;
-    if (_step != _stepProviders && _step != _stepKnown) return;
-    if (known == null && waiting == null) return;
-    setState(() {
-      _known = known;
-      _waiting = waiting;
-      _step = waiting != null ? _stepNewPhone : _stepKnown;
-    });
   }
 
   @override
@@ -154,14 +117,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   /// Fades out, swaps the step, fades back in. Guarded so a double tap or an
   /// in-flight sign-in can never land the UI on a half-transitioned step.
   /// Still swaps the step in place.
-  void _transitionTo(int step, {String? why}) {
+  void _transitionTo(int step) {
     if (_step == step || _isLoading) return;
     final tier = _currentTier();
     if (tier == AzTier.still) {
       setState(() {
         _prepareMotion(tier);
         _step = step;
-        _errorMessage = why;
+        _errorMessage = null;
       });
       _fadeController.value = 1;
       return;
@@ -171,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       if (!mounted) return;
       setState(() {
         _step = step;
-        _errorMessage = why;
+        _errorMessage = null;
       });
       _fadeController.forward();
     });
@@ -179,17 +142,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   void _openProviderStep() => _transitionTo(_stepProviders);
   void _openReferralStep() => _transitionTo(_stepReferral);
-  void _openNewPhoneStep() => _transitionTo(_stepNewPhone);
-
-  /// PIN sign-in is over on this phone, or the person chose another account.
-  void _leaveKnownPhone([String? why]) =>
-      _transitionTo(_stepProviders, why: why);
-
-  void _leaveNewPhone() {
-    _waiting = null;
-    _transitionTo(_stepProviders);
-  }
-
   Future<void> _enterDemoMode() async {
     if (_isLoading) return;
     setState(() => _isLoading = true);
@@ -335,11 +287,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final variant = _currentCard;
     final inks = _inksFor(variant);
     final night = variant == BalanceCardVariant.night;
-    final onTone = _step == _stepKnown || _step == _stepNewPhone;
-    final tone = AzTwoTone.of(ref.watch(themeProvider));
-    final surface = onTone
-        ? tone.lowerFill
-        : colors.isDark
+    final surface = colors.isDark
         ? Color.lerp(
             const Color(0xff090c14),
             night ? inks.ground : inks.body,
@@ -350,21 +298,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         : inks.paper;
     final step = switch (_step) {
       _stepReferral => _buildReferralStep(colors),
-      _stepKnown => KnownPhoneSignIn(
-        phone: _known!,
-        tone: tone,
-        print: _print(inks, _dotFor(variant, inks)),
-        onSignedIn: _enter,
-        onLeave: _leaveKnownPhone,
-      ),
-      _stepNewPhone => NewPhoneSignIn(
-        tone: tone,
-        print: _print(inks, _dotFor(variant, inks)),
-        markInk: inks.paper,
-        waiting: _waiting,
-        onSignedIn: _enter,
-        onBack: _leaveNewPhone,
-      ),
       _ => _buildProviderStep(colors, tier, duration),
     };
     return TweenAnimationBuilder<Color?>(
@@ -386,20 +319,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       ),
     );
   }
-
-  /// The card's printed ground, for a panel of any size.
-  Widget _print(PrintInks inks, Color dot) => ColoredBox(
-    color: inks.body,
-    child: FittedBox(
-      fit: BoxFit.cover,
-      alignment: Alignment.centerRight,
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox.fromSize(
-        size: _cardSize,
-        child: CustomPaint(painter: WelcomePrintPainter(dot, 0)),
-      ),
-    ),
-  );
 
   Widget _deck(AzamanColors colors, AzTier tier, Duration duration) {
     final variant = _currentCard;
@@ -612,16 +531,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         const SizedBox(height: 10),
 
         TextButton(
-          key: const Key('login-email-pin'),
-          onPressed: _isLoading ? null : _openNewPhoneStep,
-          style: _linkStyle(colors.textPrimary),
-          child: const Text(
-            'Use my email and PIN',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-        ),
-        TextButton(
           onPressed: _isLoading ? null : _enterDemoMode,
           style: _linkStyle(colors.textSecondary),
           child: const Text(
@@ -650,8 +559,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _heading(AzamanColors colors, String text, {required double size}) =>
-      WelcomeHeading(text, size: size, ink: colors.textPrimary);
+  /// The page headings, in the bundled display serif. Large text still grows
+  /// them, up to the point where a single word would no longer fit a phone.
+  Widget _heading(AzamanColors colors, String text, {required double size}) {
+    return Semantics(
+      header: true,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+        style: TextStyle(
+          fontFamily: 'DMSerifDisplay',
+          fontSize: size,
+          height: 1.02,
+          letterSpacing: -0.8,
+          fontWeight: FontWeight.w400,
+          color: colors.textPrimary,
+        ),
+      ),
+    );
+  }
 
   /// Text routes: no surface, but a full 48 dp target.
   ButtonStyle _linkStyle(Color color) => TextButton.styleFrom(
@@ -819,7 +746,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       }
 
-      await _enter(result);
+      if (!mounted) return;
+      final setup = accountNeedsSetup(ref.read(apiClientProvider));
+      await _applyWelcomeCard();
+      final needsSetup = await setup;
+      if (!mounted) return;
+      final colors = ref.read(themeProvider).colors;
+      // ONE NAVIGATION AUTHORITY: go to the router-owned shell. The
+      // snackbar is shown BEFORE the go() — the root ScaffoldMessenger
+      // survives the route change; using this screen's context after
+      // the go() would look up a deactivated ancestor.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.fullMessage),
+          backgroundColor: result.referralApplied == false
+              ? colors.textSecondary
+              : colors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      // The same question the start-up page asks: a new account goes to setup
+      // now, not at the second launch.
+      if (needsSetup) {
+        context.go(AzRoutes.onboarding);
+        return;
+      }
+      _sendCardHome();
+      context.go(AzRoutes.shell);
     } on SsoCancelledException {
       // The user closed the provider sheet. That is a decision, not a fault:
       // drop the spinner and show nothing at all.
@@ -835,40 +788,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  /// The session is open: into the app. [result] has words for the person when
-  /// Google or Apple signed them in.
-  Future<void> _enter([SsoResult? result]) async {
-    if (!mounted) return;
-    final setup = accountNeedsSetup(ref.read(apiClientProvider));
-    await _applyWelcomeCard();
-    final needsSetup = await setup;
-    if (!mounted) return;
-    // ONE NAVIGATION AUTHORITY: go to the router-owned shell. The
-    // snackbar is shown BEFORE the go() — the root ScaffoldMessenger
-    // survives the route change; using this screen's context after
-    // the go() would look up a deactivated ancestor.
-    if (result != null) {
-      final colors = ref.read(themeProvider).colors;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.fullMessage),
-          backgroundColor: result.referralApplied == false
-              ? colors.textSecondary
-              : colors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-    // The same question the start-up page asks: a new account goes to setup
-    // now, not at the second launch.
-    if (needsSetup) {
-      context.go(AzRoutes.onboarding);
-      return;
-    }
-    _sendCardHome();
-    context.go(AzRoutes.shell);
   }
 
   void _showSsoNotConfiguredDialog(SsoProvider provider, String reason) {

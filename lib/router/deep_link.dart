@@ -47,11 +47,7 @@ String? azamanDeepLinkToLocation(Uri uri) {
   // A reset link carries its secret after the #, where no server sees it.
   // The router adds the last / to a link that is only a host.
   if (uri.hasFragment) {
-    for (final page in const [
-      AzRoutes.resetPassword,
-      AzRoutes.resetPin,
-      AzRoutes.approvePhone,
-    ]) {
+    for (final page in const [AzRoutes.resetPassword, AzRoutes.resetPin]) {
       if (path == page || path == '$page/') return '$page#${uri.fragment}';
     }
   }

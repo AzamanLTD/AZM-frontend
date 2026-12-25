@@ -86,7 +86,6 @@
                 <data android:host="azaman.tech"/>
                 <data android:pathPrefix="/reset-password"/>
                 <data android:pathPrefix="/reset-pin"/>
-                <data android:pathPrefix="/approve-phone"/>
                 <data android:pathPrefix="/business/"/>
                 <data android:pathPrefix="/ride/"/>
                 <data android:pathPrefix="/storefront/"/>
