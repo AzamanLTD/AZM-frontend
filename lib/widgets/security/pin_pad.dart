@@ -122,17 +122,21 @@ class PinPad extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AzCodeBoxes(
-          controller: controller,
-          focusNode: focusNode,
-          fieldKey: fieldKey,
-          length: length,
-          label: label,
-          autofocus: true,
-          ownKeys: true,
-          enabled: enabled,
-          hasError: hasError,
-          onCompleted: onCompleted,
+        CodeBoxTones(
+          ink: ink,
+          fill: keyFill,
+          child: AzCodeBoxes(
+            controller: controller,
+            focusNode: focusNode,
+            fieldKey: fieldKey,
+            length: length,
+            label: label,
+            autofocus: true,
+            ownKeys: true,
+            enabled: enabled,
+            hasError: hasError,
+            onCompleted: onCompleted,
+          ),
         ),
         const SizedBox(height: 14),
         for (final row in const ['123', '456', '789'])

@@ -47,6 +47,37 @@ AzTier _tierOf(BuildContext context) {
   }
 }
 
+/// Gives the boxes under it the colours of the page they stand on. Without it
+/// they have the theme's own, which do not belong on a coloured ground.
+class CodeBoxTones extends StatelessWidget {
+  const CodeBoxTones({
+    super.key,
+    required this.ink,
+    required this.fill,
+    required this.child,
+  });
+
+  final Color ink;
+  final Color fill;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: ink,
+          onSurface: ink,
+          surfaceContainerHigh: fill,
+          outline: ink.withValues(alpha: 0.18),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// The squircle digit boxes. See the file header.
 class AzCodeBoxes extends StatefulWidget {
   const AzCodeBoxes({

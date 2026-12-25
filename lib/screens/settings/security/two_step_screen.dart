@@ -425,11 +425,15 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
                         ),
                       ],
                       const SizedBox(height: 18),
-                      AzCodeBoxes(
-                        controller: _verificationCodeController,
-                        length: 6,
-                        obscure: false,
-                        oneTimeCode: true,
+                      CodeBoxTones(
+                        ink: look.ink,
+                        fill: look.iconTint,
+                        child: AzCodeBoxes(
+                          controller: _verificationCodeController,
+                          length: 6,
+                          obscure: false,
+                          oneTimeCode: true,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       SettingsButton(
