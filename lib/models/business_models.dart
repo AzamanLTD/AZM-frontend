@@ -714,6 +714,11 @@ class BusinessProfile {
   /// rhythm instead of guessing.
   final bool? featured;
 
+  /// One of Azaman's own testing businesses (the server's mark): it carries a
+  /// "Testing" tag wherever it is shown and takes no real money. False when
+  /// the server doesn't say.
+  final bool isTesting;
+
   /// Whether the restaurant lets a customer open their own table bill by
   /// scanning the code on the table (the owner switches it on). False when
   /// the server doesn't say.
@@ -787,6 +792,7 @@ class BusinessProfile {
     this.brandAccentColor,
     this.storyState,
     this.featured,
+    this.isTesting = false,
     this.selfServiceDineIn = false,
     this.acceptsReservations = false,
     this.cardFacts,
@@ -845,6 +851,7 @@ class BusinessProfile {
         brandAccentColor: brandAccentColor,
         storyState: storyState,
         featured: featured,
+        isTesting: isTesting,
         selfServiceDineIn: selfServiceDineIn,
         acceptsReservations: acceptsReservations,
         cardFacts: cardFacts,
@@ -933,6 +940,7 @@ class BusinessProfile {
       brandNeutralColor: json['brandNeutralColor']?.toString(),
       brandAccentColor: json['brandAccentColor']?.toString(),
       featured: json['featured'] is bool ? json['featured'] as bool : null,
+      isTesting: json['isTesting'] == true,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
       acceptsReservations: json['acceptsReservations'] == true,
       cardFacts: json['cardFacts'] is Map<String, dynamic>
@@ -1173,6 +1181,9 @@ class BusinessLocation {
   final String? businessLogoUrl;
   final bool? businessVerified;
 
+  /// The branch belongs to one of Azaman's own testing businesses.
+  final bool businessTesting;
+
   /// What a map pin shows. All null on servers that do not send them yet.
   final String? coverPhotoUrl;
 
@@ -1204,6 +1215,7 @@ class BusinessLocation {
     this.businessName,
     this.businessLogoUrl,
     this.businessVerified,
+    this.businessTesting = false,
     this.coverPhotoUrl,
     this.openStateWire,
     this.hasPresence = false,
@@ -1233,6 +1245,7 @@ class BusinessLocation {
       businessName: _embeddedString(json, 'businessName'),
       businessLogoUrl: _embeddedString(json, 'logoUrl'),
       businessVerified: _embeddedBool(json, 'isVerified'),
+      businessTesting: _embeddedBool(json, 'isTesting') == true,
       coverPhotoUrl: _embeddedString(json, 'coverPhotoUrl'),
       openStateWire: json['openState']?.toString(),
       hasPresence: json['hasPresence'] == true,
@@ -1464,6 +1477,9 @@ class BusinessInvoice {
   final List<InvoiceTaxLine> taxLines;
   // Nested includes
   final String? businessName;
+
+  /// The bill is from one of Azaman's own testing businesses.
+  final bool isTesting;
   final String? businessBizId;
   final String? businessLogoUrl;
   final String? locationLabel;
@@ -1510,6 +1526,7 @@ class BusinessInvoice {
     this.paidAt,
     this.voidedAt,
     this.businessName,
+    this.isTesting = false,
     this.businessBizId,
     this.businessLogoUrl = "",
     this.locationLabel,
@@ -1569,6 +1586,7 @@ class BusinessInvoice {
       lineItems: lines,
       taxLines: taxes,
       businessName: biz['businessName']?.toString(),
+      isTesting: biz['isTesting'] == true,
       businessBizId: biz['bizId']?.toString(),
       businessLogoUrl: biz['logoUrl']?.toString(),
       locationLabel: loc['label']?.toString(),
@@ -1821,6 +1839,9 @@ class BusinessOrder {
   /// 'UNPAID_TIMEOUT' or 'NOT_ACCEPTED_TIMEOUT' on an auto-cancelled order.
   final String? cancelReason;
 
+  /// The order is at one of Azaman's own testing businesses.
+  final bool isTesting;
+
   const BusinessOrder({
     required this.id,
     required this.businessProfileId,
@@ -1843,6 +1864,7 @@ class BusinessOrder {
     this.cancelledAt,
     this.expiresAt,
     this.cancelReason,
+    this.isTesting = false,
   }) : _jsonAmount = null,
        _fromJson = false;
 
@@ -1869,6 +1891,7 @@ class BusinessOrder {
     this.cancelledAt,
     this.expiresAt,
     this.cancelReason,
+    this.isTesting = false,
   }) : _jsonAmount = jsonAmount,
        _fromJson = true;
 
@@ -1896,6 +1919,7 @@ class BusinessOrder {
       createdAt: _toDateOr0(json['createdAt']),
       expiresAt: _toDate(json['expiresAt']),
       cancelReason: json['cancelReason']?.toString().trim().toUpperCase(),
+      isTesting: json['isTesting'] == true,
     );
   }
 }

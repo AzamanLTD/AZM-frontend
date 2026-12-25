@@ -29,6 +29,9 @@ class ShopShelfWallScreen extends ConsumerStatefulWidget {
   final String businessProfileId;
   final String businessName;
 
+  /// The shop is one of Azaman's own testing businesses.
+  final bool isTesting;
+
   /// The section id, or "more".
   final String shelfKey;
   final String title;
@@ -40,6 +43,7 @@ class ShopShelfWallScreen extends ConsumerStatefulWidget {
     super.key,
     required this.businessProfileId,
     required this.businessName,
+    this.isTesting = false,
     required this.shelfKey,
     required this.title,
     required this.retailOf,
@@ -92,6 +96,7 @@ class _ShopShelfWallScreenState extends ConsumerState<ShopShelfWallScreen> {
         ref,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName,
+        isTesting: widget.isTesting,
         product: product,
       );
       if (added && mounted) {
@@ -144,6 +149,7 @@ class _ShopShelfWallScreenState extends ConsumerState<ShopShelfWallScreen> {
                 product: product,
                 businessProfileId: widget.businessProfileId,
                 businessName: widget.businessName,
+                isTesting: widget.isTesting,
               ),
             ],
           ),

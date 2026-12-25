@@ -37,6 +37,7 @@ Future<bool> retailCommitToTray(
   Map<String, String> variants = const {},
   int quantity = 1,
   String? unitPriceGhs,
+  bool? isTesting,
 }) async {
   final unitPrice = product.trayUnitPriceUsdc;
   if (!product.canEnterTray || quantity <= 0) {
@@ -81,18 +82,21 @@ Future<bool> retailCommitToTray(
   }
 
   final imageUrls = product.imageUrls;
-  return ref
-      .read(cartProvider.notifier)
-      .addItem(
-        businessProfileId: businessProfileId,
-        businessName: businessName,
-        productId: product.id,
-        name: product.name,
-        unitPrice: unitPrice,
-        unitPriceGhs: unitPriceGhs ?? product.priceGhs,
-        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
-        experiencePreset: 'SHOP_FLOOR',
-        quantity: quantity,
-        variants: variants,
-      );
+  final tray = ref.read(cartProvider.notifier);
+  final added = tray.addItem(
+    businessProfileId: businessProfileId,
+    businessName: businessName,
+    productId: product.id,
+    name: product.name,
+    unitPrice: unitPrice,
+    unitPriceGhs: unitPriceGhs ?? product.priceGhs,
+    imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
+    experiencePreset: 'SHOP_FLOOR',
+    quantity: quantity,
+    variants: variants,
+  );
+  if (added && isTesting != null) {
+    tray.markTestingStore(businessProfileId, isTesting);
+  }
+  return added;
 }

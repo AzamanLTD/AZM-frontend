@@ -21,6 +21,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/story_outbox.dart';
+import 'package:azaman/services/support_service.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -325,6 +326,18 @@ void main() {
       expect(_stored, isNot(contains(StoryOutbox.storageKey)));
       await post.outcome;
       expect(outbox.items, isEmpty);
+    });
+
+    test('signing out forgets what was typed to Azaman support', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      _onListRequest = (request) async => _json({'success': true});
+      final auth = container.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      final drafts = container.read(supportDraftsProvider);
+      drafts.of('c1').text = 'private';
+      await auth.logout();
+      expect(drafts.of('c1').text, isEmpty);
     });
 
     test('a slow server revoke neither holds up the logout nor deletes the '
