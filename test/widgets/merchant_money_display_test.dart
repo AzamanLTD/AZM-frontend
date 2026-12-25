@@ -24,6 +24,8 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/business_goods/goods_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
@@ -309,6 +311,7 @@ Future<void> _pumpDashboard(
   String category = 'RETAIL',
   List<BusinessProduct> products = const [],
   List<Override> more = const [],
+  GoRouter Function(Widget page)? doors,
 }) async {
   final service = _FakeDashboardService(stats ?? _dashboardStats(), (
     products: products,
@@ -334,7 +337,11 @@ Future<void> _pumpDashboard(
           ),
         ),
       ],
-      child: MaterialApp(home: BusinessDashboardScreen(service: service)),
+      child: doors == null
+          ? MaterialApp(home: BusinessDashboardScreen(service: service))
+          : MaterialApp.router(
+              routerConfig: doors(BusinessDashboardScreen(service: service)),
+            ),
     ),
   );
   await tester.pump();
@@ -411,8 +418,8 @@ void main() {
         client: api,
       );
       await tester.pump();
-      expect(find.text('Add Product'), findsNothing);
-      expect(find.text('My Products'), findsNothing);
+      expect(find.text('Add a product'), findsNothing);
+      expect(find.text('Products'), findsNothing);
       expect(find.text('MY PRODUCTS'), findsNothing);
       expect(find.text('+ Add'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('dashboard-trips')));
@@ -438,8 +445,8 @@ void main() {
     );
     expect(find.text('Store orders'), findsOneWidget);
     expect(find.text('Stock history').hitTestable(), findsOneWidget);
-    expect(find.text('My Products').hitTestable(), findsOneWidget);
-    expect(find.text('Add Product').hitTestable(), findsOneWidget);
+    expect(find.text('Products').hitTestable(), findsOneWidget);
+    expect(find.text('Add a product').hitTestable(), findsOneWidget);
     expect(find.text('View Reviews').hitTestable(), findsOneWidget);
     expect(find.text('No orders yet.'), findsNothing);
   });
@@ -481,21 +488,33 @@ void main() {
       expect(client.calls, everyElement('biz-001'));
     },
   );
-  testWidgets('Eat owners reach the catalogue from the service actions', (
+  testWidgets('Eat owners reach the menu from the service actions', (
     tester,
   ) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
       category: 'FOOD_BEVERAGE',
+      doors: (page) => GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => page),
+          GoRoute(
+            path: '/business-goods',
+            builder: (_, state) => Text('menu of ${state.uri.query}'),
+          ),
+        ],
+      ),
     );
+    await tester.pump();
+    await tester.pump();
     expect(find.text('Service'), findsOneWidget);
-    final shortcut = find.text('My Products');
+    expect(find.text('Add a dish').hitTestable(), findsOneWidget);
+    final shortcut = find.text('Menu');
     expect(shortcut.hitTestable(), findsOneWidget);
     await tester.tap(shortcut);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('MY PRODUCTS').hitTestable(), findsOneWidget);
+    expect(find.text('menu of business=biz-001').hitTestable(), findsOneWidget);
   });
   testWidgets(
     'cart summary: large subtotal renders GROUPED, never raw digits',

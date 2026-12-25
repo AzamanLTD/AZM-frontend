@@ -18,6 +18,8 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
+typedef PicturePicker = Future<File?> Function();
+
 /// One picture from the phone, small enough to send. Null when none was chosen.
 Future<File?> pickPicture([ImagePicker? picker]) async {
   final picked = await (picker ?? ImagePicker()).pickImage(
@@ -151,4 +153,42 @@ class PictureRow extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// One picture of a business or of something it sells, or a quiet place for one.
+class OnePicture extends StatelessWidget {
+  const OnePicture({
+    super.key,
+    required this.url,
+    required this.look,
+    required this.side,
+    this.icon = HugeIconsStroke.image01,
+  });
+
+  final String? url;
+  final SettingsLook look;
+  final double side;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final none = ColoredBox(
+      color: look.iconTint,
+      child: SizedBox.square(
+        dimension: side,
+        child: Icon(icon, size: side * 0.4, color: look.ink),
+      ),
+    );
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(side * 0.3),
+      child: url == null
+          ? none
+          : AzamanNetworkImage(
+              imageUrl: url,
+              width: side,
+              height: side,
+              errorWidget: (_, _, _) => none,
+            ),
+    );
+  }
 }

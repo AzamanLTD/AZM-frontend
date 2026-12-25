@@ -80,7 +80,13 @@ class PersonRow extends StatelessWidget {
               if (person.atWork == true && person.state == PersonState.working)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: Icon(Icons.circle, size: 8, color: look.good),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: look.good,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const SizedBox.square(dimension: 8),
+                  ),
                 ),
               Text(state, style: quiet.copyWith(fontWeight: FontWeight.w600)),
             ],

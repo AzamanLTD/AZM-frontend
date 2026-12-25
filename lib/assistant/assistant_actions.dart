@@ -618,6 +618,21 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'special nights.',
         [_work, _notifications],
       );
+    case 'business-place':
+      return AssistantPage._(
+        'Your place',
+        'Where you are, when you are open, your pictures and your papers. One '
+            'switch closes you for now. Tap a branch for its hours, its place '
+            'on the map and its tables.',
+        [_work, _notifications],
+      );
+    case 'business-goods':
+      return AssistantPage._(
+        'What we sell',
+        'Search for something, tap its price to change the price, or switch it '
+            'off when it is sold out. Tap its name to change anything else.',
+        [_work, _notifications],
+      );
     case 'payments-to-check':
       return AssistantPage._(
         'Payments to check',

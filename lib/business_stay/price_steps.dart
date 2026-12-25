@@ -285,23 +285,11 @@ class _DayHoursStepsState extends ConsumerState<DayHoursSteps> with _Saves {
     String start,
     ValueChanged<String> set,
   ) async {
-    final parts = (now ?? start).split(':');
-    final at = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: int.tryParse(parts.first) ?? 9,
-        minute: int.tryParse(parts.last) ?? 0,
-      ),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
-      ),
-    );
+    final at = await askTime(context, now ?? start);
     if (at == null || !mounted) return;
-    String two(int n) => '$n'.padLeft(2, '0');
     setState(() {
       error = null;
-      set('${two(at.hour)}:${two(at.minute)}');
+      set(at);
     });
   }
 

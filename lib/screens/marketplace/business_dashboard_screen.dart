@@ -1,9 +1,6 @@
 import 'order_comparison.dart';
 import 'owner_routes.dart';
 
-import 'package:azaman/screens/store_story_screen.dart';
-import 'package:azaman/services/store_shelf.dart';
-import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -22,15 +19,10 @@ import 'package:azaman/widgets/nav_transitions.dart';
 // =============================================================================
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/work/eat/service_scene.dart';
@@ -51,24 +43,15 @@ import 'package:azaman/services/ride_crew_service.dart';
 import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:go_router/go_router.dart';
-import 'package:azaman/photo_studio/photo_studio.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
-
-// KYB document types (Section 13).
-const _kKybTypes = <String, String>{
-  'BUSINESS_REGISTRATION_CERT': 'Business Registration Certificate',
-  'DIRECTOR_ID_FRONT': 'Director ID (Front)',
-  'DIRECTOR_ID_BACK': 'Director ID (Back)',
-  'TAX_IDENTIFICATION': 'Tax Identification',
-  'PROOF_OF_ADDRESS': 'Proof of Address',
-  'SELFIE_WITH_ID': 'Selfie with ID',
-  'OTHER': 'Other',
-};
+import 'package:azaman/business_place/papers_screen.dart';
+import 'package:azaman/business_place/place_data.dart' show Checked, Place;
+import 'package:azaman/business_goods/good_screen.dart';
+import 'package:azaman/business_goods/good_steps.dart';
 
 final ownerDeskProvider = FutureProvider.autoDispose
     .family<FrontDeskDay, String>(
@@ -106,7 +89,6 @@ class BusinessDashboardScreen extends ConsumerStatefulWidget {
 class _BusinessDashboardScreenState
     extends ConsumerState<BusinessDashboardScreen> {
   late final _service = widget.service ?? BusinessService();
-  final _productsKey = GlobalKey();
   BusinessStats? _stats;
   List<BusinessProduct> _products = const [];
   bool _loading = true;
@@ -282,10 +264,7 @@ class _BusinessDashboardScreenState
                     const SizedBox(height: 20),
                     if (!(stay || ride || profile.category == 'FUEL') ||
                         _products.isNotEmpty)
-                      KeyedSubtree(
-                        key: _productsKey,
-                        child: _productsManagement(colors, eat: eat),
-                      ),
+                      _productsManagement(colors, eat: eat, id: profile.id),
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -525,6 +504,7 @@ class _BusinessDashboardScreenState
   }
 
   Widget _kybBanner(AzamanColors colors, BusinessProfile profile) {
+    final state = Place.checkedOf(profile.kybStatus);
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(14),
@@ -543,24 +523,29 @@ class _BusinessDashboardScreenState
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Get verified',
+                  switch (state) {
+                    Checked.looking => 'We are checking your papers',
+                    Checked.refused => 'A paper needs another look',
+                    _ => 'Get verified',
+                  },
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                Text(
-                  'Submit KYB documents to earn the verified badge.',
-                  style: TextStyle(color: colors.textTertiary, fontSize: 12),
-                ),
+                Text(switch (state) {
+                  Checked.looking => 'You are told as soon as we are done.',
+                  Checked.refused => 'See what was wrong and send it again.',
+                  _ => 'Show customers that your business is real.',
+                }, style: TextStyle(color: colors.textTertiary, fontSize: 12)),
               ],
             ),
           ),
           TextButton(
-            onPressed: _openKybSheet,
+            onPressed: () => _openPlace(profile.id, papers: true),
             child: Text(
-              'Submit',
+              state == Checked.notSent ? 'Start' : 'See',
               style: TextStyle(
                 color: colors.warning,
                 fontWeight: FontWeight.w800,
@@ -746,7 +731,10 @@ class _BusinessDashboardScreenState
       'TRANSIT',
       'FUEL',
     }.contains(profile.category);
+    final eat =
+        profile.category == 'FOOD_BEVERAGE' || profile.category == 'RESTAURANT';
     final actions = [
+      ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
       if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
         (
           'Routes',
@@ -767,21 +755,16 @@ class _BusinessDashboardScreenState
         ),
       if (!serviceDesk)
         (
-          'My Products',
-          HugeIconsStroke.store01,
-          () {
-            final target = _productsKey.currentContext;
-            if (target != null) {
-              Scrollable.ensureVisible(
-                target,
-                duration: serviceDuration(azTierOf(context, ref)),
-                curve: Curves.easeOutCubic,
-              );
-            }
-          },
+          eat ? 'Menu' : 'Products',
+          eat ? HugeIconsStroke.restaurant01 : HugeIconsStroke.package,
+          _openGoods,
         ),
       if (!serviceDesk)
-        ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
+        (
+          eat ? 'Add a dish' : 'Add a product',
+          HugeIconsStroke.add01,
+          () => _openGoods(then: GoodSteps.add(businessId: profile.id)),
+        ),
       (
         'People',
         HugeIconsStroke.userGroup,
@@ -827,8 +810,6 @@ class _BusinessDashboardScreenState
             ),
           ),
         ),
-      if (!profile.isKybVerified)
-        ('Submit KYB', HugeIconsStroke.shield01, _openKybSheet),
       if (profile.category != 'RETAIL' && profile.category != 'FUEL')
         (
           'Check-In',
@@ -1185,7 +1166,12 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _productsManagement(AzamanColors colors, {required bool eat}) {
+  /// The newest few of what is sold; the page behind it has them all.
+  Widget _productsManagement(
+    AzamanColors colors, {
+    required bool eat,
+    required String id,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1202,7 +1188,7 @@ class _BusinessDashboardScreenState
             ),
             const Spacer(),
             GestureDetector(
-              onTap: () => _openProductEditor(),
+              onTap: () => _openGoods(then: GoodSteps.add(businessId: id)),
               child: Text(
                 '+ Add',
                 style: TextStyle(
@@ -1255,692 +1241,113 @@ class _BusinessDashboardScreenState
                 'you once something is for sale.',
                 style: TextStyle(color: colors.textSecondary),
               ),
-              onTap: () => _openProductEditor(),
+              onTap: () => _openGoods(then: GoodSteps.add(businessId: id)),
             ),
           )
-        else
-          ..._products.map(
-            (p) => Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.divider),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          p.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        // The owner prices in cedis (owner rule, 7 Dec
-                        // 2026): priceGhs is the server-confirmed cedi
-                        // price, an exact 2dp string shown verbatim. A USDC
-                        // figure the server may still hold for an older
-                        // item is never shown. With no cedi price yet the
-                        // row says so and offers to set one.
-                        if (p.priceGhs != null)
-                          Text(
-                            'GH₵${p.priceGhs}',
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          )
-                        else
-                          GestureDetector(
-                            key: ValueKey('product-${p.id}-set-cedi-price'),
-                            onTap: () => _openProductEditor(existing: p),
-                            child: Text(
-                              'No cedi price yet · Set a price',
-                              style: TextStyle(
-                                color: colors.warning,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
+        else ...[
+          ..._products
+              .take(5)
+              .map(
+                (p) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: colors.card,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: colors.divider),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: ValueKey('dashboard-good-${p.id}'),
+                      onTap: () => _openGoods(
+                        then: GoodScreen(businessId: id, goodId: p.id),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    p.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  // Cedis only, exactly as the server confirmed
+                                  // them. An older item without a cedi price says
+                                  // so; its USDC figure is never shown.
+                                  Text(
+                                    p.priceGhs != null
+                                        ? 'GH₵${p.priceGhs}'
+                                        : 'No cedi price yet · Set a price',
+                                    style: TextStyle(
+                                      color: p.priceGhs != null
+                                          ? colors.accent
+                                          : colors.warning,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (ref.watch(storySellerProvider) case final seller?)
-                    IconButton(
-                      key: ValueKey('product-${p.id}-to-story'),
-                      tooltip: 'Sell ${p.name} from a story',
-                      icon: Icon(
-                        HugeIconsStroke.megaphone01,
-                        size: 18,
-                        color: colors.textSecondary,
-                      ),
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => StoreStoryScreen(
-                            business: seller,
-                            items: [storySaleProduct(p)],
-                          ),
+                            Icon(
+                              HugeIconsStroke.arrowRight01,
+                              size: 18,
+                              color: colors.textSecondary,
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  IconButton(
-                    tooltip: 'Edit ${p.name}',
-                    icon: Icon(
-                      Icons.edit_outlined,
-                      size: 18,
-                      color: colors.textSecondary,
-                    ),
-                    onPressed: () => _openProductEditor(existing: p),
                   ),
-                  IconButton(
-                    tooltip: 'Delete ${p.name}',
-                    icon: Icon(
-                      Icons.delete_forever_outlined,
-                      size: 18,
-                      color: colors.danger,
-                    ),
-                    onPressed: () => _deleteProduct(p),
-                  ),
-                ],
+                ),
               ),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              key: const ValueKey('dashboard-goods-all'),
+              onPressed: _openGoods,
+              child: Text(eat ? 'The whole menu' : 'All products'),
             ),
           ),
+        ],
       ],
     );
   }
 
-  Future<void> _deleteProduct(BusinessProduct p) async {
-    final ok = await AzamanConfirmSheet.show(
-      context,
-      title: 'Delete Product',
-      message: 'Remove "${p.name}" from your catalogue?',
-      confirmLabel: 'Delete',
-      destructive: true,
-      icon: Icons.delete_forever_outlined,
-    );
-    if (ok != true) return;
-    try {
-      await _service.deleteProduct(p.id);
-      if (mounted) {
-        setState(
-          () => _products = _products.where((x) => x.id != p.id).toList(),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not deleted. ${plainError(e)}'),
-            backgroundColor: ref.read(themeProvider).colors.danger,
-          ),
-        );
-      }
+  /// The page of what is sold, with [then] on top of it when one thing was
+  /// tapped. Whatever was changed there shows here on the way back.
+  Future<void> _openGoods({Widget? then}) async {
+    final id = ref.read(myBusinessProvider).profile!.id;
+    if (then == null) {
+      await context.push(AzRoutes.businessGoods(id));
+    } else {
+      await pushWithHorizontalTransition<void>(context, then);
     }
+    if (mounted) unawaited(_loadDashboard());
   }
 
-  Future<void> _openProductEditor({BusinessProduct? existing}) async {
-    final saved = await showProductEditor(context, existing: existing);
-    if (saved == true) _loadDashboard();
-  }
-
-  Future<void> _openKybSheet() async {
-    final submitted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _KybSubmitSheet(),
-    );
-    if (submitted == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('KYB documents submitted for review.'),
-          behavior: SnackBarBehavior.floating,
-        ),
+  /// The place itself, or its papers. The name, the pictures and the state of
+  /// the papers may have changed when this page shows again.
+  Future<void> _openPlace(String id, {bool papers = false}) async {
+    if (papers) {
+      await pushWithHorizontalTransition<void>(
+        context,
+        PapersScreen(businessId: id),
       );
+    } else {
+      await context.push(AzRoutes.businessPlace(id));
     }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Product editor sheet (create / edit)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Adds a product to the signed-in owner's business, or changes [existing].
-/// True once the server has it.
-Future<bool?> showProductEditor(
-  BuildContext context, {
-  BusinessProduct? existing,
-}) => showModalBottomSheet<bool>(
-  context: context,
-  isScrollControlled: true,
-  backgroundColor: Colors.transparent,
-  builder: (_) => _ProductEditorSheet(existing: existing),
-);
-
-class _ProductEditorSheet extends ConsumerStatefulWidget {
-  final BusinessProduct? existing;
-  const _ProductEditorSheet({this.existing});
-
-  @override
-  ConsumerState<_ProductEditorSheet> createState() =>
-      _ProductEditorSheetState();
-}
-
-class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _priceCtrl;
-  late final TextEditingController _descCtrl;
-  late final TextEditingController _deliveryCtrl;
-  String? _imageUrl;
-  // Set when the picture was made in the Photo Studio this time: its cut-out
-  // and the record of the edit, saved beside the picture.
-  Map<String, dynamic>? _media;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final e = widget.existing;
-    _nameCtrl = TextEditingController(text: e?.name ?? '');
-    // Cedis only: the confirmed cedi price, or empty when there is none yet.
-    _priceCtrl = TextEditingController(text: e?.priceGhs ?? '');
-    _descCtrl = TextEditingController(text: e?.description ?? '');
-    _deliveryCtrl = TextEditingController(text: e?.estimatedDelivery ?? '');
-    _imageUrl = e?.primaryImage;
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _priceCtrl.dispose();
-    _descCtrl.dispose();
-    _deliveryCtrl.dispose();
-    super.dispose();
-  }
-
-  /// Camera or gallery, then the Photo Studio. The studio uploads the
-  /// finished picture itself and only closes once that worked.
-  Future<void> _pickImage() async {
-    final photo = await openProductPhotoStudio(
-      context,
-      accent: ref.read(themeProvider).colors.accent,
-    );
-    if (photo == null || !mounted) return;
-    setState(() {
-      _imageUrl = photo.imageUrl;
-      _media = photo.media;
-    });
-  }
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
-    // The owner's price is in cedis: priceGhs, an exact 2dp string, which
-    // the server saves as the owner's confirmed price in the same write.
-    // No USDC figure is sent. An unchanged price is not sent again.
-    final data = <String, dynamic>{
-      'name': _nameCtrl.text.trim(),
-      ...ownerCediPriceField(_priceCtrl.text, widget.existing?.priceGhs),
-      if (_descCtrl.text.trim().isNotEmpty)
-        'description': _descCtrl.text.trim(),
-      if (_deliveryCtrl.text.trim().isNotEmpty)
-        'estimatedDelivery': _deliveryCtrl.text.trim(),
-      // The new picture goes first; the product's other pictures are kept.
-      if (_imageUrl != null)
-        'imageUrls': [
-          _imageUrl,
-          ...?widget.existing?.imageUrls.where((u) => u != _imageUrl),
-        ].take(10).toList(),
-      if (_media != null) 'media': _media,
-    };
-    try {
-      final svc = BusinessService();
-      if (widget.existing != null) {
-        await svc.updateProduct(widget.existing!.id, data);
-      } else {
-        await svc.createProduct(data);
-      }
-      if (!mounted) return;
-      AzamanHaptics.commit();
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Not saved. ${plainError(e)}'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: colors.divider,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  widget.existing == null ? 'Add Product' : 'Edit Product',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Center(
-                  child: Semantics(
-                    button: true,
-                    label: _imageUrl == null
-                        ? 'Add a product photo'
-                        : 'Change the product photo',
-                    child: GestureDetector(
-                      key: const ValueKey('product-editor-photo'),
-                      onTap: _saving ? null : _pickImage,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 104,
-                            height: 104,
-                            decoration: BoxDecoration(
-                              color: colors.card,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: colors.border),
-                            ),
-                            alignment: Alignment.center,
-                            child: _imageUrl == null
-                                ? Icon(
-                                    Icons.add_a_photo_outlined,
-                                    color: colors.accent,
-                                    size: 28,
-                                  )
-                                : AzamanNetworkImage(
-                                    imageUrl: _imageUrl,
-                                    width: 102,
-                                    height: 102,
-                                    borderRadius: BorderRadius.circular(15),
-                                  ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _imageUrl == null ? 'Add a photo' : 'Change photo',
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (widget.existing != null &&
-                    widget.existing!.priceGhs == null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    key: const ValueKey('product-editor-no-cedi-price'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.warning.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'No cedi price yet. Give this item its price in GH₵ '
-                      'to sell it at the till and to customers paying in '
-                      'cedis.',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _nameCtrl,
-                  style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Product name'),
-                  validator: (v) =>
-                      (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _priceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                      RegExp(r'^\d*\.?\d{0,2}'),
-                    ),
-                  ],
-                  style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Price (GH₵)'),
-                  validator: (v) => ownerCediPriceText(v ?? '') == null
-                      ? 'Enter the price in cedis, above 0'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Description (optional)'),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _deliveryCtrl,
-                  style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Estimated delivery (optional)'),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  height: 50,
-                  child: ElevatedButton(
-                    onPressed: _saving ? null : _save,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: colors.accent,
-                      foregroundColor: colors.isDark
-                          ? Colors.black
-                          : Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(
-                            widget.existing == null
-                                ? 'Create Product'
-                                : 'Save Changes',
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _dec(AzamanColors colors, String label) => InputDecoration(
-    labelText: label,
-    labelStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
-    filled: true,
-    fillColor: colors.card,
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide.none,
-    ),
-  );
-}
-
-/// The owner's cedi price as the server takes it: an exact 2dp string
-/// ("25" → "25.00", "25.5" → "25.50"), or null when [input] is not an
-/// amount above zero with at most two decimals. Never a binary fraction.
-String? ownerCediPriceText(String input) {
-  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(input.trim());
-  if (m == null) return null;
-  final whole = int.tryParse(m.group(1)!);
-  if (whole == null) return null;
-  final frac = (m.group(2) ?? '').padRight(2, '0');
-  if (whole == 0 && frac == '00') return null;
-  return '$whole.$frac';
-}
-
-/// The `priceGhs` entry of a product write: present when the typed price is
-/// new or differs from [current] (each one sent is a new confirmed price on
-/// the server), empty otherwise. Never a USDC figure.
-@visibleForTesting
-Map<String, dynamic> ownerCediPriceField(String input, String? current) {
-  final text = ownerCediPriceText(input);
-  if (text == null || text == current) return const {};
-  return {'priceGhs': text};
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// KYB submission sheet
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _KybSubmitSheet extends ConsumerStatefulWidget {
-  const _KybSubmitSheet();
-
-  @override
-  ConsumerState<_KybSubmitSheet> createState() => _KybSubmitSheetState();
-}
-
-class _KybSubmitSheetState extends ConsumerState<_KybSubmitSheet> {
-  final _service = BusinessService();
-  final Map<String, String> _uploaded = {}; // documentType -> url
-  String? _uploadingType;
-  bool _submitting = false;
-
-  Future<void> _pick(String type) async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-    );
-    if (picked == null) return;
-    setState(() => _uploadingType = type);
-    try {
-      final url = await BusinessService().uploadBusinessImage(
-        File(picked.path),
-        folder: 'kyb',
-      );
-      if (mounted) {
-        setState(() {
-          _uploaded[type] = url;
-          _uploadingType = null;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _uploadingType = null);
-    }
-  }
-
-  Future<void> _submit() async {
-    if (_uploaded.isEmpty) return;
-    setState(() => _submitting = true);
-    try {
-      final docs = _uploaded.entries
-          .map((e) => {'documentType': e.key, 'documentUrl': e.value})
-          .toList();
-      await _service.submitKybDocuments(docs);
-      if (!mounted) return;
-      AzamanHaptics.commit();
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Not sent. ${plainError(e)}'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.divider,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Submit KYB Documents',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Upload at least one document. Add more for faster review.',
-              style: TextStyle(color: colors.textTertiary, fontSize: 12),
-            ),
-            const SizedBox(height: 14),
-            ..._kKybTypes.entries.map((e) {
-              final done = _uploaded.containsKey(e.key);
-              final busy = _uploadingType == e.key;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: GestureDetector(
-                  onTap: busy ? null : () => _pick(e.key),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.card,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: done
-                            ? colors.success.withValues(alpha: 0.5)
-                            : colors.divider,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          done
-                              ? Icons.check_circle_outline
-                              : Icons.insert_drive_file_outlined,
-                          color: done ? colors.success : colors.textTertiary,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            e.value,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (busy)
-                          const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        else
-                          Text(
-                            done ? 'Replace' : 'Upload',
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 50,
-              child: ElevatedButton(
-                onPressed: _submitting || _uploaded.isEmpty ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.accent,
-                  foregroundColor: colors.isDark ? Colors.black : Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _submitting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text('Submit ${_uploaded.length} document(s)'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    if (mounted) unawaited(ref.read(myBusinessProvider.notifier).load());
   }
 }
 

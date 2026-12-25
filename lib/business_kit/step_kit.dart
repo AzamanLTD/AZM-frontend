@@ -7,11 +7,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -26,6 +28,60 @@ String? twoPlaces(String? amount) {
 final cedisTyped = FilteringTextInputFormatter.allow(
   RegExp(r'^\d{0,9}(\.\d{0,2})?'),
 );
+
+/// A time of day as "08:00", starting from [now]; null when none was chosen.
+Future<String?> askTime(BuildContext context, String now) async {
+  final parts = now.split(':');
+  final at = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(
+      hour: (int.tryParse(parts.first) ?? 9) % 24,
+      minute: int.tryParse(parts.last) ?? 0,
+    ),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+      child: child!,
+    ),
+  );
+  if (at == null) return null;
+  String two(int n) => '$n'.padLeft(2, '0');
+  return '${two(at.hour)}:${two(at.minute)}';
+}
+
+/// A page that saves one thing and leaves. A refusal stays on the page, in
+/// words, with what was typed.
+mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  bool busy = false;
+  String? error;
+
+  Future<void> save(
+    Future<void> Function() act, {
+    String done = 'Saved.',
+    VoidCallback? after,
+  }) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await act();
+    } catch (e) {
+      if (!mounted) return;
+      AzamanHaptics.warn();
+      setState(() {
+        busy = false;
+        error = plainError(e);
+      });
+      return;
+    }
+    if (!mounted) return;
+    AzamanHaptics.confirm();
+    after?.call();
+    say(context, done);
+    Navigator.of(context).pop(true);
+  }
+}
 
 /// What a step asks, a line under it, and what went wrong.
 class StepQuestion extends StatelessWidget {

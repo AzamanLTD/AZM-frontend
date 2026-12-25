@@ -43,6 +43,7 @@ abstract final class BusinessHours {
   /// data has `8:00-22:00`). Overnight windows (`20:00-02:00`) are honoured.
   static OpenState stateOfRange(String? range, DateTime now) {
     if (range == null) return OpenState.unknown;
+    if (range.trim().toLowerCase() == 'closed') return OpenState.closed;
     final parts = range.split('-');
     if (parts.length != 2) return OpenState.unknown;
     final open = _minutes(parts[0].trim());

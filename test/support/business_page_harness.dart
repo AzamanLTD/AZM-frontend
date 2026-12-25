@@ -27,12 +27,16 @@ abstract class BusinessServer {
   String get kind;
   final said = <Said>[];
 
+  /// More about the business itself, as /business/me sends it.
+  Json get facts => const {};
+
   /// Refuses the next act with (status, code, message).
   (int, String, String)? refuse;
 
   Said get last => said.last;
 
-  /// What a read answers; [path] is what follows /business-os.
+  /// What a read answers; [path] is what follows /business-os, or the whole
+  /// path after /api where a door stands outside it.
   Answer read(String path, Map<String, String> query);
 
   /// What an act answers.
@@ -54,12 +58,15 @@ abstract class BusinessServer {
       return (
         200,
         {
-          'business': {'businessName': 'Ours', 'category': kind},
+          'success': true,
+          'business': {'businessName': 'Ours', 'category': kind, ...facts},
           'access': {'isOwner': owner, 'permissions': rights},
         },
       );
     }
-    final path = r.url.path.split('/business-os').last;
+    final path = r.url.path.contains('/business-os')
+        ? r.url.path.split('/business-os').last
+        : r.url.path.replaceFirst(RegExp('^.*?/api(?=/)'), '');
     if (r.method == 'GET') return read(path, r.url.queryParameters);
     final body = r.body.isEmpty
         ? <String, dynamic>{}
@@ -99,6 +106,7 @@ Future<void> showPage(
   Widget page, {
   double text = 1,
   Size size = const Size(390, 844),
+  List<Override> more = const [],
 }) async {
   stubSecureStorage(token: 'signed-in');
   SharedPreferences.setMockInitialValues({});
@@ -107,7 +115,7 @@ Future<void> showPage(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [apiClientProvider.overrideWithValue(server.client)],
+      overrides: [apiClientProvider.overrideWithValue(server.client), ...more],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(

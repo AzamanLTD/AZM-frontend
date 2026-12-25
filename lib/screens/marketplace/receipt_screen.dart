@@ -329,12 +329,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: TextStyle(color: colors.textTertiary, fontSize: 12)),
-        Text(
-          value,
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -381,10 +385,13 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            '${tax.label} (${tax.isPercentage ? '${tax.value.toStringAsFixed(1)}%' : 'flat'})',
-            style: TextStyle(color: colors.textSecondary, fontSize: 12),
+          Expanded(
+            child: Text(
+              '${tax.label} (${tax.isPercentage ? '${tax.value.toStringAsFixed(1)}%' : 'flat'})',
+              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+            ),
           ),
+          const SizedBox(width: 8),
           Text(
             _show(tax.amountUsdc, tax.amountGhs),
             style: TextStyle(
@@ -417,12 +424,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen>
               fontWeight: emphasize ? FontWeight.w800 : FontWeight.w500,
             ),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              color: emphasize ? colors.textPrimary : colors.textSecondary,
-              fontSize: 13,
-              fontWeight: emphasize ? FontWeight.w800 : FontWeight.w600,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                color: emphasize ? colors.textPrimary : colors.textSecondary,
+                fontSize: 13,
+                fontWeight: emphasize ? FontWeight.w800 : FontWeight.w600,
+              ),
             ),
           ),
         ],
