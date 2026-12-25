@@ -44,7 +44,8 @@ import 'package:azaman/services/intro_store.dart';
 /// the answer this test is about: there is no session.
 class _SignedOutAuth extends auth_pkg.AuthProvider {
   @override
-  Future<bool> checkAuthStatus() async => false;
+  Future<auth_pkg.StoredSession> openStoredSession() async =>
+      auth_pkg.StoredSession.none;
 }
 
 class _InertSearchNotifier extends BusinessSearchNotifier {

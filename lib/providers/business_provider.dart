@@ -60,7 +60,24 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
   final BusinessService _service;
   MyBusinessNotifier(this._service) : super(const MyBusinessState());
 
-  Future<void> load() async {
+  Future<void>? _running;
+
+  /// For pages that only need the profile to be there: does nothing when it
+  /// is, and joins a call that is already on its way.
+  Future<void> loadOnce() async {
+    if (!state.hasLoaded) await (_running ?? load());
+  }
+
+  /// Always asks the server, so a change just made is in the answer.
+  Future<void> load() {
+    final run = _load();
+    _running = run;
+    return run.whenComplete(() {
+      if (identical(_running, run)) _running = null;
+    });
+  }
+
+  Future<void> _load() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final profile = await _service.getMyBusiness();

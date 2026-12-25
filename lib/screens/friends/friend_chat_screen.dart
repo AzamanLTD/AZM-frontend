@@ -36,6 +36,7 @@ import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/friends/transfer_modal.dart';
 import 'package:azaman/screens/send_money_screen.dart';
+import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
@@ -107,21 +108,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   Timer? _highlightTimer;
   final FriendService _service = FriendService();
 
-  List<Map<String, dynamic>> _messages = [];
-  bool _isLoading = true;
-  bool _isSending = false;
   bool _friendTyping = false;
-  String? _friendProfilePic;
-  bool _isFriendOnline = false;
-  // Phase UI-POLISH (2026-05-26): tracks whether the text field is empty
-  // so we can swap between the audio recorder mic and the text-send arrow.
-  bool _hasInputText = false;
-  // Phase UI-POLISH: while a voice note is uploading we lock the input so
-  // a second hold can't kick off a parallel upload.
-  final bool _isUploadingAudio = false;
-  int _currentPage = 1;
-  bool _hasMore = true;
-
   // Phase UI-4 (2026-05-26): Tickets Engine — counterparty presence banner.
   // When the friend opens any ticket workspace under this friendship, the
   // server emits `ticket_presence_update` with `viewing: true`. We render
@@ -132,8 +119,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
   Timer? _typingTimer;
 
-  /// From the friends list until the chat itself answers.
-  TeamBadge? _friendBadge;
+  /// The friend as the friends list has them, until the chat itself answers.
+  ChatPeer? _listed;
+
+  ChatContextParams get _chat => ChatContextParams(
+    context: ChatContext.friend,
+    contextId: widget.friendshipId,
+  );
 
   // PR #165 review finding 3 — SCOPED socket listener lifecycle. The
   // chat screen stores the EXACT callbacks it registered so dispose can
@@ -142,7 +134,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // `friend_message` listener (shared unread/message state) and any other
   // component's listener — one closed chat screen must never deafen the
   // rest of the app.
-  void Function(dynamic)? _onFriendMessage;
   void Function(dynamic)? _onFriendTyping;
   void Function(dynamic)? _onTicketPresence;
   void Function(dynamic)? _onTicketStatus;
@@ -151,8 +142,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _friendBadge = ref.read(friendProvider).teamBadgeOf(widget.friendId);
-    _loadMessages();
+    _listed = ref.read(friendProvider).peerOf(widget.friendId);
     _setupSocketListeners();
 
     // Phase UI-6 (2026-05-27): prime the persistent trust-metric line
@@ -231,12 +221,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     _presenceTimeout?.cancel();
     final socket = SocketService.instance.rawSocket;
     // Scoped removal: only the callbacks THIS screen registered come off.
-    // FriendProvider's friend_message listener (shared unread/message
-    // state) and any other component's listener stay attached.
+    // Any other component's listener stays attached.
     if (socket != null) {
       if (_onFriendTyping != null) socket.off('friend_typing', _onFriendTyping);
-      if (_onFriendMessage != null)
-        socket.off('friend_message', _onFriendMessage);
       if (_onTicketPresence != null)
         socket.off('ticket_presence_update', _onTicketPresence);
       if (_onTicketStatus != null)
@@ -272,31 +259,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void _setupSocketListeners() {
     final socket = SocketService.instance.rawSocket;
     if (socket == null) return;
-
-    // ── Realtime message convergence (unified Send, 2026-10-20) ────────
-    // The backend emits `friend_message` to the receiver's user room the
-    // moment a transfer (or text) commits. Deduped by canonical message
-    // id: an already-rendered message (API reload vs socket echo race,
-    // retry replay, reconnect replay) is never inserted twice, so one
-    // committed transfer renders exactly once.
-    _onFriendMessage = (data) {
-      if (!mounted || data is! Map<String, dynamic>) return;
-      if (data['friendshipId']?.toString() != widget.friendshipId) return;
-      final id = data['id']?.toString();
-      if (id == null || id.isEmpty) return;
-      if (_messages.any((m) => m['id']?.toString() == id)) return;
-      setState(() {
-        _messages.insert(0, Map<String, dynamic>.from(data));
-        // Newest-first list (the API returns createdAt desc); the socket
-        // payload carries the same DirectMessage shape.
-        _messages.sort(
-          (a, b) => (b['createdAt']?.toString() ?? '').compareTo(
-            a['createdAt']?.toString() ?? '',
-          ),
-        );
-      });
-    };
-    socket.on('friend_message', _onFriendMessage!);
 
     // Listen for typing indicator
     _onFriendTyping = (data) {
@@ -355,65 +317,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     socket.on('ticket_status_changed', _onTicketStatus!);
   }
 
-  // ===========================================================================
-  // DATA LOADING
-  // ===========================================================================
-
-  Future<void> _loadMessages({bool loadMore = false}) async {
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    if (loadMore) {
-      _currentPage++;
-    } else {
-      _currentPage = 1;
-    }
-
-    try {
-      final result = await _service.getMessages(
-        widget.friendshipId,
-        token,
-        page: _currentPage,
-      );
-
-      final msgs = List<Map<String, dynamic>>.from(result['messages'] ?? []);
-      final friendData = result['friend'] as Map<String, dynamic>?;
-      if (friendData != null && mounted) {
-        setState(() {
-          _friendProfilePic = friendData['profilePictureUrl']?.toString();
-          _friendBadge = TeamBadge.parse(friendData['teamBadge']);
-          _isFriendOnline = friendData['isOnline'] == true;
-        });
-      }
-
-      // The request is async — the user may have already left the chat
-      // when it answers (found by the socket-scoping regression suite:
-      // setState-after-dispose on a slow/failing response). Never touch
-      // state for a dead screen.
-      if (!mounted) return;
-      setState(() {
-        if (loadMore) {
-          _messages.addAll(msgs);
-        } else {
-          _messages = msgs;
-        }
-        _hasMore = result['hasMore'] ?? false;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
-      debugPrint('FriendChat._loadMessages error: $e');
-    }
-  }
-
-  void _onScroll() {
-    if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 100 &&
-        _hasMore &&
-        !_isLoading) {
-      _loadMessages(loadMore: true);
-    }
-  }
+  /// Something was just added to this chat outside the composer: show it.
+  void _showNew() =>
+      unawaited(ref.read(premiumChatProvider(_chat).notifier).catchUp());
 
   /// Scroll to a specific message by localId and highlight it briefly.
   /// Used by search results tap → jump to message in the conversation.
@@ -468,14 +374,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             _jumpToMessage(messageId ?? localId ?? '');
           }
         });
-  }
-
-  void _scrollToBottom() {
-    if (!_scrollController.hasClients) return;
-    // jumpTo (not animateTo) so the local-send bubble lands within the
-    // 100 ms SLA (Req 1.5). For inbound socket messages the same call
-    // is fine — we're already at offset 0 in 99% of cases.
-    _scrollController.jumpTo(0);
   }
 
   /// The newest message from the friend that was reported as read.
@@ -539,98 +437,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     if (_readUpTo == mark) _readUpTo = null;
   }
 
-  // ===========================================================================
-  // SENDING MESSAGES
-  // ===========================================================================
-
-  Future<void> _sendMessage() async {
-    final text = _messageController.text.trim();
-    if (text.isEmpty || _isSending) return;
-
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    _messageController.clear();
-
-    // Phase 4.1 (Susu Sprint, 2026-05-31) — Req 1.5: the sent bubble
-    // must appear at the bottom of the visible area within 100 ms of
-    // the send action. We insert an optimistic placeholder immediately
-    // (synchronous setState), pin the viewport to the bottom, and let
-    // the network call complete in the background. When the server's
-    // `friend_message` echo arrives, the echo's `clientNonce` matches
-    // the placeholder and the inbound handler swaps the row in place
-    // rather than duplicating it.
-    final myUserId = ref.read(authProvider).user?.id;
-    final clientNonce =
-        '${DateTime.now().microsecondsSinceEpoch}-${text.hashCode}';
-    final optimistic = <String, dynamic>{
-      'clientNonce': clientNonce,
-      'content': text,
-      'senderId': myUserId,
-      'createdAt': DateTime.now().toIso8601String(),
-      'type': 'TEXT',
-      'friendshipId': widget.friendshipId,
-      '_pending': true,
-    };
-
-    setState(() {
-      _messages.insert(0, optimistic);
-      _hasInputText = false;
-      _isSending = true;
-    });
-    _scrollToBottom();
-
-    try {
-      final result = await _service.sendMessage(
-        widget.friendshipId,
-        text,
-        token,
-      );
-
-      // Swap optimistic row for the server-canonical record, preserving
-      // chat order. If the echo already arrived via socket and replaced
-      // the placeholder, the indexWhere returns -1 and we no-op.
-      final serverMsg = result['message'];
-      if (serverMsg is Map<String, dynamic>) {
-        final idx = _messages.indexWhere(
-          (m) => m['clientNonce']?.toString() == clientNonce,
-        );
-        if (idx != -1 && mounted) {
-          // Carry the nonce through so a subsequent socket echo can
-          // de-dupe against this row (the BE doesn't always echo back
-          // to the sender, but if it does, this prevents a duplicate).
-          setState(
-            () => _messages[idx] = {...serverMsg, 'clientNonce': clientNonce},
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('FriendChat._sendMessage error: $e');
-      // Mark the optimistic row as failed instead of removing it — the
-      // user keeps the visual breadcrumb, the bubble's _pending flag
-      // tracks the failure, and a retry path can re-attempt later.
-      if (mounted) {
-        setState(() {
-          final idx = _messages.indexWhere(
-            (m) => m['clientNonce']?.toString() == clientNonce,
-          );
-          if (idx != -1) {
-            _messages[idx] = {
-              ..._messages[idx],
-              '_failed': true,
-              '_pending': false,
-            };
-          }
-        });
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Message not sent. ${plainError(e)}'));
-      }
-    } finally {
-      if (mounted) setState(() => _isSending = false);
-    }
-  }
-
   void _emitTyping() {
     SocketService.instance.rawSocket?.emit('typing_friend', {
       'friendshipId': widget.friendshipId,
@@ -678,7 +484,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     if (sent == true && mounted) {
       // One canonical refresh — the backend owns the chat record; no
       // client-side completion event is fabricated.
-      _loadMessages();
+      _showNew();
       ref.read(friendProvider).fetchFriends();
     }
   }
@@ -718,7 +524,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     ).then((result) {
       if (result == true) {
         // Refresh messages to show the request
-        _loadMessages();
+        _showNew();
         ref.read(friendProvider).fetchFriends();
       }
     });
@@ -738,7 +544,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     ).then((_) {
       // Refresh messages so any new TICKET_LINK event cards appear in
       // the parent chat feed.
-      _loadMessages();
+      _showNew();
     });
   }
 
@@ -773,7 +579,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   SafetyPerson get _friendAsPerson => SafetyPerson(
     id: widget.friendId,
     name: widget.friendUsername,
-    avatarUrl: _friendProfilePic,
+    avatarUrl:
+        (ref.read(premiumChatProvider(_chat)).peer ?? _listed)?.pictureUrl,
   );
 
   void _openSafetyMenu() {
@@ -826,7 +633,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
     try {
       await _service.fulfillTransfer(transferId, token);
-      _loadMessages();
+      _showNew();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -847,7 +654,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
     try {
       await _service.declineTransfer(transferId, token);
-      _loadMessages();
+      _showNew();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -921,11 +728,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(themeProvider).colors;
-    final params = ChatContextParams(
-      context: ChatContext.friend,
-      contextId: widget.friendshipId,
-    );
+    final params = _chat;
     final chatState = ref.watch(premiumChatProvider(params));
+    final peer = chatState.peer ?? _listed;
+    final online = peer?.isOnline == true;
     final myUserId =
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
@@ -979,17 +785,17 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 onBack: () => Navigator.pop(context),
                 onTitleTap: _openChatProfile,
                 avatar: ChatAvatar(
-                  imageUrl: _friendProfilePic,
+                  imageUrl: peer?.pictureUrl,
                   name: widget.friendUsername,
                   size: 40,
-                  showOnlineDot: _isFriendOnline && !blocked,
-                  isOnline: _isFriendOnline && !blocked,
+                  showOnlineDot: online && !blocked,
+                  isOnline: online && !blocked,
                   heroTag: 'avatar-${widget.friendId}',
                 ),
                 title: _ChatHeaderTitle(
                   friendshipId: widget.friendshipId,
                   username: widget.friendUsername,
-                  badge: _friendBadge,
+                  badge: peer?.badge,
                   isFriendTyping:
                       !blocked &&
                       (_friendTyping || chatState.typingUserIds.isNotEmpty),
@@ -1083,6 +889,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             )
                           : TopEdgeFade.bottom(
                               extent: _kComposerFade,
+                              ground: tone.groundFill,
                               child: ChatMessageList(
                                 controller: _scrollController,
                                 messages: chatState.messages,
@@ -1137,7 +944,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                     showAvatar: false,
                                     showSenderName: false,
                                     peerName: widget.friendUsername,
-                                    peerAvatar: _friendProfilePic,
+                                    peerAvatar: peer?.pictureUrl,
                                     onRequestAgain: _openRequestModal,
                                     onReply: (_) => _startReply(msg),
                                     onReact: (id, emoji) => ref

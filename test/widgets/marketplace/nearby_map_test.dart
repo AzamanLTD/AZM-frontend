@@ -280,7 +280,7 @@ void main() {
         await loader.load();
       }
     }
-    final bytes = await File('assets/images/food/jollof.jpg').readAsBytes();
+    final bytes = await File('test/fixtures/images/jollof.jpg').readAsBytes();
     final photo = (await (await ui.instantiateImageCodec(
       bytes,
       targetWidth: 320,

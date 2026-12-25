@@ -18,8 +18,13 @@ class ApiClient {
   final http.Client _client;
 
   /// [client] is injectable so tests can pass a MockClient and assert the
-  /// exact wire headers financial mutations produce.
-  ApiClient({http.Client? client}) : _client = client ?? _PhoneClient();
+  /// exact wire headers financial mutations produce. Every other client sends
+  /// over [wire].
+  ApiClient({http.Client? client}) : _client = client ?? wire;
+
+  /// The one connection to the server. A second one would have to shake hands
+  /// with it again, which on a poor line is felt as a page that hangs.
+  static final http.Client wire = _PhoneClient();
 
   // All clients share secure storage. Never replay an expired request or
   // apply a refresh response once a different session owns that storage.
@@ -28,8 +33,9 @@ class ApiClient {
     _session++;
   }
 
-  int? _refreshSession;
-  Future<_Refresh>? _refreshFuture;
+  /// One refresh at a time for everybody on the same connection: the first
+  /// ends the old refresh token, so a second one would be refused.
+  static final _refreshes = Expando<_RefreshRun>();
 
   /// The refusals a new access token can answer. The server sends
   /// TOKEN_STALE when the account's rights changed since the token was made
@@ -765,13 +771,17 @@ class ApiClient {
 
   Future<_Refresh> _tryRefreshToken() async {
     final session = _session;
-    if (_refreshSession == session && _refreshFuture != null) {
-      return _refreshFuture!;
-    }
-    _refreshSession = session;
-    return _refreshFuture = _doRefresh(session).whenComplete(() {
-      if (_refreshSession == session) _refreshFuture = null;
-    });
+    final running = _refreshes[_client];
+    if (running != null && running.session == session) return running.answer;
+    late final _RefreshRun run;
+    run = _RefreshRun(
+      session,
+      _doRefresh(session).whenComplete(() {
+        if (identical(_refreshes[_client], run)) _refreshes[_client] = null;
+      }),
+    );
+    _refreshes[_client] = run;
+    return run.answer;
   }
 
   Future<_Refresh> _doRefresh(int session) async {
@@ -828,33 +838,6 @@ class ApiClient {
   /// Whether an answer means "this session is not allowed".
   static bool sessionRefusedBy(int statusCode) =>
       statusCode == 401 || statusCode == 403;
-
-  /// Asks the server about the stored session at start-up.
-  ///
-  /// Only the server can refuse it. No network, a slow line or a server fault
-  /// is [SessionCheck.unreachable]: the person stays signed in. [limit] keeps
-  /// a line that never answers from holding the start-up page.
-  Future<SessionCheck> checkSession({
-    Duration limit = const Duration(seconds: 8),
-  }) async {
-    final token = await _storage.read(key: 'auth_token');
-    final userId = await _storage.read(key: 'user_id');
-    if (token == null || userId == null) return SessionCheck.refused;
-    try {
-      await get('/auth/me/$userId').timeout(limit);
-      return SessionCheck.confirmed;
-    } on SessionUnconfirmedException {
-      return SessionCheck.unreachable;
-    } on ApiException catch (e) {
-      if (sessionRefusedBy(e.statusCode)) return SessionCheck.refused;
-      // The account is gone: the profile read that follows says so.
-      if (e.statusCode == 404) return SessionCheck.confirmed;
-      return SessionCheck.unreachable;
-    } catch (e) {
-      debugPrint('[ApiClient] Session check could not reach the server: $e');
-      return SessionCheck.unreachable;
-    }
-  }
 
   /// Ends the stored session. Completes once this device's credentials are
   /// cleared; the server is then told to revoke the old refresh token.
@@ -950,16 +933,12 @@ class _PhoneClient extends http.BaseClient {
 /// How a token refresh ended.
 enum _Refresh { renewed, refused, unreachable }
 
-/// The start-up answer about the stored session.
-enum SessionCheck {
-  /// The server knows this session.
-  confirmed,
+class _RefreshRun {
+  _RefreshRun(this.session, this.answer);
 
-  /// There is no stored session, or the server refused it.
-  refused,
-
-  /// Nobody could say: no network, a slow line or a server fault.
-  unreachable,
+  /// The session it was started for. A newer one starts its own.
+  final int session;
+  final Future<_Refresh> answer;
 }
 
 /// The caller's durable retry handle for ONE operation flow.

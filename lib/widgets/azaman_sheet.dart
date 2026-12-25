@@ -37,7 +37,6 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/motion_tokens.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 
 /// Fades + lifts [child] into place after [delay].
 ///
@@ -150,11 +149,9 @@ class AzSheetHandle extends ConsumerWidget {
 /// The visual shell shared by all three weights: radius, surface, safe-area
 /// and the optional grab handle.
 ///
-/// The blur lives here, on the *content* of the sheet, rather than on the
-/// scrim: it gives the panel a frosted read against the surface behind it
-/// without making a dismissal gesture ambiguous. It goes through the shared
-/// glass layer ([AzGlassBackdrop]), so Reduce effects and high contrast drop
-/// it; the sheet's own fill is already opaque, so nothing else changes.
+/// The sheet's fill is opaque, so nothing behind it is blurred: the blur that
+/// used to sit here could not be seen, and the phone still worked it out on
+/// every frame a sheet slid or anything on it moved.
 class AzSheetSurface extends ConsumerWidget {
   final AzSheetWeight weight;
   final Widget child;
@@ -173,7 +170,6 @@ class AzSheetSurface extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final bottom = MediaQuery.of(context).padding.bottom;
-    final sigma = AzSheetGeometry.scrimSigmaFor(weight);
 
     // A Material, not a Container: sheet content (tiles, chips, ink wells)
     // paints on its nearest Material ancestor, and a plain colored container
@@ -199,7 +195,7 @@ class AzSheetSurface extends ConsumerWidget {
       borderRadius: weight == AzSheetWeight.stage
           ? AzRadius.brXl
           : AzRadius.sheetTop,
-      child: AzGlassBackdrop(sigma: sigma, child: body),
+      child: body,
     );
   }
 }

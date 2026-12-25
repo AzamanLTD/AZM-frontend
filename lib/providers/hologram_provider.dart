@@ -12,7 +12,9 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:azaman/config.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:azaman/providers/currency_provider.dart'
     show parseFxRateSnapshot;
@@ -401,10 +403,18 @@ final StateProvider<double> oracleRateProvider = StateProvider<double>((ref) {
     }
   }
 
-  final timer = Timer.periodic(
-    const Duration(seconds: refreshSeconds),
-    (_) => refresh(),
-  );
+  // Asked again only while somebody can see it: not while the wallet waits for
+  // its phase, and not while the app is in the background.
+  final timer = Timer.periodic(const Duration(seconds: refreshSeconds), (_) {
+    final away = switch (WidgetsBinding.instance.lifecycleState) {
+      null || AppLifecycleState.resumed || AppLifecycleState.inactive => false,
+      _ => true,
+    };
+    if (away || ref.read(featureLockedProvider(LaunchFeature.walletTools))) {
+      return;
+    }
+    refresh();
+  });
   ref.onDispose(timer.cancel);
   Future.microtask(refresh);
   // Never inject a fabricated or legacy FX rate. Until the server returns a

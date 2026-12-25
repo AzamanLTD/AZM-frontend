@@ -136,3 +136,71 @@ class AzPageRoute<T> extends PageRouteBuilder<T> {
     motion: super.buildTransitions,
   );
 }
+
+/// Eases a page's two movements for as long as the page is there.
+///
+/// A route's transition is built again on every frame it moves. Making a
+/// [CurvedAnimation] there left two more listeners on the route each time,
+/// kept until the page was closed. These are made once, follow the route when
+/// it hands over another animation (a finger starting to go back), and are let
+/// go with the page.
+class AzEasedMotion extends StatefulWidget {
+  const AzEasedMotion({
+    super.key,
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.curve,
+    this.reverseCurve,
+    required this.builder,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final Curve curve;
+  final Curve? reverseCurve;
+  final Widget Function(
+    BuildContext context,
+    Animation<double> eased,
+    Animation<double> easedBelow,
+  )
+  builder;
+
+  @override
+  State<AzEasedMotion> createState() => _AzEasedMotionState();
+}
+
+class _AzEasedMotionState extends State<AzEasedMotion> {
+  late CurvedAnimation _eased = _ease(widget.animation);
+  late CurvedAnimation _below = _ease(widget.secondaryAnimation);
+
+  CurvedAnimation _ease(Animation<double> parent) => CurvedAnimation(
+    parent: parent,
+    curve: widget.curve,
+    reverseCurve: widget.reverseCurve,
+  );
+
+  @override
+  void didUpdateWidget(AzEasedMotion old) {
+    super.didUpdateWidget(old);
+    final curves =
+        old.curve != widget.curve || old.reverseCurve != widget.reverseCurve;
+    if (curves || old.animation != widget.animation) {
+      _eased.dispose();
+      _eased = _ease(widget.animation);
+    }
+    if (curves || old.secondaryAnimation != widget.secondaryAnimation) {
+      _below.dispose();
+      _below = _ease(widget.secondaryAnimation);
+    }
+  }
+
+  @override
+  void dispose() {
+    _eased.dispose();
+    _below.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _eased, _below);
+}

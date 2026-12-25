@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/home_summary_service.dart';
 import 'package:azaman/widgets/live_market_section.dart'
     show rateHistoryProvider, RateObservation;
@@ -48,7 +49,10 @@ class HomeSummaryNotifier extends StateNotifier<HomeSummary> {
     try {
       final auth = _ref.read(authProvider);
       final userId = auth.user?.id;
-      final fresh = await _service.fetch(currentUserId: userId);
+      final fresh = await _service.fetch(
+        currentUserId: userId,
+        money: !_ref.read(featureLockedProvider(LaunchFeature.walletTools)),
+      );
       if (!mounted) return;
       state = fresh;
       // Phase H review pass: append the new oracle rate to the rolling

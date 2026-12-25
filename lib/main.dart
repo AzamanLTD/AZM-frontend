@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
@@ -70,7 +71,9 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/client_telemetry.dart';
+import 'package:azaman/services/preferences_load.dart';
 import 'package:azaman/services/session_reconfirm.dart';
+import 'package:azaman/services/warm_connections.dart';
 import 'package:azaman/services/startup_coordinator.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -241,6 +244,8 @@ Future<void> _bootstrap() async {
     );
   }
 
+  if (!kIsWeb) HttpOverrides.global = WarmConnections();
+
   // A build failure is the ONE screen with nothing else on it — and the screen
   // a user sees when they are already frustrated. It is designed like the rest
   // of the app now: theme-derived colours, one human sentence, a way forward.
@@ -266,7 +271,8 @@ Future<void> _bootstrap() async {
   AzSound.usePlatformSystemSounds();
   unawaited(AzSound.ensureReady());
 
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Asked for, not waited for: the first frame does not depend on it.
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -620,8 +626,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     ref: ref,
     onConfirmed: () {
       if (!mounted) return;
-      unawaited(ref.read(theme_pkg.themeProvider).loadFromBackend());
-      unawaited(ref.read(settingsProvider).loadFromBackend());
+      unawaited(
+        loadPreferences(
+          ref.read(apiClientProvider),
+          ref.read(theme_pkg.themeProvider),
+          ref.read(settingsProvider),
+        ),
+      );
       unawaited(ref.read(platformConfigProvider.notifier).refresh());
     },
     onRefused: () {
@@ -868,7 +879,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       },
     );
     StartupCoordinator.instance.hydrateBusinessState(
-      loadBusiness: () => ref.read(myBusinessProvider.notifier).load(),
+      loadBusiness: () => ref.read(myBusinessProvider.notifier).loadOnce(),
       loadUnreadCount: () async {
         final biz = ref.read(myBusinessProvider).profile;
         if (biz == null || !mounted) return;

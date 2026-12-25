@@ -95,7 +95,7 @@ Google does not know this version of the app.
 | --- | --- | --- | --- |
 | `azaman-android-debug` | Android Integration | install on a physical phone for layout and interaction testing | no |
 | `azaman-android-release` | Android Integration, `release-identity` job | the AAB and release APK, signed with the upload key | yes, when the upload key is configured; otherwise it is a diagnostic run with a throwaway key |
-| `azaman-android-prod-debug` | Android Prod Smoke | Firebase-connected, production-backend debug APK for device smoke testing | no |
+| `azaman-android-prod-testers` | Android Prod Smoke | Firebase-connected, production-backend APK built in profile mode, for testers (as fast as the release, signed with the CI debug identity) | no |
 
 ## Where the file belongs
 

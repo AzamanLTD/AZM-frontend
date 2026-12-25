@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
@@ -26,6 +27,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/services/session_reconfirm.dart';
+import 'package:azaman/services/version_gate_service.dart';
 import 'package:azaman/widgets/azaman_connectivity_banner.dart';
 
 const _channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -103,21 +105,60 @@ class _SeenIntro extends IntroStore {
   Future<bool> hasSeenIntro() async => true;
 }
 
+late GoRouter _router;
+String _place() => _router.routerDelegate.currentConfiguration.uri.path;
+
+Future<void> _pass(WidgetTester tester, Duration time) async {
+  const step = Duration(milliseconds: 100);
+  for (var t = Duration.zero; t < time; t += step) {
+    await tester.pump(step);
+  }
+}
+
+/// The version check, with the oldest version the server still takes.
+VersionGateService _gate({String oldest = '0.0.1', Duration? after}) =>
+    VersionGateService(
+      client: MockClient((_) async {
+        if (after != null) await Future<void>.delayed(after);
+        return _json({
+          'versionGate': {'minVersion': oldest},
+        }, 200);
+      }),
+    );
+
 /// Pumps the real start-up page and returns the address it leaves for.
-Future<(String, AuthProvider)> _boot(WidgetTester tester, _Reply reply) async {
+Future<(String, AuthProvider)> _boot(
+  WidgetTester tester,
+  _Reply reply, {
+  VersionGateService? gate,
+  Duration wait = const Duration(seconds: 10),
+}) async {
   final client = ApiClient(client: MockClient(reply));
   late AuthProvider auth;
   final router = GoRouter(
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, __) => const SplashScreen(introStore: _SeenIntro()),
+        builder: (_, __) => SplashScreen(
+          introStore: const _SeenIntro(),
+          versionGate: gate ?? _gate(),
+        ),
       ),
-      GoRoute(path: AzRoutes.shell, builder: (_, __) => const Text('SHELL')),
-      GoRoute(path: AzRoutes.login, builder: (_, __) => const Text('LOGIN')),
+      GoRoute(
+        path: AzRoutes.shell,
+        builder: (_, __) => const Scaffold(body: Text('SHELL')),
+      ),
+      GoRoute(
+        path: AzRoutes.login,
+        builder: (_, __) => const Scaffold(body: Text('LOGIN')),
+      ),
       GoRoute(
         path: AzRoutes.onboarding,
-        builder: (_, __) => const Text('SETUP'),
+        builder: (_, __) => const Scaffold(body: Text('SETUP')),
+      ),
+      GoRoute(
+        path: AzRoutes.forceUpdate,
+        builder: (_, __) => const Scaffold(body: Text('UPDATE')),
       ),
     ],
   );
@@ -135,9 +176,8 @@ Future<(String, AuthProvider)> _boot(WidgetTester tester, _Reply reply) async {
       ),
     ),
   );
-  for (var i = 0; i < 100; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
+  await _pass(tester, wait);
+  _router = router;
   return (router.routerDelegate.currentConfiguration.uri.path, auth);
 }
 
@@ -149,6 +189,13 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     AuthGuard.isAuthenticated = false;
     _useStorage(_signedIn());
+    PackageInfo.setMockInitialValues(
+      appName: 'Azaman',
+      packageName: 'azaman',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
   });
   tearDown(() => AuthGuard.isAuthenticated = false);
 
@@ -188,16 +235,6 @@ void main() {
         );
       });
     }
-  });
-
-  test('a line that never answers does not hold the start-up page', () async {
-    final client = ApiClient(
-      client: MockClient((_) => Completer<http.Response>().future),
-    );
-    expect(
-      await client.checkSession(limit: const Duration(milliseconds: 20)),
-      SessionCheck.unreachable,
-    );
   });
 
   group('the person is signed out after', () {
@@ -315,6 +352,125 @@ void main() {
           (_) async => _json({'message': 'no'}, status),
         );
         expect(path, AzRoutes.login);
+      });
+    }
+
+    testWidgets('asks each question once', (tester) async {
+      final asked = <String>[];
+      final (path, auth) = await _boot(tester, (request) async {
+        asked.add(request.url.path.replaceFirst(RegExp(r'^/api'), ''));
+        return request.url.path.contains('/auth/me/')
+            ? _profile()
+            : _json({'data': <String, Object>{}}, 200);
+      });
+      expect(path, AzRoutes.shell);
+      expect(auth.sessionUnconfirmed, isFalse);
+      expect(find.text('Offline — showing your last update'), findsNothing);
+      expect(asked.where((p) => p == '/auth/me/u1'), hasLength(1));
+      expect(asked.where((p) => p == '/users/preferences'), hasLength(1));
+    });
+
+    testWidgets('a line that never answers does not hold it: Home opens on '
+        'the stored name, without the offline strip', (tester) async {
+      final never = Completer<http.Response>();
+      final (path, auth) = await _boot(
+        tester,
+        (_) => never.future,
+        wait: const Duration(seconds: 5),
+      );
+      expect(path, AzRoutes.shell);
+      expect(auth.user?.profileName, 'Ama Mensah');
+      expect(auth.sessionUnconfirmed, isTrue);
+      expect(find.text('Offline — showing your last update'), findsNothing);
+      // Now nobody answers for so long that the question is given up.
+      await _pass(tester, AppConfig.requestTimeout);
+      expect(find.text('Offline — showing your last update'), findsOneWidget);
+    });
+
+    testWidgets('without a stored name it waits for the server, but not for '
+        'ever', (tester) async {
+      _stored.remove('session_profile');
+      final never = Completer<http.Response>();
+      final (path, _) = await _boot(
+        tester,
+        (_) => never.future,
+        wait: const Duration(seconds: 5),
+      );
+      expect(path, '/');
+      await _pass(tester, const Duration(seconds: 5));
+      expect(_place(), AzRoutes.shell);
+      await _pass(tester, AppConfig.requestTimeout);
+    });
+
+    testWidgets('a refusal that comes late still ends the session', (
+      tester,
+    ) async {
+      final answer = Completer<http.Response>();
+      final (path, auth) = await _boot(
+        tester,
+        (_) => answer.future,
+        wait: const Duration(seconds: 5),
+      );
+      expect(path, AzRoutes.shell);
+      answer.complete(_json({'message': 'no'}, 401));
+      await _pass(tester, const Duration(seconds: 1));
+      expect(_place(), AzRoutes.login);
+      expect(auth.user, isNull);
+      expect(_stored, isEmpty);
+    });
+
+    testWidgets('a late refusal does not touch somebody who has signed in '
+        'since', (tester) async {
+      final answer = Completer<http.Response>();
+      final (_, auth) = await _boot(
+        tester,
+        (request) async => request.url.path.endsWith('/auth/me/u2')
+            ? _json({
+                'data': {'id': 'u2', 'username': 'kofi'},
+              }, 200)
+            : answer.future,
+        wait: const Duration(seconds: 5),
+      );
+      await auth.setSessionFromLogin(
+        User(id: 'u2', username: 'kofi', email: '', token: 't2', role: 'user'),
+      );
+      answer.complete(_json({'message': 'no'}, 401));
+      await _pass(tester, const Duration(seconds: 1));
+      expect(_place(), AzRoutes.shell);
+      expect(auth.user?.id, 'u2');
+    });
+
+    for (final late in [false, true]) {
+      testWidgets(
+        'an unfinished setup takes over${late ? ', also late' : ''}',
+        (tester) async {
+          final (path, _) = await _boot(tester, (request) async {
+            if (!request.url.path.endsWith('/users/onboarding')) {
+              return _profile();
+            }
+            if (late) await Future<void>.delayed(const Duration(seconds: 5));
+            return _json({
+              'data': {'completed': false},
+            }, 200);
+          }, wait: Duration(milliseconds: late ? 4500 : 6000));
+          expect(path, late ? AzRoutes.shell : AzRoutes.onboarding);
+          await _pass(tester, const Duration(seconds: 2));
+          expect(_place(), AzRoutes.onboarding);
+        },
+      );
+
+      testWidgets('a forced update takes over${late ? ', also late' : ''}', (
+        tester,
+      ) async {
+        await _boot(
+          tester,
+          (_) async => _profile(),
+          gate: _gate(
+            oldest: '999.0.0',
+            after: late ? const Duration(milliseconds: 3900) : null,
+          ),
+        );
+        expect(_place(), AzRoutes.forceUpdate);
       });
     }
   });

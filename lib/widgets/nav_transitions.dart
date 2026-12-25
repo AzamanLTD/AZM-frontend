@@ -83,54 +83,57 @@ class _SharedAxisRoute<T> extends AzPageRoute<T> {
            final reduceMotion = MediaQuery.disableAnimationsOf(context);
            if (reduceMotion) return c;
 
-           final curve = Curves.easeOutCubic;
-           final curved = CurvedAnimation(parent: animation, curve: curve);
-           final revCurved = CurvedAnimation(
-             parent: secondaryAnimation,
-             curve: curve,
+           return AzEasedMotion(
+             animation: animation,
+             secondaryAnimation: secondaryAnimation,
+             curve: Curves.easeOutCubic,
+             builder: (context, eased, easedBelow) {
+               switch (axis) {
+                 case NavAxis.vertical:
+                   return FadeTransition(
+                     opacity: eased,
+                     child: SlideTransition(
+                       position: Tween<Offset>(
+                         begin: const Offset(0, 0.06),
+                         end: Offset.zero,
+                       ).animate(eased),
+                       child: FadeTransition(
+                         opacity: ReverseAnimation(easedBelow),
+                         child: c,
+                       ),
+                     ),
+                   );
+                 case NavAxis.horizontal:
+                   return FadeTransition(
+                     opacity: eased,
+                     child: SlideTransition(
+                       position: Tween<Offset>(
+                         begin: const Offset(0.06, 0),
+                         end: Offset.zero,
+                       ).animate(eased),
+                       child: FadeTransition(
+                         opacity: ReverseAnimation(easedBelow),
+                         child: c,
+                       ),
+                     ),
+                   );
+                 case NavAxis.scaled:
+                   return FadeTransition(
+                     opacity: eased,
+                     child: ScaleTransition(
+                       scale: Tween<double>(
+                         begin: 0.92,
+                         end: 1.0,
+                       ).animate(eased),
+                       child: FadeTransition(
+                         opacity: ReverseAnimation(easedBelow),
+                         child: c,
+                       ),
+                     ),
+                   );
+               }
+             },
            );
-
-           switch (axis) {
-             case NavAxis.vertical:
-               return FadeTransition(
-                 opacity: curved,
-                 child: SlideTransition(
-                   position: Tween<Offset>(
-                     begin: const Offset(0, 0.06),
-                     end: Offset.zero,
-                   ).animate(curved),
-                   child: FadeTransition(
-                     opacity: ReverseAnimation(revCurved),
-                     child: c,
-                   ),
-                 ),
-               );
-             case NavAxis.horizontal:
-               return FadeTransition(
-                 opacity: curved,
-                 child: SlideTransition(
-                   position: Tween<Offset>(
-                     begin: const Offset(0.06, 0),
-                     end: Offset.zero,
-                   ).animate(curved),
-                   child: FadeTransition(
-                     opacity: ReverseAnimation(revCurved),
-                     child: c,
-                   ),
-                 ),
-               );
-             case NavAxis.scaled:
-               return FadeTransition(
-                 opacity: curved,
-                 child: ScaleTransition(
-                   scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
-                   child: FadeTransition(
-                     opacity: ReverseAnimation(revCurved),
-                     child: c,
-                   ),
-                 ),
-               );
-           }
          },
        );
 }

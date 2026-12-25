@@ -99,10 +99,10 @@ class _AzamanConnectivityBannerState
 
     // The network can be up while the server is not. A session opened without
     // the server's answer shows the same strip until it answers.
-    final unconfirmed = ref.watch(
-      authProvider.select((auth) => auth.sessionUnconfirmed),
+    final outOfReach = ref.watch(
+      authProvider.select((auth) => auth.serverOutOfReach),
     );
-    final offline = _state == _BannerState.offline || unconfirmed;
+    final offline = _state == _BannerState.offline || outOfReach;
 
     return Stack(
       children: [

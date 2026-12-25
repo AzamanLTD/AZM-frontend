@@ -439,9 +439,19 @@ class SocketService {
     _connect();
   }
 
-  void initWithRef(Ref ref) {
+  /// The sign-in the open connection was made with.
+  String? _socketToken;
+
+  /// Makes sure the signed-in person has a live connection, and leaves a good
+  /// one alone. Dropping it would also drop the open chats and every listener,
+  /// so it is only made again for a new sign-in or after a refusal.
+  Future<void> keepConnected(Ref ref) async {
     _ref = ref;
-    _connect();
+    if (_socket == null && !_authBlocked) return _connect();
+    final generation = _connectionGeneration;
+    final token = await _storage.read(key: 'auth_token');
+    if (generation != _connectionGeneration) return;
+    if (_authBlocked || token != _socketToken) await forceReconnect();
   }
 
   int _connectionGeneration = 0;
@@ -464,6 +474,7 @@ class SocketService {
       final socket = io.io(_resolvedHost, liveConnectionOptions(token));
 
       _socket = socket;
+      _socketToken = token;
       _attachListeners(socket);
       _connecting = false;
     } catch (e) {
@@ -921,6 +932,7 @@ class SocketService {
     _ref = null;
     _connecting = false;
     _authBlocked = false;
+    _socketToken = null;
     _currentUserId = null;
     _joinedTradeRooms.clear();
     _joinedFriendRooms.clear();

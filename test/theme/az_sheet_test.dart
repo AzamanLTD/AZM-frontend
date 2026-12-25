@@ -100,16 +100,14 @@ void main() {
     group('scrim', () {
       test('weights are ordered: whisper < panel, stage is none', () {
         expect(
-          AzSheetGeometry.scrimSigmaFor(AzSheetWeight.whisper),
-          lessThan(AzSheetGeometry.scrimSigmaFor(AzSheetWeight.panel)),
+          AzSheetGeometry.scrimOpacityFor(AzSheetWeight.whisper),
+          lessThan(AzSheetGeometry.scrimOpacityFor(AzSheetWeight.panel)),
         );
-        expect(AzSheetGeometry.scrimSigmaFor(AzSheetWeight.stage), 0);
         expect(AzSheetGeometry.scrimOpacityFor(AzSheetWeight.stage), 0);
       });
 
       test('every weight has a scrim value', () {
         for (final w in AzSheetWeight.values) {
-          expect(AzSheetGeometry.scrimSigmaFor(w), greaterThanOrEqualTo(0));
           expect(AzSheetGeometry.scrimOpacityFor(w), greaterThanOrEqualTo(0));
           expect(AzSheetGeometry.scrimOpacityFor(w), lessThan(1.0));
         }

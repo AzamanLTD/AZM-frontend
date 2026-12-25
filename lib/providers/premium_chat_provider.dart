@@ -11,6 +11,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/link_previews.dart';
+import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/widgets/sticker_sheet.dart'
     show chatStickers, animatedSticker;
@@ -85,6 +86,9 @@ class PremiumChatState {
   /// Group chats: the server says this member is not in the group any more.
   final bool noLongerMember;
 
+  /// Friend chats: the other person. Null until the chat has said.
+  final ChatPeer? peer;
+
   const PremiumChatState({
     this.messages = const [],
     this.isLoading = false,
@@ -95,6 +99,7 @@ class PremiumChatState {
     this.groupMemberNames = const {},
     this.disappearAfterSeconds,
     this.noLongerMember = false,
+    this.peer,
   });
 
   /// Human-readable label for the current timer setting.
@@ -118,6 +123,7 @@ class PremiumChatState {
     int? disappearAfterSeconds,
     bool clearDisappear = false,
     bool? noLongerMember,
+    ChatPeer? peer,
     bool clearError = false,
   }) => PremiumChatState(
     messages: messages ?? this.messages,
@@ -133,6 +139,7 @@ class PremiumChatState {
         ? null
         : (disappearAfterSeconds ?? this.disappearAfterSeconds),
     noLongerMember: noLongerMember ?? this.noLongerMember,
+    peer: peer ?? this.peer,
   );
 }
 
@@ -205,13 +212,20 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   int _resumeTries = 0;
   Timer? _resumeTimer;
 
+  final RecentChats _recent;
+
+  /// Messages shown from the last visit that the server has not been asked
+  /// about yet. Its first answer confirms or removes each of them.
+  Set<String> _fromLastVisit = const {};
+
   /// Demo mode only: stands in for the chat server's delivered / read /
   /// typing events (see demo_chat_peer.dart). Null in every real build path.
   DemoChatPeer? _demoPeer;
   final List<Timer> _demoTimers = [];
 
   PremiumChatNotifier(this._ref, this._params)
-    : super(const PremiumChatState()) {
+    : _recent = _ref.read(recentChatsProvider),
+      super(const PremiumChatState()) {
     _cachedUserId = _ref.read(authProvider).user?.id.toString() ?? '';
     _outbox = _ref.read(chatOutboxProvider);
     _init();
@@ -258,8 +272,54 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _joinRoom();
   }
 
+  void _showLastVisit() {
+    final kept = _recent.of(_params);
+    if (kept == null) return;
+    final messages = kept.messages.where((m) => !m.isExpired).toList();
+    _fromLastVisit = {for (final m in messages) m.id};
+    state = state.copyWith(
+      messages: messages,
+      hasMore: kept.hasMore,
+      peer: kept.peer,
+    );
+  }
+
+  void _keepForNextVisit() {
+    // Never read this time: what is kept is still the best there is.
+    if (_syncedTo == null) return;
+    final known = [
+      for (final m in state.messages)
+        if (m.id.isNotEmpty && !m.isExpired) m,
+    ];
+    _recent.keep(
+      _params,
+      KeptChat(
+        messages: known.take(RecentChats.page).toList(),
+        hasMore: state.hasMore || known.length > RecentChats.page,
+        peer: state.peer,
+      ),
+    );
+  }
+
+  /// [held] without the messages of the last visit that are not in the
+  /// server's newest [rows]: deleted since, or too old to join on to them.
+  List<ChatMessage> _stillThere(
+    List<ChatMessage> held,
+    List<ChatMessage> rows,
+  ) {
+    final shown = _fromLastVisit;
+    _fromLastVisit = const {};
+    if (shown.isEmpty) return held;
+    final there = {for (final row in rows) row.id};
+    return [
+      for (final m in held)
+        if (!shown.contains(m.id) || there.contains(m.id)) m,
+    ];
+  }
+
   void _init() {
     SocketService.instance.socketChanges.addListener(_rebindSocket);
+    _showLastVisit();
     _joinRoom();
     _restoreUnsent();
     loadMessages();
@@ -320,6 +380,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   @override
   void dispose() {
+    _keepForNextVisit();
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
     _catchUpTimer?.cancel();
@@ -366,7 +427,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       // Pages may overlap when a message arrives between two reads, and a
       // message sent or received while history loads is not in the answer, so
       // the two lists are joined instead of one replacing the other.
-      final merged = _joined(state.messages, loaded);
+      final merged = _joined(
+        loadMore ? state.messages : _stillThere(state.messages, loaded),
+        loaded,
+      );
       _friendPage = page;
       _groupCursor = body['nextCursor']?.toString();
       _olderUnread = false;
@@ -377,6 +441,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             ? _groupCursor != null
             : body['hasMore'] == true,
         isLoading: false,
+        peer: ChatPeer.parse(body['friend']),
       );
       unawaited(resumeSending());
     } catch (e) {
@@ -386,7 +451,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       } else {
         _gap = true;
       }
+      // Not a friend any more, or no longer in the group: what was kept from
+      // the last visit is not theirs to read.
+      final shut = e is ApiException && {403, 404}.contains(e.statusCode);
+      if (shut) _recent.forget(_params);
       state = state.copyWith(
+        messages: shut ? _stillThere(state.messages, const []) : null,
         isLoading: false,
         hasMore: false,
         errorMessage: e.toString(),

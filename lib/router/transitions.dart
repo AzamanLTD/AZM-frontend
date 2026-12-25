@@ -69,20 +69,18 @@ CustomTransitionPage<T> traversePage<T>({
       secondaryAnimation,
       child,
     ) {
-      if (MediaQuery.of(context).disableAnimations) return child;
-      return SharedAxisTransition(
-        animation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: animation,
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return AzEasedMotion(
+        animation: animation,
+        secondaryAnimation: secondaryAnimation,
+        curve: MotionTokens.enter,
+        reverseCurve: MotionTokens.exit,
+        builder: (context, eased, easedBelow) => SharedAxisTransition(
+          animation: eased,
+          secondaryAnimation: easedBelow,
+          transitionType: SharedAxisTransitionType.horizontal,
+          child: child,
         ),
-        secondaryAnimation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: secondaryAnimation,
-        ),
-        transitionType: SharedAxisTransitionType.horizontal,
-        child: child,
       );
     }),
   );
@@ -109,20 +107,18 @@ CustomTransitionPage<T> risePage<T>({
       secondaryAnimation,
       child,
     ) {
-      if (MediaQuery.of(context).disableAnimations) return child;
-      return SharedAxisTransition(
-        animation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: animation,
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return AzEasedMotion(
+        animation: animation,
+        secondaryAnimation: secondaryAnimation,
+        curve: MotionTokens.enter,
+        reverseCurve: MotionTokens.exit,
+        builder: (context, eased, easedBelow) => SharedAxisTransition(
+          animation: eased,
+          secondaryAnimation: easedBelow,
+          transitionType: SharedAxisTransitionType.vertical,
+          child: child,
         ),
-        secondaryAnimation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: secondaryAnimation,
-        ),
-        transitionType: SharedAxisTransitionType.vertical,
-        child: child,
       );
     }),
   );
@@ -150,19 +146,17 @@ CustomTransitionPage<T> morphPage<T>({
       secondaryAnimation,
       child,
     ) {
-      if (MediaQuery.of(context).disableAnimations) return child;
-      return FadeThroughTransition(
-        animation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: animation,
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return AzEasedMotion(
+        animation: animation,
+        secondaryAnimation: secondaryAnimation,
+        curve: MotionTokens.enter,
+        reverseCurve: MotionTokens.exit,
+        builder: (context, eased, easedBelow) => FadeThroughTransition(
+          animation: eased,
+          secondaryAnimation: easedBelow,
+          child: child,
         ),
-        secondaryAnimation: CurvedAnimation(
-          curve: MotionTokens.enter,
-          reverseCurve: MotionTokens.exit,
-          parent: secondaryAnimation,
-        ),
-        child: child,
       );
     }),
   );

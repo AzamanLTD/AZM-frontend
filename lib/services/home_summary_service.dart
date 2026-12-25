@@ -251,11 +251,15 @@ const _activeStatuses = {'PENDING', 'PENDING_PAYMENT', 'PAID', 'DISPUTED'};
 class HomeSummaryService {
   /// Fetch all five sections in parallel. Per-section failures degrade
   /// gracefully into the corresponding `*Error` field of the snapshot.
-  Future<HomeSummary> fetch({String? currentUserId}) async {
+  ///
+  /// [money] is false while the wallet waits for its phase: Home then shows
+  /// none of the rates, trades and withdrawals, so they are not asked for.
+  Future<HomeSummary> fetch({String? currentUserId, bool money = true}) async {
+    const none = _Section();
     final results = await Future.wait<_Section>([
-      _fetchRates(),
-      _fetchTrades(currentUserId: currentUserId),
-      _fetchWithdrawals(),
+      money ? _fetchRates() : Future.value(none),
+      money ? _fetchTrades(currentUserId: currentUserId) : Future.value(none),
+      money ? _fetchWithdrawals() : Future.value(none),
       _fetchFriendRequests(),
       _fetchUnreadCount(),
     ]);

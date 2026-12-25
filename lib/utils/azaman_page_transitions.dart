@@ -25,6 +25,16 @@ import 'package:azaman/theme/motion_tokens.dart';
 class AzamanPageTransitionsBuilder extends PageTransitionsBuilder {
   const AzamanPageTransitionsBuilder();
 
+  static final _slideIn = Tween<Offset>(
+    begin: const Offset(0.06, 0),
+    end: Offset.zero,
+  );
+  static final _slideOut = Tween<Offset>(
+    begin: Offset.zero,
+    end: const Offset(-0.04, 0),
+  );
+  static final _dim = Tween<double>(begin: 1.0, end: 0.92);
+
   @override
   Widget buildTransitions<T>(
     PageRoute<T> route,
@@ -48,42 +58,25 @@ class AzamanPageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     // Reduced motion: crossfade only, no slide
-    if (MediaQuery.of(context).disableAnimations) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       return FadeTransition(opacity: animation, child: child);
     }
 
-    final curved = CurvedAnimation(
-      parent: animation,
+    return AzEasedMotion(
+      animation: animation,
+      secondaryAnimation: secondaryAnimation,
       curve: MotionTokens.enter,
       reverseCurve: MotionTokens.exit,
-    );
-    final secondaryCurved = CurvedAnimation(
-      parent: secondaryAnimation,
-      curve: MotionTokens.enter,
-      reverseCurve: MotionTokens.exit,
-    );
-
-    // Inbound page: slide from right, fade in
-    final slideIn = Tween<Offset>(
-      begin: const Offset(0.06, 0),
-      end: Offset.zero,
-    ).animate(curved);
-
-    // Outgoing page: drift left, dim slightly
-    final slideOut = Tween<Offset>(
-      begin: Offset.zero,
-      end: const Offset(-0.04, 0),
-    ).animate(secondaryCurved);
-
-    final dim = Tween<double>(begin: 1.0, end: 0.92).animate(secondaryCurved);
-
-    return SlideTransition(
-      position: slideOut,
-      child: FadeTransition(
-        opacity: dim,
-        child: SlideTransition(
-          position: slideIn,
-          child: FadeTransition(opacity: curved, child: child),
+      builder: (context, eased, easedBelow) => SlideTransition(
+        // Outgoing page: drift left, dim slightly
+        position: _slideOut.animate(easedBelow),
+        child: FadeTransition(
+          opacity: _dim.animate(easedBelow),
+          // Inbound page: slide from right, fade in
+          child: SlideTransition(
+            position: _slideIn.animate(eased),
+            child: FadeTransition(opacity: eased, child: child),
+          ),
         ),
       ),
     );
