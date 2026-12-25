@@ -38,6 +38,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// Where a stay stands, in the guest's words.
 String stayStatusLabel(ReservationSummary r) =>
@@ -308,6 +309,10 @@ class _Upper extends StatelessWidget {
           if (detail != null) ...[
             const SizedBox(height: AzSpace.xxs),
             Text(detail, style: AzText.body.copyWith(color: c.textSecondary)),
+          ],
+          if (r.isTesting) ...[
+            const SizedBox(height: AzSpace.xs),
+            TestingTag(ink: c.textPrimary),
           ],
           const SizedBox(height: AzSpace.lg),
           Container(

@@ -84,11 +84,15 @@ class ShopAislesScreen extends ConsumerStatefulWidget {
     super.key,
     required this.businessProfileId,
     required this.businessName,
+    this.isTesting = false,
     required this.retailOf,
   });
 
   final String businessProfileId;
   final String businessName;
+
+  /// The shop is one of Azaman's own testing businesses.
+  final bool isTesting;
   final RetailProduct Function(BusinessProduct product) retailOf;
 
   @override
@@ -128,6 +132,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
       ref,
       businessProfileId: widget.businessProfileId,
       businessName: widget.businessName,
+      isTesting: widget.isTesting,
       product: retail,
     );
     if (!added || !mounted) return;
@@ -155,6 +160,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
         retail: retail,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName,
+        isTesting: widget.isTesting,
       ),
     );
   }
@@ -169,6 +175,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
         business: widget.business,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName,
+        isTesting: widget.isTesting,
         shelfKey: shelf.wallKey,
         title: shelf.name,
         retailOf: widget.retailOf,
@@ -245,6 +252,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
               ShopToteBar(
                 businessProfileId: widget.businessProfileId,
                 businessName: widget.businessName,
+                isTesting: widget.isTesting,
                 tier: tier,
                 catching: _catch,
                 onDrop: _add,
@@ -656,6 +664,7 @@ class ShopToteBar extends ConsumerWidget {
     super.key,
     required this.businessProfileId,
     required this.businessName,
+    this.isTesting = false,
     required this.tier,
     required this.catching,
     required this.onDrop,
@@ -664,6 +673,9 @@ class ShopToteBar extends ConsumerWidget {
 
   final String businessProfileId;
   final String businessName;
+
+  /// The shop is one of Azaman's own testing businesses.
+  final bool isTesting;
   final AzTier tier;
   final bool catching;
   final void Function(BusinessProduct product) onDrop;
@@ -855,12 +867,16 @@ class ShopProductSheet extends ConsumerWidget {
     required this.retail,
     required this.businessProfileId,
     required this.businessName,
+    this.isTesting = false,
   });
 
   final BusinessProduct product;
   final RetailProduct retail;
   final String businessProfileId;
   final String businessName;
+
+  /// The shop is one of Azaman's own testing businesses.
+  final bool isTesting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -934,6 +950,7 @@ class ShopProductSheet extends ConsumerWidget {
               product: retail,
               businessProfileId: businessProfileId,
               businessName: businessName,
+              isTesting: isTesting,
             ),
         ],
       ),

@@ -55,6 +55,7 @@ import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 // The wallet checkout stays out of every release and out of the launch edition.
 // There the seats are reserved with no payment in the request (the server
@@ -1331,6 +1332,10 @@ class _JourneyStrip extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
                 ),
+                if (trip?.isTesting == true) ...[
+                  const SizedBox(height: 4),
+                  TestingTag(ink: colors.textPrimary),
+                ],
               ],
             ),
           ),

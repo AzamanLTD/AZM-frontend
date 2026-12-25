@@ -103,6 +103,7 @@ class _RetailCollectionBoxWidgetState
       ref,
       businessProfileId: businessProfileId,
       businessName: widget.business.name,
+      isTesting: widget.business.isTesting,
       product: product,
       variants: variants,
       quantity: quantity,
