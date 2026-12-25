@@ -49,7 +49,7 @@ class FiatUsdcEstimate extends ConsumerWidget {
                   'Estimated USDC',
                   style: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: compact ? 10 : 11,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -67,7 +67,7 @@ class FiatUsdcEstimate extends ConsumerWidget {
                   '1 USDC = GH₵${rate.toStringAsFixed(2)}',
                   style: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
                   ),
                 ),

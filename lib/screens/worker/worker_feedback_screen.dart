@@ -167,7 +167,7 @@ class WorkerFeedbackScreen extends ConsumerWidget {
                                     t,
                                     style: TextStyle(
                                       color: colors.accent,
-                                      fontSize: 10,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),

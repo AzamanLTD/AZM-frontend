@@ -32,7 +32,11 @@ class BusinessReviewsSection extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            Icon(HugeIconsStroke.starSquare, size: 40, color: colors.textTertiary),
+            Icon(
+              HugeIconsStroke.starSquare,
+              size: 40,
+              color: colors.textTertiary,
+            ),
             const SizedBox(height: 8),
             Text(
               'No reviews yet',
@@ -71,7 +75,9 @@ class BusinessReviewsSection extends StatelessWidget {
                     children: List.generate(
                       5,
                       (i) => Icon(
-                        i < avg.round() ? HugeIconsSolid.star : HugeIconsStroke.star,
+                        i < avg.round()
+                            ? HugeIconsSolid.star
+                            : HugeIconsStroke.star,
                         size: 14,
                         color: Colors.amber,
                       ),
@@ -184,7 +190,9 @@ class BusinessReviewsSection extends StatelessWidget {
                       children: List.generate(
                         5,
                         (i) => Icon(
-                          i < r.rating ? HugeIconsSolid.star : HugeIconsStroke.star,
+                          i < r.rating
+                              ? HugeIconsSolid.star
+                              : HugeIconsStroke.star,
                           size: 12,
                           color: Colors.amber,
                         ),
@@ -195,7 +203,7 @@ class BusinessReviewsSection extends StatelessWidget {
               ),
               Text(
                 _formatDate(r.createdAt),
-                style: TextStyle(color: colors.textTertiary, fontSize: 10),
+                style: TextStyle(color: colors.textTertiary, fontSize: 11),
               ),
               ReviewSafetyButton(review: r, color: colors.textTertiary),
             ],

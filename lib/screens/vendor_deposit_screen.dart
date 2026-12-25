@@ -134,7 +134,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                 'AVAILABLE BALANCE',
                                 style: TextStyle(
                                   color: colors.textTertiary,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 1.5,
                                 ),
@@ -215,7 +215,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                               'DEPOSIT ADDRESS',
                               style: TextStyle(
                                 color: colors.textTertiary,
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 1.5,
                               ),

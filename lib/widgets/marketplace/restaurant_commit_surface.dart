@@ -349,7 +349,7 @@ class _PaperRipPainter extends CustomPainter {
         text: label!,
         style: TextStyle(
           color: const Color(0xFF2D2416).withValues(alpha: opacity),
-          fontSize: 10.5,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -364,7 +364,7 @@ class _PaperRipPainter extends CustomPainter {
         text: subtitle!,
         style: TextStyle(
           color: const Color(0xFF8B7A5A).withValues(alpha: opacity),
-          fontSize: 8.5,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
         ),
       ),

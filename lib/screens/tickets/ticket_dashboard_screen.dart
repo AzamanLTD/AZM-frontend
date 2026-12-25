@@ -396,7 +396,7 @@ class _TicketTile extends StatelessWidget {
                           ticket.status.label.toUpperCase(),
                           style: TextStyle(
                             color: _statusColor,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.5,
                           ),
@@ -425,7 +425,11 @@ class _TicketTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Icon(HugeIconsStroke.arrowRight02, color: colors.textTertiary, size: 18),
+            Icon(
+              HugeIconsStroke.arrowRight02,
+              color: colors.textTertiary,
+              size: 18,
+            ),
           ],
         ),
       ),

@@ -599,7 +599,7 @@ class _BalanceLine extends StatelessWidget {
             label.toUpperCase(),
             style: TextStyle(
               color: colors.textTertiary,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.8,
             ),
@@ -711,7 +711,7 @@ class _MembersRoster extends StatelessWidget {
                                 'YOU',
                                 style: TextStyle(
                                   color: colors.accent,
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.5,
                                 ),
@@ -728,7 +728,7 @@ class _MembersRoster extends StatelessWidget {
                             'Slot #${m.cycleSlot ?? '—'}',
                             style: TextStyle(
                               color: colors.textTertiary,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                           if (m.role.toUpperCase() == 'ADMIN')
@@ -755,7 +755,7 @@ class _MembersRoster extends StatelessWidget {
                     statusLabel,
                     style: TextStyle(
                       color: statusColor,
-                      fontSize: 9,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.5,
                     ),
@@ -867,7 +867,7 @@ class _CycleSchedule extends ConsumerWidget {
                             friendlyDateTime(c.scheduledRunAt),
                             style: TextStyle(
                               color: colors.textTertiary,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                         ],
@@ -890,7 +890,7 @@ class _CycleSchedule extends ConsumerWidget {
                         label,
                         style: TextStyle(
                           color: color,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.0,
                         ),
@@ -919,7 +919,7 @@ class _SectionTitle extends StatelessWidget {
     _title.toUpperCase(),
     style: TextStyle(
       color: colors.textTertiary,
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: FontWeight.w800,
       letterSpacing: 0.8,
     ),

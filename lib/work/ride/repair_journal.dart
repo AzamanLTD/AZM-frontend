@@ -172,6 +172,7 @@ class _Journal extends State<RepairJournal> {
                       child: Image(
                         image: image,
                         fit: BoxFit.contain,
+                        semanticLabel: 'Photo of the repair',
                         errorBuilder: (_, error, stack) => const Center(
                           child: Text('Could not display this image.'),
                         ),

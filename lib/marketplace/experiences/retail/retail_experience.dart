@@ -798,7 +798,7 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                           key: ValueKey('stock-note-${product.id}'),
                           stock: product.stock,
                           quietColor: colors.textSecondary,
-                          fontSize: 10.5,
+                          fontSize: 11,
                         ),
                       ),
                   ],

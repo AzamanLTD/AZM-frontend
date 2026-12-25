@@ -477,7 +477,7 @@ class _RestaurantNativeMenuJourneyState
                       color: page.chapter!.servingNow
                           ? const Color(0xFF5B6B2E)
                           : const Color(0xFF9A5B2E),
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -489,7 +489,7 @@ class _RestaurantNativeMenuJourneyState
                     page.description!,
                     style: const TextStyle(
                       color: Color(0xFF8B7A5A),
-                      fontSize: 10.5,
+                      fontSize: 11,
                     ),
                   ),
                 ),
@@ -513,7 +513,7 @@ class _RestaurantNativeMenuJourneyState
                   '$index',
                   style: const TextStyle(
                     color: Color(0xFFB8A88A),
-                    fontSize: 10,
+                    fontSize: 11,
                   ),
                 ),
               ),
@@ -607,7 +607,7 @@ class _RestaurantNativeMenuJourneyState
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Color(0xFF8B7A5A),
-                              fontSize: 10.5,
+                              fontSize: 11,
                             ),
                           ),
                         ),
@@ -620,7 +620,7 @@ class _RestaurantNativeMenuJourneyState
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Color(0xFF6E7B3A),
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -688,6 +688,9 @@ class _RestaurantNativeMenuJourneyState
               itemBuilder: (_, index) => AzamanNetworkImage(
                 imageUrl: dish.imageUrls[index],
                 fit: BoxFit.cover,
+                semanticLabel:
+                    'Photo ${index + 1} of ${dish.imageUrls.length} '
+                    'of ${product.name}',
               ),
             ),
           )
@@ -876,7 +879,7 @@ class _RestaurantNativeMenuJourneyState
       label,
       style: TextStyle(
         color: widget.colors.textSecondary,
-        fontSize: 10.5,
+        fontSize: 11,
         fontWeight: FontWeight.w600,
       ),
     ),
@@ -1015,7 +1018,7 @@ class _RestaurantNativeMenuJourneyState
                   '${(progress * 100).round()}',
                   style: TextStyle(
                     color: widget.colors.textSecondary,
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -1596,7 +1599,7 @@ class RestaurantBuildSheetState extends State<RestaurantBuildSheet> {
                     : (multi ? 'Up to ${group.maxSelection}' : 'Optional'),
                 style: TextStyle(
                   color: widget.colors.textTertiary,
-                  fontSize: 10,
+                  fontSize: 11,
                 ),
               ),
             ],
@@ -1644,7 +1647,7 @@ class RestaurantBuildSheetState extends State<RestaurantBuildSheet> {
                     delta,
                     style: TextStyle(
                       color: widget.colors.textSecondary,
-                      fontSize: 10,
+                      fontSize: 11,
                     ),
                   ),
                 },
@@ -1689,14 +1692,13 @@ class _RibbonBookmark extends StatelessWidget {
           padding: const EdgeInsets.only(right: 10, bottom: 3),
           alignment: Alignment.center,
           child: Text(
-            title.toUpperCase(),
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: textColor,
-              fontSize: 8.5,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
             ),
           ),
         ),

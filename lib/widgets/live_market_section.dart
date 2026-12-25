@@ -94,7 +94,7 @@ class LiveMarketSection extends ConsumerWidget {
                   _sourceLabel(rates),
                   style: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -422,7 +422,7 @@ class _RateAlertRow extends ConsumerWidget {
                       '${activeAlerts.length}',
                       style: TextStyle(
                         color: colors.accent,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -458,7 +458,7 @@ class _RateAlertRow extends ConsumerWidget {
                     '+${activeAlerts.length - 3} more',
                     style: TextStyle(
                       color: colors.textTertiary,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

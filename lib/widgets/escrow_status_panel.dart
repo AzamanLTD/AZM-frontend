@@ -349,7 +349,11 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
                 children: [
                   Row(
                     children: [
-                      Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 20),
+                      Icon(
+                        HugeIconsStroke.alertCircle,
+                        color: colors.danger,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         'Raise a Dispute',
@@ -626,7 +630,7 @@ class _ExpandedBody extends StatelessWidget {
               'DELIVERY TERMS',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -661,7 +665,11 @@ class _ExpandedBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.alertCircle, size: 16, color: colors.danger),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    size: 16,
+                    color: colors.danger,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -730,11 +738,19 @@ class _ExpandedBody extends StatelessWidget {
       }
       // Update terms (both parties may refine).
       buttons.add(
-        _secondaryButton('Update Terms', HugeIconsStroke.pencilEdit02, onUpdateTerms),
+        _secondaryButton(
+          'Update Terms',
+          HugeIconsStroke.pencilEdit02,
+          onUpdateTerms,
+        ),
       );
       if (_isPayer) {
         buttons.add(
-          _dangerButton('Cancel Escrow', HugeIconsStroke.cancelCircle, onCancel),
+          _dangerButton(
+            'Cancel Escrow',
+            HugeIconsStroke.cancelCircle,
+            onCancel,
+          ),
         );
       }
       // Either party can dispute.
@@ -922,7 +938,7 @@ class _ExpandedBody extends StatelessWidget {
             ),
             secondaryStyle: TextStyle(
               color: colors.textTertiary,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
             ),
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -946,7 +962,9 @@ class _ExpandedBody extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              satisfied ? HugeIconsStroke.checkmarkCircle02 : HugeIconsStroke.clock01,
+              satisfied
+                  ? HugeIconsStroke.checkmarkCircle02
+                  : HugeIconsStroke.clock01,
               size: 14,
               color: satisfied ? colors.success : colors.textTertiary,
             ),

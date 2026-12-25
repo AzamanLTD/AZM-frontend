@@ -166,7 +166,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
                         statusText,
                         style: TextStyle(
                           color: statusColor,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -831,7 +831,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                         'Profile Screenshot',
                         style: TextStyle(
                           color: c.textTertiary,
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.8,
                         ),
@@ -870,6 +870,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                                         File(_screenshot!.path),
                                         fit: BoxFit.cover,
                                         cacheWidth: 320,
+                                        excludeFromSemantics: true,
                                       )
                                     : Icon(
                                         HugeIconsStroke.image01,

@@ -85,6 +85,7 @@ class _ImageLightboxState extends State<ImageLightbox>
         ),
         actions: [
           IconButton(
+            tooltip: 'Close',
             icon: const Icon(HugeIconsStroke.cancel01, color: Colors.white),
             onPressed: () => Navigator.maybePop(context),
           ),
@@ -107,6 +108,7 @@ class _ImageLightboxState extends State<ImageLightbox>
                       imageUrl: widget.urls[i],
                       fit: BoxFit.contain,
                       fullSize: true,
+                      semanticLabel: 'Photo ${i + 1} of ${widget.urls.length}',
                       placeholder: (_, __) =>
                           const AzLoadingRows(ink: Colors.white54),
                       errorWidget: (_, __, ___) => const Center(

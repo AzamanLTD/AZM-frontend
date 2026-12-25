@@ -501,7 +501,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
         _status,
         style: TextStyle(
           color: color,
-          fontSize: 9,
+          fontSize: 11,
           fontWeight: FontWeight.w900,
           letterSpacing: 0.4,
         ),

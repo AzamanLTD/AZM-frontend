@@ -15,6 +15,7 @@ class GoogleLogo extends StatelessWidget {
         'assets/icons/google_logo.svg',
         width: size,
         height: size,
+        excludeFromSemantics: true,
       ),
     );
   }

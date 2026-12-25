@@ -942,7 +942,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
         'Network',
         style: TextStyle(
           color: colors.textTertiary,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.8,
         ),
@@ -992,7 +992,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: selected ? c : colors.textSecondary,
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1160,7 +1160,7 @@ class _Field extends StatelessWidget {
           label,
           style: TextStyle(
             color: colors.textTertiary,
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.8,
           ),

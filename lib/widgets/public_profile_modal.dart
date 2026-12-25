@@ -246,7 +246,7 @@ class PublicProfileModal extends ConsumerWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: colors.textSecondary,
                 height: 1.2,

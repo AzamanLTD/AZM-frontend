@@ -50,6 +50,12 @@ class AzamanNetworkImage extends ConsumerWidget {
   /// whole, over a light copy that shows at once.
   final bool fullSize;
 
+  /// What the picture shows, read aloud. Leave it out where the words beside
+  /// the picture already say it: the picture is then passed over in silence,
+  /// with its placeholder and its fallback. Give one wherever the picture is
+  /// the content, or where [errorWidget] has words of its own.
+  final String? semanticLabel;
+
   const AzamanNetworkImage({
     super.key,
     required this.imageUrl,
@@ -62,6 +68,7 @@ class AzamanNetworkImage extends ConsumerWidget {
     this.errorWidget,
     this.requestWidth,
     this.fullSize = false,
+    this.semanticLabel,
   });
 
   @override
@@ -157,9 +164,12 @@ class AzamanNetworkImage extends ConsumerWidget {
           : light();
     }
 
-    return borderRadius != null
+    final shown = borderRadius != null
         ? ClipRRect(borderRadius: borderRadius!, child: image)
         : image;
+    return semanticLabel == null
+        ? ExcludeSemantics(child: shown)
+        : Semantics(image: true, label: semanticLabel, child: shown);
   }
 
   /// How large to decode a picture shown in a [width] x [height] box.

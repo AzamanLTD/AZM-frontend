@@ -327,7 +327,7 @@ class _WeekBars extends StatelessWidget {
                       maxLines: 1,
                       style: AzText.caption.copyWith(
                         color: tone.lowerSecondaryInk,
-                        fontSize: 10,
+                        fontSize: 11,
                       ),
                     ),
                   ],

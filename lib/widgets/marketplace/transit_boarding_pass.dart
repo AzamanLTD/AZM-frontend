@@ -240,7 +240,7 @@ class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
                         'PULL DOWN TO TEAR',
                         style: AzText.caption.copyWith(
                           color: _inkMuted,
-                          fontSize: 8,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1,
                         ),

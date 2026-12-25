@@ -202,7 +202,7 @@ class AzmVisaCard extends ConsumerWidget {
                           'SAMPLE',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 1,
                           ),
@@ -260,7 +260,7 @@ class AzmVisaCard extends ConsumerWidget {
                                 'VALID THRU',
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.6),
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -283,7 +283,7 @@ class AzmVisaCard extends ConsumerWidget {
                                     .cardholderLabel,
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.6),
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -312,7 +312,7 @@ class AzmVisaCard extends ConsumerWidget {
                 'powered by Flutterwave',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
               ),

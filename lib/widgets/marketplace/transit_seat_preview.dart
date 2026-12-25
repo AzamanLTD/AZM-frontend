@@ -400,7 +400,7 @@ class _MetaPill extends StatelessWidget {
             label,
             style: TextStyle(
               color: accent ? colors.accent : colors.textSecondary,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

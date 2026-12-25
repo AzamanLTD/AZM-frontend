@@ -162,7 +162,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                         'COMPLETED TRANSACTIONS',
                         style: TextStyle(
                           color: colors.textTertiary,
-                          fontSize: 9.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.8,
                         ),
@@ -189,7 +189,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                       'RATING',
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 9.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.8,
                       ),
@@ -229,7 +229,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                         '$reviewTotal review${reviewTotal == 1 ? '' : 's'}',
                         style: TextStyle(
                           color: colors.textTertiary,
-                          fontSize: 10,
+                          fontSize: 11,
                         ),
                       )
                     else
@@ -237,7 +237,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                         'No reviews yet',
                         style: TextStyle(
                           color: colors.textTertiary,
-                          fontSize: 10,
+                          fontSize: 11,
                         ),
                       ),
                   ],
@@ -311,7 +311,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
             child: Text(
               'Counts include every committed transaction across the platform.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
+              style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),
           ),
         ],

@@ -190,7 +190,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                     'NEW USDC/GHS ALERT',
                     style: TextStyle(
                       color: colors.textTertiary,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1,
                     ),
@@ -321,7 +321,7 @@ class _RateAlertSheetState extends ConsumerState<RateAlertSheet> {
                 'YOUR ALERTS',
                 style: TextStyle(
                   color: colors.textTertiary,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1,
                 ),
@@ -518,7 +518,7 @@ class _AlertTile extends StatelessWidget {
                           'Triggered at ${alert.triggeredRate?.toStringAsFixed(2) ?? "—"}',
                           style: TextStyle(
                             color: colors.success,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

@@ -51,7 +51,7 @@ class VerificationChip extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.4,
             ),

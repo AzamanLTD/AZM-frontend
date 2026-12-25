@@ -479,7 +479,7 @@ class _Band extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: ink.withValues(alpha: 0.7),
-                              fontSize: 10.5,
+                              fontSize: 11,
                               height: 1.1,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 1.2,

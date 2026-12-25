@@ -125,7 +125,7 @@ class BizNotificationCard extends ConsumerWidget {
                   Text(
                     _timeAgo(notification.createdAt),
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: colors.textTertiary,
                       fontWeight: FontWeight.w500,
                     ),

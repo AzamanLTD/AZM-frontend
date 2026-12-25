@@ -217,7 +217,7 @@ class _HoldRingPainter extends CustomPainter {
         text: label,
         style: TextStyle(
           fontFamily: AzText.uiFamily,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
           color: color,
           fontFeatures: AzText.tabular,
