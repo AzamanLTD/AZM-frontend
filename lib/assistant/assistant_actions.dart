@@ -610,6 +610,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'to correct it or to take it off the road.',
         [_work, _notifications],
       );
+    case 'business-trips':
+      return AssistantPage._(
+        'Trips',
+        'Choose a trip to sell a ticket, to see its passengers or to change '
+            'its time, its vehicle or its crew. Seats nobody paid yet stand '
+            'on top.',
+        [_work, _notifications],
+      );
     case 'business-rooms':
       return AssistantPage._(
         'Rooms',

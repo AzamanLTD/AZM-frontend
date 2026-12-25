@@ -49,7 +49,8 @@ Future<String?> askTime(BuildContext context, String now) async {
 }
 
 /// A page that saves one thing and leaves. A refusal stays on the page, in
-/// words, with what was typed.
+/// words, with what was typed. [SavesOnce.save] says `done`, or `words` when
+/// they depend on what the server answered, and leaves with `answer`.
 mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool busy = false;
   String? error;
@@ -58,6 +59,8 @@ mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     Future<void> Function() act, {
     String done = 'Saved.',
     VoidCallback? after,
+    String Function()? words,
+    Object? Function()? answer,
   }) async {
     if (busy) return;
     setState(() {
@@ -78,8 +81,8 @@ mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (!mounted) return;
     AzamanHaptics.confirm();
     after?.call();
-    say(context, done);
-    Navigator.of(context).pop(true);
+    say(context, words?.call() ?? done);
+    Navigator.of(context).pop(answer == null ? true : answer());
   }
 }
 
@@ -133,16 +136,18 @@ class StepQuestion extends StatelessWidget {
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                error!,
-                key: errorKey,
-                style: TextStyle(
-                  color: look.danger,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
+            child: _IntoView(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error!,
+                  key: errorKey,
+                  style: TextStyle(
+                    color: look.danger,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
                 ),
               ),
             ),
@@ -150,6 +155,38 @@ class StepQuestion extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// What went wrong is written above the answers, and the button is below them:
+/// on a small phone the page scrolls back to it.
+class _IntoView extends StatefulWidget {
+  const _IntoView({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_IntoView> createState() => _IntoViewState();
+}
+
+class _IntoViewState extends State<_IntoView> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// One answer to type.

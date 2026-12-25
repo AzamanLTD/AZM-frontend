@@ -815,6 +815,8 @@ const Map<String, String> demoPushedNotListed = <String, String>{
   // The conversational sign-up was retired from the launch flow: /welcome now
   // goes to sign-in, so neither members nor the demo can open this screen.
   'conversation_screen.dart': 'Retired sign-up; /welcome opens sign-in.',
+  'my_parcels_screen.dart':
+      'Opens above Your trips while a parcel is on its way; the demo has none.',
 };
 
 /// The studio needs a photo on disk; the story editor's demo photo serves.

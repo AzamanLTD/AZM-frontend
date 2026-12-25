@@ -9,13 +9,20 @@
 // The code exists only inside the boarding window (an hour either side of
 // departure) and each one lives at most 30 minutes; outside the window the
 // backend says when it opens or that it closed, and this screen says so.
+//
+// A station often has no signal: the code last opened on this phone is shown
+// until it ends, and after that the ticket's number for the crew to look up.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/business_ride/trip_data.dart' show dayAndClock;
+import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/ride_memory.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -42,6 +49,42 @@ class TransitBoardingQrScreen extends ConsumerWidget {
         .valueOrNull
         ?.where((b) => b.id == bookingId)
         .firstOrNull;
+    final me = ref.watch(authProvider.select((a) => a.user?.azamanId));
+    // Kept as soon as it came, and again once the ticket's number is known.
+    ref.listen(transitBoardingCodeProvider(bookingId), (_, next) {
+      if (next case AsyncData(:final value)) {
+        keepPass(bookingId, value, booking, owner: me);
+      }
+    });
+    ref.listen(myTransitBookingsProvider, (_, next) {
+      final code = ref.read(transitBoardingCodeProvider(bookingId));
+      final ticket = next.valueOrNull
+          ?.where((b) => b.id == bookingId)
+          .firstOrNull;
+      if (ticket == null) return;
+      if (code case AsyncData(:final value)) {
+        keepPass(bookingId, value, ticket, owner: me);
+      }
+    });
+    final kept = ref.watch(keptPassProvider(bookingId)).valueOrNull;
+    // What the server itself refused is never answered with an older code.
+    final refused = switch (code.error) {
+      ApiException(:final statusCode) => statusCode < 500,
+      _ => false,
+    };
+    final fresh = code is AsyncData<TransitBoardingCode>;
+    // A code that ended helps only once a new one could not be had.
+    final helps =
+        kept != null &&
+        (!code.isLoading || kept.worksAt(ref.watch(rideMemoryNowProvider)()));
+    if (helps && !fresh && !refused) {
+      return _KeptPage(
+        bookingId: bookingId,
+        pass: kept,
+        colors: colors,
+        waiting: code.isLoading,
+      );
+    }
     String time(DateTime d) => MaterialLocalizations.of(
       context,
     ).formatTimeOfDay(TimeOfDay.fromDateTime(d.toLocal()));
@@ -119,7 +162,8 @@ class TransitBoardingQrScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 if (c.expiresAt != null)
                   Text(
-                    'This code works until ${time(c.expiresAt!)}. Tap New code after that.',
+                    'This code works until ${time(c.expiresAt!)}, also without '
+                    'a signal. Tap New code after that.',
                     key: const ValueKey('boarding-qr-expiry'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.textTertiary, fontSize: 12),
@@ -133,6 +177,111 @@ class TransitBoardingQrScreen extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The pass opened earlier, for a station without a signal.
+class _KeptPage extends ConsumerWidget {
+  const _KeptPage({
+    required this.bookingId,
+    required this.pass,
+    required this.colors,
+    required this.waiting,
+  });
+
+  final String bookingId;
+  final KeptPass pass;
+  final AzamanColors colors;
+
+  /// A new code is being asked for.
+  final bool waiting;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final works = pass.worksAt(ref.watch(rideMemoryNowProvider)());
+    final until = MaterialLocalizations.of(
+      context,
+    ).formatTimeOfDay(TimeOfDay.fromDateTime(pass.until.toLocal()));
+    final azamanId = ref.watch(authProvider.select((a) => a.user?.azamanId));
+    final quiet = TextStyle(
+      color: colors.textSecondary,
+      fontSize: 14,
+      height: 1.4,
+    );
+    final big = TextStyle(
+      color: colors.textPrimary,
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+    );
+    return AzTwoTonePage(
+      title: 'Boarding pass',
+      doodles: DoodlePage.marketplace,
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                works
+                    ? 'Show this to the driver or mate'
+                    : 'Say these numbers to the driver or mate',
+                textAlign: TextAlign.center,
+                style: big.copyWith(fontSize: 18),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                works
+                    ? 'You opened this code before. It works until $until, '
+                          'also without a signal.'
+                    : 'A new code did not come, and yours ended at $until. '
+                          'They find you by these.',
+                key: const ValueKey('boarding-kept'),
+                textAlign: TextAlign.center,
+                style: quiet,
+              ),
+              if (works) ...[
+                const SizedBox(height: 22),
+                CheckInCode(payload: pass.qr),
+              ],
+              const SizedBox(height: 18),
+              if (pass.route case final route?)
+                Text(
+                  [
+                    route,
+                    if (pass.leaves case final at?) dayAndClock(at.toLocal()),
+                  ].join(', '),
+                  textAlign: TextAlign.center,
+                  style: quiet,
+                ),
+              if (pass.ref case final number?) ...[
+                const SizedBox(height: 10),
+                Text('Ticket', style: quiet),
+                SelectableText(number, style: big),
+              ],
+              if (azamanId != null && azamanId.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text('Your AZM-ID', style: quiet),
+                SelectableText(azamanId, style: big),
+              ],
+              const SizedBox(height: 10),
+              if (waiting)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: AzTurning(size: 22),
+                )
+              else
+                TextButton.icon(
+                  onPressed: () =>
+                      ref.invalidate(transitBoardingCodeProvider(bookingId)),
+                  icon: const Icon(HugeIconsStroke.refresh, size: 18),
+                  label: const Text('New code'),
+                ),
+            ],
           ),
         ),
       ),

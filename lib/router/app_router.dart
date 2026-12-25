@@ -133,6 +133,7 @@ import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
 import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/business_ride/fleet_screen.dart';
+import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
 import 'package:azaman/business_place/place_screen.dart';
 import 'package:azaman/work/eat/service_screen.dart';
@@ -1139,6 +1140,18 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           FleetScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-trips',
+      name: AzRouteNames.businessTrips,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => TripsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        openTrip: state.uri.queryParameters['trip'],
+      ),
     ),
     GoRoute(
       path: '/business-rooms',

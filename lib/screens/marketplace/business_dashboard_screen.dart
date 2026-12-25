@@ -749,6 +749,12 @@ class _BusinessDashboardScreenState
         ),
       if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
         (
+          'Trips',
+          HugeIconsStroke.ticket01,
+          () => context.push(AzRoutes.businessTrips(profile.id)),
+        ),
+      if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
+        (
           'Vehicles',
           HugeIconsStroke.bus01,
           () => context.push(AzRoutes.businessVehicles(profile.id)),

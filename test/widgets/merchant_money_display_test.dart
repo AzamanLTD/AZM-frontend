@@ -436,6 +436,41 @@ void main() {
       expect(scope.read(activeWorkplaceProvider), 'other-job');
     },
   );
+  testWidgets('only a transport business has the door to its trips', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final opened = <String>[];
+    GoRouter doors(Widget page) => GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => page),
+        GoRoute(
+          path: '/business-trips',
+          builder: (_, state) {
+            opened.add('${state.uri}');
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    await _pumpDashboard(tester, snapshot: _freshSnapshot(), doors: doors);
+    expect(find.text('Trips'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    await _pumpDashboard(
+      tester,
+      snapshot: _freshSnapshot(),
+      category: 'LOGISTICS',
+      client: _OwnerClient(),
+      doors: doors,
+    );
+    await tester.ensureVisible(find.text('Trips'));
+    await tester.pump();
+    await tester.tap(find.text('Trips'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(opened.first, '/business-trips?business=biz-001');
+  });
   testWidgets('Shop leads with one store order shortcut', (tester) async {
     await _pumpDashboard(tester, snapshot: _freshSnapshot());
     await tester.pump();

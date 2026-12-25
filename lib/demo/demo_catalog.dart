@@ -765,7 +765,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.ride,
     '/marketplace/transit/my-trips',
     '/marketplace/transit/my-trips',
-    files: ['my_transit_trips_screen.dart'],
+    files: ['my_transit_trips_screen.dart', 'give_up_seat_screen.dart'],
   ),
   _r(
     'ride-boarding',
@@ -1051,6 +1051,23 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/business-vehicles',
     '/business-vehicles?business=biz-transit-001',
     files: ['fleet_screen.dart', 'vehicle_screen.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
+    'business-trips',
+    'Trips of a transport business',
+    DemoGroups.business,
+    '/business-trips',
+    '/business-trips?business=biz-transit-001',
+    files: [
+      'trips_screen.dart',
+      'trip_screen.dart',
+      'routes_screen.dart',
+      'unpaid_seats_screen.dart',
+      'passengers_screen.dart',
+      'counter_screen.dart',
+      'parcels_screen.dart',
+    ],
     depth: DemoDepth.shell,
   ),
   _r(

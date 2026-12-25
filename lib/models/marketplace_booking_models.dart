@@ -940,6 +940,9 @@ class TransitBookingSummary {
   /// The operator is one of Azaman's own testing businesses (shown with its tag).
   final bool isTesting;
 
+  /// The operator put the passenger on another coach after they booked.
+  final bool coachChanged;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -968,7 +971,17 @@ class TransitBookingSummary {
     this.tripId,
     this.businessProfileId,
     this.isTesting = false,
+    this.coachChanged = false,
   });
+
+  /// The seats can still be given up: booked, and the coach has not left.
+  bool get canGiveUp =>
+      const {'PENDING', 'CONFIRMED'}.contains(status.toUpperCase()) &&
+      !(journey?.isCancelled ?? false) &&
+      (journey?.step ?? 0) < 2;
+
+  /// The operator called the whole trip off.
+  bool get tripCancelled => journey?.isCancelled ?? false;
 
   /// Whether the booking carries a cedi fare.
   bool get isCedi => currency == 'GHS' && amountGhs != null;
@@ -1037,6 +1050,7 @@ class TransitBookingSummary {
       feeUsdc: _toDouble(json['feeUsdc']),
       operatorName: business?['businessName']?.toString(),
       isTesting: business?['isTesting'] == true,
+      coachChanged: metadata is Map && metadata['reassigned'] is Map,
       boardingMethod: boarding is Map ? boarding['method']?.toString() : null,
       boardedAt: boarding is Map && boarding['at'] != null
           ? DateTime.tryParse('${boarding['at']}')
@@ -1185,6 +1199,14 @@ class RideJourney {
     }
   }
 }
+
+/// What became of seats a passenger gave up.
+typedef GivenUpSeats = ({
+  List<String> seats,
+  bool paidDirectly,
+  String? paidGhs,
+  String? refundGhs,
+});
 
 /// The passenger's signed boarding code for one booking, from
 /// GET /marketplace/transit/bookings/:id/checkin-qr. Valid inside the
