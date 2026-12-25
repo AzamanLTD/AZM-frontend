@@ -6,26 +6,29 @@
 // grants a session — the server returns a VERDICT, never a token.
 //
 //   GET    /security/app-unlock/capabilities   → what THIS account can use
-//   POST   /security/app-unlock/pin/verify     → { pin }
+//   POST   /security/app-unlock/pin/verify     → { pin }, and asks the server to
+//                                                know this phone (known_phone.dart)
 //   POST   /security/app-unlock/totp/verify    → { token }
-//   POST   /security/app-unlock/sms/send       → challengeId + maskedPhone
-//   POST   /security/app-unlock/sms/verify     → { challengeId, code }
 //   POST   /security/pin/set                   → { pin }  (first PIN only here)
 //
 // Available is a server fact, never a client assumption: a method is offered
-// only when the capabilities call says the account is configured for it, and
-// SMS is offered only when the server says the SMS facility can actually
-// deliver (an OTP store with no provider is not an unlock method).
+// only when the capabilities call says the account is configured for it.
+//
+// There is no texted code here (owner, 24 Dec 2026): a text costs money and can
+// be asked for again and again by a stranger. The PIN is what people use.
 
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/known_phone.dart';
+import 'package:azaman/services/pin_reset.dart' show PinResetWays;
 
 /// The unlock challenges the member may be asked for.
-enum AppUnlockMethod { deviceAuth, pin, totp, sms }
+enum AppUnlockMethod { deviceAuth, pin, totp }
 
 /// What this account can actually do, as reported by the backend.
 @immutable
@@ -34,8 +37,7 @@ class AppUnlockCapabilities {
     required this.pinConfigured,
     required this.authenticatorConfigured,
     required this.phoneVerified,
-    required this.smsUnlockAvailable,
-    this.smsUnavailableReason,
+    this.forgotPin,
     this.known = true,
   });
 
@@ -45,7 +47,6 @@ class AppUnlockCapabilities {
     pinConfigured: false,
     authenticatorConfigured: false,
     phoneVerified: false,
-    smsUnlockAvailable: false,
     known: false,
   );
 
@@ -57,32 +58,28 @@ class AppUnlockCapabilities {
   final bool pinConfigured;
   final bool authenticatorConfigured;
   final bool phoneVerified;
-  final bool smsUnlockAvailable;
 
-  /// Why SMS cannot be used (PHONE_UNVERIFIED, SMS_SERVICE_UNAVAILABLE, …).
-  final String? smsUnavailableReason;
+  /// How this account can get a new PIN. Null from a server that cannot help.
+  final PinResetWays? forgotPin;
 
   factory AppUnlockCapabilities.fromJson(Map<String, dynamic> json) =>
       AppUnlockCapabilities(
         pinConfigured: json['pinConfigured'] == true,
         authenticatorConfigured: json['authenticatorConfigured'] == true,
         phoneVerified: json['phoneVerified'] == true,
-        smsUnlockAvailable: json['smsUnlockAvailable'] == true,
-        smsUnavailableReason: json['smsUnavailableReason']?.toString(),
+        forgotPin: PinResetWays.maybeFromJson(json['forgotPin']),
       );
 
   /// The backend-configured methods, in the order the sheet offers them.
   List<AppUnlockMethod> get configured => [
     if (pinConfigured) AppUnlockMethod.pin,
     if (authenticatorConfigured) AppUnlockMethod.totp,
-    if (smsUnlockAvailable) AppUnlockMethod.sms,
   ];
 
   bool canUse(AppUnlockMethod method) => switch (method) {
     AppUnlockMethod.deviceAuth => true,
     AppUnlockMethod.pin => pinConfigured,
     AppUnlockMethod.totp => authenticatorConfigured,
-    AppUnlockMethod.sms => smsUnlockAvailable,
   };
 }
 
@@ -98,21 +95,6 @@ class AppUnlockRefusal implements Exception {
 
   @override
   String toString() => 'AppUnlockRefusal($code)';
-}
-
-/// An issued SMS challenge. [maskedPhone] is the server's own mask; the client
-/// never receives (and cannot reconstruct) the full number.
-@immutable
-class AppUnlockSmsChallenge {
-  const AppUnlockSmsChallenge({
-    required this.challengeId,
-    required this.maskedPhone,
-    this.expiresAt,
-  });
-
-  final String challengeId;
-  final String maskedPhone;
-  final String? expiresAt;
 }
 
 /// A gateway that can also create the account's FIRST PIN. Kept apart from
@@ -133,25 +115,22 @@ abstract class AppUnlockGateway {
   Future<void> verifyPin(String pin);
 
   Future<void> verifyTotp(String token);
-
-  Future<AppUnlockSmsChallenge> sendSmsChallenge();
-
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  });
 }
 
 class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
-  HttpAppUnlockGateway(this._api);
+  HttpAppUnlockGateway(this._api, {this.phones, this.account});
 
   final ApiClient _api;
 
+  /// Where this phone's own secret is kept, and who is signed in now. With
+  /// both, a right PIN also makes this phone one that can sign in with it.
+  final KnownPhones? phones;
+  final User? Function()? account;
+
   static const String _base = '/security/app-unlock';
 
-  /// JSON is UTF-8 whatever a proxy claims. The masked phone the server sends
-  /// contains bullets, so decoding with the response's default latin1 would
-  /// corrupt exactly the string we show the member.
+  /// JSON is UTF-8 whatever a proxy claims; the response's default latin1 would
+  /// corrupt anything that is not plain ASCII.
   static Object? _decode(http.Response response) =>
       jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
 
@@ -172,7 +151,20 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
 
   @override
   Future<void> verifyPin(String pin) async {
-    await _post('$_base/pin/verify', {'pin': pin}, fallback: 'PIN_REJECTED');
+    final who = account?.call();
+    final answer = await _post('$_base/pin/verify', {
+      'pin': pin,
+      if (who != null) ...?await phones?.asking(),
+    }, fallback: 'PIN_REJECTED');
+    if (who == null || account?.call()?.id != who.id) return;
+    try {
+      final body = _decode(answer);
+      final data = body is Map ? body['data'] : null;
+      final secret = data is Map ? data['deviceToken'] : null;
+      if (secret != null) await phones?.signedIn(who, secret);
+    } on FormatException {
+      // The PIN was right all the same.
+    }
   }
 
   @override
@@ -190,41 +182,7 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
     }, fallback: 'TOTP_REJECTED');
   }
 
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async {
-    try {
-      final response = await _api.post('$_base/sms/send', const {});
-      final decoded = _decode(response);
-      final data = decoded is Map<String, dynamic> ? decoded['data'] : null;
-      final id = data is Map<String, dynamic>
-          ? data['challengeId']?.toString()
-          : null;
-      if (id == null || id.isEmpty) {
-        throw const AppUnlockRefusal('UNLOCK_CHALLENGE_FAILED');
-      }
-      final map = data as Map<String, dynamic>;
-      return AppUnlockSmsChallenge(
-        challengeId: id,
-        maskedPhone: map['maskedPhone']?.toString() ?? 'your phone',
-        expiresAt: map['expiresAt']?.toString(),
-      );
-    } on ApiException catch (e) {
-      throw _refusal(e, fallback: 'UNLOCK_CHALLENGE_FAILED');
-    }
-  }
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {
-    await _post('$_base/sms/verify', {
-      'challengeId': challengeId,
-      'code': code,
-    }, fallback: 'CODE_INVALID');
-  }
-
-  Future<void> _post(
+  Future<http.Response> _post(
     String endpoint,
     Map<String, dynamic> body, {
     required String fallback,
@@ -232,7 +190,7 @@ class HttpAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
     try {
       // The server answers 200 + { unlocked: true } or a refusal; a 2xx is the
       // only thing that counts, and there is no client-side "probably fine".
-      await _api.post(endpoint, body);
+      return await _api.post(endpoint, body);
     } on ApiException catch (e) {
       throw _refusal(e, fallback: fallback);
     }

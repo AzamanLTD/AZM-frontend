@@ -45,11 +45,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/known_phone.dart';
+import 'package:azaman/services/sign_in_answer.dart';
 import 'package:azaman/services/sso_gateway.dart';
 
 /// Identifies the SSO provider the user picked.
@@ -145,8 +146,8 @@ class SsoCancelledException implements Exception {
 }
 
 /// The email inside an id token, so a person can see which address they are
-/// signing in with. Nothing is decided from it: the server checks the token.
-@visibleForTesting
+/// signing in with, and is stopped before the wrong one opens another account.
+/// It lets nobody in: the server checks the token.
 String? emailInIdToken(String token) {
   final parts = token.split('.');
   if (parts.length != 3) return null;
@@ -211,7 +212,6 @@ class SsoService {
   final SsoGateway _gateway;
   final ApiClient? _client;
   final SessionHydrator? _hydrateSession;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   ApiClient get _api => _client ?? apiClient;
 
@@ -233,19 +233,35 @@ class SsoService {
     WidgetRef ref,
     SsoProvider provider, {
     String? referredByCode,
-  }) async {
-    // Step 1 — acquire a FIREBASE id token from the chosen provider. The
-    // gateway owns the native flow; this service never talks to Google or
-    // Apple directly.
-    final idToken = provider == SsoProvider.google
-        ? await _gateway.acquireGoogleIdToken()
-        : await _gateway.acquireAppleIdToken();
+  }) async => signInWithToken(
+    ref,
+    provider,
+    await idTokenFrom(provider),
+    referredByCode: referredByCode,
+  );
 
+  /// Step 1 — acquire a FIREBASE id token from the chosen provider. The
+  /// gateway owns the native flow; this service never talks to Google or
+  /// Apple directly.
+  Future<String> idTokenFrom(SsoProvider provider) =>
+      provider == SsoProvider.google
+      ? _gateway.acquireGoogleIdToken()
+      : _gateway.acquireAppleIdToken();
+
+  /// The rest of a sign-in, for a caller that needs the token as well.
+  Future<SsoResult> signInWithToken(
+    WidgetRef ref,
+    SsoProvider provider,
+    String idToken, {
+    String? referredByCode,
+  }) async {
     // Step 2 — POST to the backend's single SSO endpoint. The backend
     // verifies the token and returns the standard auth payload.
     final body = <String, dynamic>{
       'idToken': idToken,
       'provider': provider.wire,
+      // This phone may come back with the PIN.
+      ...await ref.read(knownPhonesProvider).asking(),
     };
     if (referredByCode != null && referredByCode.trim().isNotEmpty) {
       body['referredByCode'] = referredByCode.trim();
@@ -298,33 +314,14 @@ class SsoService {
       throw SsoException(message);
     }
 
-    // Step 3 — parse + persist credentials, mirror what login_screen does
-    // for email/password so the rest of the app behaves identically.
-    final nested = data['data'] is Map ? data['data'] as Map : const {};
-    final u = data['user'] ?? nested['user'];
-    if (u is! Map<String, dynamic>) {
-      throw const SsoException('Missing account details.');
+    // Step 3 — keep the credentials, the same way as every other sign-in, and
+    // the phone when the server remembers it (its PIN then opens the app).
+    final User user;
+    try {
+      user = await keepSignIn(data, ref.read(knownPhonesProvider));
+    } on IncompleteSignIn catch (e) {
+      throw SsoException(e.message);
     }
-    final token =
-        data['token'] ?? data['accessToken'] ?? nested['token'] ?? u['token'];
-    final id = u['id'];
-    if (token is! String ||
-        token.trim().isEmpty ||
-        !(id is int || id is String && id.trim().isNotEmpty && id != 'null')) {
-      throw const SsoException(
-        'Incomplete sign-in response. Please try again.',
-      );
-    }
-    final user = User.fromJson({...u, 'token': token});
-    final ssoRefreshToken = data['refreshToken'] ?? nested['refreshToken'];
-    ApiClient.sessionChanged();
-    await _storage.delete(key: 'refresh_token');
-    await _storage.write(key: 'auth_token', value: user.token);
-    if (ssoRefreshToken is String && ssoRefreshToken.trim().isNotEmpty) {
-      await _storage.write(key: 'refresh_token', value: ssoRefreshToken);
-    }
-    await _storage.write(key: 'user_id', value: user.id);
-    await _storage.write(key: 'user_role', value: user.role.toLowerCase());
 
     // Step 4 — hydrate the auth provider (this calls /auth/me/:id internally
     // and flips status to authenticated). We don't strictly need to await

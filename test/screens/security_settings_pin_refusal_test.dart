@@ -89,21 +89,12 @@ class _CapsGateway implements AppUnlockGateway {
   Future<void> verifyPin(String pin) async {}
   @override
   Future<void> verifyTotp(String token) async {}
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw UnimplementedError();
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {}
 }
 
 const AppUnlockCapabilities _pinConfigured = AppUnlockCapabilities(
   pinConfigured: true,
   authenticatorConfigured: false,
   phoneVerified: false,
-  smsUnlockAvailable: false,
 );
 
 Widget _host(_Wire wire, _CapsGateway gateway) => ProviderScope(
@@ -262,7 +253,6 @@ void main() {
         pinConfigured: false,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     ]);
     await tester.pumpWidget(_host(wire, gateway));

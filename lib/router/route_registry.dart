@@ -31,6 +31,8 @@ abstract final class AzRouteNames {
   static const shell = 'shell';
   static const login = 'login';
   static const resetPassword = 'reset-password';
+  static const resetPin = 'reset-pin';
+  static const approvePhone = 'approve-phone';
   static const intro = 'intro';
   static const onboarding = 'onboarding';
   static const forceUpdate = 'force-update';
@@ -169,6 +171,12 @@ abstract final class AzRoutes {
 
   /// A new password without signing in. Reset links open it too.
   static const resetPassword = '/reset-password';
+
+  /// Opened by the link in an email: choose a new PIN.
+  static const resetPin = '/reset-pin';
+
+  /// The link that lets a new phone in (azaman.tech/approve-phone#code).
+  static const approvePhone = '/approve-phone';
 
   /// The PUBLIC first-launch intro (local `azaman_intro_seen` flag). Runs
   /// before login; unrelated to the authenticated setup below.

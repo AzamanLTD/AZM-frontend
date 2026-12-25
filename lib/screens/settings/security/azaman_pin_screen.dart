@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -385,6 +387,15 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         busy: _loadingPin,
         onTap: _loadingPin ? null : _savePin,
       ),
+      if (_pinSet && _unlockCaps?.forgotPin != null) ...[
+        const SizedBox(height: 8),
+        SettingsButton(
+          key: const ValueKey('pin-forgot'),
+          look: look,
+          label: 'Forgot PIN?',
+          onTap: () => context.push(AzRoutes.resetPin),
+        ),
+      ],
     ],
   );
 
@@ -522,16 +533,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
           title: 'Authenticator app',
           subtitle: word(caps.authenticatorConfigured),
         ),
-        SettingsRow(
-          look: look,
-          icon: HugeIconsStroke.message01,
-          title: 'SMS code',
-          // Offered only when the server says it can really send one, and when
-          // it cannot, the server's own reason is what the person reads.
-          subtitle: caps.smsUnlockAvailable
-              ? 'Available'
-              : _smsUnavailableCopy(caps.smsUnavailableReason),
-        ),
       ],
     );
   }
@@ -597,18 +598,5 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
             'settings.',
       ),
     ];
-  }
-
-  /// The server's reason, in words a member can act on. An unknown reason is
-  /// reported as unknown rather than guessed.
-  String _smsUnavailableCopy(String? reason) {
-    switch (reason) {
-      case 'PHONE_UNVERIFIED':
-        return 'Not available — verify your phone number first';
-      case 'SMS_SERVICE_UNAVAILABLE':
-        return 'Not available — SMS sending is not configured';
-      default:
-        return 'Not available';
-    }
   }
 }

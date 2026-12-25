@@ -17,8 +17,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
@@ -77,7 +79,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
   final _inputFocus = FocusNode();
   bool _busy = false;
   String? _error;
-  AppUnlockSmsChallenge? _challenge;
 
   /// Create-PIN state. [_firstPin] is the first entry, held only until the
   /// confirmation is typed; it is never logged, shown or kept past that.
@@ -126,14 +127,13 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     AppUnlockMethod.deviceAuth => 'Device unlock',
     AppUnlockMethod.pin => 'Azaman PIN',
     AppUnlockMethod.totp => 'Authenticator code',
-    AppUnlockMethod.sms => 'Text message code',
   };
 
   /// The backend refuses anything that is not four digits, so the field stops
   /// at four rather than letting the member type a PIN that cannot be sent.
   int _maxLengthFor(AppUnlockMethod? method) => switch (method) {
     AppUnlockMethod.pin || null => 4,
-    AppUnlockMethod.totp || AppUnlockMethod.sms => 6,
+    AppUnlockMethod.totp => 6,
     AppUnlockMethod.deviceAuth => 4,
   };
 
@@ -141,7 +141,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     AppUnlockMethod.deviceAuth => 'Your phone’s own screen lock',
     AppUnlockMethod.pin => '4 digits',
     AppUnlockMethod.totp => '6 digits from your authenticator',
-    AppUnlockMethod.sms => '6 digits sent to your phone',
   };
 
   /// The server's own refusal codes, in words the member can act on.
@@ -168,26 +167,12 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       'TOTP_REPLAYED' => 'That code was already used. Wait for the next one.',
       'TOTP_LOCKED' =>
         'Too many wrong codes. Authenticator unlock is locked for now.',
-      'PHONE_UNVERIFIED' => 'Verify your phone number first.',
-      'SMS_SERVICE_UNAVAILABLE' ||
-      'SMS_PROVIDER_UNSUPPORTED' ||
-      'SMS_PROVIDER_MISCONFIGURED' =>
-        'Text message unlock is not available right now.',
-      'CHALLENGE_THROTTLED' => 'Please wait a moment before asking for a code.',
-      'CHALLENGE_EXPIRED' => 'That code expired. Ask for a new one.',
-      'CHALLENGE_LOCKED' => 'Too many wrong codes. Ask for a new one later.',
-      'CODE_INVALID' => 'That code is not right.$tail',
-      'CHALLENGE_REQUIRED' || 'CODE_REQUIRED' => 'Ask for a code first.',
-      'CHALLENGE_INVALID' => 'That challenge is no longer valid.',
       // The server could not check the proof at all. Nothing was wrong with
-      // what the member typed, and saying "that did not work" would send them
-      // hunting for a PIN they already know.
+      // what the member typed.
       'APP_UNLOCK_STATE_UNAVAILABLE' =>
         'We could not check that just now. Your code may be right: try again '
             'in a minute.',
-      'CAPABILITIES_UNAVAILABLE' ||
-      'UNLOCK_UNAVAILABLE' ||
-      'UNLOCK_CHALLENGE_FAILED' =>
+      'CAPABILITIES_UNAVAILABLE' || 'UNLOCK_UNAVAILABLE' =>
         'Unlock is unavailable right now. Try again shortly.',
       _ => 'That did not work. Try again.',
     };
@@ -280,7 +265,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
             pinConfigured: true,
             authenticatorConfigured: false,
             phoneVerified: false,
-            smsUnlockAvailable: false,
           );
           _method = AppUnlockMethod.pin;
           _input.clear();
@@ -319,7 +303,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
             pinConfigured: true,
             authenticatorConfigured: false,
             phoneVerified: false,
-            smsUnlockAvailable: false,
           );
           _method = AppUnlockMethod.pin;
         }
@@ -341,7 +324,7 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     final method = _method;
     if (method == null || _busy) return;
     final value = _input.text.trim();
-    if (method != AppUnlockMethod.sms && value.isEmpty) {
+    if (value.isEmpty) {
       setState(() => _error = 'Enter your ${_hintFor(method).toLowerCase()}.');
       return;
     }
@@ -349,10 +332,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       // One round trip saved, and the member is told the rule instead of a
       // server error: the PIN is four digits, not four to eight.
       setState(() => _error = 'Your PIN is four digits.');
-      return;
-    }
-    if (method == AppUnlockMethod.sms && _challenge == null) {
-      await _sendCode();
       return;
     }
     setState(() {
@@ -365,11 +344,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
           await widget.gateway.verifyPin(value);
         case AppUnlockMethod.totp:
           await widget.gateway.verifyTotp(value);
-        case AppUnlockMethod.sms:
-          await widget.gateway.verifySmsChallenge(
-            challengeId: _challenge!.challengeId,
-            code: value,
-          );
         case AppUnlockMethod.deviceAuth:
           break;
       }
@@ -428,7 +402,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       if (_method != null && !_caps.canUse(_method!)) {
         _method = _caps.configured.isEmpty ? null : _caps.configured.first;
         _input.clear();
-        _challenge = null;
       }
       if (!_caps.pinConfigured) {
         _error =
@@ -438,36 +411,13 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     });
   }
 
-  Future<void> _sendCode() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final challenge = await widget.gateway.sendSmsChallenge();
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _challenge = challenge;
-        // Whatever was typed before the text went out is not the code.
-        _input.clear();
-      });
-      // The next thing the member does is type the code.
-      _inputFocus.requestFocus();
-    } on AppUnlockRefusal catch (refusal) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _messageFor(refusal);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = 'We could not send a code. Try again.';
-      });
-    }
+  /// The money stays locked while a new PIN is chosen on its own page.
+  void _forgotPin() {
+    final router = GoRouter.of(context);
+    Navigator.of(
+      context,
+    ).pop(const MoneyUnlockResult(MoneyUnlockOutcome.cancelled));
+    router.push(AzRoutes.resetPin);
   }
 
   @override
@@ -543,7 +493,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                         onTap: () => setState(() {
                           _method = method;
                           _input.clear();
-                          _challenge = null;
                           _error = null;
                         }),
                       ),
@@ -551,12 +500,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                 ),
                 const SizedBox(height: 16),
               ],
-              if (_method == AppUnlockMethod.sms && _challenge != null)
-                Text(
-                  'Code sent to ${_challenge!.maskedPhone}',
-                  key: const ValueKey('money-unlock-sms-sent'),
-                  style: AzText.caption.copyWith(color: colors.textSecondary),
-                ),
               const SizedBox(height: 6),
               // One box per digit, driven by the same controller as before.
               // The code is dots, except an authenticator code, which the
@@ -569,22 +512,12 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                 length: _maxLengthFor(_method),
                 autofocus: true,
                 obscure: _method != AppUnlockMethod.totp,
-                oneTimeCode:
-                    _method == AppUnlockMethod.totp ||
-                    _method == AppUnlockMethod.sms,
+                oneTimeCode: _method == AppUnlockMethod.totp,
                 hasError: _error != null,
                 onSubmitted: (_) => _submit(),
                 // The last digit sends the code: nobody should have to hunt
-                // for an Unlock button after typing four digits. A text
-                // message code is the exception until the code has been
-                // asked for, because completing the boxes then would send a
-                // text the member did not ask for.
-                onCompleted: (_) {
-                  if (_method == AppUnlockMethod.sms && _challenge == null) {
-                    return;
-                  }
-                  _submit();
-                },
+                // for an Unlock button after typing four digits.
+                onCompleted: (_) => _submit(),
               ),
               const SizedBox(height: 8),
               Center(
@@ -613,26 +546,20 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(
-                    _busy
-                        ? 'Checking…'
-                        : (_method == AppUnlockMethod.sms && _challenge == null
-                              ? 'Send code'
-                              : 'Unlock'),
+                    _busy ? 'Checking…' : 'Unlock',
                     style: AzText.label.copyWith(color: colors.onAccent),
                   ),
                 ),
               ),
-              if (_method == AppUnlockMethod.sms && _challenge != null) ...[
-                const SizedBox(height: 8),
+              if (_method == AppUnlockMethod.pin && _caps.forgotPin != null)
                 TextButton(
-                  key: const ValueKey('money-unlock-resend'),
-                  onPressed: _busy ? null : _sendCode,
+                  key: const ValueKey('money-unlock-forgot-pin'),
+                  onPressed: _busy ? null : _forgotPin,
                   child: Text(
-                    'Send a new code',
+                    'Forgot PIN?',
                     style: AzText.caption.copyWith(color: colors.textSecondary),
                   ),
                 ),
-              ],
             ],
             const SizedBox(height: 8),
             TextButton(
@@ -730,10 +657,6 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
   }
 
   String _emptyStateMessage() {
-    if (_caps.smsUnavailableReason == 'PHONE_UNVERIFIED') {
-      return 'This device has no screen lock, and your account has no unlock '
-          'method yet. Add a PIN in Security settings, then unlock.';
-    }
     return 'No unlock method is set up for this account yet. Add an Azaman PIN '
         'in Security settings, then try again.';
   }

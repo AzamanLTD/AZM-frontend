@@ -18,7 +18,6 @@ import 'package:azaman/demo/demo_wallet.dart';
 double _amount(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-
 DemoReply _refusal(DemoWallet w, String action) => DemoReply.error(
   403,
   switch (w.kyc) {
@@ -66,14 +65,16 @@ DemoReply? moneyHandler(DemoCall call) {
         'pinConfigured': DemoState.instance.unlockPin != null,
         'authenticatorConfigured': false,
         'phoneVerified': false,
-        'smsUnlockAvailable': false,
       },
     });
   }
   if (path == '/security/app-unlock/pin/verify' && call.method == 'POST') {
     final pin = DemoState.instance.unlockPin;
     if (pin != null && '${call.body['pin']}' == pin) {
-      return const DemoReply.ok({'success': true, 'data': {'verified': true}});
+      return const DemoReply.ok({
+        'success': true,
+        'data': {'verified': true},
+      });
     }
     return DemoReply.error(
       401,

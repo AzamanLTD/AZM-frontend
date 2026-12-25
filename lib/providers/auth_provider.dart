@@ -39,6 +39,7 @@ import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
+import 'package:azaman/services/known_phone.dart';
 import 'package:azaman/services/push_notification_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/support_service.dart';
@@ -209,6 +210,8 @@ class AuthProvider with ChangeNotifier {
       _sessionUnconfirmed = false;
       _profileConfirmed = true;
       unawaited(_saveSessionProfile(_user!));
+      // The next sign-in greets the person by their newest name and picture.
+      unawaited(ref?.read(knownPhonesProvider).follow(_user!));
       if (ref != null) {
         SocketService.instance.disconnect();
         SocketService.instance.initWithRef(ref!);

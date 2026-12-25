@@ -105,7 +105,6 @@ class _Caps implements AppUnlockGateway {
           pinConfigured: true,
           authenticatorConfigured: true,
           phoneVerified: false,
-          smsUnlockAvailable: false,
         );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

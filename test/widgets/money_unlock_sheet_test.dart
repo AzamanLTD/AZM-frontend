@@ -8,7 +8,7 @@
 //     stays open;
 //   • "unlocked" is returned ONLY on an accepted proof;
 //   • an account with nothing configured gets the truth, not a dead input;
-//   • the SMS path never shows a full phone number.
+//   • a texted code is never one of the ways.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,26 +20,15 @@ import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/widgets/home/money_unlock_sheet.dart';
 
 class _FakeGateway implements AppUnlockGateway {
-  _FakeGateway({
-    this.acceptedPin,
-    this.refusal,
-    this.smsRefusal,
-    this.challenge,
-    this.refreshCaps,
-  });
+  _FakeGateway({this.acceptedPin, this.refusal, this.refreshCaps});
 
   final String? acceptedPin;
   final AppUnlockRefusal? refusal;
-  final AppUnlockRefusal? smsRefusal;
-  final AppUnlockSmsChallenge? challenge;
 
   /// What a re-read after a refusal reports. Absent means "nothing configured".
   final AppUnlockCapabilities? refreshCaps;
 
   String? seenPin;
-  String? seenSmsCode;
-  String? seenChallenge;
-  int smsSends = 0;
   int capsCalls = 0;
 
   @override
@@ -59,31 +48,12 @@ class _FakeGateway implements AppUnlockGateway {
   @override
   Future<void> verifyTotp(String token) async =>
       throw const AppUnlockRefusal('TOTP_INVALID', attemptsLeft: 1);
-
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async {
-    smsSends++;
-    if (smsRefusal != null) throw smsRefusal!;
-    return challenge!;
-  }
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {
-    seenSmsCode = code;
-    seenChallenge = challengeId;
-    if (code == '123456') return;
-    throw const AppUnlockRefusal('CODE_INVALID', attemptsLeft: 2);
-  }
 }
 
-AppUnlockCapabilities _pinOnly() => const AppUnlockCapabilities(
+AppUnlockCapabilities _pinAndCodes() => const AppUnlockCapabilities(
   pinConfigured: true,
-  authenticatorConfigured: false,
+  authenticatorConfigured: true,
   phoneVerified: true,
-  smsUnlockAvailable: true,
 );
 
 Future<MoneyUnlockResult?> _openSheet(
@@ -138,7 +108,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
 
@@ -172,7 +141,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
 
@@ -203,7 +171,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
 
@@ -229,7 +196,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
 
@@ -246,66 +212,11 @@ void main() {
     await _openSheet(
       tester,
       gateway: _FakeGateway(acceptedPin: '1234'),
-      capabilities: _pinOnly(),
+      capabilities: _pinAndCodes(),
     );
 
     expect(find.text('Azaman PIN'), findsOneWidget);
-    expect(find.text('Text message code'), findsOneWidget);
-  });
-
-  testWidgets('SMS sends a challenge and shows the server mask', (
-    tester,
-  ) async {
-    final gateway = _FakeGateway(
-      acceptedPin: '1234',
-      challenge: const AppUnlockSmsChallenge(
-        challengeId: 'ch_9',
-        maskedPhone: '+233 •• •• 1234',
-      ),
-    );
-    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
-
-    await tester.tap(find.text('Text message code'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
-    await tester.pumpAndSettle();
-
-    expect(gateway.smsSends, 1);
-    expect(find.text('Code sent to +233 •• •• 1234'), findsOneWidget);
-  });
-
-  testWidgets('the text message code can be typed as soon as it is sent', (
-    tester,
-  ) async {
-    // Typed through the keyboard the phone has open, not by handing the field
-    // its text: the fault was that the keyboard was connected to nothing.
-    final gateway = _FakeGateway(
-      acceptedPin: '1234',
-      challenge: const AppUnlockSmsChallenge(
-        challengeId: 'ch_9',
-        maskedPhone: '+233 •• •• 1234',
-      ),
-    );
-    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
-    await tester.tap(find.text('Text message code'));
-    await tester.pumpAndSettle();
-    expect(tester.testTextInput.hasAnyClients, isTrue);
-
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
-    await tester.pumpAndSettle();
-    expect(tester.testTextInput.hasAnyClients, isTrue);
-
-    tester.testTextInput.updateEditingValue(
-      const TextEditingValue(
-        text: '123456',
-        selection: TextSelection.collapsed(offset: 6),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(gateway.seenSmsCode, '123456');
-    expect(gateway.seenChallenge, 'ch_9');
-    expect(find.byKey(const ValueKey('money-unlock-sheet')), findsNothing);
+    expect(find.text('Authenticator code'), findsOneWidget);
   });
 
   testWidgets('a server that cannot check does not blame the code', (
@@ -316,7 +227,7 @@ void main() {
       gateway: _FakeGateway(
         refusal: const AppUnlockRefusal('APP_UNLOCK_STATE_UNAVAILABLE'),
       ),
-      capabilities: _pinOnly(),
+      capabilities: _pinAndCodes(),
     );
     await tester.enterText(
       find.byKey(const ValueKey('money-unlock-input')),
@@ -330,32 +241,23 @@ void main() {
     expect(find.byKey(const ValueKey('money-unlock-sheet')), findsOneWidget);
   });
 
-  testWidgets('filling the boxes never asks for a text before it is asked', (
+  testWidgets('no texted code is offered, even to a proved phone number', (
     tester,
   ) async {
-    final gateway = _FakeGateway(
-      acceptedPin: '1234',
-      challenge: const AppUnlockSmsChallenge(
-        challengeId: 'ch_9',
-        maskedPhone: '+233 •• •• 1234',
-      ),
+    // An older server may still say it can text: the app does not ask for it.
+    await _openSheet(
+      tester,
+      gateway: _FakeGateway(acceptedPin: '1234'),
+      capabilities: AppUnlockCapabilities.fromJson(const {
+        'pinConfigured': true,
+        'authenticatorConfigured': true,
+        'phoneVerified': true,
+        'smsUnlockAvailable': true,
+      }),
     );
-    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
 
-    await tester.tap(find.text('Text message code'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('money-unlock-input')),
-      '123456',
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      gateway.smsSends,
-      0,
-      reason:
-          'completing the boxes must not send a text the member did not ask for',
-    );
+    expect(find.textContaining(RegExp('text message|SMS')), findsNothing);
+    expect(find.text('Send code'), findsNothing);
   });
 
   testWidgets('an account with nothing configured gets the truth', (
@@ -387,7 +289,6 @@ void main() {
         pinConfigured: false,
         authenticatorConfigured: true,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
     MoneyUnlockResult? result;
@@ -403,7 +304,7 @@ void main() {
                     result = await showMoneyUnlockSheet(
                       context,
                       gateway: gateway,
-                      capabilities: _pinOnly(),
+                      capabilities: _pinAndCodes(),
                       userId: 'user_1',
                     );
                   },
@@ -454,7 +355,7 @@ void main() {
     final gateway = _FakeGateway(
       refusal: const AppUnlockRefusal('PIN_REQUIRED'),
     );
-    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
+    await _openSheet(tester, gateway: gateway, capabilities: _pinAndCodes());
     await tester.enterText(
       find.byKey(const ValueKey('money-unlock-input')),
       '1234',
@@ -491,7 +392,7 @@ void main() {
                     result = await showMoneyUnlockSheet(
                       context,
                       gateway: gateway,
-                      capabilities: _pinOnly(),
+                      capabilities: _pinAndCodes(),
                       userId: 'user_1',
                     );
                   },
@@ -530,7 +431,6 @@ void main() {
         pinConfigured: true,
         authenticatorConfigured: false,
         phoneVerified: false,
-        smsUnlockAvailable: false,
       ),
     );
 

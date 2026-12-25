@@ -447,6 +447,20 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Ask for a link or a code on this page, then choose a new password. '
             'Never share the link or the code with anyone.',
       );
+    case 'reset-pin':
+      return _setup(
+        'Choose a new PIN',
+        'Choose four digits on this page yourself. Never share your PIN or the '
+            'link from the email with anyone, and do not type them into this '
+            'chat.',
+      );
+    case 'approve-phone':
+      return _setup(
+        'Sign in on a new phone',
+        'Open the link from the email on the phone that is signing in, or type '
+            'its code there. Never give that code to anyone, and do not type it '
+            'into this chat.',
+      );
     case 'verify-phone':
       return _setup(
         'Verify your phone',

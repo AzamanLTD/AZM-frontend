@@ -4,8 +4,11 @@
 // The page in front of a locked app, and the same page asked once before the
 // lock is turned on or off. Two ways to answer:
 //
-//   the phone    fingerprint, face or the phone's own passcode;
-//   Azaman PIN   four digits, checked by the server.
+//   Azaman PIN   four digits on the page's own keys, checked by the server;
+//   the phone    fingerprint, face or the phone's own passcode.
+//
+// A forgotten PIN is put right here, on the same page, which slides to the new
+// steps and back (pin_reset_steps.dart). There is no texted code.
 //
 // Nobody is shut out: without a network the PIN cannot be checked, so the
 // phone's own lock is offered then, and signing out is always there.
@@ -24,10 +27,14 @@ import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/security/pin_pad.dart';
+import 'package:azaman/widgets/security/pin_reset_steps.dart';
+import 'package:azaman/widgets/security/step_slider.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// The phone's own lock, as this page needs it. Tests give their own.
@@ -94,6 +101,11 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   /// Null while it is asked, and when the server could not be reached.
   bool? _pinSet;
   bool _asked = false;
+  PinResetWays? _forgotPin;
+
+  /// On the steps to a new PIN, and the link that brought the person there.
+  bool _resetting = false;
+  String? _link;
 
   bool _busy = false;
   String? _error;
@@ -106,6 +118,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    pinResetSecret.addListener(_takeLink);
+    _takeLink();
     unawaited(_lookAtPhone());
     unawaited(_askServer());
   }
@@ -113,6 +127,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    pinResetSecret.removeListener(_takeLink);
     _pin.dispose();
     _pinFocus.dispose();
     super.dispose();
@@ -121,6 +136,41 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _openPhoneOnce();
+  }
+
+  /// A PIN link opened the app while it is locked: its page is behind this one,
+  /// so the new PIN is chosen here.
+  void _takeLink() {
+    final secret = pinResetSecret.value;
+    if (secret == null || widget.onSignOut == null) return;
+    _link = secret;
+    _resetting = true;
+    // Read while the page is built, so it is let go after.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (pinResetSecret.value == secret) pinResetSecret.value = null;
+      if (mounted) setState(() {});
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// The server stored a new PIN. Google and Apple proved the account that is
+  /// signed in here; a link proves the account it was sent to, which can be
+  /// another one, so then the PIN itself has to open this one.
+  Future<void> _newPin(String pin) async {
+    final byLink = _link != null;
+    setState(() {
+      _resetting = false;
+      _link = null;
+      _pinSet = true;
+      _error = null;
+    });
+    if (!byLink) return _proved();
+    await _usePin(
+      pin,
+      wrong:
+          'The new PIN is set for the account the link was sent to. Enter the '
+          'PIN of this account.',
+    );
   }
 
   Future<void> _lookAtPhone() async {
@@ -143,15 +193,18 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
 
   Future<void> _askServer() async {
     bool? set;
+    PinResetWays? forgot;
     try {
       final caps = await ref.read(appUnlockGatewayProvider).capabilities();
       if (caps.known) set = caps.pinConfigured;
+      forgot = caps.forgotPin;
     } catch (_) {
       // Not known. The page offers the phone's own lock then.
     }
     if (!mounted) return;
     setState(() {
       _pinSet = set;
+      _forgotPin = forgot;
       _asked = true;
     });
     _openPhoneOnce();
@@ -163,7 +216,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   bool get _offerPin => _pinSet == true;
 
   void _openPhoneOnce() {
-    if (_openedPhone || _busy || _phoneReady != true) return;
+    if (_openedPhone || _busy || _resetting || _phoneReady != true) return;
     // Without the person's word for the phone, wait to hear about the PIN.
     if (!_phoneAllowed && !_asked) return;
     if (!_offerPhone) return;
@@ -195,7 +248,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
     if (ok) _proved();
   }
 
-  Future<void> _usePin(String pin) async {
+  Future<void> _usePin(String pin, {String? wrong}) async {
     if (_busy || pin.length != 4) return;
     setState(() {
       _busy = true;
@@ -205,7 +258,9 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
     try {
       await ref.read(appUnlockGatewayProvider).verifyPin(pin);
     } on AppUnlockRefusal catch (refusal) {
-      error = pinRefusalWords(refusal);
+      error = refusal.code == 'PIN_INVALID' && wrong != null
+          ? wrong
+          : pinRefusalWords(refusal);
       if (refusal.code == 'PIN_NOT_CONFIGURED') _pinSet = false;
     } catch (_) {
       error =
@@ -246,31 +301,35 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider).value;
     final name = user?.username ?? '';
-    final looking = _phoneReady == null || (!_asked && !_offerPhone);
-    final nothing = !looking && !_offerPhone && !_offerPin;
     return AzTwoToneFrame(
       title: widget.title,
       plainChips: true,
       showBack: widget.onSignOut == null,
       doodles: DoodlePage.settings,
       upper: (context, tone) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 28, 16, 44),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 26),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ExcludeSemantics(
               child: Center(
-                child: AzLogoMark(
-                  size: const Size(72, 70),
-                  outlineColor: tone.upper.textPrimary,
-                  fillColor: tone.upper.textPrimary,
-                  fill1: 1,
-                  fill2: 1,
-                  fill3: 1,
-                ),
+                child: name.isEmpty
+                    ? AzLogoMark(
+                        size: const Size(72, 70),
+                        outlineColor: tone.upper.textPrimary,
+                        fillColor: tone.upper.textPrimary,
+                        fill1: 1,
+                        fill2: 1,
+                        fill3: 1,
+                      )
+                    : AzAvatar(
+                        imageUrl: user?.profilePictureUrl,
+                        name: name,
+                        size: 72,
+                      ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Text(
               name.isEmpty ? 'Show it is you' : 'Show it is you, @$name',
               textAlign: TextAlign.center,
@@ -283,173 +342,208 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
           ],
         ),
       ),
-      lower: (context, tone) {
-        final look = SettingsLook.of(tone);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (looking)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: look.groundInk,
-                            semanticsLabel: 'Checking how you unlock',
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (_offerPin) ...[
-                    SettingsCard(
+      lower: (context, tone) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: StepSlider(
+              step: _resetting ? 1 : 0,
+              child: _resetting
+                  ? PinResetSteps(
                       tone: tone,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-                          child: Column(
-                            children: [
-                              Text(
-                                'Azaman PIN',
-                                style: TextStyle(
-                                  color: look.ink,
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              AzCodeBoxes(
-                                controller: _pin,
-                                focusNode: _pinFocus,
-                                fieldKey: const ValueKey('app-lock-pin'),
-                                length: 4,
-                                label: 'Azaman PIN',
-                                autofocus: _pinOnly,
-                                enabled: !_busy,
-                                hasError: _error != null,
-                                onCompleted: _usePin,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: readableInk(look.danger, tone.lowerFill),
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (_offerPhone)
-                    SettingsButton(
-                      key: const ValueKey('app-lock-phone'),
-                      look: look,
-                      solid: true,
-                      icon: HugeIconsStroke.fingerPrint,
-                      label: _phoneAllowed
-                          ? 'Use fingerprint, face or passcode'
-                          : 'Use your phone’s lock',
-                      busy: _busy,
-                      onTap: _usePhone,
-                    ),
-                  if (nothing)
-                    SettingsNote(
-                      _pinSet == null
-                          ? 'We could not reach Azaman to check your PIN, and '
-                                'this phone has no lock of its own. Try again '
-                                'when you are back online.'
-                          : 'This phone has no lock of its own and your '
-                                'account has no Azaman PIN.',
-                      look: look,
-                    ),
-                  if (_asked && _pinSet == null) ...[
-                    const SizedBox(height: 12),
-                    SettingsButton(
-                      look: look,
-                      label: nothing ? 'Try again' : 'Use my PIN instead',
-                      fill: tone.lowerCard,
-                      onTap: () {
-                        setState(() => _asked = false);
-                        unawaited(_askServer());
-                      },
-                    ),
-                  ],
-                  if (widget.onSignOut != null) ...[
-                    const SizedBox(height: 20),
-                    if (!_leaving)
-                      SettingsButton(
-                        look: look,
-                        label: 'Sign out',
-                        fill: Colors.transparent,
-                        ink: look.groundInk,
-                        onTap: () => setState(() => _leaving = true),
-                      )
-                    else
-                      SettingsCard(
-                        tone: tone,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  'Sign out of Azaman? Anything you have not '
-                                  'sent is lost, and you sign in again to come '
-                                  'back.',
-                                  style: TextStyle(
-                                    color: look.ink,
-                                    fontSize: 14,
-                                    height: 1.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                SettingsButton(
-                                  key: const ValueKey('app-lock-sign-out'),
-                                  look: look,
-                                  label: 'Sign out',
-                                  fill: look.dangerTint,
-                                  ink: look.danger,
-                                  busy: _busy,
-                                  onTap: _signOut,
-                                ),
-                                const SizedBox(height: 8),
-                                SettingsButton(
-                                  look: look,
-                                  label: 'Stay',
-                                  onTap: () => setState(() => _leaving = false),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ],
+                      ways: _forgotPin,
+                      email: user?.email,
+                      linkSecret: _link,
+                      onDone: _newPin,
+                      onBack: () => setState(() {
+                        _resetting = false;
+                        _link = null;
+                        _error = null;
+                      }),
+                    )
+                  : _proof(tone, SettingsLook.of(tone)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The PIN, the phone's own lock, and the way out.
+  Widget _proof(AzTwoTone tone, SettingsLook look) {
+    final looking = _phoneReady == null || (!_asked && !_offerPhone);
+    final nothing = !looking && !_offerPhone && !_offerPin;
+    final forgot = _offerPin && _forgotPin != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (looking)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: look.groundInk,
+                  semanticsLabel: 'Checking how you unlock',
+                ),
               ),
             ),
           ),
-        );
-      },
+        if (_offerPin) ...[
+          Text(
+            'Azaman PIN',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: look.ink,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: readableInk(look.danger, tone.lowerFill),
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
+        if (_offerPin)
+          PinPad(
+            controller: _pin,
+            focusNode: _pinFocus,
+            fieldKey: const ValueKey('app-lock-pin'),
+            ink: look.ink,
+            keyFill: tone.lowerCard,
+            enabled: !_busy,
+            hasError: _error != null,
+            onCompleted: _usePin,
+            phoneLockKey: const ValueKey('app-lock-phone'),
+            onPhoneLock: _offerPhone ? _usePhone : null,
+          )
+        else if (_offerPhone)
+          SettingsButton(
+            key: const ValueKey('app-lock-phone'),
+            look: look,
+            solid: true,
+            icon: HugeIconsStroke.fingerPrint,
+            label: _phoneAllowed
+                ? 'Use fingerprint, face or passcode'
+                : 'Use your phone’s lock',
+            busy: _busy,
+            onTap: _usePhone,
+          ),
+        if (nothing)
+          SettingsNote(
+            _pinSet == null
+                ? 'We could not reach Azaman to check your PIN, and '
+                      'this phone has no lock of its own. Try again '
+                      'when you are back online.'
+                : 'This phone has no lock of its own and your '
+                      'account has no Azaman PIN.',
+            look: look,
+          ),
+        if (_asked && _pinSet == null) ...[
+          const SizedBox(height: 12),
+          SettingsButton(
+            look: look,
+            label: nothing ? 'Try again' : 'Use my PIN instead',
+            fill: tone.lowerCard,
+            onTap: () {
+              setState(() => _asked = false);
+              unawaited(_askServer());
+            },
+          ),
+        ],
+        if (!_leaving && (forgot || widget.onSignOut != null)) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: forgot && widget.onSignOut != null
+                ? WrapAlignment.spaceBetween
+                : WrapAlignment.center,
+            children: [
+              if (forgot)
+                SettingsButton(
+                  key: const ValueKey('app-lock-forgot-pin'),
+                  look: look,
+                  label: 'Forgot PIN?',
+                  fill: Colors.transparent,
+                  ink: look.groundInk,
+                  onTap: _busy
+                      ? null
+                      : () => setState(() {
+                          _resetting = true;
+                          _error = null;
+                          _pin.clear();
+                        }),
+                ),
+              if (widget.onSignOut != null)
+                SettingsButton(
+                  look: look,
+                  label: 'Sign out',
+                  fill: Colors.transparent,
+                  ink: look.groundInk,
+                  onTap: () => setState(() => _leaving = true),
+                ),
+            ],
+          ),
+        ],
+        if (_leaving && widget.onSignOut != null) ...[
+          const SizedBox(height: 12),
+          SettingsCard(
+            tone: tone,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Sign out of Azaman? Anything you have not '
+                      'sent is lost, and you sign in again to come '
+                      'back.',
+                      style: TextStyle(
+                        color: look.ink,
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SettingsButton(
+                      key: const ValueKey('app-lock-sign-out'),
+                      look: look,
+                      label: 'Sign out',
+                      fill: look.dangerTint,
+                      ink: look.danger,
+                      busy: _busy,
+                      onTap: _signOut,
+                    ),
+                    const SizedBox(height: 8),
+                    SettingsButton(
+                      look: look,
+                      label: 'Stay',
+                      onTap: () => setState(() => _leaving = false),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
