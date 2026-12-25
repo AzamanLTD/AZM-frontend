@@ -3,15 +3,16 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// How the customer takes their order.
 ///
 /// [cartNote] is written to the cart line when the order lands in the tray,
 /// so the checkout can show how it will be fulfilled.
 enum RestaurantOrderMode {
-  dineIn('Dine-in', Icons.table_restaurant_rounded, null),
-  takeaway('Takeaway', Icons.takeout_dining_rounded, null),
-  delivery('Delivery', Icons.delivery_dining_rounded, 'Delivery');
+  dineIn('Dine-in', HugeIconsStroke.restaurantTable, null),
+  takeaway('Takeaway', HugeIconsStroke.shoppingBag01, null),
+  delivery('Delivery', HugeIconsStroke.scooter01, 'Delivery');
 
   const RestaurantOrderMode(this.label, this.icon, this.cartNote);
 

@@ -41,6 +41,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 class MarketplaceMixScreen extends ConsumerStatefulWidget {
@@ -137,7 +138,7 @@ class _MarketplaceMixScreenState extends ConsumerState<MarketplaceMixScreen> {
         children: [
           IconButton(
             key: const ValueKey('mix_back'),
-            icon: Icon(Icons.arrow_back_rounded, color: colors.textPrimary),
+            icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
             onPressed: () => context.pop(),
             tooltip: 'Back',
           ),
@@ -180,7 +181,7 @@ class _MarketplaceMixScreenState extends ConsumerState<MarketplaceMixScreen> {
         itemBuilder: (_, i) {
           final (wire, c) = entries[i];
           final label = c?.label ?? 'All';
-          final icon = c?.icon ?? Icons.apps_rounded;
+          final icon = c?.icon ?? HugeIconsStroke.gridView;
           final selected = wire == selectedWire;
           return AzChoice(
             selected: selected,

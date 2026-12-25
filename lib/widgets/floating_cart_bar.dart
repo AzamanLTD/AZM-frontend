@@ -102,11 +102,11 @@ class _FloatingCartBarState extends ConsumerState<FloatingCartBar>
   IconData _trayIcon(String? experiencePreset) {
     switch (experiencePreset) {
       case 'DINING_JOURNEY':
-        return Icons.restaurant_rounded;
+        return HugeIconsStroke.restaurant01;
       case 'SHOP_FLOOR':
-        return Icons.shopping_bag_rounded;
+        return HugeIconsStroke.shoppingBag01;
       default:
-        return Icons.shopping_bag_rounded;
+        return HugeIconsStroke.shoppingBag01;
     }
   }
 

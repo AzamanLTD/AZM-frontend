@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 Widget _harness(ThemeProvider tp, Widget child) => ProviderScope(
   overrides: [themeProvider.overrideWith((ref) => tp)],
@@ -61,7 +62,7 @@ void main() {
         expect(containers, findsOneWidget);
         expect(tester.getSize(containers.first), const Size(120, 80));
 
-        final icon = tester.widget<Icon>(find.byIcon(Icons.image_outlined));
+        final icon = tester.widget<Icon>(find.byIcon(HugeIconsStroke.image01));
         expect(icon.color, tp.colors.textTertiary);
       },
     );
@@ -112,7 +113,7 @@ void main() {
       // Guard against passing vacuously: the theme really is dark.
       expect(tp.currentTheme, AzamanTheme.dark);
       expect(_softSurfaceBlocks(tp.colors.softSurface), findsOneWidget);
-      final icon = tester.widget<Icon>(find.byIcon(Icons.image_outlined));
+      final icon = tester.widget<Icon>(find.byIcon(HugeIconsStroke.image01));
       expect(icon.color, tp.colors.textTertiary);
       // Dark and light palettes genuinely differ, so the widget is really
       // resolving the live theme, not a constant.

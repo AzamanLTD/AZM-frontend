@@ -543,7 +543,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
                     transitionBuilder: (child, anim) =>
                         ScaleTransition(scale: anim, child: child),
                     child: Icon(
-                      _c.locked ? HugeIconsSolid.sent : Icons.mic_rounded,
+                      _c.locked ? HugeIconsSolid.sent : HugeIconsStroke.mic01,
                       key: ValueKey(_c.locked),
                       color: _c.cancelling
                           ? Colors.white
@@ -597,7 +597,9 @@ class _LockPill extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              progress > 0.85 ? Icons.lock_rounded : Icons.lock_open_rounded,
+              progress > 0.85
+                  ? HugeIconsStroke.lockKey
+                  : HugeIconsStroke.squareUnlock02,
               size: 16,
               color: colors.accent,
             ),
@@ -605,7 +607,7 @@ class _LockPill extends StatelessWidget {
             Opacity(
               opacity: 1 - progress,
               child: Icon(
-                Icons.keyboard_arrow_up_rounded,
+                HugeIconsStroke.arrowUp01,
                 size: 18,
                 color: colors.textTertiary,
               ),
@@ -755,7 +757,7 @@ class _VoiceRecordingStripState extends State<VoiceRecordingStrip>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.chevron_left_rounded,
+                            HugeIconsStroke.arrowLeft01,
                             size: 18,
                             color: cancelling
                                 ? colors.danger

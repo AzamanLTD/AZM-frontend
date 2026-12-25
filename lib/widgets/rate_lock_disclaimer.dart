@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class RateLockDisclaimer extends ConsumerStatefulWidget {
   final bool compact;
@@ -69,7 +70,7 @@ class _RateLockDisclaimerState extends ConsumerState<RateLockDisclaimer> {
       child: Row(
         children: [
           Icon(
-            Icons.lock_outline,
+            HugeIconsStroke.lockKey,
             color: colors.accent,
             size: widget.compact ? 14 : 16,
           ),

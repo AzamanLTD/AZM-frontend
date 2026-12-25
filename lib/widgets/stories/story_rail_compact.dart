@@ -15,6 +15,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Data-neutral item for the shared collapsed story presentation.
 ///
@@ -83,7 +84,7 @@ class CompactStoryRail extends ConsumerWidget {
     final avatars = items.take(3).toList(growable: false);
 
     final chevron = Icon(
-      Icons.keyboard_arrow_down_rounded,
+      HugeIconsStroke.arrowDown01,
       size: 18,
       color: colors.textTertiary,
     );

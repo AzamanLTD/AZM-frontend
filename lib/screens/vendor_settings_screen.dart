@@ -16,6 +16,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VendorSettingsScreen extends ConsumerStatefulWidget {
   final int pendingTradeCount;
@@ -72,7 +73,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
             ),
             title: Row(
               children: [
-                Icon(Icons.error_outline, color: colors.warning, size: 24),
+                Icon(
+                  HugeIconsStroke.alertCircle,
+                  color: colors.warning,
+                  size: 24,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -420,8 +425,8 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                         children: [
                           Icon(
                             verificationScreenshot != null
-                                ? Icons.check_circle_outline
-                                : Icons.camera_alt_outlined,
+                                ? HugeIconsStroke.checkmarkCircle02
+                                : HugeIconsStroke.camera01,
                             color: verificationScreenshot != null
                                 ? colors.success
                                 : colors.textTertiary,
@@ -609,7 +614,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
-                                  Icons.smartphone_outlined,
+                                  HugeIconsStroke.smartPhone01,
                                   size: 16,
                                   color: !isWeb3
                                       ? colors.accent
@@ -650,7 +655,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
-                                  Icons.language,
+                                  HugeIconsStroke.globe02,
                                   size: 16,
                                   color: isWeb3
                                       ? colors.accent
@@ -900,7 +905,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -974,7 +979,11 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
               ),
               child: Row(
                 children: [
-                  Icon(Icons.swap_horiz, color: colors.warning, size: 20),
+                  Icon(
+                    HugeIconsStroke.arrowDataTransferHorizontal,
+                    color: colors.warning,
+                    size: 20,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1028,7 +1037,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                 _showAddPayoutSheet();
               }
             },
-            child: const Icon(Icons.add, size: 28),
+            child: const Icon(HugeIconsStroke.add01, size: 28),
           );
         },
       ),
@@ -1045,7 +1054,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.account_balance_wallet_outlined,
+              HugeIconsStroke.wallet01,
               size: 56,
               color: colors.textTertiary,
             ),
@@ -1091,7 +1100,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.account_balance_wallet_outlined,
+              HugeIconsStroke.wallet01,
               size: 56,
               color: colors.textTertiary,
             ),
@@ -1162,7 +1171,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
                 ? colors.accent.withValues(alpha: 0.15)
                 : colors.success.withValues(alpha: 0.15),
             child: Icon(
-              isCrypto ? Icons.language : Icons.account_balance_outlined,
+              isCrypto ? HugeIconsStroke.globe02 : HugeIconsStroke.bank,
               color: isCrypto ? colors.accent : colors.success,
               size: 22,
             ),
@@ -1199,7 +1208,7 @@ class _VendorSettingsScreenState extends ConsumerState<VendorSettingsScreen>
           ),
           IconButton(
             tooltip: 'Remove $provider $address',
-            icon: Icon(Icons.delete_outline, color: colors.danger),
+            icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
             onPressed: () {
               HapticFeedback.lightImpact();
               if (isPayout) {

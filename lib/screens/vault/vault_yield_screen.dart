@@ -22,6 +22,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/money_refusal_copy.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// What to tell the member after the server accepted a compound request.
 ///
@@ -276,7 +277,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
               _ActionButtons(
                 busy: _busy,
                 label: 'Enable Yield',
-                icon: Icons.flash_on,
+                icon: HugeIconsStroke.flash,
                 colors: colors,
                 onTap: () => _enableYield(colors),
               ),
@@ -294,7 +295,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
             _ActionButtons(
               busy: _busy,
               label: 'Compound Now',
-              icon: Icons.sync,
+              icon: HugeIconsStroke.refresh,
               colors: colors,
               onTap: () => _compoundNow(colors),
             ),
@@ -302,7 +303,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
             _ActionButtons(
               busy: _busy,
               label: 'Disable Yield',
-              icon: Icons.power_settings_new,
+              icon: HugeIconsStroke.shutDown,
               colors: colors,
               danger: true,
               onTap: () => _disableYield(colors),
@@ -497,7 +498,7 @@ class _YieldStatusCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                enabled ? Icons.flash_on : Icons.flash_off,
+                enabled ? HugeIconsStroke.flash : HugeIconsStroke.flashOff,
                 color: enabled ? Colors.amber : colors.textSecondary,
                 size: 28,
               ),

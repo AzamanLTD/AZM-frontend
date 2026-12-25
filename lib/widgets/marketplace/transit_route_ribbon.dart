@@ -26,6 +26,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Node anchor points along the ribbon path, left→right, for [count] trips.
 ///
@@ -312,8 +313,8 @@ class _RibbonNode extends StatelessWidget {
         ? colors.success
         : colors.warning;
     final icon = (trip.vehicleType ?? '').toLowerCase() == 'bus'
-        ? Icons.directions_bus_rounded
-        : Icons.directions_car_rounded;
+        ? HugeIconsStroke.bus01
+        : HugeIconsStroke.car01;
 
     return GestureDetector(
       onTap: onTap,
@@ -344,7 +345,7 @@ class _RibbonNode extends StatelessWidget {
                       : null,
                 ),
                 child: Icon(
-                  soldOut ? Icons.block_rounded : icon,
+                  soldOut ? HugeIconsStroke.unavailable : icon,
                   size: 16,
                   color: expanded ? colors.background : statusColor,
                 ),
@@ -431,7 +432,7 @@ class _ExpandedTripCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AzSpace.sm),
                 child: Icon(
-                  Icons.arrow_forward_rounded,
+                  HugeIconsStroke.arrowRight02,
                   size: 16,
                   color: colors.accent,
                 ),
@@ -480,7 +481,11 @@ class _ExpandedTripCard extends StatelessWidget {
                 ),
                 Row(
                   children: [
-                    Icon(Icons.event_seat_rounded, size: 14, color: seatStatus),
+                    Icon(
+                      HugeIconsStroke.seatSelector,
+                      size: 14,
+                      color: seatStatus,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       '${trip.availableSeats} seats left',
@@ -507,7 +512,7 @@ class _ExpandedTripCard extends StatelessWidget {
                   AzamanHaptics.navigation();
                   onSelect();
                 },
-                icon: const Icon(Icons.event_seat_outlined, size: 18),
+                icon: const Icon(HugeIconsStroke.seatSelector, size: 18),
                 label: const Text('Select seats'),
               ),
             ],

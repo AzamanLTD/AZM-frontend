@@ -16,6 +16,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VouchFormScreen extends ConsumerStatefulWidget {
   final PendingVouch vouch;
@@ -90,7 +91,11 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
@@ -114,7 +119,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
             ),
             child: Row(
               children: [
-                Icon(Icons.shield_outlined, color: colors.warning, size: 18),
+                Icon(HugeIconsStroke.shield01, color: colors.warning, size: 18),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(

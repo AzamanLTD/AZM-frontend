@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// One icon in the header's action chip.
 class ChatHeaderAction {
@@ -77,7 +78,7 @@ class ChatConversationHeader extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(Icons.arrow_back_rounded, color: ink, size: 20),
+                    child: Icon(HugeIconsStroke.arrowLeft01, color: ink, size: 20),
                   ),
                 ),
               ),

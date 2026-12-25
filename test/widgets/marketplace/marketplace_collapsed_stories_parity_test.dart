@@ -394,13 +394,13 @@ void main() {
       final chatChevron = tester.getRect(
         find.descendant(
           of: chatBody,
-          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          matching: find.byIcon(HugeIconsStroke.arrowDown01),
         ),
       );
       final mktChevron = tester.getRect(
         find.descendant(
           of: mktBody,
-          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          matching: find.byIcon(HugeIconsStroke.arrowDown01),
         ),
       );
       // The two surfaces sit at different offsets in the pumped Column,
@@ -534,13 +534,13 @@ void main() {
       expect(find.byIcon(HugeIconsStroke.store01), findsNothing);
       expect(find.text('Register your business'), findsNothing);
       final mapSeg = tester.getRect(
-        find.byIcon(Icons.location_on_outlined).first,
+        find.byIcon(HugeIconsStroke.location01).first,
       );
       final ordersIcon = tester.getRect(
         find.byIcon(HugeIconsStroke.invoice01).first,
       );
       final listSeg = tester.getRect(
-        find.byIcon(Icons.view_agenda_outlined).first,
+        find.byIcon(HugeIconsStroke.viewAgenda).first,
       );
 
       // Same row (vertical overlap with the affordance)…
@@ -575,7 +575,7 @@ void main() {
       final chevron = tester.getRect(
         find.descendant(
           of: affordance,
-          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          matching: find.byIcon(HugeIconsStroke.arrowDown01),
         ),
       );
       expect(

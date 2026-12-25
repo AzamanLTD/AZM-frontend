@@ -38,6 +38,7 @@ import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Where the open row's avatars sit inside its frame (the story rail slot's
 /// top-left): the first avatar's inset, the distance between avatars and the
@@ -319,7 +320,7 @@ class StoryMorphOverlay extends ConsumerWidget {
                           ),
                         ),
                         Icon(
-                          Icons.keyboard_arrow_down_rounded,
+                          HugeIconsStroke.arrowDown01,
                           size: 18,
                           color: colors.textTertiary,
                         ),
@@ -400,7 +401,7 @@ class StoryMorphOverlay extends ConsumerWidget {
                                   ),
                                 ),
                                 child: Icon(
-                                  Icons.add,
+                                  HugeIconsStroke.add01,
                                   size: size * 0.2,
                                   color: colors.isDark
                                       ? Colors.black

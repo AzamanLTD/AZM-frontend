@@ -25,6 +25,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/visual/az_render_kit.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Stay teal (the vertical's colour).
 const Color kStayTeal = Color(0xFF0E9AA7);
@@ -74,7 +75,7 @@ class _PaintedRoom extends StatelessWidget {
       ),
     ),
     child: const Center(
-      child: Icon(Icons.king_bed_rounded, size: 40, color: Colors.white),
+      child: Icon(HugeIconsStroke.bedDouble, size: 40, color: Colors.white),
     ),
   );
 }
@@ -231,7 +232,7 @@ class _StayFacadeHeroState extends State<StayFacadeHero>
                   semanticLabel: 'Illustration of the hotel building',
                   fallback: Center(
                     child: Icon(
-                      Icons.hotel_rounded,
+                      HugeIconsStroke.hotel01,
                       size: 52,
                       color: Colors.white,
                     ),
