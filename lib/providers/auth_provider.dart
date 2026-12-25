@@ -72,12 +72,16 @@ class AuthProvider with ChangeNotifier {
   bool _isDisposed = false;
 
   /// True when the app was opened on the stored session because the server
-  /// could not be reached. [confirmSession] clears it.
+  /// has not answered yet. [confirmSession] clears it.
   bool _sessionUnconfirmed = false;
+
+  /// True once the server was asked about that session and nobody answered.
+  bool _outOfReach = false;
 
   /// Whether the server has answered for this identity since it signed in.
   bool _profileConfirmed = false;
   bool get sessionUnconfirmed => _sessionUnconfirmed;
+  bool get serverOutOfReach => _outOfReach;
 
   User? get user => _user;
   AuthStatus get status => _status;
@@ -137,6 +141,7 @@ class AuthProvider with ChangeNotifier {
     // blank the card.
     final previousIdentity = _user?.id;
     _sessionUnconfirmed = false;
+    _outOfReach = false;
     if (previousIdentity != loginUser.id) _profileConfirmed = false;
     if (previousIdentity != loginUser.id) SocketService.instance.disconnect();
     _user = loginUser;
@@ -185,9 +190,12 @@ class AuthProvider with ChangeNotifier {
     }
     final generation = ++_hydrationGeneration;
     final pictureRevision = _pictureRevision;
-    _status = AuthStatus.loading;
     _error = null;
-    _publish();
+    // A person who is already in stays in while their profile is read again.
+    if (_status != AuthStatus.authenticated) {
+      _status = AuthStatus.loading;
+      _publish();
+    }
     try {
       final response = await _api.get('/auth/me/${_user!.id}');
       if (generation != _hydrationGeneration) return;
@@ -207,12 +215,10 @@ class AuthProvider with ChangeNotifier {
       AuthGuard.isAuthenticated = true;
       _error = null;
       _sessionUnconfirmed = false;
+      _outOfReach = false;
       _profileConfirmed = true;
       unawaited(_saveSessionProfile(_user!));
-      if (ref != null) {
-        SocketService.instance.disconnect();
-        SocketService.instance.initWithRef(ref!);
-      }
+      if (ref != null) unawaited(SocketService.instance.keepConnected(ref!));
       ref?.read(balanceDataProvider.notifier).state = BalanceData(
         availableBalance: _user!.availableBalance,
         vendorUnallocatedBalance: _user!.vendorUnallocatedBalance,
@@ -234,6 +240,7 @@ class AuthProvider with ChangeNotifier {
         await _api.clearAuthData();
         if (generation != _hydrationGeneration) return;
         _user = null;
+        _sessionUnconfirmed = _outOfReach = false;
         // IDENTITY BOUNDARIES — the profile no longer exists; its
         // confirmed balance is no longer renderable.
         _resetBalanceStateForIdentityBoundary();
@@ -247,6 +254,7 @@ class AuthProvider with ChangeNotifier {
         await _api.clearAuthData();
         if (generation != _hydrationGeneration) return;
         _user = null;
+        _sessionUnconfirmed = _outOfReach = false;
         // IDENTITY BOUNDARIES — the session identity is dead.
         _resetBalanceStateForIdentityBoundary();
         _status = AuthStatus.unauthenticated;
@@ -289,7 +297,9 @@ class AuthProvider with ChangeNotifier {
   /// A blip after a good answer is only a missed refresh. Without any answer
   /// yet, the session still has to be checked.
   void _markUnconfirmed() {
-    if (!_profileConfirmed && !AppConfig.demoMode) _sessionUnconfirmed = true;
+    if (_profileConfirmed || AppConfig.demoMode) return;
+    _sessionUnconfirmed = true;
+    _outOfReach = true;
   }
 
   static const _storage = FlutterSecureStorage();
@@ -314,8 +324,33 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  /// Opens the app on the stored session while the server cannot be reached.
-  /// No balance is claimed: it stays unresolved until the server answers.
+  /// Opens the session kept on this phone, without waiting for the server.
+  /// [checkAuthStatus] then asks about it.
+  Future<StoredSession> openStoredSession() async {
+    try {
+      final token = await _storage.read(key: 'auth_token');
+      final userId = await _storage.read(key: 'user_id');
+      if (token == null || userId == null) return StoredSession.none;
+      await resumeStoredSession(
+        User(
+          id: userId,
+          username: '',
+          email: '',
+          token: token,
+          role: await _storage.read(key: 'user_role') ?? 'user',
+        ),
+      );
+      return (_user?.profileName ?? '').isEmpty
+          ? StoredSession.nameless
+          : StoredSession.known;
+    } catch (e) {
+      debugPrint('[Auth] could not read the stored session: $e');
+      return StoredSession.none;
+    }
+  }
+
+  /// Opens the app on the stored session before the server has answered.
+  /// No balance is claimed: it stays unresolved until it does.
   Future<void> resumeStoredSession(User stored) async {
     final session = ++_sessionGeneration;
     _hydrationGeneration++;
@@ -344,18 +379,45 @@ class AuthProvider with ChangeNotifier {
     _sessionUnconfirmed = true;
     _status = AuthStatus.authenticated;
     AuthGuard.isAuthenticated = true;
-    _error = 'Could not refresh profile. Check your connection.';
+    _error = null;
     _publish();
   }
 
-  /// Asks the server again about a session opened without it. Returns false
-  /// only when the server refused it.
-  Future<bool> confirmSession() async {
-    if (!_sessionUnconfirmed || _status == AuthStatus.loading) return true;
+  Future<bool>? _confirming;
+
+  /// The question to the server that is still on its way, if there is one.
+  Future<bool>? get confirming => _confirming;
+
+  /// Asks the server about a session opened without it. Returns false only
+  /// when the server refused it.
+  Future<bool> confirmSession() =>
+      _confirming ??= _confirm().whenComplete(() => _confirming = null);
+
+  Future<bool> _confirm() async {
+    if (!_sessionUnconfirmed) return true;
+    final session = _sessionGeneration;
     await fetchUserDetails();
-    if (_user == null) return false;
+    if (_user == null) {
+      if (session == _sessionGeneration) await _forgetUnsentWork();
+      return false;
+    }
     if (!_sessionUnconfirmed) unawaited(syncFcmToken());
     return true;
+  }
+
+  /// The drafts and unfinished deposits belong to the session that has just
+  /// ended. Clearing them never holds up its end.
+  Future<void> _forgetUnsentWork() async {
+    try {
+      await Future.wait([
+        if (ref != null)
+          ref!.read(launcherDraftsProvider.notifier).clearForLogout(),
+        if (ref != null)
+          ref!.read(depositContinuationsProvider.notifier).clearForLogout(),
+      ]);
+    } catch (e) {
+      debugPrint('[Auth] could not clear the unsent work: $e');
+    }
   }
 
   /// False only when there is no stored session or the server refused it.
@@ -363,44 +425,28 @@ class AuthProvider with ChangeNotifier {
   /// [sessionUnconfirmed] is set.
   Future<bool> checkAuthStatus() async {
     final session = _sessionGeneration;
-    final check = await _api.checkSession();
+    final token = await _storage.read(key: 'auth_token');
+    final userId = await _storage.read(key: 'user_id');
     if (session != _sessionGeneration) return _user != null;
-    final ok = check != SessionCheck.refused;
-    _sessionUnconfirmed = check == SessionCheck.unreachable;
-    if (!ok) {
-      SocketService.instance.disconnect();
-      _hydrationGeneration++;
-      _user = null;
-      // IDENTITY BOUNDARIES — the stored identity no longer checks out
-      // (token/user gone, or the server refused it). This is a session end:
-      // the balance surface must reset and the epoch must bump, because a
-      // later setSessionFromLogin finds `_user == null` and its
-      // different-user guard will NOT reset — a new user whose hydration
-      // fails must never render this user's confirmed figure.
-      _resetBalanceStateForIdentityBoundary();
-      _status = AuthStatus.unauthenticated;
-      AuthGuard.isAuthenticated = false;
-      _publish();
-      // REVIEW GAP 4 — session invalidation is an identity boundary just
-      // like logout: the drafts/continuation authorities are told their
-      // user is gone, so a stale in-flight storage read can never
-      // repopulate the previous user's state.
-      try {
-        await Future.wait([
-          // A refused session must not reopen at the next start without a
-          // network, so its credentials go too.
-          _api.clearAuthData(),
-          if (ref != null)
-            ref!.read(launcherDraftsProvider.notifier).clearForLogout(),
-          if (ref != null)
-            ref!.read(depositContinuationsProvider.notifier).clearForLogout(),
-        ]);
-      } catch (_) {
-        // Local state clearing must never block the session teardown.
-      }
-      if (session != _sessionGeneration) return _user != null;
+    if (token != null && userId != null) {
+      if (_user?.id != userId) await openStoredSession();
+      _sessionUnconfirmed = true;
+      return confirmSession();
     }
-    return ok;
+    SocketService.instance.disconnect();
+    _hydrationGeneration++;
+    _sessionUnconfirmed = _outOfReach = false;
+    _user = null;
+    // IDENTITY BOUNDARIES: this is a session end, so the balance surface must
+    // reset and the epoch must bump. A later setSessionFromLogin finds
+    // `_user == null`, so its different-user guard will not do it, and a new
+    // person whose profile fails to load must never see this one's figure.
+    _resetBalanceStateForIdentityBoundary();
+    _status = AuthStatus.unauthenticated;
+    AuthGuard.isAuthenticated = false;
+    _publish();
+    await Future.wait([_api.clearAuthData(), _forgetUnsentWork()]);
+    return _user != null;
   }
 
   Future<void> logout() async {
@@ -410,6 +456,9 @@ class AuthProvider with ChangeNotifier {
     // STALE LOGOUT — a login landed while this logout was waiting. The
     // session on screen now belongs to that login and must be left alone.
     if (session != _sessionGeneration) return;
+    if (!AppConfig.demoMode) {
+      unawaited(PushNotificationService.instance.forget());
+    }
     _sessionGeneration++;
     // A profile refresh may have started during the wait; it belongs to
     // the ended session and must not restore it.
@@ -510,6 +559,18 @@ class AuthProvider with ChangeNotifier {
       debugPrint('[Auth] FCM sync failed (non-fatal): $e');
     }
   }
+}
+
+/// What this phone knows about the last person who signed in.
+enum StoredSession {
+  /// Nobody is signed in.
+  none,
+
+  /// Somebody is, but the phone has not kept their name.
+  nameless,
+
+  /// Somebody is, and Home can greet them.
+  known,
 }
 
 @immutable

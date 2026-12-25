@@ -8,6 +8,7 @@ import 'package:azaman/kyc/kyc_repository.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/screen_privacy.dart';
 
 /// Identity verification, driven only by what the server says.
 ///
@@ -186,7 +187,7 @@ class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> w
     sending: _starting,
     // Sent to the checker, or not on screen: nothing typed can be lost.
     finished: !_formIsOpen,
-    child: _page(context),
+    child: PrivateScreen(child: _page(context)),
   );
 
   Widget _page(BuildContext context) {

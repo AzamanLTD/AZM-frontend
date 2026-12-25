@@ -19,7 +19,7 @@ import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
-import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/services/recent_chats.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
@@ -322,12 +322,10 @@ class FriendProvider with ChangeNotifier {
     return null;
   }
 
-  /// [userId]'s Azaman team badge, as the friends list has it.
-  TeamBadge? teamBadgeOf(int userId) {
+  /// [userId] as the friends list has them.
+  ChatPeer? peerOf(int userId) {
     for (final row in friends) {
-      if (_personIdOf(row) != userId) continue;
-      final person = row['friend'];
-      return person is Map ? TeamBadge.parse(person['teamBadge']) : null;
+      if (_personIdOf(row) == userId) return ChatPeer.parse(row['friend']);
     }
     return null;
   }

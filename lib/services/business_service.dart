@@ -82,11 +82,13 @@ class BusinessService {
   Future<String> uploadBusinessImage(
     File file, {
     String folder = 'products',
+    Map<String, String>? headers,
   }) async {
     final uri = Uri.parse(
       '${ApiClient.baseUrl}/business/upload/image?folder=$folder',
     );
     final request = http.MultipartRequest('POST', uri);
+    request.headers.addAll({...?headers});
 
     // Determine mime type from extension
     final ext = file.path.toLowerCase().split('.').last;

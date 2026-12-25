@@ -141,6 +141,16 @@ class AzGlassStyle {
   }
 }
 
+/// A free outline for glass that is not a rounded box: the bottom bar, whose
+/// one bubble swells around the launcher and stretches into its preview.
+/// Two outlines that are equal draw the same path.
+@immutable
+abstract class AzGlassOutline {
+  const AzGlassOutline();
+
+  Path pathFor(Size size);
+}
+
 /// The base glass surface. See the file header for the layer order.
 class AzGlassSurface extends ConsumerWidget {
   const AzGlassSurface({
@@ -156,9 +166,14 @@ class AzGlassSurface extends ConsumerWidget {
     this.padding = EdgeInsets.zero,
     this.width,
     this.height,
+    this.outline,
   });
 
   final Widget child;
+
+  /// Replaces [borderRadius] when the glass is not a rounded box. The same
+  /// tint, rim, blur and shadow follow it.
+  final AzGlassOutline? outline;
 
   /// The tier this surface asks for. It renders solid whenever the tier rule
   /// says so (see [AzGlass.resolve]).
@@ -220,6 +235,7 @@ class AzGlassSurface extends ConsumerWidget {
     body = CustomPaint(
       foregroundPainter: _RimPainter(
         borderRadius: borderRadius,
+        outline: outline,
         light: style.rimLight,
         shade: style.rimShade,
       ),
@@ -239,12 +255,16 @@ class AzGlassSurface extends ConsumerWidget {
       );
     }
 
-    body = ClipRRect(borderRadius: borderRadius, child: body);
+    final free = outline;
+    body = free == null
+        ? ClipRRect(borderRadius: borderRadius, child: body)
+        : ClipPath(clipper: _OutlineClipper(free), child: body);
 
     if (style.shadow != null) {
       body = CustomPaint(
         painter: _OuterShadowPainter(
           borderRadius: borderRadius,
+          outline: outline,
           color: style.shadow!,
         ),
         child: body,
@@ -258,15 +278,29 @@ class AzGlassSurface extends ConsumerWidget {
   }
 }
 
+class _OutlineClipper extends CustomClipper<Path> {
+  const _OutlineClipper(this.outline);
+
+  final AzGlassOutline outline;
+
+  @override
+  Path getClip(Size size) => outline.pathFor(size);
+
+  @override
+  bool shouldReclip(_OutlineClipper old) => old.outline != outline;
+}
+
 /// The 1px rim: light on the top-left, falling away to the bottom-right.
 class _RimPainter extends CustomPainter {
   _RimPainter({
     required this.borderRadius,
     required this.light,
     required this.shade,
+    this.outline,
   });
 
   final BorderRadius borderRadius;
+  final AzGlassOutline? outline;
   final Color light;
   final Color shade;
 
@@ -282,13 +316,19 @@ class _RimPainter extends CustomPainter {
         end: Alignment.bottomRight,
         colors: [light, shade],
       ).createShader(rect);
-    canvas.drawRRect(rrect, paint);
+    final free = outline;
+    if (free == null) {
+      canvas.drawRRect(rrect, paint);
+    } else {
+      canvas.drawPath(free.pathFor(size), paint..strokeWidth = 1.6);
+    }
   }
 
   @override
   bool shouldRepaint(_RimPainter old) =>
       old.light != light ||
       old.shade != shade ||
+      old.outline != outline ||
       old.borderRadius != borderRadius;
 }
 
@@ -296,23 +336,30 @@ class _RimPainter extends CustomPainter {
 /// drawn under the whole box, and translucent glass would show it through
 /// its own tint as a grey smudge.
 class _OuterShadowPainter extends CustomPainter {
-  _OuterShadowPainter({required this.borderRadius, required this.color});
+  _OuterShadowPainter({
+    required this.borderRadius,
+    required this.color,
+    this.outline,
+  });
 
   final BorderRadius borderRadius;
+  final AzGlassOutline? outline;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final shape = borderRadius.toRRect(rect);
+    final shape =
+        outline?.pathFor(size) ??
+        (Path()..addRRect(borderRadius.toRRect(rect)));
     const reach = AzGlass.shadowBlur * 2 + AzGlass.shadowOffsetY;
     final outside = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(rect.inflate(reach))
-      ..addRRect(shape);
+      ..addPath(shape, Offset.zero);
     canvas.save();
     canvas.clipPath(outside);
-    canvas.drawRRect(
+    canvas.drawPath(
       shape.shift(const Offset(0, AzGlass.shadowOffsetY)),
       Paint()
         ..color = color
@@ -326,5 +373,7 @@ class _OuterShadowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_OuterShadowPainter old) =>
-      old.color != color || old.borderRadius != borderRadius;
+      old.color != color ||
+      old.outline != outline ||
+      old.borderRadius != borderRadius;
 }

@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
+import 'package:azaman/widgets/screen_privacy.dart';
 
 /// Whether [value] can be a sign-in code: six digits from the authenticator,
 /// or a backup code (ten letters and digits, with or without its dash).
@@ -49,7 +50,9 @@ Future<void> showBackupCodes(
   barrierDismissible: false,
   builder: (_) => PopScope(
     canPop: false,
-    child: _BackupCodesDialog(codes: codes, colors: colors),
+    child: PrivateScreen(
+      child: _BackupCodesDialog(codes: codes, colors: colors),
+    ),
   ),
 );
 

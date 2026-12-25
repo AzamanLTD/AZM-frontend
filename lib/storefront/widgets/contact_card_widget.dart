@@ -17,8 +17,6 @@ class ContactCardWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final showPhone = props['showPhone'] ?? true;
     final showWhatsApp = props['showWhatsApp'] ?? true;
-    final showEmail = props['showEmail'] ?? true;
-    final showWebsite = props['showWebsite'] ?? false;
 
     final phone = business.phoneNumber;
     // Normalize phone: strip non-digits for tel/WhatsApp links
@@ -36,14 +34,8 @@ class ContactCardWidget extends StatelessWidget {
         _contactButton(HugeIconsStroke.message01, 'WhatsApp', 'https://wa.me/$waNumber'),
       );
     }
-    if (showEmail)
-      buttons.add(
-        _contactButton(HugeIconsStroke.mail01, 'Email', 'mailto:contact@example.com'),
-      );
-    if (showWebsite)
-      buttons.add(
-        _contactButton(HugeIconsStroke.globe02, 'Website', 'https://example.com'),
-      );
+    // The server sends no email or website for a store yet, so neither is offered.
+    if (buttons.isEmpty) return const SizedBox.shrink();
 
     return Container(
       padding: const EdgeInsets.all(14),

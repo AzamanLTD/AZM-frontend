@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
 
@@ -71,11 +75,8 @@ class PersonalSticker extends ConsumerWidget {
             ? _ViewportMotion(
                 key: ValueKey(asset),
                 enabled: moving,
-                builder: (play) => Lottie.asset(
-                  asset,
-                  decoder: asset.endsWith('.tgs')
-                      ? LottieComposition.decodeGZip
-                      : null,
+                builder: (play) => LottieBuilder(
+                  lottie: StickerFile(asset),
                   frameRate: const FrameRate(30),
                   controller: moving
                       ? null
@@ -88,6 +89,63 @@ class PersonalSticker extends ConsumerWidget {
             : Image.asset(asset, errorBuilder: (_, __, ___) => Text(name)),
       ),
     );
+  }
+}
+
+/// One animated sticker's file, unpacked away from the page's own thread.
+///
+/// A sticker is 10 to 60 KB packed and up to 900 KB once unpacked. Read on the
+/// page's thread, a sheet of them froze the page at the tap. They are read
+/// [_together] at a time, in the order the page asks (what is in view first),
+/// so opening the sheet does not start twenty readers at once on a phone with
+/// little memory. One read before is given back at once.
+class StickerFile extends AssetLottie {
+  StickerFile(super.assetName, {super.bundle})
+    : super(
+        backgroundLoading: true,
+        decoder: assetName.endsWith('.tgs')
+            ? LottieComposition.decodeGZip
+            : null,
+      );
+
+  static const _together = 3;
+  static int _reading = 0;
+  static final _waiting = Queue<Completer<void>>();
+  static final _read = <String>{};
+
+  @override
+  Future<LottieComposition> load({BuildContext? context}) {
+    // The page may be gone by the time its turn comes, so the bundle is taken
+    // from it now.
+    final files =
+        bundle ??
+        (context == null ? rootBundle : DefaultAssetBundle.of(context));
+    final file = StickerFile(assetName, bundle: files);
+    if (_read.contains(assetName)) return file._loadNow();
+    return _inTurn(file);
+  }
+
+  Future<LottieComposition> _loadNow() => super.load();
+
+  static Future<LottieComposition> _inTurn(StickerFile file) async {
+    if (_reading >= _together) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future; // the place is handed over, not given up
+    } else {
+      _reading++;
+    }
+    try {
+      final sticker = await file._loadNow();
+      _read.add(file.assetName);
+      return sticker;
+    } finally {
+      if (_waiting.isEmpty) {
+        _reading--;
+      } else {
+        _waiting.removeFirst().complete();
+      }
+    }
   }
 }
 

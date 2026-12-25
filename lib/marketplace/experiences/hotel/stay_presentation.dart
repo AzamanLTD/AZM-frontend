@@ -188,8 +188,9 @@ StayLeadOffer? watchStayLeadOffer(
   if (!room.isBookable) return null;
   final plan = _watchStayPlan(ref, bizId, rooms);
   final light = plan.status[room.id]!.light;
+  final asSold = room.sold(forDay: plan.forDay);
   final (amount, basis) = stayPriceWords(
-    room,
+    asSold,
     light: light,
     quote: plan.quoteOf(room),
     nights: plan.nights,
@@ -202,8 +203,8 @@ StayLeadOffer? watchStayLeadOffer(
     // The weekend rate stays with the stay itself; the bar is short.
     per: light == StayRoomLight.free
         ? basis
-        : room.nightly?.isCedi == true
-        ? 'a night'
+        : asSold.nightly?.isCedi == true
+        ? asSold.per
         : '',
   );
 }
@@ -329,6 +330,15 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
   Widget _dates(_StayLook look, _StayPlan plan) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (plan.hours case final hours?) ...[
+        StayKindSwitch(
+          hours: hours,
+          forDay: plan.forDay,
+          colors: look.colors,
+          onChanged: _setKind,
+        ),
+        const SizedBox(height: AzSpace.sm),
+      ],
       _DateStrip(
         plan: plan,
         colors: look.colors,
@@ -344,6 +354,7 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
           noun: look.layout.noun,
           colors: look.colors,
           onRetry: plan.retry,
+          forDay: plan.forDay,
         ),
       ],
     ],
@@ -907,8 +918,9 @@ class _TileWords {
       kind = room.displayType,
       status = plan.status[room.id]! {
     facts = _roomFacts(room, name: name);
+    final asSold = room.sold(forDay: plan.forDay);
     final (a, p) = stayPriceWords(
-      room,
+      asSold,
       light: status.light,
       quote: plan.quoteOf(room),
       nights: plan.nights,
@@ -916,7 +928,10 @@ class _TileWords {
     );
     amount = a;
     // "Price unavailable" is the whole answer on a tile.
-    per = room.nightly?.isCedi == true || status.light == StayRoomLight.free
+    per =
+        asSold.nightly?.isCedi == true ||
+            asSold.byDay ||
+            status.light == StayRoomLight.free
         ? p
         : '';
   }
@@ -1425,12 +1440,15 @@ class _StayPlacePageState extends ConsumerState<_StayPlacePage>
         decision: plan.decision,
         guests: plan.guests,
         maxGuests: plan.maxGuests,
+        hours: plan.hours,
         colors: look.colors,
+        onKind: _setKind,
         onDates: _pickDates,
         onClear: _clearDates,
         onGuests: _setGuests,
       ),
-      room: room,
+      room: room.sold(forDay: plan.forDay),
+      dated: plan.dated,
       layout: look.layout,
       position: !tower
           ? place

@@ -109,10 +109,9 @@ class SharedBillService {
     required String itemId,
     required String action,
   }) async {
-    final res = await _api.put(
-      '/shared-bills/dine-in/$tabId/lines/$itemId',
-      {'action': action},
-    );
+    final res = await _api.put('/shared-bills/dine-in/$tabId/lines/$itemId', {
+      'action': action,
+    });
     return TableBill.fromJson(_body(res.body));
   }
 
@@ -274,10 +273,9 @@ final sharedBillServiceProvider = Provider<SharedBillService>(
 );
 
 /// The table's shared bill; null while the feature is switched off.
-final tableBillProvider = FutureProvider.autoDispose
-    .family<TableBill?, String>(
-      (ref, tabId) => ref.watch(sharedBillServiceProvider).tableBill(tabId),
-    );
+final tableBillProvider = FutureProvider.autoDispose.family<TableBill?, String>(
+  (ref, tabId) => ref.watch(sharedBillServiceProvider).tableBill(tabId),
+);
 
 /// A chat card's live state.
 final billPayRequestProvider = FutureProvider.autoDispose

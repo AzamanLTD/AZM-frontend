@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'package:azaman/router/app_router.dart' show createAppRouter;
+import 'package:azaman/services/business_notice_pages.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -853,6 +854,39 @@ void main() {
     });
   });
 
+  group('a booking request waiting for the business', () {
+    const about = {
+      'action': 'NEW_RESERVATION',
+      'side': 'BUSINESS',
+      'opens': 'RESERVATION',
+      'businessId': 'biz-1',
+      'reservationId': 'res-1',
+    };
+
+    test('opens the page where it is answered', () {
+      expect(
+        NotificationActionDispatcher.resolve(about).route,
+        '/business-request?business=biz-1&request=res-1',
+      );
+    });
+
+    test('opens for the business that is reading when the notice names none, '
+        'and never a page of nothing without a request', () {
+      String? page(Map<String, dynamic> about, String? business) =>
+          businessNoticePage(about, business: business, who: NoticeFor.owner);
+      final unnamed = {...about}..remove('businessId');
+      expect(
+        page(unnamed, 'b2'),
+        '/business-request?business=b2&request=res-1',
+      );
+      expect(page(unnamed, null), '/business-market/dashboard');
+      expect(
+        page(const {'opens': 'RESERVATION', 'reservationId': '../bills'}, 'b2'),
+        '/business-market/dashboard',
+      );
+    });
+  });
+
   group('routeForAction (a tapped push opens what the bell would)', () {
     test('a payment request opens the requests screen', () {
       expect(
@@ -895,6 +929,34 @@ void main() {
     test('a transit notice opens the trips tab', () {
       expect(
         NotificationActionDispatcher.routeForAction('OPEN_TRANSIT_TRIPS', null),
+        '/bookings?tab=trips',
+      );
+    });
+
+    test('a trip opens for whoever runs it, and a parcel for its people', () {
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'TRANSIT_SEATS_RESERVED',
+          const {
+            'opens': 'TRIP',
+            'side': 'BUSINESS',
+            'businessId': 'b1',
+            'tripId': 't1',
+          },
+        ),
+        '/business-trips?business=b1&trip=t1',
+      );
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'TRANSIT_TRIP_MOVED',
+          const {'opens': 'TRIP', 'side': 'WORKER', 'tripId': 't1'},
+        ),
+        '/worker',
+      );
+      expect(
+        NotificationActionDispatcher.routeForAction('OPEN_PARCEL', const {
+          'parcelId': 'p1',
+        }),
         '/bookings?tab=trips',
       );
     });

@@ -30,6 +30,9 @@ class CartItem {
   final int quantity;
   final String? image_url;
   final String? notes;
+
+  /// What the kitchen should know about this one: "no pepper".
+  final String? request;
   final String? category;
   final Map<String, String> variants;
 
@@ -41,6 +44,7 @@ class CartItem {
     this.unitPriceGhs,
     this.image_url,
     this.notes,
+    this.request,
     this.category,
     this.variants = const {},
   });
@@ -58,8 +62,10 @@ class CartItem {
   String get lineKey {
     final entries = variants.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
-    if (entries.isEmpty) return productId;
-    return '$productId:${entries.map((entry) => '${entry.key}=${entry.value}').join('|')}';
+    // Two plates asked for differently are two lines.
+    final asked = request == null ? '' : '#$request';
+    if (entries.isEmpty) return '$productId$asked';
+    return '$productId:${entries.map((entry) => '${entry.key}=${entry.value}').join('|')}$asked';
   }
 
   CartItem copyWith({int? quantity, String? notes}) => CartItem(
@@ -70,6 +76,7 @@ class CartItem {
     quantity: quantity ?? this.quantity,
     image_url: image_url,
     notes: notes ?? this.notes,
+    request: request,
     category: category,
     variants: variants,
   );
@@ -77,7 +84,10 @@ class CartItem {
   Map<String, dynamic> toCheckoutJson() => {
     'productId': productId,
     'quantity': quantity,
-    if (notes != null && notes!.isNotEmpty) 'notes': notes,
+    if (request != null)
+      'notes': request
+    else if (notes != null && notes!.isNotEmpty)
+      'notes': notes,
     if (variants.isNotEmpty) 'variants': Map<String, String>.from(variants),
   };
 
@@ -89,6 +99,7 @@ class CartItem {
     'quantity': quantity,
     'imageUrl': image_url,
     'notes': notes,
+    if (request != null) 'request': request,
     'category': category,
     'variants': variants,
   };
@@ -114,6 +125,7 @@ class CartItem {
       quantity: json['quantity'] as int,
       image_url: json['imageUrl'] as String?,
       notes: json['notes'] as String?,
+      request: json['request'] as String?,
       category: json['category'] as String?,
       variants: Map<String, String>.unmodifiable(variants),
     );
@@ -347,6 +359,7 @@ class CartNotifier extends StateNotifier<CartState> {
     String? experiencePreset,
     int quantity = 1,
     String? notes,
+    String? request,
     Map<String, String> variants = const {},
   }) {
     if (state.businessProfileId != null &&
@@ -379,6 +392,7 @@ class CartNotifier extends StateNotifier<CartState> {
       quantity: quantity,
       image_url: imageUrl,
       notes: notes,
+      request: request?.trim().isEmpty ?? true ? null : request!.trim(),
       category: category,
       variants: normalizedVariants,
     );

@@ -27,6 +27,7 @@ class _Service extends BusinessService {
   Future<String> uploadBusinessImage(
     File file, {
     String folder = 'products',
+    Map<String, String>? headers,
   }) async {
     pictures++;
     await holdPicture?.future;

@@ -177,6 +177,8 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(find.byKey(const Key('your-stay-hotel')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('your-stay-hotel')));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));

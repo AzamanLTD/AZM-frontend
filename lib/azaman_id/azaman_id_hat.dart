@@ -93,8 +93,11 @@ final azamanIdHatProvider = FutureProvider.autoDispose<AzamanIdHat>((
 ) async {
   try {
     var mine = ref.read(myBusinessProvider);
-    if (!mine.hasLoaded && !mine.isLoading) {
-      await ref.read(myBusinessProvider.notifier).load();
+    if (!mine.hasLoaded) {
+      // A read may not change another one while it is being set up: a step
+      // later it may.
+      await Future<void>.value();
+      await ref.read(myBusinessProvider.notifier).loadOnce();
       mine = ref.read(myBusinessProvider);
     }
     final owned = mine.profile;

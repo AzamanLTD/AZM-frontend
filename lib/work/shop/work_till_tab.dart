@@ -14,6 +14,7 @@
 
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,17 +23,32 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show shopBranchesProvider;
+import 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopBranch;
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart' show staffAccessProvider;
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/work/shop/good_choice.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/till_branch.dart';
+import 'package:azaman/work/shop/till_sales.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
 final workShelfProvider = FutureProvider.autoDispose
-    .family<List<TillProduct>, ({String bizId, String? workplaceId})>(
-      (ref, store) =>
-          ref.watch(tillServiceProvider(store.workplaceId)).shelf(store.bizId),
-    );
+    .family<List<TillProduct>, ({String bizId, String? workplaceId})>((
+      ref,
+      store,
+    ) async {
+      final till = ref.watch(tillServiceProvider(store.workplaceId));
+      final branch = await ref.watch(
+        tillBranchProvider(store.workplaceId).future,
+      );
+      return till.shelf(branchId: branch);
+    });
 
 class WorkTillTab extends ConsumerStatefulWidget {
   const WorkTillTab({
@@ -81,6 +97,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       }
     });
   }
+
   String? _note;
 
   @override
@@ -93,8 +110,17 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     if (mounted) setState(() => _note = text);
   }
 
-  void _add(TillProduct p) {
-    final ok = ref.read(tillCartProvider(widget.workplaceId).notifier).add(p);
+  Future<void> _add(TillProduct p) async {
+    var choices = const <String, Object>{};
+    // A product that cannot be sold says why before anything is asked.
+    if (p.sellable && p.hasChoices) {
+      final chosen = await chooseOptions(context, p);
+      if (chosen == null || !mounted) return;
+      choices = chosen;
+    }
+    final ok = ref
+        .read(tillCartProvider(widget.workplaceId).notifier)
+        .add(p, choices);
     if (ok) {
       HapticFeedback.selectionClick();
       _say(null);
@@ -132,9 +158,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         );
         return;
       }
-      _add(p);
       _search.clear();
       setState(() {});
+      await _add(p);
     } catch (e) {
       _say(tillErrorText(e));
     }
@@ -147,6 +173,28 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
               MaterialPageRoute(builder: (_) => const _BarcodeScanPage()),
             ));
     if (code != null && mounted) await _lookup(code, shelf);
+  }
+
+  /// Another branch keeps another shelf: the basket starts again.
+  Future<void> _sellAt(ShopBranch? b) async {
+    ref.read(tillCartProvider(widget.workplaceId).notifier).clear();
+    await rememberTillBranch(widget.workplaceId, b?.id);
+    if (mounted) ref.invalidate(tillBranchProvider(widget.workplaceId));
+  }
+
+  Future<void> _write(TillLine line) async {
+    final note = await askLineNote(context, line);
+    if (note != null && mounted) {
+      ref.read(tillCartProvider(widget.workplaceId).notifier).write(line, note);
+    }
+  }
+
+  /// Whether this person may give the money of a sale back.
+  bool get _mayUndo {
+    final access = ref.read(staffAccessProvider).valueOrNull;
+    return access != null &&
+        access.business.id == widget.workplaceId &&
+        access.can('orders.refund');
   }
 
   Future<void> _charge() async {
@@ -165,6 +213,8 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         service: service,
         cart: cart,
         poll: widget.poll,
+        branchId: ref.read(tillBranchProvider(store)).valueOrNull,
+        mayUndo: _mayUndo,
       ),
     );
     if (done == true && mounted) {
@@ -175,11 +225,28 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    final store = widget.workplaceId;
+    // A shop with one branch, or whose branches cannot be read, just sells: the
+    // server says so when it has to know.
+    final branches = store == null || widget.demo
+        ? const <ShopBranch>[]
+        : ref.watch(shopBranchesProvider(store)).valueOrNull ??
+              const <ShopBranch>[];
+    final at = ref.watch(tillBranchProvider(store)).valueOrNull;
+    final here = branches.where((b) => b.id == at).firstOrNull;
+    if (branches.length > 1 && here == null) {
+      return _WhichBranch(branches: branches, onChoose: _sellAt);
+    }
     final shelf = ref.watch(
       workShelfProvider((bizId: widget.bizId, workplaceId: widget.workplaceId)),
     );
     final cart = ref.watch(tillCartProvider(widget.workplaceId));
     final words = _search.text.trim().toLowerCase();
+    // Large text needs a wider and a taller tile.
+    final large = math.max(
+      1.0,
+      MediaQuery.textScalerOf(context).scale(10) / 10,
+    );
 
     final tiles = shelf.valueOrNull ?? const <TillProduct>[];
     final shown = words.isEmpty
@@ -192,6 +259,14 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (here != null && branches.length > 1)
+          _Line(
+            tileKey: 'till-branch',
+            icon: HugeIconsStroke.store01,
+            words: 'Selling at ${here.label}',
+            act: 'Change',
+            onTap: () => _sellAt(null),
+          ),
         Row(
           children: [
             Expanded(
@@ -307,13 +382,15 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
             ),
           )
         else
-          GridView.count(
-            crossAxisCount: 3,
+          GridView(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: large > 1.25 ? 2 : 3,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              mainAxisExtent: 66 + 56 * large,
+            ),
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 0.95,
             children: [
               for (final p in shown.take(_visible))
                 _Tile(
@@ -337,9 +414,154 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
           onChange: ref
               .read(tillCartProvider(widget.workplaceId).notifier)
               .change,
+          onNote: _write,
           tone: widget.tone,
           onCharge: _charge,
         ),
+        if (!widget.demo && store != null) ...[
+          const SizedBox(height: 6),
+          _Line(
+            tileKey: 'till-sales',
+            icon: HugeIconsStroke.invoice01,
+            words: 'Earlier sales',
+            onTap: () => pushWithHorizontalTransition<void>(
+              context,
+              TillSalesPage(workplaceId: store),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A quiet row: what it is, and what a tap does.
+class _Line extends ConsumerWidget {
+  const _Line({
+    required this.tileKey,
+    required this.icon,
+    required this.words,
+    required this.onTap,
+    this.act,
+  });
+  final String tileKey;
+  final IconData icon;
+  final String words;
+  final String? act;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          key: ValueKey(tileKey),
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: colors.textSecondary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    words,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (act != null)
+                  Text(
+                    act!,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                else
+                  Icon(
+                    HugeIconsStroke.arrowRight01,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Asked once on this phone: every branch keeps its own shelf.
+class _WhichBranch extends ConsumerWidget {
+  const _WhichBranch({required this.branches, required this.onChoose});
+  final List<ShopBranch> branches;
+  final ValueChanged<ShopBranch> onChoose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Which branch do you sell at?',
+          key: const ValueKey('till-which-branch'),
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final b in branches)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: colors.surface,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(32),
+                side: BorderSide(color: colors.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: ValueKey('till-branch-${b.id}'),
+                onTap: () => onChoose(b),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        b.label,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (b.address != null)
+                        Text(
+                          b.address!,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -365,7 +587,11 @@ class _Tile extends ConsumerWidget {
     return Semantics(
       button: true,
       label: '${p.name}, $status',
-      hint: p.sellable ? 'Adds one to the basket' : null,
+      hint: !p.sellable
+          ? null
+          : p.hasChoices
+          ? 'Asks which one'
+          : 'Adds one to the basket',
       excludeSemantics: true,
       onTap: onTap,
       child: Opacity(
@@ -386,11 +612,23 @@ class _Tile extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    HugeIconsStroke.shoppingBag01,
-                    size: 22,
-                    color: colors.textSecondary,
-                  ),
+                  if (p.picture == null)
+                    Icon(
+                      HugeIconsStroke.shoppingBag01,
+                      size: 22,
+                      color: colors.textSecondary,
+                    )
+                  else
+                    Flexible(
+                      child: ClipRSuperellipse(
+                        borderRadius: BorderRadius.circular(12),
+                        child: AzamanNetworkImage(
+                          imageUrl: p.picture,
+                          width: 40,
+                          height: 40,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 6),
                   Text(
                     p.name,
@@ -423,11 +661,13 @@ class _Basket extends ConsumerWidget {
   const _Basket({
     required this.cart,
     required this.onChange,
+    required this.onNote,
     required this.tone,
     required this.onCharge,
   });
   final TillCartState cart;
-  final void Function(TillProduct product, int by) onChange;
+  final void Function(TillLine line, int by) onChange;
+  final ValueChanged<TillLine> onNote;
   final WorkTone tone;
   final VoidCallback onCharge;
 
@@ -486,13 +726,16 @@ class _Basket extends ConsumerWidget {
                     ),
                   ),
                   if (!cart.isEmpty)
-                    Text(
-                      ghsText(cart.pesewas),
-                      key: const ValueKey('till-total'),
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
+                    Flexible(
+                      child: Text(
+                        ghsText(cart.pesewas),
+                        key: const ValueKey('till-total'),
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                 ],
@@ -500,35 +743,58 @@ class _Basket extends ConsumerWidget {
               for (final l in cart.lines) ...[
                 const SizedBox(height: 6),
                 Row(
-                  key: ValueKey('till-line-${l.product.id}'),
+                  key: ValueKey('till-line-${l.id}'),
                   children: [
                     Expanded(
-                      child: Text(
-                        '${l.product.name} ×${l.qty}',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
+                      child: MergeSemantics(
+                        child: Semantics(
+                          button: true,
+                          hint: 'Writes a note on it',
+                          child: InkWell(
+                            key: ValueKey('till-note-${l.id}'),
+                            onTap: () => onNote(l),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${l.product.name} ×${l.qty}',
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  Text(
+                                    [
+                                      ghsText(l.pesewas),
+                                      ?l.words,
+                                      l.note ?? 'Add a note',
+                                    ].join(' · '),
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    Text(
-                      ghsText(l.pesewas),
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 14,
                       ),
                     ),
                     step(
                       HugeIconsStroke.minusSign,
-                      'till-minus-${l.product.id}',
+                      'till-minus-${l.id}',
                       'Remove one ${l.product.name}',
-                      () => onChange(l.product, -1),
+                      () => onChange(l, -1),
                     ),
                     step(
                       HugeIconsStroke.plusSign,
-                      'till-plus-${l.product.id}',
+                      'till-plus-${l.id}',
                       'Add one ${l.product.name}',
-                      () => onChange(l.product, 1),
+                      () => onChange(l, 1),
                     ),
                   ],
                 ),
@@ -560,7 +826,11 @@ class _TenderSheet extends ConsumerStatefulWidget {
     required this.service,
     required this.cart,
     required this.poll,
+    required this.branchId,
+    required this.mayUndo,
   });
+  final String? branchId;
+  final bool mayUndo;
   final WorkTone tone;
 
   /// The till of the store the basket was filled at, kept while this is open.
@@ -629,6 +899,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         lines: widget.cart.lines,
         given: given,
         key: '$_saleKey-cash',
+        branchId: widget.branchId,
       );
       HapticFeedback.mediumImpact();
       if (mounted) {
@@ -653,6 +924,27 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _undo(TillReceipt r) async {
+    final paid = r.pesewas;
+    final undone = await pushWithHorizontalTransition<bool>(
+      context,
+      UndoSaleSteps(
+        workplaceId: widget.service.workplaceId,
+        sale: TillSale(
+          id: r.orderId!,
+          words: [
+            for (final l in r.lines)
+              l.qty == 1 ? l.product.name : '${l.qty} × ${l.product.name}',
+          ].join(', '),
+          amountGhs: paid == null
+              ? null
+              : '${paid ~/ 100}.${(paid % 100).toString().padLeft(2, '0')}',
+        ),
+      ),
+    );
+    if (undone == true && mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _start(String method) async {
@@ -1129,7 +1421,10 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                         children: [
                           Expanded(
                             child: Text(
-                              '${l.product.name} ×${l.qty}',
+                              [
+                                '${l.product.name} ×${l.qty}',
+                                ?l.words,
+                              ].join(' · '),
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontSize: 14,
@@ -1190,6 +1485,15 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
               tone: tone,
               onTap: () => Navigator.of(context).pop(true),
             ),
+            if (widget.mayUndo && r.orderId != null) ...[
+              const SizedBox(height: 10),
+              WorkButton(
+                key: const ValueKey('receipt-undo'),
+                label: 'Undo this sale',
+                kind: WorkButtonKind.quiet,
+                onTap: () => _undo(r),
+              ),
+            ],
           ],
         );
     }
@@ -1299,7 +1603,8 @@ class _BarcodeScanPage extends StatefulWidget {
   State<_BarcodeScanPage> createState() => _BarcodeScanPageState();
 }
 
-class _BarcodeScanPageState extends State<_BarcodeScanPage> with HideAssistant<_BarcodeScanPage> {
+class _BarcodeScanPageState extends State<_BarcodeScanPage>
+    with HideAssistant<_BarcodeScanPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [

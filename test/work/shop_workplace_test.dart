@@ -59,7 +59,6 @@ class _Stores extends ApiClient {
     final store = headers?['x-azaman-business'];
     calls.add((method: method, path: endpoint, store: store));
     final named = store ?? 'default';
-    final shelfOf = RegExp(r'^/business/BIZ-([a-z]+)/').firstMatch(endpoint);
     return http.Response(
       jsonEncode({
         'success': true,
@@ -78,11 +77,7 @@ class _Stores extends ApiClient {
           'duplicate': replay,
         },
         'products': [
-          {
-            'id': 'p-${shelfOf?.group(1)}',
-            'name': 'Rice ${shelfOf?.group(1)}',
-            'priceGhs': '20.00',
-          },
+          {'id': 'p-$named', 'name': 'Rice $named', 'priceGhs': '20.00'},
         ],
         'items': [
           {'id': 's-$named', 'name': 'Low $named', 'stockQty': 1},
@@ -252,6 +247,8 @@ void main() {
         await orders.moveStage('o1', 'PACKED');
         await orders.handOver(orderId: 'o1', code: '246810');
         await orders.handOver(code: 'azaman-pickup:v1:o1:246810');
+        await till.shelf();
+        await till.sales();
         await till.lookup('6001001');
         await till.lowStock();
         await till.setCount('p1', 3, expectedStockQty: 4);
@@ -269,8 +266,8 @@ void main() {
         await till.intent('i1');
         await till.cancelIntent('i1');
         await till.resendIntent('i1');
-        expect(api.calls.map((c) => c.store), List.filled(14, store));
-        expect(api.staff, hasLength(14));
+        expect(api.calls.map((c) => c.store), List.filled(16, store));
+        expect(api.staff, hasLength(15));
         api.calls.clear();
       }
     });
@@ -292,8 +289,7 @@ void main() {
         await shop.myOrder('o1');
         await shop.newPickupCode('o1');
       }
-      await scope.read(tillServiceProvider('east')).shelf('BIZ-east');
-      expect(api.calls, hasLength(9));
+      expect(api.calls, hasLength(8));
       expect(api.calls.map((c) => c.store), everyElement(isNull));
     });
 
@@ -464,7 +460,8 @@ void main() {
           access,
         );
         await _frames(tester);
-        expect(api.calls.single.path, contains('/business/BIZ-east/products'));
+        expect(api.calls.single.path, contains('/business-os/pos/products'));
+        expect(api.calls.single.store, 'east');
         expect(find.byKey(const ValueKey('till-total')), findsOneWidget);
       },
     );

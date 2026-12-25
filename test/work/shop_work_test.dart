@@ -129,8 +129,8 @@ void main() {
       expect(cart.add(gari), isTrue);
       expect(cart.add(gari), isFalse, reason: 'only 2 left on the shelf');
       expect(cart.state.count, 4);
-      cart.change(water, -1);
-      cart.change(water, -1);
+      cart.change(const TillLine(water, 1), -1);
+      cart.change(const TillLine(water, 1), -1);
       expect(cart.state.lines.length, 1);
       cart.clear();
       expect(cart.state.isEmpty, isTrue);
@@ -158,7 +158,7 @@ void main() {
 
   group('the demo store', () {
     test('the shelf, a lookup and low stock agree', () async {
-      final shelf = await _svc().shelf(_biz);
+      final shelf = await _svc().shelf();
       expect(shelf.length, 12);
       expect(shelf.firstWhere((p) => p.name == 'Bread').soldOut, isTrue);
       final found = await _svc().lookup('6001002');
@@ -181,7 +181,7 @@ void main() {
     test(
       'a cash sale gives change, takes stock off, and a retry is the same sale',
       () async {
-        final shelf = await _svc().shelf(_biz);
+        final shelf = await _svc().shelf();
         final water = shelf.firstWhere((p) => p.name == 'Bottled water 75cl');
         final lines = [TillLine(water, 2)];
         final r = await _svc().cash(lines: lines, given: 2000, key: 'k1');
@@ -196,7 +196,7 @@ void main() {
     );
 
     test('short cash and too many units are refused in words', () async {
-      final shelf = await _svc().shelf(_biz);
+      final shelf = await _svc().shelf();
       final milo = shelf.firstWhere((p) => p.name == 'Milo 400g');
       final gari = shelf.firstWhere((p) => p.name == 'Gari 1kg');
       await expectLater(
@@ -225,7 +225,7 @@ void main() {
       'a Mobile Money prompt waits, and only a server PAID is a sale',
       () async {
         demoApproveAfter = const Duration(milliseconds: 300);
-        final shelf = await _svc().shelf(_biz);
+        final shelf = await _svc().shelf();
         final rice = shelf.firstWhere((p) => p.name == 'Rice 5kg');
         await expectLater(
           _svc().startIntent(
@@ -265,7 +265,7 @@ void main() {
     test(
       'a waiting prompt can be cancelled and shows in the end-of-shift items',
       () async {
-        final shelf = await _svc().shelf(_biz);
+        final shelf = await _svc().shelf();
         final sugar = shelf.firstWhere((p) => p.name == 'Sugar 1kg');
         final i = await _svc().startIntent(
           lines: [TillLine(sugar, 1)],

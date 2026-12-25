@@ -10,12 +10,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
 
 /// The table's mark: a squircle with its short label.
 class FloorTableMark extends StatelessWidget {
@@ -570,7 +574,27 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
         .menu(locationId: widget.table.locationId);
   }
 
-  Future<void> _add(FloorDish dish) async {
+  /// A size, an extra or a word for the kitchen: the sheet a guest uses.
+  Future<void> _choose(FloorDish dish) => AzamanSheet.showPanel<void>(
+    context,
+    builder: (_, scroll) => EatItemSheet(
+      product: BusinessProduct.fromJson(dish.raw),
+      dish: RestaurantDish.fromBusinessProductJson(dish.raw),
+      icon: HugeIconsStroke.restaurant01,
+      colors: ref.read(themeProvider).colors,
+      scrollController: scroll,
+      onAdd: (selection, quantity, note) =>
+          _add(dish, quantity: quantity, selection: selection, note: note),
+    ),
+  );
+
+  Future<void> _add(
+    FloorDish dish, {
+    int quantity = 1,
+    Map<String, String> selection = const {},
+    String? note,
+  }) async {
+    if (_busy.contains(dish.id)) return;
     setState(() {
       _busy.add(dish.id);
       _error = null;
@@ -578,11 +602,17 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
     try {
       final t = await ref
           .read(floorServiceProvider)
-          .addDish(widget.table.tabId, dish.id);
+          .addDish(
+            widget.table.tabId,
+            dish.id,
+            quantity: quantity,
+            selection: selection,
+            note: note,
+          );
       if (!mounted) return;
       setState(() {
         _latest = t;
-        _added[dish.id] = (_added[dish.id] ?? 0) + 1;
+        _added[dish.id] = (_added[dish.id] ?? 0) + quantity;
       });
     } catch (e) {
       if (mounted) setState(() => _error = floorErrorText(e));
@@ -746,9 +776,13 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
         child: InkWell(
           key: ValueKey('add-dish-${d.id}'),
           borderRadius: BorderRadius.circular(16),
-          onTap: d.orderable && !busy ? () => _add(d) : null,
+          onTap: !d.orderable || busy
+              ? null
+              : d.hasChoices
+              ? () => _choose(d)
+              : () => _add(d),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
             child: Row(
               children: [
                 Expanded(
@@ -765,7 +799,8 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        why ?? 'GH₵ ${d.priceGhs}',
+                        why ??
+                            '${d.hasChoices ? 'From ' : ''}GH₵ ${d.priceGhs}',
                         style: TextStyle(
                           color: why == null ? c.textSecondary : c.danger,
                           fontSize: 12.5,
@@ -787,9 +822,20 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
                       ),
                     ),
                   ),
+                if (d.orderable && !d.hasChoices)
+                  IconButton(
+                    key: ValueKey('add-dish-note-${d.id}'),
+                    tooltip: 'Add ${d.name} with a note',
+                    onPressed: busy ? null : () => _choose(d),
+                    icon: Icon(
+                      HugeIconsStroke.pencilEdit01,
+                      size: 20,
+                      color: c.textSecondary,
+                    ),
+                  ),
                 SizedBox(
                   width: 34,
-                  height: 34,
+                  height: 48,
                   child: busy
                       ? Padding(
                           padding: const EdgeInsets.all(8),

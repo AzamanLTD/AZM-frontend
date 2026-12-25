@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
+import 'package:azaman/services/table_booking_service.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/work/eat/bookings_data.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
+import 'package:azaman/work/work_ui.dart' show WorkTone;
 
 // Match the portal's cash till gate. A menu viewer cannot record sales.
 bool canTakeaway(StaffAccess a) =>
@@ -15,20 +18,45 @@ bool canTakeaway(StaffAccess a) =>
       'retail.view',
       'retail.manage',
     ]);
-final takeawayChoice = StateProvider.autoDispose.family<bool, String>(
-  (_, _) => false,
-);
-bool showingTakeaway(StaffAccess a, WidgetRef ref) =>
-    canTakeaway(a) &&
-    ((!a.canWaitTables && !a.canViewKitchen) ||
-        ref.watch(takeawayChoice(a.business.id)));
 
-final floorChoice = StateProvider.autoDispose.family<bool, String>(
-  (_, _) => true,
+/// The places of work in a restaurant, in the order they are offered.
+enum EatView {
+  floor('Floor'),
+  kitchen('Kitchen'),
+  bookings('Bookings'),
+  till('Till');
+
+  const EatView(this.label);
+  final String label;
+}
+
+/// Those this person may use.
+List<EatView> eatViewsFor(StaffAccess a) => [
+  if (a.canWaitTables) EatView.floor,
+  if (a.canViewKitchen) EatView.kitchen,
+  if (a.canSeeBookings) EatView.bookings,
+  if (canTakeaway(a)) EatView.till,
+];
+
+final eatViewChoice = StateProvider.autoDispose.family<EatView?, String>(
+  (_, _) => null,
 );
-bool showingFloor(StaffAccess access, WidgetRef ref) =>
-    access.canWaitTables &&
-    (!access.canViewKitchen || ref.watch(floorChoice(access.business.id)));
+
+/// The one that is open: what they chose, else their first.
+EatView? eatViewOf(StaffAccess a, WidgetRef ref) {
+  final all = eatViewsFor(a);
+  final chosen = ref.watch(eatViewChoice(a.business.id));
+  return all.contains(chosen) ? chosen : all.firstOrNull;
+}
+
+/// The restaurant's own colours: warm on the floor, green in the kitchen.
+WorkTone eatTone({required bool kitchen}) => WorkTone(
+  seed: kitchen ? const Color(0xff16554c) : const Color(0xff9d4326),
+  upper: kitchen ? const Color(0xff152423) : const Color(0xff261814),
+  upperSoft: Colors.white12,
+  onUpper: Colors.white,
+  onUpperMuted: Colors.white70,
+);
 
 Duration serviceDuration(AzTier tier) => switch (tier) {
   AzTier.full => const Duration(milliseconds: 340),
@@ -37,10 +65,29 @@ Duration serviceDuration(AzTier tier) => switch (tier) {
 };
 
 class ServiceScene extends ConsumerWidget {
-  const ServiceScene({super.key, required this.floor});
-  final bool floor;
+  const ServiceScene({super.key, required this.view});
+
+  /// The floor, the kitchen or the bookings.
+  final EatView view;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (view == EatView.bookings) {
+      final coming = ref
+          .watch(
+            dayBookingsProvider(TableBookingService.dayKey(accraToday())),
+          )
+          .valueOrNull
+          ?.where((b) => b.isBooked)
+          .length;
+      return WorkHeaderArt(
+        compact: true,
+        steady: true,
+        title: 'Bookings',
+        caption: coming == null ? '\u2014' : '$coming still to come today',
+        asset: 'dining_room',
+      );
+    }
+    final floor = view == EatView.floor;
     final tables = floor
         ? ref.watch(
             floorControllerProvider.select((v) => v.asData?.value.mine.length),

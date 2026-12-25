@@ -155,6 +155,14 @@ final savedBasketsProvider =
       ),
     );
 
+/// How many baskets wait to be ordered: the one being filled and those kept
+/// for later. What the cart in the bottom bar counts.
+final cartWaitingProvider = Provider<int>((ref) {
+  final filling = ref.watch(cartProvider.select((c) => !c.isEmpty));
+  return ref.watch(savedBasketsProvider.select((b) => b.length)) +
+      (filling ? 1 : 0);
+});
+
 /// Saves the live cart for later and empties it.
 bool saveCartForLater(WidgetRef ref) {
   final cart = ref.read(cartProvider);

@@ -65,6 +65,10 @@ class StayDateRibbon extends StatefulWidget {
   final DateTime? checkOut;
   final double? nightlyRate;
   final double? weekendRate;
+
+  /// The nights the hotel charges [weekendRate], 0 Sunday to 6 Saturday; null
+  /// when it does not say (then Saturday and Sunday).
+  final List<int>? weekendNights;
   final ValueChanged<DateTimeRange> onRangeChanged;
   final VoidCallback? onNightAdded;
   final AzamanColors colors;
@@ -79,6 +83,7 @@ class StayDateRibbon extends StatefulWidget {
     this.checkOut,
     this.nightlyRate,
     this.weekendRate,
+    this.weekendNights,
     this.onNightAdded,
   });
 
@@ -274,10 +279,9 @@ class _StayDateRibbonState extends State<StayDateRibbon> {
         index >= startIdx &&
         index < endIdx;
     final isCheckIn = index == startIdx;
-    // The backend's weekend nights (hotelPricingService): Saturday and
-    // Sunday.
-    final weekend =
-        day.weekday == DateTime.saturday || day.weekday == DateTime.sunday;
+    final weekend = (widget.weekendNights ?? const [6, 0]).contains(
+      day.weekday % 7,
+    );
     final rate = weekend
         ? (widget.weekendRate ?? widget.nightlyRate)
         : widget.nightlyRate;
@@ -305,23 +309,37 @@ class _StayDateRibbonState extends State<StayDateRibbon> {
       ),
       child: Column(
         children: [
-          Text(
-            day.day == 1 ? _months[day.month - 1] : _weekdays[day.weekday - 1],
-            style: AzText.caption.copyWith(
-              color: inSpan ? widget.colors.accent : widget.colors.textTertiary,
+          // Large words shrink to the strip's own height.
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topCenter,
+              child: Column(
+                children: [
+                  Text(
+                    day.day == 1
+                        ? _months[day.month - 1]
+                        : _weekdays[day.weekday - 1],
+                    style: AzText.caption.copyWith(
+                      color: inSpan
+                          ? widget.colors.accent
+                          : widget.colors.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: AzSpace.xs),
+                  Text(
+                    '${day.day}',
+                    style: AzText.bodyS.copyWith(
+                      color: inSpan
+                          ? widget.colors.textPrimary
+                          : widget.colors.textSecondary,
+                      fontWeight: inSpan ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: AzSpace.xs),
-          Text(
-            '${day.day}',
-            style: AzText.bodyS.copyWith(
-              color: inSpan
-                  ? widget.colors.textPrimary
-                  : widget.colors.textSecondary,
-              fontWeight: inSpan ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-          const Spacer(),
           const SizedBox(height: AzSpace.xs),
           Container(
             width: 14,

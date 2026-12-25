@@ -2,7 +2,7 @@
 // keeps its blur by default and drops it under Reduce effects and under high
 // contrast.
 //
-//   * AzamanSheet (panel and whisper) — the sheet shell
+//   * AzamanSheet (panel and whisper) — a solid panel, so never a blur
 //   * the notification panel — its fill also turns opaque when solid
 //   * the balance card selector scrim — and its blur now follows the lift
 //     (it used to stay at 0 because build() read the animation once)
@@ -106,7 +106,8 @@ void main() {
             of: find.text('row'),
             matching: find.byType(BackdropFilter),
           ),
-          _blurFor(mode),
+          // The sheet is a solid panel: a blur behind it cannot be seen.
+          findsNothing,
         );
       });
 
@@ -122,7 +123,8 @@ void main() {
             of: find.text('whisper'),
             matching: find.byType(BackdropFilter),
           ),
-          _blurFor(mode),
+          // The sheet is a solid panel: a blur behind it cannot be seen.
+          findsNothing,
         );
       });
 

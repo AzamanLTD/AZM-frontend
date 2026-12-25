@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/intro_store.dart';
+import 'package:azaman/services/preferences_load.dart';
 import 'package:azaman/services/version_gate_service.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -14,25 +14,26 @@ import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/config.dart';
-import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:go_router/go_router.dart' show GoRouter, GoRouterHelper;
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/experience/launch/azaman_intro.dart';
 import 'package:azaman/widgets/az_message.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
-  const SplashScreen({super.key, this.introStore});
+  const SplashScreen({super.key, this.introStore, this.versionGate});
 
   /// Injected for tests; production reads the device flag.
   final IntroStore? introStore;
+
+  /// Injected for tests; production asks the server.
+  final VersionGateService? versionGate;
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
-  final _storage = const FlutterSecureStorage();
-
   /// The entrance is the app's first impression, so the splash never cuts
   /// away from it mid-reveal: the exit waits for the lockup to settle.
   final Completer<void> _introRevealed = Completer<void>();
@@ -130,18 +131,22 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// blur-out only advances while frames run, so it is time-limited: a
   /// backgrounded app still navigates on time and simply skips it.
   Future<void> _exitTo(String location) async {
-    await Future.wait([
-      _brandingFloor,
-      Future.any([_introRevealed.future, _revealFloor]),
-    ]);
+    await _launchDone();
     if (!mounted) return;
-    await _launchKey.currentState?.exit().timeout(
-      AzamanIntro.exit + const Duration(milliseconds: 600),
-      onTimeout: () {},
-    );
+    await _blurOut();
     if (!mounted) return;
     context.go(location);
   }
+
+  Future<void> _launchDone() => Future.wait([
+    _brandingFloor,
+    Future.any([_introRevealed.future, _revealFloor]),
+  ]);
+
+  Future<void> _blurOut() async => _launchKey.currentState?.exit().timeout(
+    AzamanIntro.exit + const Duration(milliseconds: 600),
+    onTimeout: () {},
+  );
 
   Future<void> _checkAuthStatus() async {
     // An offline backend must never turn a real session into a demo.
@@ -162,121 +167,132 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         ),
       );
       AuthGuard.isAuthenticated = true;
-      ref.read(themeProvider).loadFromBackend();
-      ref.read(settingsProvider).loadFromBackend();
+      unawaited(
+        loadPreferences(
+          ref.read(apiClientProvider),
+          ref.read(themeProvider),
+          ref.read(settingsProvider),
+        ),
+      );
       await _exitTo(AzRoutes.shell);
       return;
     }
 
-    // Version gate (only for non-demo mode)
-    final versionResult = await versionGateService.check().timeout(
-      const Duration(seconds: 4),
-      onTimeout: () => VersionGateResult.noUpdate(),
-    );
-    if (!mounted) return;
+    // The version check starts at once and nothing waits for it until the
+    // decision is due.
+    final version = _forcedUpdate();
 
-    if (versionResult.updateRequired) {
-      final q = <String>[
-        if (versionResult.message != null)
-          'message=${Uri.encodeComponent(versionResult.message!)}',
-        if (versionResult.updateUrl != null)
-          'updateUrl=${Uri.encodeComponent(versionResult.updateUrl!)}',
-        if (versionResult.minVersion != null)
-          'minVersion=${Uri.encodeComponent(versionResult.minVersion!)}',
-      ].join('&');
-      await _exitTo('${AzRoutes.forceUpdate}${q.isEmpty ? '' : '?$q'}');
-      return;
-    }
-
-    // THE PUBLIC INTRO, BEFORE ANY AUTH WORK (P7). A device that has not
-    // seen the tour goes there first: the splash is the only boot resolver,
-    // so this is the one place the decision can be made. The flag is LOCAL
-    // and unrelated to the authenticated setup; a returning user never sees
-    // it again, and a corrupt/unreadable flag shows it (see IntroStore).
+    // The public tour comes before any sign-in. The flag is LOCAL and
+    // unrelated to the account's own setup: a person who has seen it never
+    // meets it again, and an unreadable flag shows it (see IntroStore).
     final introStore = widget.introStore ?? const IntroStore();
     final seenIntro = await introStore.hasSeenIntro();
     if (!mounted) return;
     if (!seenIntro) {
-      await _exitTo(AzRoutes.intro);
+      await _exitTo(await version ?? AzRoutes.intro);
       return;
     }
 
     final auth = ref.read(authProvider);
-    final isAuthenticated = await auth.checkAuthStatus();
+    final stored = await auth.openStoredSession();
     if (!mounted) return;
-
-    if (isAuthenticated) {
-      try {
-        final token = await _storage.read(key: 'auth_token');
-        final userId = await _storage.read(key: 'user_id');
-        final userRole = await _storage.read(key: 'user_role') ?? 'user';
-
-        if (userId != null && token != null) {
-          final stored = User(
-            id: userId,
-            username: '',
-            email: '',
-            token: token,
-            role: userRole,
-          );
-          // Already known to be out of reach: do not wait a second time.
-          final status = auth.sessionUnconfirmed
-              ? AuthStatus.authenticated
-              : await auth.setSessionFromLogin(stored);
-          if (!mounted) return;
-          if (status == AuthStatus.authenticated && auth.sessionUnconfirmed) {
-            // No network or a server fault. The person is still signed in:
-            // open the app on the stored session, with the offline strip. The
-            // shell checks the session again (SessionReconfirm).
-            await auth.resumeStoredSession(stored);
-            if (!mounted) return;
-            await _exitTo(AzRoutes.shell);
-            return;
-          }
-
-          switch (status) {
-            case AuthStatus.authenticated:
-              // §9 startup audit: theme, settings, platform config and the
-              // onboarding probe are four INDEPENDENT GETs — they used to
-              // run as a serial waterfall (four round-trips added to every
-              // cold start). One Future.wait, one round-trip.
-              final results = await Future.wait<Object?>([
-                ref.read(themeProvider).loadFromBackend(),
-                ref.read(settingsProvider).loadFromBackend(),
-                ref.read(platformConfigProvider.notifier).refresh(),
-                accountNeedsSetup(ref.read(apiClientProvider)),
-              ]);
-              if (!mounted) return;
-              final needsOnboarding = results[3] == true;
-              await _exitTo(
-                needsOnboarding ? AzRoutes.onboarding : AzRoutes.shell,
-              );
-              return;
-            case AuthStatus.profileNotFound:
-              // The snackbar must be shown BEFORE the go(): the root
-              // ScaffoldMessenger survives the route change, but this
-              // context does not (the login page is a different route).
-              ScaffoldMessenger.of(context).showSnackBar(
-                azMessage('No profile found for this account. Please sign up.'),
-              );
-              await _exitTo(AzRoutes.login);
-              return;
-            case AuthStatus.unauthenticated:
-            case AuthStatus.error:
-            case AuthStatus.idle:
-            case AuthStatus.loading:
-              await _exitTo(AzRoutes.login);
-              return;
-          }
-        } else {
-          await _exitTo(AzRoutes.login);
-        }
-      } catch (e) {
-        await _exitTo(AzRoutes.login);
-      }
-    } else {
-      await _exitTo(AzRoutes.login);
+    if (stored == StoredSession.none) {
+      await _exitTo(await version ?? AzRoutes.login);
+      return;
     }
+    await _openSignedIn(auth, version, greeted: stored == StoredSession.known);
+  }
+
+  /// Opens the app for the person this phone knows. The server is asked while
+  /// the launch plays. Whatever it has not answered by the end of it is
+  /// carried on behind Home, and still takes over the screen when it must.
+  Future<void> _openSignedIn(
+    AuthProvider auth,
+    Future<String?> version, {
+    required bool greeted,
+  }) async {
+    final person = auth.user?.id;
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    String? elsewhere;
+    var opened = false;
+
+    void goTo(String place, {required bool late}) {
+      // They signed out, or somebody else signed in, while the answer was on
+      // its way: it is not about the person who is here now.
+      if (late && place == AzRoutes.login && auth.user != null) return;
+      if (late && place == AzRoutes.onboarding && auth.user?.id != person) {
+        return;
+      }
+      final noProfile = auth.status == AuthStatus.profileNotFound;
+      if (place == AzRoutes.login && (late || noProfile)) {
+        messenger.showSnackBar(
+          azMessage(
+            noProfile
+                ? 'No profile found for this account. Please sign up.'
+                : auth.error ?? 'Please sign in again.',
+          ),
+        );
+      }
+      router.go(place);
+    }
+
+    final answer = _ask(auth, version).then((place) {
+      elsewhere = place;
+      if (opened && place != null) goTo(place, late: true);
+    });
+    // Without a name Home would open on a blank greeting, so this one start
+    // waits for the server, within reason.
+    if (!greeted) {
+      await answer.timeout(const Duration(seconds: 8), onTimeout: () {});
+      if (!mounted) return;
+    }
+    await _launchDone();
+    if (!mounted) return;
+    await _blurOut();
+    if (!mounted) return;
+    opened = true;
+    goTo(elsewhere ?? AzRoutes.shell, late: false);
+  }
+
+  /// Everything the server has to say about this start, asked at once.
+  /// Returns the page that must be shown instead of Home, if there is one.
+  Future<String?> _ask(AuthProvider auth, Future<String?> version) async {
+    final setup = accountNeedsSetup(ref.read(apiClientProvider));
+    unawaited(
+      loadPreferences(
+        ref.read(apiClientProvider),
+        ref.read(themeProvider),
+        ref.read(settingsProvider),
+      ),
+    );
+    unawaited(ref.read(platformConfigProvider.notifier).refresh());
+    final allowed = auth.checkAuthStatus();
+
+    final update = await version;
+    if (update != null) return update;
+    if (!await allowed) return AzRoutes.login;
+    return await setup ? AzRoutes.onboarding : null;
+  }
+
+  /// The forced-update page with the server's words, or null.
+  Future<String?> _forcedUpdate() async {
+    final result = await (widget.versionGate ?? versionGateService)
+        .check()
+        .timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => VersionGateResult.noUpdate(),
+        );
+    if (!result.updateRequired) return null;
+    final q = <String>[
+      if (result.message != null)
+        'message=${Uri.encodeComponent(result.message!)}',
+      if (result.updateUrl != null)
+        'updateUrl=${Uri.encodeComponent(result.updateUrl!)}',
+      if (result.minVersion != null)
+        'minVersion=${Uri.encodeComponent(result.minVersion!)}',
+    ].join('&');
+    return '${AzRoutes.forceUpdate}${q.isEmpty ? '' : '?$q'}';
   }
 
   @override

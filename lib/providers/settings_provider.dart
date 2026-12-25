@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:http/http.dart' as http;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// All available shortcuts the user can pin to their HQ drawer
@@ -192,9 +193,9 @@ class SettingsProvider with ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> loadFromBackend() async {
+  Future<void> loadFromBackend(Future<http.Response> answer) async {
     try {
-      final response = await apiClient.get('/users/preferences');
+      final response = await answer;
       if (response.statusCode != 200) return;
 
       final body = jsonDecode(response.body);

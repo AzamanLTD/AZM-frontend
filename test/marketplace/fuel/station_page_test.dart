@@ -1,0 +1,241 @@
+// A fuel station for somebody on the road: open or not, the way there, who to
+// call, what they do and what people say. Nothing about stock or a price that
+// nobody gave, and the note for the attendant is not the main button.
+
+import 'package:azaman/marketplace/fuel/station_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/work/fuel/fuel_station_data.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/business_page_harness.dart';
+
+// Tuesday, 10:00 in Accra.
+final _tuesday = DateTime.utc(2026, 12, 22, 10);
+
+const _week = {
+  'mon': '06:00-22:00',
+  'tue': '06:00-22:00',
+  'wed': '06:00-22:00',
+  'thu': '06:00-22:00',
+  'fri': '06:00-22:00',
+  'sat': '06:00-22:00',
+  'sun': 'closed',
+};
+
+StationDetails _station(
+  String id, {
+  Json more = const {},
+  List<StationSpecialDay> special = const [],
+}) => StationDetails(
+  // As the public list sends it: no word of whose branch it is.
+  BusinessLocation.fromJson({
+    'id': id,
+    'label': 'Station $id',
+    'address': '12 Harbour Road',
+    'city': 'Tema',
+    'latitude': '5.6698',
+    'longitude': '-0.0166',
+    'phoneNumber': '+233 20 000 0000',
+    'operatingHours': _week,
+    ...more,
+  }),
+  special,
+);
+
+class _Server extends BusinessServer {
+  List<Json> goods = [];
+
+  @override
+  String get kind => 'FUEL';
+
+  @override
+  Answer read(String path, Map<String, String> query) =>
+      (200, {'success': true, 'products': goods, 'hasMore': false});
+
+  @override
+  Answer act(String method, String path, Json body) => (200, {'success': true});
+}
+
+class _Taps {
+  final opened = <String>[];
+  final pumps = <String>[];
+  int reviews = 0, retries = 0;
+}
+
+Future<_Taps> _show(
+  WidgetTester tester,
+  List<StationDetails> stations, {
+  _Server? server,
+  Json business = const {},
+  bool failed = false,
+  String? at,
+  DateTime? now,
+  double text = 1,
+  Size size = const Size(390, 1500),
+}) async {
+  final taps = _Taps();
+  final from = server ?? _Server();
+  await showPage(
+    tester,
+    from,
+    StationPage(
+      business: BusinessProfile.fromJson({
+        'id': 'b1',
+        'bizId': 'AZB-1',
+        'businessName': 'Star Fuel',
+        'category': 'FUEL',
+        ...business,
+      }),
+      stations: stations,
+      failed: failed,
+      stationId: at,
+      clock: () => now ?? _tuesday,
+      onOpen: taps.opened.add,
+      onReviews: () => taps.reviews++,
+      onPump: (s) => taps.pumps.add(s.place.id),
+      onShare: () {},
+      onReport: () {},
+      onRetry: () async => taps.retries++,
+    ),
+    text: text,
+    size: size,
+    more: [
+      businessServiceProvider.overrideWithValue(
+        BusinessService(apiClient: from.client),
+      ),
+    ],
+  );
+  return taps;
+}
+
+String _status(WidgetTester tester) =>
+    tester.widget<Text>(byKey('station-status')).data!;
+
+void main() {
+  testWidgets('open until when, and the way there is the main button', (
+    tester,
+  ) async {
+    final taps = await _show(tester, [_station('a')]);
+    expect(_status(tester), 'Open now, closes 22:00');
+    final main = tester.widget<SettingsButton>(byKey('station-directions'));
+    expect(main.solid, isTrue);
+    expect(tester.widget<SettingsButton>(byKey('station-call')).solid, isFalse);
+    await tapKey(tester, 'station-directions');
+    await tapKey(tester, 'station-call');
+    expect(taps.opened, [
+      'https://www.google.com/maps/dir/?api=1&destination=5.6698,-0.0166',
+      'tel:+233200000000',
+    ]);
+    // Nothing the server does not know.
+    for (final word in ['stock', 'litre', 'Petrol', 'GH₵', 'available']) {
+      expect(find.textContaining(word), findsNothing);
+    }
+  });
+
+  testWidgets('a holiday closes it, whatever the week says', (tester) async {
+    await _show(tester, [
+      _station(
+        'a',
+        special: const [StationSpecialDay('2026-12-22', StationHours.shut)],
+      ),
+    ]);
+    expect(_status(tester), 'Closed today');
+    await tapKey(tester, 'station-hours');
+    expect(find.text('Tue 22 Dec'), findsOneWidget);
+    expect(find.text('Sunday'), findsOneWidget);
+  });
+
+  testWidgets('hours nobody gave are not guessed', (tester) async {
+    await _show(tester, [
+      _station('a', more: const {'operatingHours': null}),
+    ]);
+    expect(_status(tester), 'They have not said their hours');
+    expect(byKey('station-hours'), findsNothing);
+  });
+
+  testWidgets('no pin on the map: calling is the main button', (tester) async {
+    await _show(tester, [
+      _station('a', more: const {'latitude': null, 'longitude': null}),
+    ]);
+    expect(byKey('station-directions'), findsNothing);
+    expect(tester.widget<SettingsButton>(byKey('station-call')).solid, isTrue);
+  });
+
+  testWidgets('what they do at this station, and their own price for it', (
+    tester,
+  ) async {
+    Json good(String id, Json more) => {
+      'id': id,
+      'name': id,
+      'isActive': true,
+      'businessProfileId': 'b1',
+      ...more,
+    };
+    final server = _Server()
+      ..goods = [
+        good('Car wash', {'priceGhs': '40.00', 'locationId': 'a'}),
+        good('Air for tyres', {}),
+        good('Oil change', {'priceGhs': '90.00', 'locationId': 'b'}),
+      ];
+    await _show(tester, [_station('a'), _station('b')], server: server);
+    expect(find.text('Car wash'), findsOneWidget);
+    expect(find.textContaining('40.00'), findsOneWidget);
+    expect(find.text('Air for tyres'), findsOneWidget);
+    expect(find.text('Price unavailable'), findsNothing);
+    expect(find.text('Oil change'), findsNothing);
+    await tapKey(tester, 'station-other-b');
+    expect(find.text('Oil change'), findsOneWidget);
+    expect(find.text('Car wash'), findsNothing);
+  });
+
+  testWidgets('the reviews and the note for the attendant are rows', (
+    tester,
+  ) async {
+    final taps = await _show(
+      tester,
+      [_station('a'), _station('b')],
+      at: 'b',
+      business: const {'averageRating': '4.4', 'reviewCount': 7},
+    );
+    expect(find.text('4.4 of 5, from 7 reviews'), findsOneWidget);
+    await tapKey(tester, 'station-reviews');
+    await tapKey(tester, 'station-pump');
+    expect(taps.reviews, 1);
+    expect(taps.pumps, ['b']);
+  });
+
+  testWidgets('nobody reviewed it yet', (tester) async {
+    final taps = await _show(tester, [_station('a')]);
+    expect(find.text('No reviews yet'), findsOneWidget);
+    await tapKey(tester, 'station-reviews');
+    expect(taps.reviews, 0);
+  });
+
+  testWidgets('a station that did not load says so', (tester) async {
+    final taps = await _show(tester, const [], failed: true);
+    expect(find.text('The station did not load.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(taps.retries, 1);
+  });
+
+  testWidgets('a small phone with large text holds it', (tester) async {
+    await _show(
+      tester,
+      [_station('a'), _station('b')],
+      text: 1.6,
+      size: const Size(320, 800),
+      business: const {
+        'averageRating': '4.4',
+        'reviewCount': 7,
+        'isTesting': true,
+      },
+    );
+    expect(tester.takeException(), isNull);
+    await tapKey(tester, 'station-hours');
+    expect(tester.takeException(), isNull);
+  });
+}

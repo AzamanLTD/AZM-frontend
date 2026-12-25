@@ -1,13 +1,23 @@
 import 'dart:convert';
 
+import 'package:azaman/business_ride/journey_act.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+/// Whether somebody can be on a trip here at all: any active worker may be the
+/// conductor of one.
+bool ridesAt(BusinessEmployee? employee, String workplace) =>
+    employee != null &&
+    employee.businessProfileId == workplace &&
+    employee.status == EmployeeStatus.active;
 
 bool drivesAt(BusinessEmployee? employee, String workplace) =>
     employee != null &&
@@ -36,9 +46,23 @@ class DriverJourney {
     this.arrival,
     this.plate,
     this.status,
-    this.datedOnly,
-  );
+    this.datedOnly, {
+    this.tripId,
+    this.state = '',
+    this.drives = true,
+    this.isHere = false,
+  });
   final String id, route, plate, status;
+
+  /// The trip it is for, and the server's own word for where it is.
+  final String? tripId;
+  final String state;
+
+  /// Else they are the conductor.
+  final bool drives;
+
+  /// They said "I am here".
+  final bool isHere;
   final DateTime departure;
   final DateTime? arrival;
   final bool datedOnly;
@@ -83,7 +107,16 @@ class DriverJourney {
       final date = _date(row['assignmentDate']);
       if (trip == null) {
         list.add(
-          DriverJourney(id, 'No trip assigned', date, null, plate, duty, true),
+          DriverJourney(
+            id,
+            'No trip assigned',
+            date,
+            null,
+            plate,
+            duty,
+            true,
+            drives: row['role'] != 'CONDUCTOR',
+          ),
         );
         continue;
       }
@@ -109,6 +142,10 @@ class DriverJourney {
           plate,
           _states[trip['status']]!,
           false,
+          tripId: _text(trip['id']),
+          state: trip['status'] as String,
+          drives: row['role'] != 'CONDUCTOR',
+          isHere: row['status'] != 'ASSIGNED',
         ),
       );
     }
@@ -128,8 +165,12 @@ final driverJourneysProvider = FutureProvider.autoDispose
     });
 
 class MyJourneys extends ConsumerStatefulWidget {
-  const MyJourneys({super.key, required this.job});
+  const MyJourneys({super.key, required this.job, this.onlyWhenAny = false});
   final DriverJob job;
+
+  /// For somebody who is on a trip now and then: nothing is shown until they
+  /// are.
+  final bool onlyWhenAny;
   @override
   ConsumerState<MyJourneys> createState() => _MyJourneysState();
 }
@@ -163,7 +204,12 @@ class _MyJourneysState extends ConsumerState<MyJourneys>
     final colors = ref.watch(themeProvider).colors;
     final rows = result.asData?.value;
     final when = DateFormat('EEE d MMM, HH:mm', 'en_US');
+    if (widget.onlyWhenAny && (rows == null || rows.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    final look = SettingsLook.of(AzTwoTone.of(ref.watch(themeProvider)));
     return Container(
+      margin: widget.onlyWhenAny ? const EdgeInsets.only(top: 14) : null,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -236,6 +282,17 @@ class _MyJourneysState extends ConsumerState<MyJourneys>
                             'Arrives ${row.arrival == null ? '—' : when.format(row.arrival!)}',
                           ),
                         Text('${row.status} · Vehicle ${row.plate}'),
+                        if (!row.drives) const Text('You are the conductor'),
+                        if (row.isHere) const Text('You are here'),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: JourneyAct(
+                            businessId: widget.job.businessId,
+                            journey: row,
+                            look: look,
+                            onDone: () => ref.invalidate(provider),
+                          ),
+                        ),
                       ],
                     ),
                   ),

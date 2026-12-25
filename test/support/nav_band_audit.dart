@@ -430,17 +430,33 @@ Future<BandAuditOutcome> auditTopPage(
     }
   }
   final bandShowing = bandRect != null;
+  // The bar, and the launcher that is part of it and stands a little out of
+  // its top. The bar changes height as a page scrolls, so it is measured on
+  // both sides of the scroll.
+  final parts = <Rect>[];
+  void measureBar() {
+    if (bandRect == null) return;
+    parts.add(tester.getRect(bandFinder));
+    final launcher = find.descendant(
+      of: bandFinder,
+      matching: find.byKey(const ValueKey('nav-launcher')),
+    );
+    if (launcher.evaluate().isNotEmpty) parts.add(tester.getRect(launcher));
+  }
+
+  measureBar();
+  await _scrollEverythingToItsEnd(tester);
+  measureBar();
+
   final keyboardTop = screen.height - keyboard;
   final limit = [
     screen.height,
     keyboardTop,
-    if (bandRect != null) bandRect.top,
+    for (final part in parts) part.top,
   ].reduce((a, b) => a < b ? a : b);
   final reason = bandRect != null && bandRect.top <= keyboardTop
       ? 'the band'
       : (keyboard > 0 ? 'the keyboard' : 'the screen edge');
-
-  await _scrollEverythingToItsEnd(tester);
 
   final root =
       tester.binding.renderViews.first.owner?.semanticsOwner?.rootSemanticsNode;
@@ -455,7 +471,6 @@ Future<BandAuditOutcome> auditTopPage(
   // The band's own controls are the band, not content under it.
   final bandNodeIds = <int>{};
   if (bandRect != null) {
-    final br = bandRect;
     void collectBand(SemanticsNode node, Matrix4 parent, bool inBand) {
       final t = parent.clone();
       if (node.transform != null) t.multiply(node.transform!);
@@ -463,8 +478,10 @@ Future<BandAuditOutcome> auditTopPage(
       final inside =
           inBand ||
           (!r.isEmpty &&
-              br.inflate(1).contains(r.center) &&
-              r.top >= br.top - 1);
+              parts.any(
+                (part) =>
+                    part.inflate(1).contains(r.center) && r.top >= part.top - 1,
+              ));
       if (inside) bandNodeIds.add(node.id);
       node.visitChildren((c) {
         collectBand(c, t, inside);

@@ -1,33 +1,43 @@
 // =============================================================================
-// AZAMAN — 3-Tab Adaptive Bottom Navigation with Per-Tab Badges
+// AZAMAN — THE BOTTOM BAR
 //
-// Tabs: Home · Chat · Marketplace  (NEW-HOME §15: P2P is no longer a
-// permanent primary destination — it lives behind the Home P2P module and
-// its canonical routes.)
-// Each tab shows a live badge (unread counts, active trades, vault goals, etc.)
-// The nav is a floating AzGlassNav pill (lib/widgets/glass/) that adapts to
-// safe-area; the active tab sits in a capsule that slides between tabs.
+// One bubble with the launcher in the middle, which is the Home button:
+//
+//     (Work)   (  Chat   · launcher ·   Marketplace  )
+//
+// On Chat and on Marketplace the bar turns to the page it is on. The two are
+// mirrors of each other, because Chat lives at the left of the bar and
+// Marketplace at the right: the way back always points to where the bar is
+// (owner, 25 Dec 2026; Agent's Brain 45).
+//
+//     Marketplace     ( < )  ( Marketplace )  ( cart )
+//     Chat         ( people )  (  Chat  )  ( > )
+//
+// Coming back, the two buttons slide out of the mark.
 //
 // TASK-010 — scroll-reactive compression. `main.dart` feeds every vertical
-// scroll in the app into [navScrollCompression]; the pill shrinks 62→52, drops
-// to 0.92 opacity and its labels collapse to icons-only over the first 60% of
-// travel. At rest it is identical to the old nav. See F-026 for the deliberately
-// preserved icon-scale convention.
+// scroll in the app into [navScrollCompression]; the bar gets a little lower
+// and a little lighter over the first 60% of travel.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:azaman/providers/marketplace_nav_focus.dart';
+import 'package:azaman/providers/nav_page_focus.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/chat_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
+import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/home/plus_action_launcher.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
+import 'package:azaman/widgets/navigation/nav_bubble.dart';
 import 'package:azaman/theme/az_text.dart';
 
 /// Scroll-reactive compression of the nav pill.
@@ -82,17 +92,6 @@ class NavScrollCompression {
   /// exactly on it, a deliberate floor rather than a scale-down that
   /// would read as cramped.
   static const double collapsedHeight = 44;
-
-  /// UX-CORRECTION §5B — the outer right inset of the whole bottom
-  /// control band: the deliberate gap between the + and the screen edge
-  /// (mirrors the pill's rest lateral inset, so the band is symmetric).
-  static const double outerRightInset = 16;
-
-  /// Lateral inset at rest.
-  static const double expandedInset = 16;
-
-  /// Lateral inset when fully compressed — the pill narrows as it shrinks.
-  static const double collapsedInset = 34;
 
   /// Maps an absolute scroll offset onto the quantised compression value.
   ///
@@ -258,42 +257,41 @@ class NavRetapController {
   void dispose() => liftCtrl.dispose();
 }
 
-class _NavItem {
-  final IconData icon, activeIcon;
-  final String label;
-  const _NavItem({
-    required this.icon,
-    required this.activeIcon,
-    required this.label,
-  });
-}
-
-const _kNavItems = [
-  _NavItem(
-    icon: HugeIconsStroke.home01,
-    activeIcon: HugeIconsSolid.home01,
-    label: 'Home',
-  ),
-  _NavItem(
-    icon: HugeIconsStroke.message01,
-    activeIcon: HugeIconsSolid.message01,
-    label: 'Chat',
-  ),
-  _NavItem(
-    icon: HugeIconsStroke.store01,
-    activeIcon: HugeIconsSolid.store01,
-    label: 'Marketplace',
-  ),
-];
-
 const shellTabOrder = <int>[1, 0, 2];
 
 class PremiumBottomNav extends ConsumerWidget {
+  const PremiumBottomNav({
+    super.key,
+    required this.selectedIndex,
+    required this.onItemSelected,
+    this.launcher,
+    this.holdFor,
+    this.onHoldWithoutActions,
+    this.onWork,
+    this.onCart,
+    this.onPeople,
+    this.onTabLongPress,
+    this.onActiveTabRetap,
+  });
+
   final int selectedIndex;
   final ValueChanged<int> onItemSelected;
 
-  /// Long-press on a tab. Wired for TASK-010b (vertical launcher); optional so
-  /// callers that do not implement it simply get the default press feedback.
+  /// What holding the launcher opens. Null while no action is on offer.
+  final PlusLauncherController? launcher;
+
+  /// The actions in words, for the line that teaches the hold.
+  final String? holdFor;
+  final VoidCallback? onHoldWithoutActions;
+
+  /// The circle at the left, for people who work somewhere or own a business.
+  final VoidCallback? onWork;
+
+  /// The circle beside the Marketplace pill, and the one beside Chat.
+  final VoidCallback? onCart;
+  final VoidCallback? onPeople;
+
+  /// Long-press on Chat or Marketplace.
   final ValueChanged<int>? onTabLongPress;
 
   /// NEW-C: a tap on the ALREADY-ACTIVE tab. When null the nav keeps its
@@ -302,30 +300,15 @@ class PremiumBottomNav extends ConsumerWidget {
   /// through [NavRetapController].
   final VoidCallback? onActiveTabRetap;
 
-  /// NEW-HOME §8/§10 (audit): a control placed STRUCTURALLY BESIDE the
-  /// nav — [navigation] [+] — not a FAB floating above it. The shell
-  /// passes the + launcher trigger here; it shares the pill's band,
-  /// vertical center and safe-area handling, so the layout stays stable
-  /// across device sizes.
-  final Widget? trailing;
-  final bool centeredHome;
-  final VoidCallback? onWork;
-  const PremiumBottomNav({
-    super.key,
-    required this.selectedIndex,
-    required this.onItemSelected,
-    this.trailing,
-    this.centeredHome = false,
-    this.onWork,
-    this.onTabLongPress,
-    this.onActiveTabRetap,
-  });
+  /// The height of the whole band: the resting bar with the launcher that
+  /// stands a little proud of it. It never changes, so the page never jumps.
+  static const double bandHeight = 56;
+
+  /// Work, and the empty place that balances it at the right.
+  static const double workSize = 50;
 
   void _handleTap(int i) {
     if (i == selectedIndex) {
-      // NEW-C: a real retap contract (scroll-to-top + lift) when the caller
-      // supplies one; the haptic-only acknowledgement remains only as the
-      // default for callers that do not (F-025 is closed by the shell).
       final retap = onActiveTabRetap;
       if (retap != null) {
         retap();
@@ -338,230 +321,198 @@ class PremiumBottomNav extends ConsumerWidget {
     onItemSelected(i);
   }
 
-  void _handleLongPress(int i) {
+  VoidCallback? _longPress(int i) {
     final cb = onTabLongPress;
-    if (cb == null) return;
-    AzamanHaptics.selection();
-    cb(i);
+    if (cb == null) return null;
+    return () {
+      AzamanHaptics.selection();
+      cb(i);
+    };
   }
 
-  /// The Work button, the pill and the + are three panes of one glass: the
-  /// page behind them is blurred once for all three.
+  /// Every pane of the bar is one glass: the page behind them is blurred once
+  /// for all of them.
   static final BackdropKey _glass = BackdropKey();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
-    // Marketplace mode: a provider-driven REORGANISATION of this band
-    // while the Marketplace root tab is selected — the shell sets the flag
-    // on tab selection, the back circle clears it (staying on
-    // Marketplace), and Marketplace content taps restore it.
-    final marketplaceFocused =
-        selectedIndex == 2 && ref.watch(marketplaceNavFocusProvider);
-    // Passed down once so the buttons do not re-read MediaQuery in four
-    // places, and so the whole nav agrees on the same mode in one frame.
-    final reduceMotion = !AzMotion.of(context).travel;
+    // The page's own bar is a PRESENTATION of the selected tab: the shell turns
+    // it on when the tab is chosen, back turns it off (the page stays), and
+    // touching the page brings it again.
+    final focused = selectedIndex != 0 && ref.watch(navPageFocusProvider);
+    final tier = AzMotion.of(context).travel
+        ? azTierOf(context, ref)
+        : AzTier.still;
+
+    void back() {
+      AzamanHaptics.selection();
+      ref.read(navPageFocusProvider.notifier).state = false;
+    }
+
     // One listen rebuilds the whole nav as the page scrolls.
     return ValueListenableBuilder<double>(
       valueListenable: navScrollCompression,
       builder: (context, raw, _) {
-        // Reduced motion: no compression at all. The nav stays at rest height
-        // and full opacity — the information is unchanged, nothing moves.
-        final t = reduceMotion ? 0.0 : raw.clamp(0.0, 1.0);
-
+        // Reduced motion: no compression at all.
+        final t = AzMotion.of(context).travel ? raw.clamp(0.0, 1.0) : 0.0;
         final h =
             NavScrollCompression.expandedHeight +
             (NavScrollCompression.collapsedHeight -
                     NavScrollCompression.expandedHeight) *
                 t;
-        final inset =
-            NavScrollCompression.expandedInset +
-            (NavScrollCompression.collapsedInset -
-                    NavScrollCompression.expandedInset) *
-                t;
+        final opacity = 1 - (1 - NavScrollCompression.compressedOpacity) * t;
 
-        // NEW-HOME §10: the pill and any `trailing` control share ONE
-        // bottom band. The trailing control sits in the row at the pill's
-        // right, vertically centered on the pill, and the safe-area
-        // padding below is computed ONCE for the whole band.
-        // UX-CORRECTION §5B — EXPLICIT bottom-control geometry: the whole
-        // band carries a named outer right inset so the + never sits flush
-        // against the viewport edge. The nav + plus read as ONE intentional
-        // bottom control system: [pill —gap— plus —outer inset— screen
-        // edge]. `lg` mirrors the pill's own rest lateral inset (16), so
-        // the composition is symmetric at rest.
-        // Keep the route indices stable while moving Home to the middle.
-        const order = shellTabOrder;
-        final normalBand = centeredHome
-            ? LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = (constraints.maxWidth - 136 - 16 * t).clamp(
-                    144.0,
-                    192.0 - 16 * t,
-                  );
-                  final height = h.clamp(48.0, 60.0);
-                  return SizedBox(
-                    height: 54,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox.square(
-                          dimension: 54,
-                          child: onWork == null
-                              ? null
-                              : AzGlassIconButton(
-                                  key: const ValueKey('nav-work'),
-                                  size: 54,
-                                  semanticLabel: 'Work',
-                                  onTap: onWork!,
-                                  child: Icon(
-                                    HugeIconsStroke.briefcase01,
-                                    size: 26,
-                                    color: colors.textPrimary,
-                                  ),
-                                ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: width,
-                          height: height,
-                          child: AzGlassNav(
-                            itemCount: 3,
-                            opacity:
-                                1 -
-                                (1 - NavScrollCompression.compressedOpacity) *
-                                    t,
-                            selectedIndex: order.indexOf(selectedIndex),
-                            child: Row(
-                              children: [
-                                for (final i in order)
-                                  _NavButton(
-                                    item: _kNavItems[i],
-                                    isSelected: selectedIndex == i,
-                                    index: i,
-                                    colors: colors,
-                                    reduceMotion: reduceMotion,
-                                    onTap: () => _handleTap(i),
-                                    onLongPress: onTabLongPress == null
-                                        ? null
-                                        : () => _handleLongPress(i),
-                                  ),
-                              ],
+        Widget normal(double spread) => LayoutBuilder(
+          builder: (context, box) {
+            // Work at the left and an empty place at the right keep the
+            // launcher on the screen's own centre line, with or without a job.
+            final width = (box.maxWidth - 2 * (workSize + 18)).clamp(
+              168.0,
+              214.0,
+            );
+            return SizedBox(
+              height: bandHeight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox.square(
+                    dimension: workSize,
+                    child: onWork == null
+                        ? null
+                        : AzGlassIconButton(
+                            key: const ValueKey('nav-work'),
+                            size: workSize,
+                            semanticLabel: 'Work',
+                            onTap: onWork!,
+                            child: Icon(
+                              HugeIconsStroke.briefcase01,
+                              size: 24,
+                              color: colors.textPrimary,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox.square(
-                          dimension: 54,
-                          child: trailing == null
-                              ? null
-                              : _PlusExit(
-                                  visible: !marketplaceFocused,
-                                  reduceMotion: reduceMotion,
-                                  child: trailing!,
-                                ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox(width: 8),
+                  NavBubble(
+                    width: width,
+                    barHeight: h + 4,
+                    atHome: selectedIndex == 0,
+                    onHome: () => _handleTap(0),
+                    launcher: launcher,
+                    holdFor: holdFor,
+                    onHoldWithoutActions: onHoldWithoutActions,
+                    spread: spread,
+                    opacity: opacity,
+                    left: _NavButton(
+                      index: 1,
+                      icon: HugeIconsStroke.message01,
+                      activeIcon: HugeIconsSolid.message01,
+                      label: 'Chat',
+                      isSelected: selectedIndex == 1,
+                      colors: colors,
+                      onTap: () => _handleTap(1),
+                      onLongPress: _longPress(1),
                     ),
-                  );
-                },
-              )
-            : Padding(
-                padding: const EdgeInsets.only(
-                  right: NavScrollCompression.outerRightInset,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: inset),
-                        // PHASE 3 glass: the pill is an AzGlassNav. The sizing
-                        // container keeps the compression height; the glass owns
-                        // the surface, the sliding active capsule and the
-                        // compression opacity (applied to the content and the
-                        // tint, never as a layer over the blur).
-                        child: AnimatedContainer(
-                          duration: AzMotion.duration(
-                            context,
-                            MotionTokens.fast,
-                          ),
-                          height: h,
-                          child: AzGlassNav(
-                            itemCount: _kNavItems.length,
-                            selectedIndex: selectedIndex,
-                            // Never below `compressedOpacity` (0.92).
-                            opacity:
-                                1.0 -
-                                ((1.0 -
-                                        NavScrollCompression
-                                            .compressedOpacity) *
-                                    t),
-                            // The selected tab reads by the accent colour of its
-                            // icon AND by the glass capsule AzGlassNav slides
-                            // under it. Still no glow.
-                            child: Row(
-                              children: List.generate(
-                                _kNavItems.length,
-                                (i) => _NavButton(
-                                  item: _kNavItems[i],
-                                  isSelected: selectedIndex == i,
-                                  index: i,
-                                  colors: colors,
-                                  reduceMotion: reduceMotion,
-                                  onTap: () => _handleTap(i),
-                                  onLongPress: onTabLongPress == null
-                                      ? null
-                                      : () => _handleLongPress(i),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                    right: _NavButton(
+                      index: 2,
+                      icon: HugeIconsStroke.store01,
+                      activeIcon: HugeIconsSolid.store01,
+                      label: 'Marketplace',
+                      isSelected: selectedIndex == 2,
+                      colors: colors,
+                      onTap: () => _handleTap(2),
+                      onLongPress: _longPress(2),
                     ),
-                    if (trailing != null) ...[
-                      const SizedBox(width: AzSpace.sm),
-                      // Entering Marketplace mode pushes the + horizontally out
-                      // of the composition to the right (a subtle easeInBack
-                      // push), and it glides back in with an easeOutBack when
-                      // the full nav returns.
-                      _PlusExit(
-                        visible: !marketplaceFocused,
-                        reduceMotion: reduceMotion,
-                        child: trailing!,
-                      ),
-                    ],
-                  ],
-                ),
-              );
-
-        final marketplaceBand = _MarketplaceModeBand(
-          height: h.clamp(48.0, 60.0),
-          colors: colors,
-          // The shell opens the category picker on a second tap.
-          onMarketplaceTap: () => _handleTap(2),
-          onMarketplaceLongPress: onTabLongPress == null
-              ? null
-              : () => _handleLongPress(2),
-          onBack: () {
-            AzamanHaptics.selection();
-            // One tap brings the whole nav row AND the + launcher back.
-            // A PRESENTATION change only: Marketplace stays selected and
-            // its content is untouched.
-            ref.read(marketplaceNavFocusProvider.notifier).state = false;
+                  ),
+                  const SizedBox(width: 8 + workSize),
+                ],
+              ),
+            );
           },
         );
+
+        Widget circle({
+          required Key key,
+          required IconData icon,
+          required String label,
+          required VoidCallback onTap,
+          ProviderListenable<int>? waiting,
+        }) => AzGlassIconButton(
+          key: key,
+          size: h,
+          semanticLabel: label,
+          onTap: onTap,
+          child: _Waiting(
+            count: waiting,
+            colors: colors,
+            child: Icon(icon, size: 20, color: colors.textPrimary),
+          ),
+        );
+
+        final _PageBar? page = !focused
+            ? null
+            : selectedIndex == 2
+            ? _PageBar(
+                height: h,
+                colors: colors,
+                travel: tier == AzTier.full,
+                left: circle(
+                  key: const ValueKey('marketplace-nav-back'),
+                  icon: HugeIconsStroke.arrowLeft01,
+                  label: 'Show full navigation',
+                  onTap: back,
+                ),
+                pillKey: const ValueKey('marketplace-nav-pill'),
+                icon: HugeIconsSolid.store01,
+                label: 'Marketplace',
+                hint: 'Explore categories',
+                opens: true,
+                unread: unreadCountProvider,
+                onTap: () => _handleTap(2),
+                onLongPress: _longPress(2),
+                right: onCart == null
+                    ? null
+                    : circle(
+                        key: const ValueKey('nav-cart'),
+                        icon: HugeIconsStroke.shoppingCart01,
+                        label: 'Your cart',
+                        onTap: onCart!,
+                        waiting: cartWaitingProvider,
+                      ),
+              )
+            : _PageBar(
+                height: h,
+                colors: colors,
+                travel: tier == AzTier.full,
+                left: onPeople == null
+                    ? null
+                    : circle(
+                        key: const ValueKey('nav-people'),
+                        icon: HugeIconsStroke.userMultiple,
+                        label: 'People',
+                        onTap: onPeople!,
+                        waiting: friendProvider.select(
+                          (f) => f.pendingRequests.length,
+                        ),
+                      ),
+                pillKey: const ValueKey('chat-nav-pill'),
+                icon: HugeIconsSolid.message01,
+                label: 'Chat',
+                hint: 'Back to the top',
+                onTap: () => _handleTap(1),
+                onLongPress: _longPress(1),
+                right: circle(
+                  key: const ValueKey('chat-nav-back'),
+                  icon: HugeIconsStroke.arrowRight01,
+                  label: 'Show full navigation',
+                  onTap: back,
+                ),
+              );
 
         return BackdropGroup(
           backdropKey: _glass,
           child: _SafeBandPad(
-            child: _BandModeSwitch(
-              marketplaceMode: marketplaceFocused,
-              reduceMotion: reduceMotion,
-              normal: normalBand,
-              marketplace: marketplaceBand,
-            ),
+            child: _BandModeSwitch(tier: tier, normal: normal, page: page),
           ),
         );
       },
@@ -569,125 +520,103 @@ class PremiumBottomNav extends ConsumerWidget {
   }
 }
 
+/// Chat or Marketplace inside the bubble. Icon only: the name lives on for a
+/// screen reader.
 class _NavButton extends StatelessWidget {
-  final _NavItem item;
-  final bool isSelected;
-  final int index;
-  final AzamanColors colors;
-
-  /// Passed down so the nav does not re-read MediaQuery in four places.
-  final bool reduceMotion;
-
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
   const _NavButton({
-    required this.item,
-    required this.isSelected,
     required this.index,
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.isSelected,
     required this.colors,
-    required this.reduceMotion,
     required this.onTap,
     this.onLongPress,
   });
 
+  final int index;
+  final IconData icon, activeIcon;
+  final String label;
+  final bool isSelected;
+  final AzamanColors colors;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
   @override
   Widget build(BuildContext context) {
-    final color = isSelected ? colors.accent : colors.textTertiary;
-
-    // UX-CORRECTION §4 — resting nav is ICON-ONLY. The visible label is
-    // gone; the tab's identity lives on in Semantics so screen readers,
-    // selected-state announcements and the active-tab contract are
-    // unchanged.
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: isSelected,
-        label: item.label,
-        child: GestureDetector(
-          key: ValueKey('nav-item-$index'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Icon with scale bounce + cross-fade between outline/solid.
-              //
-              // NOTE (pre-existing, kept deliberately — F-026): `end` is
-              // `isSelected ? 1.0 : 0.92`, so the SELECTED icon is the full-size
-              // one and unselected icons are scaled down. That is the opposite
-              // of the usual convention, but it is the shipped behaviour and
-              // changing it belongs to a task about the nav's identity, not to
-              // scroll reactivity. `MotionTokens.spring` IS `Curves.easeOutBack`
-              // — the curve this icon always used, now via the token.
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 1.0, end: isSelected ? 1.0 : 0.92),
-                duration: reduceMotion ? Duration.zero : MotionTokens.fast,
-                curve: MotionTokens.spring,
-                builder: (context, scale, child) =>
-                    Transform.scale(scale: scale, child: child),
-                child: _badge(context, color),
+    final still = !AzMotion.of(context).travel;
+    final time = still ? Duration.zero : MotionTokens.fast;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: GestureDetector(
+        key: ValueKey('nav-item-$index'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1.0, end: isSelected ? 1.0 : 0.92),
+            duration: time,
+            curve: MotionTokens.spring,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: _Waiting(
+              // Chat counts the unread messages; Marketplace has a dot.
+              count: index == 1 ? _unreadChats : unreadCountProvider,
+              showNumber: index == 1,
+              colors: colors,
+              child: AnimatedSwitcher(
+                duration: time,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween(begin: 0.8, end: 1.0).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: Icon(
+                  isSelected ? activeIcon : icon,
+                  key: ValueKey(isSelected),
+                  color: isSelected ? colors.accent : colors.textTertiary,
+                  size: 26,
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _badge(BuildContext context, Color color) {
-    final reduceMotion = !AzMotion.of(context).travel;
-    final icon = AnimatedSwitcher(
-      duration: reduceMotion ? Duration.zero : MotionTokens.fast,
-      transitionBuilder: (child, anim) => FadeTransition(
-        opacity: anim,
-        child: ScaleTransition(
-          scale: Tween(begin: 0.8, end: 1.0).animate(anim),
-          child: child,
-        ),
-      ),
-      child: Icon(
-        isSelected ? item.activeIcon : item.icon,
-        color: color,
-        size: 26,
-        key: ValueKey(isSelected),
-      ),
-    );
+final _unreadChats = totalUnreadChatCountProvider.select((a) => a.value ?? 0);
 
-    // Tab 1 (Chat) — unread message count
-    if (index == 1) {
-      return Consumer(
-        builder: (_, ref, child) {
-          final c = ref.watch(totalUnreadChatCountProvider).value ?? 0;
-          return _BadgeStack(
-            icon: child!,
-            count: c,
-            showNumber: true,
-            color: colors,
-          );
-        },
-        child: icon,
-      );
-    }
+/// An icon with what waits behind it. Listens on its own, so a new message
+/// repaints one icon and not the bar.
+class _Waiting extends ConsumerWidget {
+  const _Waiting({
+    required this.count,
+    required this.colors,
+    required this.child,
+    this.showNumber = true,
+  });
 
-    // Tab 2 (Marketplace) — notification count for marketplace orders
-    if (index == 2) {
-      return Consumer(
-        builder: (_, ref, child) {
-          final c = ref.watch(unreadCountProvider);
-          return _BadgeStack(
-            icon: child!,
-            count: c,
-            showNumber: false,
-            color: colors,
-          );
-        },
-        child: icon,
-      );
-    }
+  final ProviderListenable<int>? count;
+  final AzamanColors colors;
+  final Widget child;
+  final bool showNumber;
 
-    return icon;
-  }
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => count == null
+      ? child
+      : _BadgeStack(
+          icon: child,
+          count: ref.watch(count!),
+          showNumber: showNumber,
+          color: colors,
+        );
 }
 
 /// Reusable badge stack — shows a count badge or a dot
@@ -756,94 +685,6 @@ class _BadgeStack extends StatelessWidget {
   }
 }
 
-// ── CORRECTION I: the focused Marketplace band + the + exit ────────────────
-
-/// The + control's horizontal exit into Marketplace mode.
-/// visible=true → in place beside the pill. visible=false → the control
-/// glides right, out of the composition, with an easeInBack push (a subtle
-/// anticipation-back-then-depart); the reverse glide uses easeOutBack for a
-/// settling bounce.
-///
-/// It keeps its layout slot while out: the full row it sits in is hidden in
-/// Marketplace mode anyway, and a slot that collapsed would change the
-/// band's height (the + is taller than the pill) and nudge the page.
-class _PlusExit extends StatefulWidget {
-  const _PlusExit({
-    required this.visible,
-    required this.reduceMotion,
-    required this.child,
-  });
-
-  final bool visible;
-  final bool reduceMotion;
-  final Widget child;
-
-  @override
-  State<_PlusExit> createState() => _PlusExitState();
-}
-
-class _PlusExitState extends State<_PlusExit>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: MotionTokens.standard,
-    value: widget.visible ? 1 : 0,
-  );
-
-  @override
-  void didUpdateWidget(_PlusExit old) {
-    super.didUpdateWidget(old);
-    if (old.visible == widget.visible) return;
-    if (widget.reduceMotion) {
-      // Reduced motion: the state lands deterministically — no glide.
-      _c.value = widget.visible ? 1 : 0;
-    } else if (widget.visible) {
-      _c.forward();
-    } else {
-      _c.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Departing: easeInBack (the push). Returning: easeOutBack (the
-    // settle). The tween runs on raw ticks; the curve is applied to the
-    // direction of travel.
-    final curved = CurvedAnimation(
-      parent: _c,
-      curve: widget.visible ? Curves.easeOutBack : Curves.easeInBack,
-    );
-    // Opacity and hit-testing are read INSIDE the builder, on every tick.
-    // They used to be read once in build(): coming back from Marketplace,
-    // build ran with the controller at 0, so the + stayed invisible and
-    // untappable after its glide finished — the launcher never returned
-    // until something else rebuilt the nav.
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) {
-        final t = _c.value; // 1 = in place, 0 = fully out
-        return IgnorePointer(
-          ignoring: t < 0.99,
-          child: Opacity(
-            opacity: (1.15 * t).clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset((1 - curved.value) * 96, 0),
-              child: child,
-            ),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
 /// The band's bottom edge: clear of the home indicator / gesture bar.
 class _SafeBandPad extends StatelessWidget {
   const _SafeBandPad({required this.child});
@@ -862,28 +703,29 @@ class _SafeBandPad extends StatelessWidget {
   }
 }
 
-/// Swaps the band between the full nav row and Marketplace mode.
+/// Swaps the band between the one bubble and the bar of a page.
 ///
-/// Both presentations share the band's slot. The full row stays MOUNTED
-/// (and keeps its size, so the band never jumps) while Marketplace mode is
-/// up — the + trigger inside it is the launcher's anchor and must not be
-/// torn down and rebuilt — but it is not painted, not hit-tested and not
-/// in the semantics tree once the switch has landed.
+/// Both share the band's slot. The bubble stays MOUNTED while a page's bar is
+/// up (the actions measure the launcher's place) but it is not painted, not
+/// hit-tested and not in the semantics tree once the switch has landed.
 ///
-/// The switch is a short cross-fade with a slight settle of the incoming
-/// presentation. Reduced motion lands it on the next frame.
+/// Full closes the bubble into the launcher while the page's bar comes, and
+/// opens it out again on the way back. Lite is a plain cross-fade. Still lands
+/// on the next frame.
 class _BandModeSwitch extends StatefulWidget {
   const _BandModeSwitch({
-    required this.marketplaceMode,
-    required this.reduceMotion,
+    required this.tier,
     required this.normal,
-    required this.marketplace,
+    required this.page,
   });
 
-  final bool marketplaceMode;
-  final bool reduceMotion;
-  final Widget normal;
-  final Widget marketplace;
+  final AzTier tier;
+
+  /// The bubble, opened out by this much (1 = the whole bar).
+  final Widget Function(double spread) normal;
+
+  /// Null while the full bar shows.
+  final _PageBar? page;
 
   @override
   State<_BandModeSwitch> createState() => _BandModeSwitchState();
@@ -891,19 +733,24 @@ class _BandModeSwitch extends StatefulWidget {
 
 class _BandModeSwitchState extends State<_BandModeSwitch>
     with SingleTickerProviderStateMixin {
-  /// 0 = full nav row, 1 = Marketplace mode.
+  /// 0 = the full bar, 1 = the page's bar.
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: MotionTokens.standard,
-    value: widget.marketplaceMode ? 1 : 0,
+    value: widget.page == null ? 0 : 1,
   );
+
+  /// Kept while it leaves, so a page's bar never changes into another's on
+  /// its way out.
+  late _PageBar? _last = widget.page;
 
   @override
   void didUpdateWidget(_BandModeSwitch old) {
     super.didUpdateWidget(old);
-    if (old.marketplaceMode == widget.marketplaceMode) return;
-    final target = widget.marketplaceMode ? 1.0 : 0.0;
-    if (widget.reduceMotion) {
+    _last = widget.page ?? _last;
+    if ((old.page == null) == (widget.page == null)) return;
+    final target = widget.page == null ? 0.0 : 1.0;
+    if (widget.tier == AzTier.still) {
       _c.value = target;
     } else {
       _c.animateTo(target, curve: MotionTokens.symmetric);
@@ -918,15 +765,17 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
 
   @override
   Widget build(BuildContext context) {
-    final mode = widget.marketplaceMode;
+    final onPage = widget.page != null;
+    final travels = widget.tier == AzTier.full;
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
         final t = _c.value;
+        final last = _last;
         return Stack(
           alignment: Alignment.center,
+          clipBehavior: Clip.none,
           children: [
-            // The full nav row: sizes the band in both modes.
             Visibility(
               key: const ValueKey('nav-band-normal'),
               visible: t < 1,
@@ -934,27 +783,28 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
               maintainAnimation: true,
               maintainSize: true,
               child: IgnorePointer(
-                ignoring: mode,
+                ignoring: onPage,
                 child: ExcludeSemantics(
-                  excluding: mode,
-                  child: Opacity(opacity: 1 - t, child: widget.normal),
+                  excluding: onPage,
+                  child: Opacity(
+                    // Closed into the mark first, gone after that.
+                    opacity: travels ? ((1 - t) * 1.6).clamp(0.0, 1.0) : 1 - t,
+                    child: widget.normal(travels ? 1 - t : 1),
+                  ),
                 ),
               ),
             ),
-            if (t > 0)
+            if (t > 0 && last != null)
               Positioned.fill(
                 child: IgnorePointer(
-                  ignoring: !mode,
+                  ignoring: !onPage,
                   child: ExcludeSemantics(
-                    excluding: !mode,
+                    excluding: !onPage,
                     child: Opacity(
                       opacity: t,
-                      child: Transform.scale(
-                        scale: 0.94 + 0.06 * t,
-                        child: Center(
-                          key: const ValueKey('nav-band-focused'),
-                          child: widget.marketplace,
-                        ),
+                      child: Center(
+                        key: const ValueKey('nav-band-focused'),
+                        child: _PageBarOpening(shown: t, child: last),
                       ),
                     ),
                   ),
@@ -967,116 +817,139 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
   }
 }
 
-/// Marketplace mode: [ (back) ( Marketplace ) ].
+/// How far a page's bar has come (1 = there).
+class _PageBarOpening extends InheritedWidget {
+  const _PageBarOpening({required this.shown, required super.child});
+
+  final double shown;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PageBarOpening>()?.shown ?? 1;
+
+  @override
+  bool updateShouldNotify(_PageBarOpening old) => old.shown != shown;
+}
+
+/// The bar of one page: ( circle ) ( the page ) ( circle ).
 ///
-/// The Marketplace item sits in its own glass pill in the bottom middle; the
-/// back button is a separate glass circle to its left, detached from it. An
-/// empty slot the circle's width balances the right side, so the pill is
-/// centred on the screen, not on the pair. One tap on back brings the full
-/// nav row and the + launcher back.
-///
-/// The marketplace screen owns its own search at the top; the band carries
-/// none. Both surfaces follow the shared glass tier rule (solid under Reduce
-/// effects or high contrast).
-class _MarketplaceModeBand extends StatelessWidget {
-  const _MarketplaceModeBand({
+/// A side with nothing to offer keeps its place empty, so the pill stands on
+/// the screen's centre line. The circles come out from behind the pill.
+class _PageBar extends StatelessWidget {
+  const _PageBar({
     required this.height,
     required this.colors,
-    required this.onBack,
-    required this.onMarketplaceTap,
-    this.onMarketplaceLongPress,
+    required this.travel,
+    required this.left,
+    required this.right,
+    required this.pillKey,
+    required this.icon,
+    required this.label,
+    required this.hint,
+    required this.onTap,
+    this.onLongPress,
+    this.unread,
+    this.opens = false,
   });
 
   final double height;
   final AzamanColors colors;
-  final VoidCallback onBack;
-  final VoidCallback onMarketplaceTap;
-  final VoidCallback? onMarketplaceLongPress;
+  final bool travel;
+  final Widget? left, right;
+  final Key pillKey;
+  final IconData icon;
+  final String label, hint;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final ProviderListenable<int>? unread;
 
-  /// The gap between the back circle and the pill: wide enough that they
-  /// read as two objects, close enough that they read as one control.
+  /// A second tap opens something (the categories): said with a small arrow.
+  final bool opens;
+
+  /// Wide enough that they read as separate objects, close enough that they
+  /// read as one control.
   static const double gap = AzSpace.sm;
 
   @override
   Widget build(BuildContext context) {
+    final away = travel ? 1 - _PageBarOpening.of(context) : 0.0;
+    Widget side(double direction, Widget? child) => SizedBox.square(
+      dimension: height,
+      child: child == null
+          ? null
+          : Transform.translate(
+              offset: Offset(-direction * away * (height + gap), 0),
+              child: Transform.scale(scale: 1 - 0.4 * away, child: child),
+            ),
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AzGlassIconButton(
-          key: const ValueKey('marketplace-nav-back'),
-          size: height,
-          semanticLabel: 'Show full navigation',
-          onTap: onBack,
-          child: Icon(
-            HugeIconsStroke.arrowLeft01,
-            size: 20,
-            color: colors.textPrimary,
-          ),
-        ),
+        side(-1, left),
         const SizedBox(width: gap),
-        Semantics(
-          button: true,
-          selected: true,
-          label: 'Marketplace',
-          hint: 'Explore categories',
-          onTap: onMarketplaceTap,
-          excludeSemantics: true,
-          child: GestureDetector(
-            key: const ValueKey('marketplace-nav-pill'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onMarketplaceTap,
-            onLongPress: onMarketplaceLongPress,
-            child: AzGlassSurface(
-              height: height,
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: AzGlassPill(
-                  accent: colors.accent,
-                  // Already on glass: tint, rim and sheen, no second blur.
-                  backdrop: false,
-                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Consumer(
-                        builder: (_, ref, child) => _BadgeStack(
-                          icon: child!,
-                          count: ref.watch(unreadCountProvider),
-                          showNumber: false,
-                          color: colors,
-                        ),
-                        child: Icon(
-                          HugeIconsSolid.store01,
-                          size: 20,
-                          color: colors.accent,
-                        ),
-                      ),
-                      const SizedBox(width: AzSpace.sm),
-                      Text(
-                        'Marketplace',
-                        maxLines: 1,
-                        style: AzText.label.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        HugeIconsStroke.arrowUp01,
-                        color: colors.textPrimary,
-                        size: 16,
-                      ),
-                    ],
+        Flexible(child: _pill()),
+        const SizedBox(width: gap),
+        side(1, right),
+      ],
+    );
+  }
+
+  Widget _pill() {
+    return Semantics(
+      button: true,
+      selected: true,
+      label: label,
+      hint: hint,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: pillKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: AzGlassSurface(
+          height: height,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: AzGlassPill(
+              accent: colors.accent,
+              // Already on glass: tint, rim and sheen, no second blur.
+              backdrop: false,
+              padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Waiting(
+                    count: unread,
+                    showNumber: false,
+                    colors: colors,
+                    child: Icon(icon, size: 20, color: colors.accent),
                   ),
-                ),
+                  const SizedBox(width: AzSpace.sm),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.label.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (opens) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      HugeIconsStroke.arrowUp01,
+                      color: colors.textPrimary,
+                      size: 16,
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
         ),
-        const SizedBox(width: gap),
-        // Balances the back circle so the pill sits in the bottom middle.
-        SizedBox(width: height, height: height),
-      ],
+      ),
     );
   }
 }

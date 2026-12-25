@@ -2,7 +2,7 @@
 #
 # Android Integration builds with a PLACEHOLDER Firebase configuration and the
 # default dev backend, which is fine for compile/integration gating but useless
-# on a real phone. This workflow produces an INSTALLABLE debug APK wired to the
+# on a real phone. This workflow produces an INSTALLABLE APK wired to the
 # PRODUCTION backend via --dart-define=ENV=prod and the REAL Firebase
 # configuration.
 #
@@ -21,7 +21,12 @@
 # client id is missing: a device build that looks production-connected but
 # cannot sign anyone in is worse than no build.
 #
-# Signing: the debug APK uses the SAME dedicated CI debug identity as the Android
+# Built in profile mode: compiled ahead of time like the release, so testers
+# judge the speed customers will get. A debug build is compiled while it runs
+# and is many times slower. Its lighter look for weak phones is on as well
+# (lib/visual/az_tier.dart measures nothing in a debug build).
+#
+# Signing: this APK uses the SAME dedicated CI debug identity as the Android
 # Integration workflow (the four ANDROID_CI_DEBUG_* secrets). The upload key is
 # never substituted here. When those secrets are absent the build still runs, but
 # its summary marks the signer unstable and unsuitable for Firebase SHA
@@ -147,14 +152,14 @@ jobs:
             echo "::warning::ANDROID_CI_DEBUG_KEYSTORE_BASE64 is not set. This APK is signed with the runner's throwaway debug certificate, which is NOT stable between runs; register no fingerprint for it."
           fi
 
-      - name: Build production-connected debug APK
+      - name: Build production-connected APK
         env:
           GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY_ANDROID }}
         run: |
           set -euo pipefail
           flutter build apk \
-            --debug \
+            --profile \
             --dart-define=ENV=${{ inputs.environment }} \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" \
@@ -168,7 +173,7 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
-          APK="$(ls build/app/outputs/flutter-apk/*-arm64-v8a-debug.apk | head -1)"
+          APK="$(ls build/app/outputs/flutter-apk/*-arm64-v8a-profile.apk | head -1)"
           "$BT/apksigner" verify --print-certs "$APK" > /tmp/smoke-certs.txt
           DN="$(grep -m1 'certificate DN' /tmp/smoke-certs.txt | sed 's/.*DN: //')"
           SHA1="$(grep -m1 'SHA-1 digest' /tmp/smoke-certs.txt | sed 's/.*digest: //')"
@@ -199,7 +204,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::This APK's signer is unstable. It is not evidence about Google Sign-In, and its fingerprints must not be registered anywhere."
           fi
-          # The upload key must never appear on a debug artifact. Matched on the
+          # The upload key must never appear on a testers' artifact. Matched on the
           # components apksigner prints, not on keytool's "CN=..., O=..." order:
           # apksigner prints least specific first ("C=KH, O=Azaman, L=Accra,
           # CN=Azaman"), so a CN-first pattern here would silently never fire.
@@ -208,7 +213,7 @@ jobs:
           case "$DN" in
             *"Debug"*) : ;;
             *"O=Azaman"*)
-              echo "::error::this debug APK is signed with the upload key ($DN); debug builds must use the CI debug identity or the ambient debug key"
+              echo "::error::this testers' APK is signed with the upload key ($DN); it must use the CI debug identity or the ambient debug key"
               exit 1
               ;;
           esac
@@ -216,8 +221,8 @@ jobs:
       - name: Upload production-connected APK
         uses: actions/upload-artifact@v4
         with:
-          name: azaman-android-${{ inputs.environment }}-debug
-          path: build/app/outputs/flutter-apk/*-arm64-v8a-debug.apk
+          name: azaman-android-${{ inputs.environment }}-testers
+          path: build/app/outputs/flutter-apk/*-arm64-v8a-profile.apk
           if-no-files-found: error
           retention-days: 14
 

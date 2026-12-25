@@ -596,6 +596,82 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'message or receipt you got. The shop confirms it.',
         [_storeBills, _orders, _chats],
       );
+    case 'business-people':
+      return AssistantPage._(
+        'People',
+        'Choose somebody to see their job and what they can do. Every change '
+            'is said in words before it is made, and the person is told.',
+        [_work, _notifications],
+      );
+    case 'business-vehicles':
+      return AssistantPage._(
+        'Vehicles',
+        'Choose a vehicle to see its next trips, its papers and its repairs, '
+            'to correct it or to take it off the road.',
+        [_work, _notifications],
+      );
+    case 'business-trips':
+      return AssistantPage._(
+        'Trips',
+        'Choose a trip to sell a ticket, to see its passengers or to change '
+            'its time, its vehicle or its crew. Seats nobody paid yet stand '
+            'on top.',
+        [_work, _notifications],
+      );
+    case 'business-rooms':
+      return AssistantPage._(
+        'Rooms',
+        'Choose a room to correct it, to change its pictures or to close it '
+            'for some days. Prices has the weekend price, the day price and '
+            'special nights.',
+        [_work, _notifications],
+      );
+    case 'business-place':
+      return AssistantPage._(
+        'Your place',
+        'Where you are, when you are open, your pictures and your papers. One '
+            'switch closes you for now. Tap a branch for its hours, its place '
+            'on the map and its tables.',
+        [_work, _notifications],
+      );
+    case 'business-service':
+      return AssistantPage._(
+        'Tables and kitchen',
+        'Tap a table to serve it, add dishes or take the bill. Kitchen has the '
+            'orders to cook, Bookings has who is coming and who is waiting at '
+            'the door.',
+        [_work, _notifications],
+      );
+    case 'business-request':
+      return AssistantPage._(
+        'Request',
+        'Accept it, decline it with a reason, or offer other dates. The guest '
+            'is told at once.',
+        [_work, _notifications],
+      );
+    case 'business-orders':
+      return AssistantPage._(
+        'Store orders',
+        'What a customer says is wrong stands first. The big button takes an '
+            'order to its next step. Tap an order to see everything in it, to '
+            'take a step back or to cancel it.',
+        [_work, _notifications],
+      );
+    case 'business-reviews':
+      return AssistantPage._(
+        'Reviews',
+        'What customers said, those nobody answered first. Answer writes '
+            'under the review, where everybody reads it. Tap a number of '
+            'stars to see only those.',
+        [_work, _notifications],
+      );
+    case 'business-goods':
+      return AssistantPage._(
+        'What we sell',
+        'Search for something, tap its price to change the price, or switch it '
+            'off when it is sold out. Tap its name to change anything else.',
+        [_work, _notifications],
+      );
     case 'payments-to-check':
       return AssistantPage._(
         'Payments to check',

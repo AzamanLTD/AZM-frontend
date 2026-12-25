@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/services/api_client.dart';
 
 // =============================================================================
 // AZAMAN — VERSION GATE SERVICE (Phase Q15-FE)
@@ -61,7 +62,7 @@ class VersionGateService {
     try {
       final client = _client;
       final response = client == null
-          ? await http.get(healthUri)
+          ? await ApiClient.wire.get(healthUri)
           : await client.get(healthUri);
       if (response.statusCode != 200) return VersionGateResult.noUpdate();
 

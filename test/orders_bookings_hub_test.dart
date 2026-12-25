@@ -30,11 +30,14 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 
 import 'support/money_access_test_support.dart';
+import 'support/unlock_test_support.dart';
 
 final _now = DateTime(2026, 12, 5, 9, 0);
 
@@ -258,6 +261,7 @@ Future<GoRouter> _pumpHub(
   bool dark = true,
   _Bookings? bookings,
   _Storefront? storefront,
+  FakePhone? phone,
   Size size = const Size(390, 844),
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -304,6 +308,8 @@ Future<GoRouter> _pumpHub(
         launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         unlockedMoneyAccess(),
+        if (phone != null) phoneLockProvider.overrideWithValue(phone),
+        appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
         storefrontServiceProvider.overrideWithValue(
           storefront ?? _Storefront(orders),
         ),
@@ -792,10 +798,12 @@ void main() {
       tester,
     ) async {
       final bookings = _Bookings();
+      final phone = FakePhone();
       await _pumpHub(
         tester,
         tab: HubTab.reservations,
         bookings: bookings,
+        phone: phone,
         stays: [
           _stay(
             id: 'paid',
@@ -821,9 +829,21 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('reservation-cancel-confirm-paid')),
       );
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 60));
-      }
+      await tester.pumpAndSettle();
+      // It is paid for, so the person proves it is them before anything is
+      // sent; closing that page cancels nothing.
+      expect(unlockPage(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('unlock-close')));
+      await tester.pumpAndSettle();
+      expect(bookings.cancelled, isEmpty);
+
+      phone.answer = true;
+      await tester.tap(find.byKey(const ValueKey('reservation-cancel-paid')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reservation-cancel-confirm-paid')),
+      );
+      await tester.pumpAndSettle();
       expect(bookings.cancelled, ['paid']);
     });
 

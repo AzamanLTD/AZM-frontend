@@ -4,6 +4,8 @@ import 'package:azaman/work/shop/shop_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+const _store = 'east';
+
 class _Catalogue extends Fake implements ApiClient {
   _Catalogue(this.pages);
   final List<Map<String, dynamic>> pages;
@@ -14,7 +16,7 @@ class _Catalogue extends Fake implements ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
-    expect(headers, isNull);
+    expect(headers?['x-azaman-business'], _store);
     paths.add(Uri.parse(endpoint));
     return http.Response(jsonEncode(pages.removeAt(0)), 200);
   }
@@ -43,13 +45,16 @@ void main() {
       ]);
       final products = await TillService(
         api,
-        workplaceId: 'east',
-      ).shelf('BIZ-east');
+        workplaceId: _store,
+      ).shelf(branchId: 'osu');
       expect(products, hasLength(51));
       expect(products.last.pesewas, 920);
-      expect(api.paths.last.path, '/business/BIZ-east/products');
+      expect(api.paths.last.path, '/business-os/pos/products');
       expect(api.paths.last.queryParameters['cursor'], 'a+b/c?');
-      expect(api.paths.first.queryParameters, {'limit': '50'});
+      expect(api.paths.first.queryParameters, {
+        'limit': '50',
+        'branchId': 'osu',
+      });
     },
   );
   test(
@@ -77,7 +82,7 @@ void main() {
         {},
       ]) {
         await expectLater(
-          TillService(_Catalogue([first, page])).shelf('BIZ-west'),
+          TillService(_Catalogue([first, page]), workplaceId: _store).shelf(),
           throwsFormatException,
         );
       }

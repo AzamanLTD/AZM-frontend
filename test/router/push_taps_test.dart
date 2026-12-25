@@ -21,6 +21,7 @@ import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/screens/notification_hub_screen.dart';
 import 'package:azaman/screens/splash_screen.dart';
+import 'package:azaman/widgets/chat/people_sheet.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
 import 'package:azaman/widgets/in_app_push_banner.dart';
 
@@ -152,7 +153,7 @@ void main() {
     );
     await _back(tester);
 
-    // A friend request opens the list with the requests on top.
+    // A friend request opens the people, with who is asking on top.
     PushTaps.tapped({
       'action': 'OPEN_FRIEND_REQUEST',
       'route': '/friends/requests',
@@ -165,7 +166,8 @@ void main() {
           .showRequests,
       isTrue,
     );
-    expect(find.text('Requests'), findsWidgets);
+    expect(find.byType(PeopleSheet), findsOneWidget);
+    expect(find.text('Asking to connect'), findsOneWidget);
   });
 
   testWidgets('taps still open after the shell is rebuilt by a new sign-in', (

@@ -51,6 +51,9 @@ class StaySummaryBar extends StatelessWidget {
   final String ctaLabel;
   final bool cediOnly;
 
+  /// A room for the day: [checkIn] is the day, and there are no nights.
+  final bool forDay;
+
   /// One line under the total, e.g. where the stay is paid.
   final String? note;
 
@@ -70,12 +73,16 @@ class StaySummaryBar extends StatelessWidget {
     this.unavailableReason,
     this.ctaLabel = 'Request stay',
     this.cediOnly = false,
+    this.forDay = false,
     this.note,
   });
 
   @override
   Widget build(BuildContext context) {
-    final needsDates = nights <= 0 && onChooseDates != null;
+    final dated = forDay
+        ? checkIn != null
+        : checkIn != null && checkOut != null && nights > 0;
+    final needsDates = (forDay ? !dated : nights <= 0) && onChooseDates != null;
     final needsRoom =
         !needsDates &&
         onChooseRoom != null &&
@@ -88,26 +95,27 @@ class StaySummaryBar extends StatelessWidget {
     final canBook =
         room != null &&
         room!.isBookable &&
-        checkIn != null &&
-        checkOut != null &&
-        nights > 0 &&
+        dated &&
         !isBooking &&
         !pricing &&
         unavailableReason == null;
     // The quote's total, else the room's nightly rate as a rate (never
     // nights x rate passed off as a total), else "No price set". Never 0.
     final nightly = room?.nightly;
+    final length = forDay
+        ? 'for the day'
+        : '$nights night${nights == 1 ? '' : 's'}';
     final totalText =
-        nights == 0 ||
+        (forDay ? !dated : nights == 0) ||
             room == null ||
             (cediOnly && (quotedTotal ?? nightly)?.isCedi != true)
         ? '—'
         : pricing
         ? 'Pricing…'
         : quotedTotal != null
-        ? '${quotedTotal!.label} · $nights night${nights == 1 ? '' : 's'}'
+        ? '${quotedTotal!.label} · $length'
         : nightly != null
-        ? '${nightly.label} a night'
+        ? '${nightly.label} ${room!.per}'
         : 'No price set';
 
     // SafeArea so the bar rides above the floating nav band (the pushed
@@ -130,106 +138,114 @@ class StaySummaryBar extends StatelessWidget {
           borderRadius: AzRadius.brXxl,
           border: Border.all(color: colors.divider.withValues(alpha: 0.6)),
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    needsDates
-                        ? 'Check-in and check-out'
-                        : room == null
-                        ? (needsRoom
-                              ? '$nights ${nights == 1 ? "night" : "nights"}'
-                              : 'Choose a room and dates')
-                        : '${room!.displayType} · Room ${room!.roomNumber}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzText.bodyS.copyWith(color: colors.textSecondary),
-                  ),
-                  const SizedBox(height: AzSpace.xxs),
-                  Semantics(
-                    liveRegion: true,
-                    label: 'Stay total $totalText',
-                    child: AnimatedSwitcher(
-                      duration: AzMotion.of(context).travel
-                          ? MotionTokens.control
-                          : Duration.zero,
-                      // One line: a long total shrinks rather than wraps.
-                      child: FittedBox(
-                        key: ValueKey(totalText),
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          totalText,
-                          key: const ValueKey('stay-summary-total'),
-                          style: AzText.title.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      needsDates
+                          ? (forDay
+                                ? 'The day you come'
+                                : 'Check-in and check-out')
+                          : room == null
+                          ? (needsRoom ? length : 'Choose a room and dates')
+                          : '${room!.displayType} · Room ${room!.roomNumber}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.bodyS.copyWith(color: colors.textSecondary),
+                    ),
+                    const SizedBox(height: AzSpace.xxs),
+                    Semantics(
+                      liveRegion: true,
+                      label: 'Stay total $totalText',
+                      child: AnimatedSwitcher(
+                        duration: AzMotion.of(context).travel
+                            ? MotionTokens.control
+                            : Duration.zero,
+                        // One line: a long total shrinks rather than wraps.
+                        child: FittedBox(
+                          key: ValueKey(totalText),
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            totalText,
+                            key: const ValueKey('stay-summary-total'),
+                            style: AzText.title.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (unavailableReason != null ||
-                      (next == null && note != null)) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      unavailableReason ?? note!,
-                      key: const ValueKey('stay-summary-note'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AzText.caption.copyWith(
-                        color: unavailableReason != null
-                            ? colors.warning
-                            : colors.textTertiary,
+                    if (unavailableReason != null ||
+                        (next == null && note != null)) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        unavailableReason ?? note!,
+                        key: const ValueKey('stay-summary-note'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AzText.caption.copyWith(
+                          color: unavailableReason != null
+                              ? colors.warning
+                              : colors.textTertiary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
-            ),
-            const SizedBox(width: AzSpace.md),
-            SizedBox(
-              height: 48,
-              child: FilledButton(
-                onPressed: isBooking || pricing
-                    ? null
-                    : next ??
-                          (canBook
-                              ? () {
-                                  AzamanHaptics.confirm();
-                                  onReserve();
-                                }
-                              : null),
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.accent,
-                  foregroundColor: colors.accent.computeLuminance() > .18
-                      ? Colors.black
-                      : Colors.white,
-                  disabledBackgroundColor: colors.softSurface,
-                  disabledForegroundColor: colors.textTertiary,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AzRadius.brMd,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
                 ),
-                child: isBooking
-                    ? const AzTurning(size: 18, color: Colors.white)
-                    : Text(
-                        needsDates
-                            ? 'Choose dates'
-                            : needsRoom
-                            ? 'Find a room'
-                            : ctaLabel,
-                        style: AzText.button,
-                      ),
               ),
-            ),
-          ],
+              const SizedBox(width: AzSpace.md),
+              Container(
+                height: 48,
+                constraints: BoxConstraints(maxWidth: box.maxWidth * .66),
+                child: FilledButton(
+                  onPressed: isBooking || pricing
+                      ? null
+                      : next ??
+                            (canBook
+                                ? () {
+                                    AzamanHaptics.confirm();
+                                    onReserve();
+                                  }
+                                : null),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.accent,
+                    foregroundColor: colors.accent.computeLuminance() > .18
+                        ? Colors.black
+                        : Colors.white,
+                    disabledBackgroundColor: colors.softSurface,
+                    disabledForegroundColor: colors.textTertiary,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AzRadius.brMd,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                  ),
+                  child: isBooking
+                      ? const AzTurning(size: 18, color: Colors.white)
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            needsDates
+                                ? (forDay ? 'Choose a day' : 'Choose dates')
+                                : needsRoom
+                                ? 'Find a room'
+                                : ctaLabel,
+                            style: AzText.button,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -76,11 +76,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
     // The business profile is prefetched here (consumed by the
     // Marketplace), once, not on every build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final biz = ref.read(myBusinessProvider);
-      if (!biz.hasLoaded && !biz.isLoading) {
-        ref.read(myBusinessProvider.notifier).load();
-      }
+      if (mounted) ref.read(myBusinessProvider.notifier).loadOnce();
     });
   }
 

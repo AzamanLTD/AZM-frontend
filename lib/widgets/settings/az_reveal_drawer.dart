@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/after_opening.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/router/back_layers.dart';
 
@@ -125,6 +126,10 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
   /// open instead of opening.
   bool _edgeDragging = false;
 
+  /// The drawer is out of sight at first, so building it (and the calls it
+  /// makes) waits until the page has arrived, or until it is pulled.
+  bool _built = false;
+
   /// Where the drawer was when the current drag started (0 closed, 1 open).
   double _dragStart = 0;
 
@@ -134,6 +139,9 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
   void initState() {
     super.initState();
     widget.controller._state = this;
+    afterOpening(() {
+      if (mounted && !_built) setState(() => _built = true);
+    });
   }
 
   @override
@@ -238,6 +246,7 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
           builder: (context, _) {
             final t = _t.value;
             final shown = t > 0;
+            if (shown) _built = true;
             final radius = kRevealPageRadius * t;
             final scale = reduceEffects ? 1.0 : 1 - kRevealPageSettle * t;
             final dark = colors.isDark;
@@ -278,7 +287,9 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
                           offset: Offset(_drawerWidth * 0.22 * (1 - t), 0),
                           child: AzRevealDrawerScope(
                             close: () => _animateTo(0),
-                            child: widget.drawer,
+                            child: _built
+                                ? widget.drawer
+                                : const SizedBox.shrink(),
                           ),
                         ),
                       ),
@@ -344,7 +355,9 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
                               children: [
                                 ExcludeSemantics(
                                   excluding: t >= 1,
-                                  child: widget.child,
+                                  // The page slides as one picture; it is
+                                  // not drawn again on every frame.
+                                  child: RepaintBoundary(child: widget.child),
                                 ),
                                 if (shown)
                                   Positioned.fill(

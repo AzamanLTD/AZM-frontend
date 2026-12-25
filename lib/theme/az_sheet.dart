@@ -100,26 +100,12 @@ abstract final class AzSheetGeometry {
   }
 
   // ── SCRIM ────────────────────────────────────────────────────────────────
-  /// Gaussian sigma applied to the backdrop blur, per weight.
-  ///
-  /// Whisper blurs least: a confirmation is a small interruption, and blurring
-  /// the whole app behind a 200px sheet is a much larger statement than the
-  /// interruption warrants. Panel blurs enough that the surface behind stops
-  /// competing with the content the user came to read.
-  static const double whisperScrimSigma = 4;
-  static const double panelScrimSigma = 12;
-  static const double stageScrimSigma = 0;
-
-  /// Scrim dim per weight, in the same spirit as the sigma above.
+  /// How far the page behind is dimmed, per weight. A confirmation is a small
+  /// interruption and dims least; a panel dims enough that the page behind
+  /// stops competing with what the person came to read.
   static const double whisperScrimOpacity = 0.32;
   static const double panelScrimOpacity = 0.45;
   static const double stageScrimOpacity = 0.0;
-
-  static double scrimSigmaFor(AzSheetWeight weight) => switch (weight) {
-    AzSheetWeight.whisper => whisperScrimSigma,
-    AzSheetWeight.panel => panelScrimSigma,
-    AzSheetWeight.stage => stageScrimSigma,
-  };
 
   static double scrimOpacityFor(AzSheetWeight weight) => switch (weight) {
     AzSheetWeight.whisper => whisperScrimOpacity,

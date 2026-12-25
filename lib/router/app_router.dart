@@ -131,6 +131,16 @@ import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
+import 'package:azaman/business_people/people_screen.dart';
+import 'package:azaman/business_ride/fleet_screen.dart';
+import 'package:azaman/business_ride/trips_screen.dart';
+import 'package:azaman/business_goods/goods_screen.dart';
+import 'package:azaman/business_orders/orders_page.dart';
+import 'package:azaman/business_place/place_screen.dart';
+import 'package:azaman/business_reviews/reviews_screen.dart';
+import 'package:azaman/business_stay/request_screen.dart';
+import 'package:azaman/business_stay/rooms_screen.dart';
+import 'package:azaman/work/eat/service_screen.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
@@ -1110,6 +1120,117 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           BillKind.of(state.pathParameters['kind'])!,
           state.pathParameters['id']!,
         ),
+      ),
+    ),
+    // Looking is work. Removing somebody, and giving a right over money or
+    // people, asks for the person's own proof on the page.
+    GoRoute(
+      path: '/business-people',
+      name: AzRouteNames.businessPeople,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          PeopleScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-vehicles',
+      name: AzRouteNames.businessVehicles,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          FleetScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-trips',
+      name: AzRouteNames.businessTrips,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => TripsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        openTrip: state.uri.queryParameters['trip'],
+      ),
+    ),
+    GoRoute(
+      path: '/business-rooms',
+      name: AzRouteNames.businessRooms,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          RoomsScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-request',
+      name: AzRouteNames.businessRequest,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty ||
+              (state.uri.queryParameters['request'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => RequestScreen(
+        businessId: state.uri.queryParameters['business']!,
+        requestId: state.uri.queryParameters['request']!,
+      ),
+    ),
+    GoRoute(
+      path: '/business-goods',
+      name: AzRouteNames.businessGoods,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          GoodsScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-service',
+      name: AzRouteNames.businessService,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          ServiceScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-place',
+      name: AzRouteNames.businessPlace,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          PlaceScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-orders',
+      name: AzRouteNames.businessOrders,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => BusinessOrdersPage(
+        businessId: state.uri.queryParameters['business']!,
+        orderId: state.uri.queryParameters['order'],
+      ),
+    ),
+    GoRoute(
+      path: '/business-reviews',
+      name: AzRouteNames.businessReviews,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => ReviewsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        reviewId: state.uri.queryParameters['review'],
       ),
     ),
     GoRoute(

@@ -10,7 +10,7 @@ Which artifact you are holding matters, and none of them is a release candidate:
 | artifact | what it proves | what it does not |
 | --- | --- | --- |
 | `azaman-android-debug` | layout, interaction, navigation, the money lock, Bills surfaces, and a build compiled against the **real** Firebase configuration (project `azaman-app`, package `com.azaman.app`, matched Web OAuth client) | that Google Sign-In or FCM actually work. Both need a physical device and a certificate fingerprint registered in Firebase |
-| `azaman-android-prod-debug` | the same, wired to the **production** backend, for a device dry run | nothing, unless the Firebase secret and Web client id are configured; and it is dispatch-only, never run without owner authorisation |
+| `azaman-android-prod-testers` | the same, wired to the **production** backend, for a device dry run | nothing, unless the Firebase secret and Web client id are configured; and it is dispatch-only, never run without owner authorisation |
 | `azaman-android-release` | the signed AAB **and** APK, built with the permanent upload key and verified against it | installability from Play, which needs the app registered there first |
 
 The three things here are separate and easy to confuse:

@@ -17,6 +17,7 @@
 
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/services/business_notice_pages.dart';
 
 /// The dispatch outcome for a notification tap.
 enum NotificationActionResolution {
@@ -146,6 +147,16 @@ abstract final class NotificationActionDispatcher {
         null => null,
       };
 
+  /// Whose notice about a business this is, or null when it is not one.
+  static NoticeFor? _noticeFor(Map<String, dynamic> payload, String? action) =>
+      switch (payload['side']) {
+        'WORKER' => NoticeFor.self,
+        'BUSINESS' when action == 'OPEN_WORK' => NoticeFor.staff,
+        'BUSINESS' => NoticeFor.owner,
+        _ when action == 'VIEW_BUSINESS_ORDER' => NoticeFor.owner,
+        _ => null,
+      };
+
   static (BillKind, String)? _bill(Map<String, dynamic>? about) {
     final kind = BillKind.of(_text(about?['kind']));
     final id = _text(about?['billId']);
@@ -190,6 +201,17 @@ abstract final class NotificationActionDispatcher {
     }
 
     final action = _actionOf(payload);
+
+    // About a business, or somebody's work there: `opens` names the page.
+    if (_noticeFor(payload, action) case final who?) {
+      final page = businessNoticePage(
+        payload,
+        business:
+            _text(payload['businessId']) ?? _text(payload['businessProfileId']),
+        who: who,
+      );
+      if (page != null) return NotificationAction.navigable(page);
+    }
 
     // Seats reserved on the owner's own coach: their business notifications,
     // not their own trips.
@@ -337,14 +359,26 @@ abstract final class NotificationActionDispatcher {
       case 'VIEW_SHOP_QUOTE':
         return const NotificationAction.navigable('/my-orders');
 
-      // A new order for the owner's store: their business notifications
-      // (the app has no owner order inbox yet). Older servers sent
-      // route '/business/orders', which matched /business/:bizId.
+      // A new order for the owner's store, from a server that does not say
+      // which one: their business notifications. Older servers sent route
+      // '/business/orders', which matched /business/:bizId.
       case 'VIEW_BUSINESS_ORDER':
       case 'COUNTER_PROPOSAL_ACCEPTED':
       case 'TABLE_BOOKED':
-      case 'REVIEW_RECEIVED':
         return const NotificationAction.navigable('/business/notifications');
+      case 'REVIEW_RECEIVED':
+        final reviewed = _text(payload['businessProfileId']);
+        return NotificationAction.navigable(
+          reviewed == null || !_idPattern.hasMatch(reviewed)
+              ? '/business/notifications'
+              : AzRoutes.businessReviews(
+                  reviewed,
+                  review: _text(payload['reviewId']),
+                ),
+        );
+      // Somebody's own work, or work they may answer.
+      case 'OPEN_WORK':
+        return const NotificationAction.navigable(AzRoutes.workerHub);
       case 'BUSINESS_KYB_RESULT':
         return const NotificationAction.navigable('/business-market/dashboard');
       case 'OPEN_AUCTION':
@@ -444,6 +478,8 @@ abstract final class NotificationActionDispatcher {
         );
 
       // ── Transit: "You were boarded by ID check" → confirm or report it ──
+      // A parcel somebody sent or gets stands above their trips.
+      case 'OPEN_PARCEL':
       case 'OPEN_TRANSIT_TRIPS':
         return const NotificationAction.navigable('/bookings?tab=trips');
 
@@ -586,6 +622,16 @@ abstract final class NotificationActionDispatcher {
     '/orders/:id/tracking',
     '/pay-outside/:id/:id',
     '/payment-requests',
+    '/business-people',
+    '/business-vehicles',
+    '/business-trips',
+    '/business-rooms',
+    '/business-request',
+    '/business-goods',
+    '/business-place',
+    '/business-service',
+    '/business-orders',
+    '/business-reviews',
     '/payments-to-check',
     '/payments-to-check/:id/:id',
     '/profile',

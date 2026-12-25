@@ -1,4 +1,5 @@
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/utils/az_money.dart';
 
 /// A server cedi amount: kept only when it is an exact 2dp string ("450.00");
@@ -126,6 +127,21 @@ class HotelRoom {
   /// Never a conversion of [basePriceUsdc].
   final String? priceGhs;
   final String? weekendPriceGhs;
+
+  /// What the room costs for the day (exact 2dp cedis); null when this room,
+  /// or the whole hotel, is not let for the day.
+  final String? dayPriceGhs;
+
+  /// The hotel's hours for a day; null when it lets no rooms for the day.
+  final DayHours? dayHours;
+
+  /// Whether the server says it can be booked, and in its words why not.
+  /// [bookable] is null only from an older server.
+  final bool? bookable;
+  final String? notBookableText;
+
+  /// The room as it is let for the day (see [sold]).
+  final bool byDay;
   final List<String> amenities;
   final List<String> imageUrls;
 
@@ -145,19 +161,42 @@ class HotelRoom {
     this.weekendPriceUsdc,
     this.priceGhs,
     this.weekendPriceGhs,
+    this.dayPriceGhs,
+    this.dayHours,
+    this.bookable,
+    this.notBookableText,
+    this.byDay = false,
   });
 
-  bool get isBookable => status.toUpperCase() == 'AVAILABLE';
+  /// The server's own answer. A room that is being cleaned today can still be
+  /// booked for next week, so its status now says nothing; only an older
+  /// server, which sends no answer, leaves the status to go by.
+  bool get isBookable =>
+      (bookable ?? status.toUpperCase() == 'AVAILABLE') &&
+      (!byDay || dayPrice != null);
+
+  /// Why it cannot be booked, for the guest.
+  String get whyNotBookable => byDay && dayPrice == null
+      ? 'Not sold for the day'
+      : notBookableText ?? 'Not open for booking';
+
+  StayPrice? get dayPrice =>
+      dayHours == null ? null : StayPrice.of(ghs: dayPriceGhs);
+
+  /// What [nightly] is for: "a night", or "for the day".
+  String get per => byDay ? 'for the day' : 'a night';
 
   /// The room's nightly rate: its cedi rate, else an older USDC rate, else
-  /// null (no price set; shown as such, never as 0).
-  StayPrice? get nightly => StayPrice.of(ghs: priceGhs, usdc: basePriceUsdc);
+  /// null (no price set; shown as such, never as 0). For a room [sold] for the
+  /// day it is the day price.
+  StayPrice? get nightly =>
+      byDay ? dayPrice : StayPrice.of(ghs: priceGhs, usdc: basePriceUsdc);
 
   /// The Saturday and Sunday rate when the hotel set one, in the same
   /// currency as [nightly] (a cedi room never shows a USDC weekend rate).
   StayPrice? get weekendNightly {
     final base = nightly;
-    if (base == null) return null;
+    if (base == null || byDay) return null;
     return base.isCedi
         ? StayPrice.of(ghs: weekendPriceGhs)
         : StayPrice.of(usdc: weekendPriceUsdc);
@@ -165,13 +204,20 @@ class HotelRoom {
 
   /// The same room, not bookable for the dates being looked at (taken,
   /// blocked or too small): the floor plan greys it out.
-  HotelRoom unavailableForStay() => HotelRoom(
+  HotelRoom unavailableForStay() =>
+      _copy(status: 'UNAVAILABLE_FOR_STAY', bookable: false);
+
+  /// The room as a guest buys it: for nights, or for the day at its day price.
+  HotelRoom sold({required bool forDay}) =>
+      forDay == byDay ? this : _copy(byDay: forDay);
+
+  HotelRoom _copy({String? status, bool? bookable, bool? byDay}) => HotelRoom(
     id: id,
     businessProfileId: businessProfileId,
     roomNumber: roomNumber,
     roomType: roomType,
     capacity: capacity,
-    status: 'UNAVAILABLE_FOR_STAY',
+    status: status ?? this.status,
     basePriceUsdc: basePriceUsdc,
     amenities: amenities,
     imageUrls: imageUrls,
@@ -181,6 +227,11 @@ class HotelRoom {
     weekendPriceUsdc: weekendPriceUsdc,
     priceGhs: priceGhs,
     weekendPriceGhs: weekendPriceGhs,
+    dayPriceGhs: dayPriceGhs,
+    dayHours: dayHours,
+    bookable: bookable ?? this.bookable,
+    notBookableText: notBookableText,
+    byDay: byDay ?? this.byDay,
   );
   String get displayType => roomType
       .toLowerCase()
@@ -193,7 +244,7 @@ class HotelRoom {
       .join(' ');
   String? get primaryImage => imageUrls.isEmpty ? null : imageUrls.first;
 
-  factory HotelRoom.fromJson(Map<String, dynamic> json) {
+  factory HotelRoom.fromJson(Map<String, dynamic> json, {DayHours? dayHours}) {
     return HotelRoom(
       id: json['id'].toString(),
       businessProfileId: (json['businessProfileId'] ?? '').toString(),
@@ -211,6 +262,12 @@ class HotelRoom {
       weekendPriceUsdc: _hotelUsdc(json['weekendPriceUsdc']),
       priceGhs: _hotelGhs(json['priceGhs']),
       weekendPriceGhs: _hotelGhs(json['weekendPriceGhs']),
+      dayPriceGhs: _hotelGhs(json['dayPriceGhs']),
+      dayHours: dayHours,
+      bookable: json['bookable'] is bool ? json['bookable'] as bool : null,
+      notBookableText: json['notBookableText'] is String
+          ? json['notBookableText'] as String
+          : null,
       amenities: _hotelStrings(json['amenities']),
       imageUrls: _hotelStrings(json['imageUrls']),
     );
@@ -337,12 +394,24 @@ class RoomQuote {
   String? get payCurrencyOrInferred =>
       payCurrency ?? (_hotelUsdc(payTotalUsdc) != null ? 'USDC' : null);
 
-  /// Why the room is greyed out, in a few words.
+  /// Why the room is greyed out, in a few words; [forDay] for a room by the
+  /// day, which has hours and no nights.
+  String? reasonFor({required bool forDay}) => !forDay
+      ? reasonLabel
+      : switch (reason) {
+          'BOOKED' => 'Taken during those hours',
+          'BLOCKED' => 'Closed that day',
+          'OCCUPIED' => 'A guest is still in this room',
+          'NO_PRICE' => 'Not sold for the day',
+          _ => reasonLabel,
+        };
+
   String? get reasonLabel => switch (reason) {
     'TOO_SMALL' => 'Too small for your group',
     'BOOKED' => 'Taken for these dates',
     'BLOCKED' => 'Closed for these dates',
     'ROOM_UNAVAILABLE' => 'Not available',
+    'OCCUPIED' => 'A guest is still in it tonight',
     'NO_PRICE' => 'No price set',
     _ => null,
   };

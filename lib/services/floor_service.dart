@@ -16,8 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/work/eat/service_place.dart';
 
 /// Why a table wants someone from the floor.
 enum FloorAlertKind { arrival, bill, ready, order }
@@ -98,8 +98,15 @@ class FloorService {
   static Map<String, dynamic> _map(Object? v) =>
       v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
 
-  Future<FloorSnapshot> floor() async {
-    final res = await _api.get('/dine-in/floor', headers: _headers);
+  static String _at(String? locationId) => locationId == null
+      ? ''
+      : '?locationId=${Uri.encodeQueryComponent(locationId)}';
+
+  Future<FloorSnapshot> floor({String? locationId}) async {
+    final res = await _api.get(
+      '/dine-in/floor${_at(locationId)}',
+      headers: _headers,
+    );
     return FloorSnapshot.fromJson(_map(_body(res.body)['floor']));
   }
 
@@ -109,10 +116,10 @@ class FloorService {
   }
 
   Future<FloorMenu> menu({String? locationId}) async {
-    final q = locationId == null
-        ? ''
-        : '?locationId=${Uri.encodeQueryComponent(locationId)}';
-    final res = await _api.get('/dine-in/floor/menu$q', headers: _headers);
+    final res = await _api.get(
+      '/dine-in/floor/menu${_at(locationId)}',
+      headers: _headers,
+    );
     return FloorMenu.fromJson(_map(_body(res.body)['menu']));
   }
 
@@ -138,8 +145,7 @@ class FloorService {
     int? guestCount,
   }) {
     final body = <String, dynamic>{};
-    // PROPOSED field: how many guests sit. An older server ignores it.
-    if (guestCount != null) body['guestCount'] = guestCount;
+    if (guestCount != null) body['partySize'] = guestCount;
     if (tableId != null) body['tableId'] = tableId;
     if (customerAzamanId != null && customerAzamanId.trim().isNotEmpty) {
       body['customerAzamanId'] = customerAzamanId.trim().toUpperCase();
@@ -163,14 +169,27 @@ class FloorService {
     {'waiterUserId': waiterUserId},
   );
 
+  /// [selection] names what was chosen ({"size": "Large"}); [note] is for the
+  /// kitchen.
   Future<FloorTable> addDish(
     String tabId,
     String productId, {
     int quantity = 1,
+    Map<String, String> selection = const {},
+    String? note,
   }) => _post('/dine-in/floor/tabs/$tabId/items', {
     'productId': productId,
     'quantity': quantity,
+    if (selection.isNotEmpty) 'selection': selection,
+    if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
   });
+
+  /// Take a wrong dish off the bill. Once it is cooking the server asks for a
+  /// manager.
+  Future<FloorTable> takeOff(String tabId, String lineId, String reason) =>
+      _post('/dine-in/floor/tabs/$tabId/lines/$lineId/remove', {
+        'reason': reason,
+      });
 
   /// Confirm the table's waiting dishes to the kitchen (all, or [orderIds]).
   Future<FloorTable> confirm(String tabId, {List<String>? orderIds}) => _post(
@@ -181,20 +200,11 @@ class FloorService {
   Future<FloorTable> decline(String tabId, String orderId) =>
       _post('/dine-in/floor/tabs/$tabId/tickets/$orderId/decline');
 
-  /// PROPOSED (Work mode, Eat): ask the kitchen to hold one dish of the table
-  /// until the table is ready. The kitchen confirms; until it does the dish
-  /// carries holdAskedAt. [cancel] withdraws the ask.
-  Future<FloorTable> holdCourse(
-    String tabId,
-    String lineId, {
-    String? reason,
-    bool cancel = false,
-  }) => _post('/dine-in/floor/tabs/$tabId/lines/$lineId/hold', {
-    if (reason != null) 'reason': reason,
-    if (cancel) 'cancel': true,
-  });
+  /// Keep one dish back until the table is ready for it. The kitchen does not
+  /// see it as work until it is sent again ([fireCourse]).
+  Future<FloorTable> holdCourse(String tabId, String lineId) =>
+      _post('/dine-in/floor/tabs/$tabId/lines/$lineId/hold');
 
-  /// PROPOSED: fire a held dish again.
   Future<FloorTable> fireCourse(String tabId, String lineId) =>
       _post('/dine-in/floor/tabs/$tabId/lines/$lineId/fire');
 
@@ -204,12 +214,45 @@ class FloorService {
         '/dine-in/floor/tabs/$tabId/served',
         items == null ? {} : {'items': items.map((i) => i.toRef()).toList()},
       );
+
+  /// The bill goes to the guest's phone (restaurant.dinein.manage).
+  Future<void> sendBill(String tabId) =>
+      _api.post('/dine-in/tabs/$tabId/finalize', const {}, headers: _headers);
+
+  /// Notes in the waiter's hand (orders.manage). [once] makes a second try the
+  /// same payment. Answers what the server recorded.
+  Future<({String total, String change})> takeCash(
+    String tabId, {
+    required String received,
+    required String once,
+  }) async {
+    final res = await _api.post('/business-os/pos/cash-close-tab', {
+      'tabId': tabId,
+      'cashReceived': received,
+      'currency': 'GHS',
+      'idempotencyKey': once,
+    }, headers: _headers);
+    final body = _body(res.body);
+    final total = num.tryParse('${body['grandTotal']}');
+    final change = num.tryParse('${body['change']}');
+    if (body['success'] != true || total == null || change == null) {
+      throw const FormatException('The server did not confirm this.');
+    }
+    return (total: total.toStringAsFixed(2), change: change.toStringAsFixed(2));
+  }
+
+  /// The table is clean (restaurant.tables.manage).
+  Future<void> cleaned(String tableId) => _api.patch(
+    '/business-os/restaurant/tables/$tableId/status',
+    headers: _headers,
+    body: {'status': 'OPEN'},
+  );
 }
 
 final floorServiceProvider = Provider<FloorService>(
   (ref) => FloorService(
     ref.watch(apiClientProvider),
-    workplaceId: ref.watch(activeWorkplaceProvider),
+    workplaceId: ref.watch(serviceBusinessProvider),
   ),
 );
 
@@ -232,6 +275,17 @@ String floorErrorText(Object error) {
       case 'GHS_PRICE_UNAVAILABLE':
       case 'GHS_OPTION_PRICE_UNAVAILABLE':
         return 'This dish has no cedi price yet. Ask the manager to set one.';
+      case 'ALREADY_PAID':
+      case 'TAB_ALREADY_CLOSED':
+        return 'This bill is paid or closed already.';
+      case 'SHARED_BILL_PART_PAID':
+      case 'PAID_BY_SHARES':
+        return 'Guests have started to pay their parts. Look at Payments.';
+      case 'PAYMENT_BEING_CHECKED':
+      case 'PART_PAID_DIRECTLY':
+        return 'A payment for this bill is waiting. Look at Payments first.';
+      case 'BILL_NOT_PAID':
+        return 'There is still something to pay on this table.';
       case 'TAB_NOT_OPEN':
         return 'This table has been closed.';
       case 'TAB_NOT_FOUND':
@@ -241,6 +295,20 @@ String floorErrorText(Object error) {
         return 'This table still has an open bill.';
       case 'NOT_A_WAITER':
         return 'That person does not wait tables here.';
+      case 'MANAGER_NEEDED':
+        return 'The kitchen has started on it. Ask a manager to take it off.';
+      case 'COOKING':
+        return 'The kitchen has started on it already.';
+      case 'SHARED_TICKET':
+        return 'The kitchen has it together with other dishes. Tell them.';
+      case 'LINE_NOT_FOUND':
+        return 'That dish is not on this table any more.';
+      case 'BILL_SENT':
+        return 'The guest already has the bill.';
+      case 'INSUFFICIENT_CASH':
+        return 'That is less than the bill.';
+      case 'WALK_IN_CASH_ONLY':
+        return 'This guest is not in the app. Take cash.';
     }
     if (error.statusCode == 403) return 'You do not have waiter rights here.';
     return error.message;

@@ -85,6 +85,17 @@ class TableBooking {
   /// BOOKED | SEATED | CANCELLED | NO_SHOW
   final String status;
   final String? note;
+
+  // What the restaurant sees.
+  final String? guest;
+  final String? phone;
+  final String? tableId;
+
+  /// Staff said yes to it.
+  final bool confirmed;
+
+  /// The guest booked in the app, so the app tells them.
+  final bool inApp;
   const TableBooking({
     required this.id,
     required this.ref,
@@ -96,6 +107,11 @@ class TableBooking {
     this.businessProfileId,
     this.tableLabel,
     this.note,
+    this.guest,
+    this.phone,
+    this.tableId,
+    this.confirmed = false,
+    this.inApp = false,
   });
 
   bool get isBooked => status == 'BOOKED';
@@ -111,6 +127,7 @@ class TableBooking {
   factory TableBooking.fromJson(Map<String, dynamic> j) {
     final table = _map(j['table']);
     final biz = _map(j['business']);
+    final customer = _map(j['customer']);
     return TableBooking(
       id: j['id']?.toString() ?? '',
       ref: j['ref']?.toString() ?? '',
@@ -126,6 +143,11 @@ class TableBooking {
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       status: j['status']?.toString() ?? 'BOOKED',
       note: j['note']?.toString(),
+      guest: (j['guestName'] ?? customer['username'])?.toString(),
+      phone: j['phone']?.toString(),
+      tableId: table['id']?.toString(),
+      confirmed: j['confirmedAt'] != null,
+      inApp: customer['id'] != null,
     );
   }
 }
@@ -136,7 +158,7 @@ class WaitlistPlace {
   final String? businessName;
   final int partySize;
 
-  /// WAITING | SEATED | LEFT | CANCELLED
+  /// WAITING | NOTIFIED | SEATED | LEFT | CANCELLED
   final String status;
   final int? position;
   final int? quotedWaitMinutes;
@@ -152,10 +174,12 @@ class WaitlistPlace {
     this.notifiedAt,
   });
 
-  bool get waiting => status == 'WAITING';
+  /// Still in the queue, called or not.
+  bool get waiting => status == 'WAITING' || called;
 
   /// The restaurant called the party: their table is ready.
-  bool get called => waiting && notifiedAt != null;
+  bool get called =>
+      status == 'NOTIFIED' || (status == 'WAITING' && notifiedAt != null);
 
   factory WaitlistPlace.fromJson(Map<String, dynamic> j) {
     final biz = _map(j['business']);

@@ -213,7 +213,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final eat =
         w.vertical.toLowerCase() == 'eat' &&
         access != null &&
-        (access.canWaitTables || access.canViewKitchen || canTakeaway(access));
+        eatViewsFor(access).isNotEmpty;
     final hotel = w.vertical.toLowerCase() == 'stay';
     final stay = hotel && access != null && liveStayViewsFor(access).isNotEmpty;
     final shop =
@@ -231,11 +231,11 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         !business) {
       _tab = 1;
     }
-    final takeaway = eat && showingTakeaway(access, ref);
+    final eatView = eat ? eatViewOf(access, ref) : null;
+    final takeaway = eatView == EatView.till;
     final service = eat && _tab == 1 && !takeaway;
-    final floor = eat && showingFloor(access, ref);
     final restaurant = w.vertical.toLowerCase() == 'eat';
-    final kitchen = eat && !floor && !takeaway;
+    final kitchen = eatView == EatView.kitchen;
     // Table alerts: only for a confirmed shift at this restaurant, and only
     // with the floor right there. The demo has no such feed.
     final attending =
@@ -254,13 +254,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         : '${members.where((p) => p.onDuty == true).length} on duty';
     final dashboard = dashAsync.asData?.value;
     if (restaurant && (eat || (w.themeHex?.isEmpty ?? true))) {
-      tone = WorkTone(
-        seed: kitchen ? const Color(0xff16554c) : const Color(0xff9d4326),
-        upper: kitchen ? const Color(0xff152423) : const Color(0xff261814),
-        upperSoft: Colors.white12,
-        onUpper: Colors.white,
-        onUpperMuted: Colors.white70,
-      );
+      tone = eatTone(kitchen: kitchen);
     }
     if (hotel &&
         (w.themeHex == null || w.themeHex!.toUpperCase() == "#0E8A8A")) {
@@ -341,7 +335,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               hero: stay && _tab == 1
                   ? StayServiceHeader(access: access)
                   : service
-                  ? ServiceScene(floor: floor)
+                  ? ServiceScene(view: eatView!)
                   : WorkHeaderArt(
                       compact: true,
                       steady: true,
@@ -368,7 +362,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                         'shop' => 'assets/render/shop/store.webp',
                         'ride' => 'assets/visual/vehicles/ride_station.webp',
                         'fuel' => 'assets/visual/vehicles/fuel_station.webp',
-                        'eat' => eat && !floor ? 'dish_grill' : 'dining_room',
+                        'eat' =>
+                          kitchen || takeaway ? 'dish_grill' : 'dining_room',
                         'stay' => rooms ? 'room_double_01' : 'facade',
                         _ => '',
                       },
@@ -420,19 +415,12 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                                 : StayView.arrivals;
                           } else if (station != WorkStation.tools) {
                             ref
-                                    .read(
-                                      takeawayChoice(
-                                        access.business.id,
-                                      ).notifier,
-                                    )
-                                    .state =
-                                false;
-                            ref
-                                    .read(
-                                      floorChoice(access.business.id).notifier,
-                                    )
-                                    .state =
-                                station == WorkStation.floor;
+                                .read(
+                                  eatViewChoice(access.business.id).notifier,
+                                )
+                                .state = station == WorkStation.floor
+                                ? EatView.floor
+                                : EatView.kitchen;
                           }
                           setState(() {
                             _tab = 1;

@@ -4,7 +4,7 @@ import 'package:azaman/work/work_shell_screen.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/marketplace_nav_focus.dart';
+import 'package:azaman/providers/nav_page_focus.dart';
 import 'package:azaman/router/app_router.dart';
 import 'package:azaman/services/client_telemetry.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -178,7 +178,7 @@ class _AssistantHostState extends ConsumerState<AssistantHost> {
       accountId = id;
       lastPosition = null;
     }
-    final focus = ref.watch(marketplaceNavFocusProvider);
+    final focus = ref.watch(navPageFocusProvider);
     if (assistantAccount(id) == null ||
         MediaQuery.viewInsetsOf(context).bottom > 0) {
       return const SizedBox.shrink();

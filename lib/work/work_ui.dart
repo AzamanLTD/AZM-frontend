@@ -23,6 +23,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/work/eat/bookings_data.dart';
 
 /// Seal blue, the default Work colour.
 const Color kWorkSealBlue = Color(0xFF0A499E);
@@ -114,7 +115,9 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
       if (access != null && access.canViewKitchen && !access.canWaitTables) {
         return 'Kitchen';
       }
-      if (access != null && !access.canWaitTables) return 'Work';
+      if (access != null && !access.canWaitTables) {
+        return access.canSeeBookings ? 'Bookings' : 'Work';
+      }
       return 'Floor';
     case 'shop':
       if (access != null && !access.canUseTill) {

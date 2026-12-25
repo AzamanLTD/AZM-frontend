@@ -123,7 +123,11 @@ class _PosePainter extends CustomPainter {
     const grey = Color(0xFF8A8F98);
 
     if (unknown) {
-      canvas.drawCircle(c, r * 0.94, Paint()..color = grey.withValues(alpha: 0.18));
+      canvas.drawCircle(
+        c,
+        r * 0.94,
+        Paint()..color = grey.withValues(alpha: 0.18),
+      );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(center: c, width: side * 0.32, height: side * 0.07),
@@ -144,7 +148,10 @@ class _PosePainter extends CustomPainter {
     final dash = side * 0.09;
     for (final PathMetric m in ring.computeMetrics()) {
       for (double d = 0; d < m.length; d += dash * 2) {
-        canvas.drawPath(m.extractPath(d, (d + dash).clamp(0, m.length)), stroke);
+        canvas.drawPath(
+          m.extractPath(d, (d + dash).clamp(0, m.length)),
+          stroke,
+        );
       }
     }
 

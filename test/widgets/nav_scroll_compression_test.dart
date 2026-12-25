@@ -32,6 +32,7 @@ import 'package:azaman/providers/chat_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/trade_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/navigation/nav_bubble.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
 FixedScrollMetrics _metrics(
@@ -100,28 +101,21 @@ Future<void> _pumpNav(
 
 final _navFinder = find.byType(PremiumBottomNav);
 
-/// The nav's outer Padding: pill height + the 16px bottom inset (no safe area
-/// in the test surface). UX-CORRECTION §4: the icon-only pill is thinner —
-/// rest == 48 + 16 and compressed == 44 + 16.
-double _navHeight(WidgetTester tester) => tester
-    .getSize(
-      find.descendant(of: _navFinder, matching: find.byType(Padding)).first,
-    )
-    .height;
+/// The height of the bubble: 52 at rest, 48 while the page is scrolled. The
+/// band round it never changes, so nothing above it moves.
+double _navHeight(WidgetTester tester) {
+  expect(
+    tester.getSize(_navFinder).height,
+    PremiumBottomNav.bandHeight + 16,
+    reason: 'the band keeps its height',
+  );
+  return tester.getSize(find.byType(NavBubble)).height;
+}
 
-double _pillOpacity(WidgetTester tester) =>
-    (tester.widget(
-              find
-                  // The pill's own compression opacity (the band's mode
-                  // switch sits above it at 1.0).
-                  .descendant(
-                    of: find.byType(AzGlassNav),
-                    matching: find.byType(Opacity),
-                  )
-                  .first,
-            )
-            as Opacity)
-        .opacity;
+/// The bar's own lightness while the page is scrolled.
+double _pillOpacity(WidgetTester tester) => tester
+    .widget<AzGlassSurface>(find.byKey(const ValueKey('nav-bubble-glass')))
+    .opacity;
 
 void main() {
   tearDown(() => AzSensory.apply(const SensoryPreferences()));
@@ -251,46 +245,42 @@ void main() {
       await tester.pumpAndSettle();
 
       // UX-CORRECTION §4 — deliberate thinner height, not a cramped scale-down.
-      expect(_navHeight(tester), 48 + 16);
+      expect(_navHeight(tester), 52);
       expect(_pillOpacity(tester), 1.0);
       // No persistent text labels in the resting nav.
       for (final label in ['Home', 'Chat', 'Marketplace']) {
         expect(find.text(label), findsNothing);
       }
-      // The three icons ARE there (selected Home is the solid glyph,
-      // unselected Chat/Marketplace the stroke ones), and the tab
-      // identities survive on Semantics — active-tab semantics preserved.
-      expect(find.byIcon(HugeIconsSolid.home01), findsOneWidget);
+      // Home is the launcher in the middle; Chat and Marketplace keep their
+      // icons, and every name lives on for a screen reader.
+      expect(find.bySemanticsLabel('Home'), findsOneWidget);
       expect(find.byIcon(HugeIconsStroke.message01), findsOneWidget);
       expect(find.byIcon(HugeIconsStroke.store01), findsOneWidget);
       expect(find.bySemanticsLabel('Marketplace'), findsOneWidget);
     });
 
-    testWidgets('fully compressed: 44px (tap-target floor), 0.92 opacity', (
-      tester,
-    ) async {
+    testWidgets('fully compressed: 48px, 0.92 opacity', (tester) async {
       await _pumpNav(tester);
       navScrollCompression.value = 1;
       await tester.pumpAndSettle();
 
-      // 44 IS the minimum tap target — the compressed pill rests on it.
-      expect(_navHeight(tester), 44 + 16);
+      expect(_navHeight(tester), 48);
       expect(_pillOpacity(tester), closeTo(0.92, 0.001));
       // Icons survive the compression — the pill is icon-only, not empty.
-      expect(find.byIcon(HugeIconsSolid.home01), findsOneWidget);
+      expect(find.bySemanticsLabel('Home'), findsOneWidget);
     });
 
     testWidgets('scrolling back to the top restores the pill', (tester) async {
       await _pumpNav(tester);
       navScrollCompression.value = 1;
       await tester.pumpAndSettle();
-      expect(_navHeight(tester), 44 + 16);
+      expect(_navHeight(tester), 48);
 
       navScrollCompression.value = 0;
       await tester.pumpAndSettle();
-      expect(_navHeight(tester), 48 + 16);
+      expect(_navHeight(tester), 52);
       expect(_pillOpacity(tester), 1.0);
-      expect(find.byIcon(HugeIconsSolid.home01), findsOneWidget);
+      expect(find.bySemanticsLabel('Home'), findsOneWidget);
     });
 
     testWidgets('unrelated rebuilds do not restart or jitter the compression', (
@@ -319,9 +309,9 @@ void main() {
         navScrollCompression.value = 1;
         await tester.pumpAndSettle();
 
-        expect(_navHeight(tester), 48 + 16);
+        expect(_navHeight(tester), 52);
         expect(_pillOpacity(tester), 1.0);
-        expect(find.byIcon(HugeIconsSolid.home01), findsOneWidget);
+        expect(find.bySemanticsLabel('Home'), findsOneWidget);
       },
     );
 
@@ -333,20 +323,8 @@ void main() {
         await _pumpNav(tester, reduceMotion: !forced);
         navScrollCompression.value = 1;
         await tester.pumpAndSettle();
-        expect(_navHeight(tester), (forced ? 48 : 44) + 16);
+        expect(_navHeight(tester), forced ? 52 : 48);
         expect(_pillOpacity(tester), forced ? 1.0 : 0.92);
-        final pill = tester
-            .widgetList<AnimatedContainer>(
-              find.descendant(
-                of: _navFinder,
-                matching: find.byType(AnimatedContainer),
-              ),
-            )
-            .firstWhere((w) => w.constraints?.maxHeight == (forced ? 48 : 44));
-        expect(
-          pill.duration.inMicroseconds,
-          forced ? 0 : MotionTokens.fast.inMicroseconds,
-        );
       });
     }
 

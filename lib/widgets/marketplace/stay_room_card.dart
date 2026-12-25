@@ -57,22 +57,34 @@ enum StayAvailability {
   required int nights,
   required bool pricing,
   required RoomQuote? quote,
+  bool forDay = false,
 }) {
   if (nights < 1) {
-    return (state: StayAvailability.noDates, label: 'Choose your dates');
+    return (
+      state: StayAvailability.noDates,
+      label: forDay ? 'Choose a day' : 'Choose your dates',
+    );
   }
   if (pricing) {
-    return (state: StayAvailability.checking, label: 'Checking your dates…');
+    return (
+      state: StayAvailability.checking,
+      label: forDay ? 'Checking that day…' : 'Checking your dates…',
+    );
   }
   if (quote == null) {
     return (state: StayAvailability.unknown, label: '—');
   }
   if (quote.bookable) {
-    return (state: StayAvailability.free, label: 'Free for your dates');
+    return (
+      state: StayAvailability.free,
+      label: forDay ? 'Free that day' : 'Free for your dates',
+    );
   }
   return (
     state: StayAvailability.unavailable,
-    label: quote.reasonLabel ?? 'Not available for these dates',
+    label:
+        quote.reasonFor(forDay: forDay) ??
+        (forDay ? 'Not available that day' : 'Not available for these dates'),
   );
 }
 
@@ -144,7 +156,8 @@ class StayRoomCard extends ConsumerWidget {
   /// The server's quote for this room and the chosen dates, or null.
   final RoomQuote? quote;
 
-  /// Nights between the chosen dates (0: none chosen).
+  /// Nights between the chosen dates (0: none chosen). For a room by the day
+  /// ([HotelRoom.byDay]) it is 1 once the day is chosen, and never shown.
   final int nights;
 
   /// The stay quote is still loading.
@@ -254,6 +267,7 @@ class _StayRoomCardBodyState extends State<_StayRoomCardBody> {
       nights: widget.nights,
       pricing: widget.pricing,
       quote: widget.quote,
+      forDay: room.byDay,
     );
     final facts = [
       if (room.floor != null) 'Floor ${room.floor}',
@@ -421,6 +435,29 @@ class _StayRoomCardBodyState extends State<_StayRoomCardBody> {
         : null;
     final hasDates = widget.nights > 0;
     final totalPrice = StayPrice.of(ghs: quote?.totalGhs);
+    if (room.byDay) {
+      final price = hasDates && !widget.pricing && totalPrice != null
+          ? totalPrice.label
+          : perNight;
+      final hours = room.dayHours;
+      return Column(
+        key: const Key('stay-room-price-face'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _priceBox(
+            boxKey: const Key('stay-room-for-day'),
+            eyebrow: 'FOR THE DAY',
+            value: price,
+            note: price == '—'
+                ? 'Not sold for the day'
+                : hours == null
+                ? null
+                : 'From ${hours.from} to ${hours.until}',
+            c: c,
+          ),
+        ],
+      );
+    }
     final total = hasDates && !widget.pricing && totalPrice != null
         ? totalPrice.label
         : '—';

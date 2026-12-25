@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/image_lightbox.dart';
@@ -103,6 +104,11 @@ class ProductCard extends ConsumerWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                if (product.offerNow case final offer?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: OfferNote(offer, color: colors.textSecondary),
+                  ),
                 if (product.estimatedDelivery != null &&
                     product.estimatedDelivery!.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -188,7 +194,11 @@ class ProductCard extends ConsumerWidget {
     return Container(
       color: colors.softSurface,
       alignment: Alignment.center,
-      child: Icon(HugeIconsStroke.image01, color: colors.textTertiary, size: 28),
+      child: Icon(
+        HugeIconsStroke.image01,
+        color: colors.textTertiary,
+        size: 28,
+      ),
     );
   }
 }

@@ -72,6 +72,7 @@ import 'package:azaman/widgets/home/money_lock_lifecycle_guard.dart';
 
 import '../support/money_access_test_support.dart';
 import '../support/unlock_test_support.dart';
+import '../support/nav_support.dart';
 
 bool _fontsLoaded = false;
 
@@ -299,8 +300,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(SettingsScreen), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
+    // A tap on the launcher is Home and asks nothing; holding it asks.
+    await tester.tap(navLauncher());
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(phone.asked, 0);
+    expect(unlockPage(), findsNothing);
+
+    await holdLauncher(tester);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 600));
     expect(unlockPage(), findsOneWidget);
@@ -309,28 +315,28 @@ void main() {
     expect(unlockPin(), findsOneWidget);
   });
 
-  testWidgets('launch hides assistance and holding plus does not open it', (
-    tester,
-  ) async {
-    await _bootDemoShell(tester);
-    await tester.pump(const Duration(seconds: 1));
-    final trigger = find.byKey(const ValueKey('plus-launcher-trigger'));
-    expect(trigger, findsOneWidget);
-    await tester.longPress(trigger);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(AssistantPanel), findsNothing);
-    expect(find.byType(AssistantButton), findsNothing);
-    expect(find.bySemanticsLabel('Hold for assistance'), findsNothing);
-  });
   testWidgets(
-    'a hold opens assistance, Settings gets one raised button, back restores Home',
+    'launch hides assistance and holding the launcher does not offer it',
+    (tester) async {
+      await _bootDemoShell(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(navLauncher(), findsOneWidget);
+      await holdLauncher(tester);
+      expect(find.text('Send'), findsOneWidget);
+      expect(find.text('Ask Azaman'), findsNothing);
+      expect(find.byType(AssistantPanel), findsNothing);
+      expect(find.byType(AssistantButton), findsNothing);
+      expect(find.bySemanticsLabel('Hold for assistance'), findsNothing);
+    },
+  );
+  testWidgets(
+    'the actions offer assistance, Settings gets one raised button, back restores Home',
     (tester) async {
       await _bootDemoShell(tester, withAssistant: true);
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(AssistantButton), findsNothing);
-      await tester.longPress(
-        find.byKey(const ValueKey('plus-launcher-trigger')),
-      );
+      await holdLauncher(tester);
+      await tester.tap(find.text('Ask Azaman'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(AssistantPanel), findsOneWidget);
@@ -388,9 +394,8 @@ void main() {
     await _bootDemoShell(tester, withAssistant: true, telemetry: telemetry);
     await tester.pump(const Duration(seconds: 1));
     Future<void> open() async {
-      await tester.longPress(
-        find.byKey(const ValueKey('plus-launcher-trigger')),
-      );
+      await holdLauncher(tester);
+      await tester.tap(find.text('Ask Azaman'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(AssistantPanel), findsOneWidget);

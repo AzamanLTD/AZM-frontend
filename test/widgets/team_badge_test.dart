@@ -148,8 +148,8 @@ void main() {
           'friend': {'id': 7, 'username': 'esi', 'teamBadge': 'ADMIN'},
         },
       ];
-      expect(friends.teamBadgeOf(7), TeamBadge.admin);
-      expect(friends.teamBadgeOf(8), isNull);
+      expect(friends.peerOf(7)?.badge, TeamBadge.admin);
+      expect(friends.peerOf(8)?.badge, isNull);
     });
   });
 

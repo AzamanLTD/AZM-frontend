@@ -3,8 +3,8 @@
 //
 // The demo restaurant keeps ONE set of tickets and tables for the session, so
 // the two phones agree: a dish the kitchen marks ready shows "Serve now" on
-// the waiter's table, serving it clears the ticket, and a hold the waiter
-// asks for waits on the kitchen until the kitchen confirms it.
+// the waiter's table, serving it clears the ticket, and a dish the waiter keeps
+// back leaves the kitchen's work until it is sent again.
 //
 // Existing server routes answered here (shapes as AZM-backend sends them):
 //
@@ -15,18 +15,13 @@
 //   GET   /dine-in/floor, /dine-in/floor/tabs/:id      the waiter's tables
 //   POST  /dine-in/floor/tabs                          seat a party
 //   POST  /dine-in/floor/tabs/:id/served               serve what is ready
+//   POST  /dine-in/floor/tabs/:id/lines/:lineId/hold   keep a dish back
+//   POST  /dine-in/floor/tabs/:id/lines/:lineId/fire   send it now
+//   GET   /business-os/restaurant/kitchen/settings     how orders come in
+//   *     /dine-in/bookings/business..., /business-os/restaurant/waitlist...
+//                                                      bookings and the queue
 //
-// PROPOSED, not in the backend yet (the README of the Work mode mocks lists
-// both as missing): a held dish state on the kitchen board
-// (item-status HELD) and the waiter's course hold:
-//
-//   POST  /dine-in/floor/tabs/:id/lines/:lineId/hold   ask the kitchen to hold
-//                                                      ({reason}; {cancel:true}
-//                                                      withdraws the ask)
-//   POST  /dine-in/floor/tabs/:id/lines/:lineId/fire   fire a held dish
-//
-// A line carries holdAskedAt until the kitchen confirms, then heldAt and
-// heldBy. The waiter's screen shows the ask as pending until it does.
+// A held dish stands on the board as a ticket of its own (status HELD).
 // =============================================================================
 
 import 'package:azaman/demo/demo_server.dart';
@@ -39,10 +34,7 @@ class _It {
   final int qty;
   String status;
   final List<String> mods;
-  DateTime? holdAskedAt;
-  String? holdReason;
   DateTime? heldAt;
-  String? heldBy;
 }
 
 class _Tk {
@@ -160,10 +152,9 @@ _Eat _model(DemoState s) {
   final i10 = _It('i10', 'Jollof rice', 2, 'READY');
   final t410 = _Tk('k410', 410, 'READY', 4, [i10], customer: 'Efua');
   final i11 = _It('i11', 'Fried rice and chicken', 1, 'HELD')
-    ..heldAt = DateTime.now().subtract(const Duration(minutes: 11))
-    ..heldBy = 'Chef Esi';
+    ..heldAt = DateTime.now().subtract(const Duration(minutes: 11));
   final i12 = _It('i12', 'Starter salad', 1, 'SERVED');
-  final t408 = _Tk('k408', 408, 'PREPARING', 22, [i11, i12], table: 'Table 5');
+  final t408 = _Tk('k408', 408, 'SERVED', 22, [i11, i12], table: 'Table 5');
   final i13 = _It('i13', 'Grilled tilapia', 2, 'SERVED');
   final t407 = _Tk('k407', 407, 'SERVED', 40, [i13], table: 'Table 6');
   m.tickets.addAll([t409, t411, t412, t413, t414, t410, t408, t407]);
@@ -206,8 +197,7 @@ _Eat _model(DemoState s) {
 
 // ── Wire shapes ─────────────────────────────────────────────────────────────
 
-// A held or asked-for-hold dish still reads SENT to the bill; the hold itself
-// travels in heldAt / holdAskedAt.
+// A held dish still reads SENT to the bill; the hold itself is heldAt.
 String _floorState(_It i) {
   switch (i.status) {
     case 'NEW':
@@ -273,10 +263,6 @@ Map<String, dynamic> _tableJson(_Eat m, _Tb t) {
             'kitchenState': _floorState(i),
             'lineTotalGhs': _ghs(l.price),
             if (i.heldAt != null) 'heldAt': i.heldAt!.toIso8601String(),
-            if (i.heldBy != null) 'heldBy': i.heldBy,
-            if (i.holdAskedAt != null)
-              'holdAskedAt': i.holdAskedAt!.toIso8601String(),
-            if (i.holdReason != null) 'holdReason': i.holdReason,
           };
         }(),
     ],
@@ -305,12 +291,14 @@ Map<String, dynamic> _floorJson(_Eat m) => {
   },
 };
 
-Map<String, dynamic> _ticketJson(_Tk t) => {
-  'id': t.id,
+/// Everything of a ticket that is not held, or one held dish by itself.
+Map<String, dynamic> _ticketJson(_Tk t, {_It? held}) => {
+  'id': held == null ? t.id : '${t.id}-${held.id}',
   'ticketNumber': t.no,
   if (t.table != null) 'tableNumber': t.table,
   'serverName': 'Kofi',
-  'status': t.status,
+  'status': held == null ? t.status : 'HELD',
+  if (held != null) 'courseHeldAt': held.heldAt?.toIso8601String(),
   'sentAt': t.sentAt.toIso8601String(),
   'isRush': false,
   'allergyAlerts': const <String>[],
@@ -320,17 +308,13 @@ Map<String, dynamic> _ticketJson(_Tk t) => {
     },
   'items': [
     for (final i in t.items)
+      if (held == null ? i.status != 'HELD' : i == held)
       {
         'id': i.id,
         'name': i.name,
         'quantity': i.qty,
         'modifiers': i.mods,
         'status': i.status,
-        if (i.holdAskedAt != null && i.status != 'HELD')
-          'holdRequestedAt': i.holdAskedAt!.toIso8601String(),
-        if (i.holdReason != null) 'holdReason': i.holdReason,
-        if (i.heldBy != null) 'heldBy': i.heldBy,
-        if (i.heldAt != null) 'heldAt': i.heldAt!.toIso8601String(),
       },
   ],
 };
@@ -361,8 +345,19 @@ DemoReply? eatHandler(DemoCall call) {
   final path = call.path;
   final isKds = path.startsWith('/business-os/restaurant/kds');
   final isFloor = path.startsWith('/dine-in/floor');
-  if (!isKds && !isFloor) return null;
   final s = DemoState.instance;
+  if (path == '/business-os/restaurant/kitchen/settings' && s.workMode) {
+    return const DemoReply.ok({
+      'success': true,
+      'settings': {
+        'kitchenRouting': 'AUTO',
+        'hold': {'holdActive': false},
+        'queuedCount': 0,
+      },
+      'branches': <Object>[],
+    });
+  }
+  if (!isKds && !isFloor) return null;
   if (!s.workMode) return null;
   final m = _model(s);
 
@@ -380,7 +375,14 @@ DemoReply? eatHandler(DemoCall call) {
       return DemoReply.ok({
         'success': true,
         'board': {
-          'allOrders': [for (final t in list) _ticketJson(t)],
+          'allOrders': [
+            for (final t in list)
+              if (t.items.any((i) => i.status != 'HELD')) _ticketJson(t),
+            if (want == null)
+              for (final t in m.tickets)
+                for (final i in t.items)
+                  if (i.status == 'HELD') _ticketJson(t, held: i),
+          ],
           'totalActive': list.length,
         },
       });
@@ -402,9 +404,7 @@ DemoReply? eatHandler(DemoCall call) {
             i.status = 'PREPARING';
           }
         } else if (to == 'READY') {
-          tk.status = tk.items.any((i) => i.status == 'HELD')
-              ? 'PREPARING'
-              : 'READY';
+          tk.status = 'READY';
           for (final i in tk.items.where(
             (i) => i.status == 'NEW' || i.status == 'PREPARING',
           )) {
@@ -429,16 +429,15 @@ DemoReply? eatHandler(DemoCall call) {
           return DemoReply.error(404, 'Dish not found.', code: 'NOT_FOUND');
         }
         final to = call.body['status']?.toString();
-        if (to == 'HELD') {
-          it.status = 'HELD';
-          it.heldAt = DateTime.now();
-          it.heldBy = 'Chef Esi';
-        } else if (to == 'PREPARING') {
-          it.status = 'PREPARING';
-          it.heldAt = null;
-          it.heldBy = null;
-          it.holdAskedAt = null;
-          it.holdReason = null;
+        if (to == 'PREPARING' || to == 'READY') {
+          it.status = to!;
+          if (tk.items.every(
+            (i) => const {'READY', 'SERVED', 'HELD'}.contains(i.status),
+          )) {
+            tk.status = 'READY';
+          } else if (tk.status == 'NEW') {
+            tk.status = 'PREPARING';
+          }
         } else {
           return DemoReply.error(400, 'Unknown status.', code: 'BAD_STATUS');
         }
@@ -465,7 +464,7 @@ DemoReply? eatHandler(DemoCall call) {
       return DemoReply.error(409, 'Table already seated.', code: 'TABLE_TAKEN');
     }
     t.tabId = 'tab-${t.id}';
-    t.guests = (call.body['guestCount'] as num?)?.toInt() ?? 1;
+    t.guests = (call.body['partySize'] as num?)?.toInt() ?? 1;
     t.guest = call.body['guestLabel']?.toString();
     t.openedAt = DateTime.now();
     t.mine = true;
@@ -514,28 +513,21 @@ DemoReply? eatHandler(DemoCall call) {
     return DemoReply.error(404, 'Dish not found.', code: 'NOT_FOUND');
   }
   final it = m.item(line.itemId)!;
+  final tk = m.ticketOf(it.id)!;
   if (mt.group(4) == 'hold') {
-    if (call.body['cancel'] == true) {
-      it.holdAskedAt = null;
-      it.holdReason = null;
-    } else {
-      if (it.status == 'READY' || it.status == 'SERVED') {
-        return DemoReply.error(
-          409,
-          'That dish is already made.',
-          code: 'TOO_LATE',
-        );
-      }
-      it.holdAskedAt = DateTime.now();
-      it.holdReason = call.body['reason']?.toString();
+    if (it.status != 'NEW') {
+      return DemoReply.error(
+        409,
+        'The kitchen has started on it already.',
+        code: 'COOKING',
+      );
     }
+    it.status = 'HELD';
+    it.heldAt = DateTime.now();
   } else {
-    // fire
-    it.status = 'PREPARING';
+    it.status = 'NEW';
     it.heldAt = null;
-    it.heldBy = null;
-    it.holdAskedAt = null;
-    it.holdReason = null;
+    if (tk.status == 'SERVED' || tk.status == 'READY') tk.status = 'NEW';
   }
   s.poke();
   return DemoReply.ok({'success': true, 'table': _tableJson(m, tb)});

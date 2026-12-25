@@ -2,7 +2,8 @@
 // =============================================================================
 // KITCHEN (Work mode, Eat): New, Cooking and Ready tickets, coloured by how
 // long they have waited, with the one next button on each (Start, Ready,
-// Served) and Hold. Approved mock: 01-eat.png, screen 1.
+// Served). A tap on a dish: that one is ready, or there is no more of it.
+// Approved mock: 01-eat.png, screen 1.
 //
 // Benchmarks: Toast KDS (ticket colour by age, bump) and Square KDS.
 // The kitchen display stays the source of truth: every button waits for the
@@ -10,7 +11,6 @@
 // =============================================================================
 
 import 'dart:async';
-import 'package:azaman/config.dart';
 import 'service_scene.dart';
 import 'package:azaman/visual/az_tier.dart';
 
@@ -19,7 +19,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/work/eat/floor_sheets.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
+import 'package:azaman/work/eat/kitchen_sheets.dart';
+import 'package:azaman/work/eat/service_place.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
@@ -29,6 +32,7 @@ class WorkKitchenTab extends ConsumerStatefulWidget {
     super.key,
     required this.tone,
     required this.canManage,
+    this.canSet = false,
     this.clock,
   });
 
@@ -37,6 +41,9 @@ class WorkKitchenTab extends ConsumerStatefulWidget {
   /// restaurant.kitchen.manage: may move a ticket. Without it the queue is
   /// read-only.
   final bool canManage;
+
+  /// settings.manage: may choose whether a waiter checks orders first.
+  final bool canSet;
   final DateTime Function()? clock;
 
   @override
@@ -45,6 +52,9 @@ class WorkKitchenTab extends ConsumerStatefulWidget {
 
 class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
   String _seg = 'NEW';
+
+  /// One part of the kitchen, or all of it.
+  String? _place;
   Timer? _tick;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -72,13 +82,24 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
     final notifier = ref.read(kitchenBoardProvider.notifier);
     final now = _now();
 
+    final rules = ref.watch(kitchenRulesProvider).valueOrNull;
+    final places = {
+      for (final t in board.tickets.valueOrNull ?? const <KitchenTicket>[])
+        for (final i in t.items) t.stationOf(i),
+    }.toList()..sort();
+    // A part with nothing left to make must not hide the rest.
+    final place = places.length > 1 && places.contains(_place) ? _place : null;
+    List<KitchenTicket> of(String status) => [
+      for (final t in board.inStatus(status))
+        if (place == null ||
+            t.at(place).any((i) => status != 'PREPARING' || !i.isDone))
+          t,
+    ];
     final counts = {
-      'NEW': board.inStatus('NEW').length,
-      'PREPARING': board.inStatus('PREPARING').length,
-      'READY': board.inStatus('READY').length,
+      for (final s in const ['NEW', 'PREPARING', 'READY']) s: of(s).length,
     };
     final waiting = [...board.inStatus('PENDING'), ...board.inStatus('HELD')];
-    final shown = board.inStatus(_seg);
+    final shown = of(_seg);
 
     Widget segment(String key, String label) {
       final on = _seg == key;
@@ -115,6 +136,48 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (rules != null &&
+            (rules.branches.length > 1 || widget.canManage || widget.canSet))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              children: [
+                if (rules.branches.length > 1) ...[
+                  Flexible(child: ServiceBranchPill(branches: rules.branches)),
+                  const SizedBox(width: 8),
+                ],
+                if (widget.canManage || widget.canSet)
+                  Flexible(
+                    child: ServicePill(
+                      key: const ValueKey('kitchen-rules'),
+                      icon: rules.paused
+                          ? HugeIconsStroke.pause
+                          : HugeIconsStroke.chefHat,
+                      text: rules.paused ? 'Kitchen paused' : 'Kitchen open',
+                      onTap: () => showFloorSheet<void>(
+                        context,
+                        child: KitchenRulesSheet(
+                          tone: widget.tone,
+                          canManage: widget.canManage,
+                          canSet: widget.canSet,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (rules?.paused == true) ...[
+          WorkNote(
+            key: const ValueKey('kitchen-paused'),
+            kind: WorkNoteKind.warning,
+            icon: HugeIconsStroke.pause,
+            text: rules!.waiting == 0
+                ? 'The kitchen is paused. New orders wait.'
+                : 'The kitchen is paused. ${rules.waiting} waiting.',
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
@@ -131,6 +194,26 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
           ),
         ),
         const SizedBox(height: 12),
+        if (places.length > 1) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final p in [null, ...places])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ServicePill(
+                      key: ValueKey('kitchen-place-${p ?? 'all'}'),
+                      text: p == null ? 'Everything' : kitchenPlace(p),
+                      on: place == p,
+                      onTap: () => setState(() => _place = p),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (waiting.isNotEmpty) ...[
           Material(
             color: colors.surface,
@@ -147,9 +230,12 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                   ListTile(
                     title: Text(t.title),
                     subtitle: Text(
-                      t.status == 'HELD'
-                          ? 'Kitchen on hold'
-                          : 'Waiting for waiter confirmation',
+                      '${t.items.map((i) => '${i.quantity}× ${i.name}').join(', ')}\n'
+                      '${t.courseHeld
+                          ? 'Held for a later course'
+                          : t.status == 'HELD'
+                          ? 'The kitchen is paused'
+                          : 'A waiter checks it first'}',
                     ),
                   ),
               ],
@@ -196,10 +282,19 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                 canManage: widget.canManage,
                 tone: widget.tone,
                 onStart: () => notifier.start(t),
-                onReady: () => notifier.ready(t),
-                onHold: () => notifier.hold(t),
-                onFire: () => notifier.fire(t),
+                place: place,
+                onReady: () => notifier.ready(t, place: place),
                 onServed: () => notifier.served(t),
+                onDish: (i) => showFloorSheet<void>(
+                  context,
+                  child: KitchenDishSheet(
+                    ticket: t,
+                    item: i,
+                    tone: widget.tone,
+                    onReady: () => notifier.itemReady(t, i),
+                    onOut: () => notifier.ranOut(t, i),
+                  ),
+                ),
               ),
             ),
       ],
@@ -218,9 +313,9 @@ class _TicketCard extends ConsumerWidget {
     required this.tone,
     required this.onStart,
     required this.onReady,
-    required this.onHold,
-    required this.onFire,
     required this.onServed,
+    required this.onDish,
+    this.place,
   });
 
   final KitchenTicket ticket;
@@ -229,7 +324,9 @@ class _TicketCard extends ConsumerWidget {
   final String? problem;
   final bool canManage;
   final WorkTone tone;
-  final VoidCallback onStart, onReady, onHold, onFire, onServed;
+  final VoidCallback onStart, onReady, onServed;
+  final ValueChanged<KitchenItem> onDish;
+  final String? place;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -239,9 +336,6 @@ class _TicketCard extends ConsumerWidget {
     final ageColor = ticketAgeColor(age);
     final mins = t.minutes(now);
     final id = t.id;
-
-    final heldNote = t.held.isNotEmpty;
-    final asked = t.asked.toList();
 
     Widget btn(
       String label,
@@ -299,16 +393,7 @@ class _TicketCard extends ConsumerWidget {
     if (canManage) {
       switch (t.status) {
         case 'NEW':
-          actions.addAll([
-            if (AppConfig.demoMode) ...[
-              btn(
-                asked.isNotEmpty ? 'Confirm hold' : 'Hold',
-                busy ? null : onHold,
-                key: ValueKey('kitchen-hold-$id'),
-                icon: HugeIconsStroke.pause,
-              ),
-              const SizedBox(width: 10),
-            ],
+          actions.add(
             btn(
               'Start',
               busy ? null : onStart,
@@ -316,37 +401,18 @@ class _TicketCard extends ConsumerWidget {
               primary: true,
               icon: HugeIconsStroke.fire,
             ),
-          ]);
+          );
         case 'PREPARING':
-          actions.addAll([
-            if (heldNote && !t.anyOpen)
-              btn(
-                'Fire now',
-                busy ? null : onFire,
-                key: ValueKey('kitchen-fire-$id'),
-                primary: true,
-                icon: HugeIconsStroke.fire,
-              )
-            else ...[
-              if (AppConfig.demoMode) ...[
-                btn(
-                  asked.isNotEmpty ? 'Confirm hold' : 'Hold',
-                  busy ? null : onHold,
-                  key: ValueKey('kitchen-hold-$id'),
-                  icon: HugeIconsStroke.pause,
-                ),
-                const SizedBox(width: 10),
-              ],
-              btn(
-                'Ready',
-                busy ? null : onReady,
-                key: ValueKey('kitchen-ready-$id'),
-                primary: true,
-                color: const Color(0xFF1E8E5A),
-                icon: HugeIconsStroke.tick02,
-              ),
-            ],
-          ]);
+          actions.add(
+            btn(
+              place == null ? 'Ready' : '${kitchenPlace(place!)} ready',
+              busy ? null : onReady,
+              key: ValueKey('kitchen-ready-$id'),
+              primary: true,
+              color: const Color(0xFF1E8E5A),
+              icon: HugeIconsStroke.tick02,
+            ),
+          );
         case 'READY':
           actions.add(
             btn(
@@ -401,44 +467,18 @@ class _TicketCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
-            for (final i in t.items)
+            for (final i in t.at(place)) _dish(context, colors, i),
+            // A table's ticket repeats the note of its dish.
+            if (t.note != null && !t.items.any((i) => i.note == t.note))
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (MediaQuery.textScalerOf(context).scale(14) < 19)
-                      DishMark(i.name),
-                    SizedBox(
-                      width: 28,
-                      child: Text(
-                        '${i.quantity}×',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        [
-                          i.name,
-                          if (i.isHeld) 'held',
-                          if (i.status == 'READY' && t.status != 'READY')
-                            'ready',
-                          for (final m in i.modifiers) m.toLowerCase(),
-                        ].join(' · '),
-                        style: TextStyle(
-                          color: i.isHeld || i.isDone
-                              ? colors.textSecondary
-                              : colors.textPrimary,
-                          fontSize: 14,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                  ],
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  t.note!,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             if (t.allergies.isNotEmpty)
@@ -453,27 +493,6 @@ class _TicketCard extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (asked.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              WorkNote(
-                key: ValueKey('kitchen-asked-$id'),
-                kind: WorkNoteKind.pending,
-                icon: HugeIconsStroke.pause,
-                text:
-                    'The waiter asked to hold ${asked.map((i) => i.name).join(', ')}'
-                    '${asked.first.holdReason == null ? '' : ': ${asked.first.holdReason}'}.',
-              ),
-            ],
-            if (heldNote && asked.isEmpty) ...[
-              const SizedBox(height: 8),
-              WorkNote(
-                key: ValueKey('kitchen-held-$id'),
-                kind: WorkNoteKind.info,
-                icon: HugeIconsStroke.pause,
-                text:
-                    'Held: ${t.held.map((i) => i.name).join(', ')}. Fire it when the table is ready.',
-              ),
-            ],
             if (problem != null) ...[
               const SizedBox(height: 8),
               WorkNote(
@@ -495,6 +514,74 @@ class _TicketCard extends ConsumerWidget {
                   style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dish(BuildContext context, AzamanColors colors, KitchenItem i) {
+    final open =
+        canManage &&
+        !busy &&
+        !i.isDone &&
+        !i.isOut &&
+        const {'NEW', 'PREPARING'}.contains(ticket.status);
+    return InkWell(
+      key: ValueKey('kitchen-dish-${i.id}'),
+      borderRadius: BorderRadius.circular(14),
+      onTap: open ? () => onDish(i) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (MediaQuery.textScalerOf(context).scale(14) < 19)
+              DishMark(i.name),
+            SizedBox(
+              width: 28,
+              child: Text(
+                '${i.quantity}×',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [
+                      i.name,
+                      if (i.isOut) 'none left',
+                      if (i.status == 'READY' && ticket.status != 'READY')
+                        'ready',
+                      for (final m in i.modifiers) m.toLowerCase(),
+                    ].join(' · '),
+                    style: TextStyle(
+                      color: i.isOut || i.isDone
+                          ? colors.textSecondary
+                          : colors.textPrimary,
+                      decoration: i.isOut ? TextDecoration.lineThrough : null,
+                      fontSize: 14,
+                      height: 1.25,
+                    ),
+                  ),
+                  if (i.note != null)
+                    Text(
+                      i.note!,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

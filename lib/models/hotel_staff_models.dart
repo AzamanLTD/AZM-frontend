@@ -4,6 +4,8 @@
 // GET /api/business-os/hotel/front-desk (hotelOpsService.getFrontDeskOverview).
 // =============================================================================
 
+import 'package:azaman/models/stay_when.dart';
+
 String? _str(Object? v) {
   if (v == null) return null;
   final s = v.toString().trim();
@@ -12,6 +14,12 @@ String? _str(Object? v) {
 
 int _int(Object? v, int fallback) =>
     v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? fallback;
+
+/// "450" and "450.5" as "450.00" and "450.50", digit for digit.
+String? twoDecimals(Object? v) {
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(_str(v) ?? '');
+  return m == null ? null : '${m[1]}.${(m[2] ?? '').padRight(2, '0')}';
+}
 
 DateTime? _time(Object? v) =>
     v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
@@ -176,12 +184,28 @@ class FrontDeskStay {
     this.end,
     this.partySize,
     this.room,
+    this.when,
+    this.late = false,
+    this.amountGhs,
+    this.hasAzaman = true,
   });
 
   final String id;
   final String status;
   final String? reference;
   final String? guestName;
+
+  /// The dates in words: nights, or a day with its hours.
+  final StayWhen? when;
+
+  /// Still in the hotel after the time they had to leave.
+  final bool late;
+
+  /// What the guest agreed to pay, in cedis; null when it is not known.
+  final String? amountGhs;
+
+  /// False for a guest the desk wrote down by name.
+  final bool hasAzaman;
   final DateTime? start;
   final DateTime? end;
   final int? partySize;
@@ -192,6 +216,7 @@ class FrontDeskStay {
 
   factory FrontDeskStay.fromJson(Map json) {
     final customer = json['customer'];
+    final guest = json['guest'];
     return FrontDeskStay(
       id: _str(json['id']) ?? '',
       status: (_str(json['status']) ?? '').toUpperCase(),
@@ -203,6 +228,10 @@ class FrontDeskStay {
           ? (json['partySize'] as num).toInt()
           : null,
       room: StaffRoom.fromJson(json['room']),
+      when: StayWhen.read(json),
+      late: json['lateDeparture'] == true,
+      amountGhs: twoDecimals(json['amountGhs']),
+      hasAzaman: guest is! Map || guest['hasAzaman'] != false,
     );
   }
 }
@@ -222,7 +251,11 @@ class FrontDeskDay {
     required this.departures,
     required this.inHouse,
     this.freeRooms,
+    this.expectedEarlier = const [],
   });
+
+  /// Confirmed guests who were due on an earlier day and have not come yet.
+  final List<FrontDeskStay> expectedEarlier;
 
   final List<FrontDeskStay> arrivals;
   final List<FrontDeskStay> departures;
@@ -235,6 +268,7 @@ class FrontDeskDay {
     arrivals: _stays(json['arrivalList']),
     departures: _stays(json['departureList']),
     inHouse: _stays(json['inHouseList']),
+    expectedEarlier: _stays(json['expectedEarlierList']),
     freeRooms: json['availableRooms'] is num
         ? (json['availableRooms'] as num).toInt()
         : null,

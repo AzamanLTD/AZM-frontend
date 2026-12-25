@@ -9,9 +9,9 @@
 //
 // It reads what the screen already loads (the extras, the room bill and the
 // requests of /api/stays/:id/...), so every guest on the stay sees it, not
-// only the guest who booked. The server publishes no standard check-in or
-// check-out time yet, so a time it does not give shows "—" (see the Stay
-// backend-needs note in AZM-Planning). Nothing here animates.
+// only the guest who booked. A check-in or check-out time the hotel never
+// gave shows "—". A day stay is one day between two hours. Nothing here
+// animates.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -72,7 +72,13 @@ List<StayStep> buildStayTimeline(
   // Arrive ------------------------------------------------------------------
   final early = extras?.earlyCheckIn;
   final arrived = !_beforeArrival(status);
-  var arriveDetail = 'Check-in time: —';
+  final day = stay.forDay ? stay.when : null;
+  final hours = day?.from != null && day?.until != null;
+  var arriveDetail = hours
+      ? 'The room is yours from ${day!.from} to ${day.until}.'
+      : stay.checkInTime != null
+      ? 'Check-in from ${stay.checkInTime}.'
+      : 'Check-in time: —';
   var arriveChip = arrived ? 'Checked in' : null;
   var arriveState = arrived ? StayStepState.confirmed : StayStepState.none;
   if (status == 'PENDING') {
@@ -135,7 +141,10 @@ List<StayStep> buildStayTimeline(
   // Leave -------------------------------------------------------------------
   final late = extras?.lateCheckout;
   final left = status == 'CHECKED_OUT' || status == 'COMPLETED';
-  var leaveDetail = 'Check-out time: —';
+  final outBy = day != null ? day.until : stay.checkOutTime;
+  var leaveDetail = outBy == null
+      ? 'Check-out time: —'
+      : 'Please leave the room by $outBy.';
   String? leaveChip = left ? 'Checked out' : null;
   var leaveState = left ? StayStepState.confirmed : StayStepState.none;
   if (late != null && late.taken && !left) {
@@ -155,7 +164,9 @@ List<StayStep> buildStayTimeline(
     StayStep(
       id: 'leave',
       icon: HugeIconsStroke.logout01,
-      title: 'Leave ${end == null ? '—' : _day.format(end)}',
+      title: day?.until != null
+          ? 'Leave at ${day!.until}'
+          : 'Leave ${end == null ? '—' : _day.format(end)}',
       detail: leaveDetail,
       chip: leaveChip,
       state: leaveState,
@@ -188,7 +199,10 @@ class StayTimelineSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = stay.status.toUpperCase();
-    final extras = ref.watch(stayExtrasProvider(stay.id)).valueOrNull;
+    // The extras belong to nights: a day stay asks for none.
+    final extras = stay.forDay
+        ? null
+        : ref.watch(stayExtrasProvider(stay.id)).valueOrNull;
     final requests = status == 'CHECKED_IN'
         ? ref.watch(stayRequestsProvider(stay.id)).valueOrNull
         : null;

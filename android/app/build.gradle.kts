@@ -73,7 +73,9 @@ android {
         // refuses both at once.
         if (project.findProperty("split-per-abi")?.toString() != "true") {
             ndk {
-                abiFilters += "arm64-v8a"
+                // Some cheap phones here still run 32-bit Android. The store
+                // sends each phone only its own part.
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
         }
     }
@@ -120,6 +122,16 @@ android {
 
     buildTypes {
         debug {
+            if (hasCiDebugKey) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
+
+        // The testers' build: as fast as the real app, with the same signature
+        // as the debug build it replaces, so it installs over it and Google
+        // sign-in keeps working. Flutter makes this type before the line
+        // above has run, so the identity is named here again.
+        maybeCreate("profile").apply {
             if (hasCiDebugKey) {
                 signingConfig = signingConfigs.getByName("ciDebug")
             }

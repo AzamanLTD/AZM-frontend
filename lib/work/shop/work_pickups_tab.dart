@@ -15,12 +15,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_orders/order_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 
 class WorkPickupsTab extends ConsumerStatefulWidget {
   const WorkPickupsTab({
@@ -196,6 +198,15 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
               problem: _problems[o.id],
               onMove: () => _move(o),
               onHandOver: () => _handOver(o),
+              onOpen: () => pushWithHorizontalTransition<void>(
+                context,
+                OrderScreen(
+                  orderId: o.id,
+                  workplaceId: widget.workplaceId,
+                  canWork: widget.canWork,
+                  scanner: widget.scanner,
+                ),
+              ),
             ),
       ],
     );
@@ -221,7 +232,9 @@ class _OrderCard extends ConsumerWidget {
     required this.problem,
     required this.onMove,
     required this.onHandOver,
+    required this.onOpen,
   });
+  final VoidCallback onOpen;
   final ShopOrderView order;
   final WorkTone tone;
   final bool canWork, collect, busy;
@@ -235,68 +248,74 @@ class _OrderCard extends ConsumerWidget {
     final items = o.lines.fold<int>(0, (n, l) => n + l.quantity);
     final who = o.customerName ?? 'Customer';
     final money = o.moneyLabel;
-    final paid = o.payment == 'PAID'
-        ? 'paid'
-        : o.payment == 'AT_STORE'
-        ? 'pay at the store'
-        : 'not paid yet';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colors.surface,
+      child: Material(
+        color: colors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: colors.border),
+          side: BorderSide(color: colors.border),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '$who · ${o.orderRef}',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '$items item${items == 1 ? '' : 's'} · ${money ?? '—'} $paid',
-              style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
-            ),
-            if (problem != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                problem!,
-                style: const TextStyle(
-                  color: Color(0xFFC0392B),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (canWork) ...[
-              const SizedBox(height: 10),
-              if (collect)
-                WorkButton(
-                  key: ValueKey('pickup-handover-${o.id}'),
-                  label: 'Hand over',
-                  tone: tone,
-                  onTap: o.canHandOver ? onHandOver : null,
-                )
-              else if (o.nextStage != null)
-                WorkButton(
-                  key: ValueKey('pickup-move-${o.id}'),
-                  label: busy
-                      ? 'Waiting for the server…'
-                      : _stepLabel(o.nextStage),
-                  tone: tone,
-                  onTap: busy ? null : onMove,
-                ),
-            ],
-          ],
+        child: InkWell(
+          key: ValueKey('pickup-open-${o.id}'),
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: _inside(colors, who, items, money),
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _inside(AzamanColors colors, String who, int items, String? money) {
+    final o = order;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$who · ${o.orderRef}',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$items item${items == 1 ? '' : 's'} · ${money ?? '—'} · '
+          '${o.paymentWord}',
+          style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+        ),
+        if (problem != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            problem!,
+            style: const TextStyle(
+              color: Color(0xFFC0392B),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (canWork) ...[
+          const SizedBox(height: 10),
+          if (collect)
+            WorkButton(
+              key: ValueKey('pickup-handover-${o.id}'),
+              label: 'Hand over',
+              tone: tone,
+              onTap: o.canHandOver ? onHandOver : null,
+            )
+          else if (o.nextStage != null)
+            WorkButton(
+              key: ValueKey('pickup-move-${o.id}'),
+              label: busy ? 'Waiting for the server…' : _stepLabel(o.nextStage),
+              tone: tone,
+              onTap: busy ? null : onMove,
+            ),
+        ],
+      ],
     );
   }
 }

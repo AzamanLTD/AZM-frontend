@@ -36,8 +36,11 @@ import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/screens/susu/vouch_form_screen.dart';
 import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
+import 'package:azaman/work/eat/booking_steps.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_fuel_screen.dart';
@@ -546,6 +549,22 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     depth: DemoDepth.live,
   ),
   _p(
+    'fuel-pump-note',
+    'A note for the pump attendant',
+    DemoGroups.fuel,
+    'pump_note_page.dart',
+    (_) => PumpNotePage(
+      businessId: 'biz-fuel-001',
+      title: 'Star Fuel',
+      station: BusinessLocation.fromJson(const {
+        'id': 'station-1',
+        'label': 'Harbour Road',
+        'city': 'Tema',
+      }),
+    ),
+    depth: DemoDepth.shell,
+  ),
+  _p(
     'fuel-stations',
     'Fuel stations (demo)',
     DemoGroups.fuel,
@@ -806,6 +825,17 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'product_photos_screen.dart',
     (_) => const ProductPhotosScreen(),
   ),
+  _p(
+    'take-a-booking',
+    'Take a booking',
+    DemoGroups.business,
+    'booking_steps.dart',
+    (_) {
+      final now = DateTime.now().toUtc();
+      final today = DateTime.utc(now.year, now.month, now.day);
+      return PartySteps(businessId: 'demo', today: today, day: today);
+    },
+  ),
 ];
 
 /// Screens with no builder above, each with how a member reaches it. They need
@@ -815,6 +845,8 @@ const Map<String, String> demoPushedNotListed = <String, String>{
   // The conversational sign-up was retired from the launch flow: /welcome now
   // goes to sign-in, so neither members nor the demo can open this screen.
   'conversation_screen.dart': 'Retired sign-up; /welcome opens sign-in.',
+  'my_parcels_screen.dart':
+      'Opens above Your trips while a parcel is on its way; the demo has none.',
 };
 
 /// The studio needs a photo on disk; the story editor's demo photo serves.

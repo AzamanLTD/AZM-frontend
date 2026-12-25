@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/providers/launcher_habits.dart';
 import 'package:azaman/providers/movement_choice.dart';
 import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
@@ -275,5 +276,24 @@ void main() {
     expect(find.byKey(const ValueKey('doodle-band-settings')), findsOneWidget);
     await tap(tester, find.text('Doodles'));
     expect(prefs().ambientMotionEnabled, isFalse);
+  });
+
+  testWidgets('one tap for the actions: off until chosen, and remembered', (
+    tester,
+  ) async {
+    final box = await open(tester);
+    final row = find.byKey(const ValueKey('appearance-one-tap'));
+    expect(box.read(launcherHabitsProvider).oneTap, isFalse);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(box.read(launcherHabitsProvider).oneTap, isTrue);
+
+    // The next start of the app reads the same choice.
+    final again = ProviderContainer();
+    addTearDown(again.dispose);
+    again.read(launcherHabitsProvider);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(again.read(launcherHabitsProvider).oneTap, isTrue);
   });
 }

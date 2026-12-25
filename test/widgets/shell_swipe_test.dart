@@ -25,6 +25,7 @@
 // =============================================================================
 
 import '../support/money_access_test_support.dart';
+import '../support/nav_support.dart';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -90,16 +91,8 @@ void _select(WidgetTester tester, int index) {
 
 /// Seed a non-top scroll offset on home's outer list.
 
-/// Tap the real + trigger and pump through the logo-fill (the launcher
-/// opens only after the LAST fill segment completes — the open call is
-/// an awaited animation future, so it resolves BETWEEN frames, which a
-/// single big pump steps over).
-Future<void> _openLauncher(WidgetTester tester) async {
-  await tester.tap(find.byType(PlusLauncherTrigger));
-  for (var ms = 0; ms < 800; ms += 100) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
+/// Holds the real launcher until its actions stand on the screen.
+Future<void> _openLauncher(WidgetTester tester) => holdLauncher(tester);
 
 Future<void> _scrollHomeTo(WidgetTester tester, double pixels) async {
   final elements = find
@@ -386,8 +379,7 @@ void main() {
     await _pumpShell(tester);
 
     // Open the real launcher through its real trigger.
-    final trigger = find.byType(PlusLauncherTrigger);
-    expect(trigger, findsOneWidget);
+    expect(navLauncher(), findsOneWidget);
     await _openLauncher(tester);
     expect(
       tester
@@ -412,7 +404,7 @@ void main() {
     await _pumpShell(tester);
 
     await _openLauncher(tester); // open
-    await tester.tap(find.byType(PlusLauncherTrigger)); // close (toggle)
+    await tester.tap(navLauncher()); // close
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 800));
     expect(

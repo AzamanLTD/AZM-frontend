@@ -8,6 +8,7 @@ import 'package:azaman/services/connectivity_service.dart';
 
 /// Checks a session that was opened while the server could not be reached.
 ///
+/// The start-up page asks first. Only when nobody answered it does this begin.
 /// It asks again when the network is back, when the person returns to the app
 /// and every [retryEvery]. It stops at the first real answer. Nothing runs
 /// when the session was confirmed at start-up.
@@ -31,7 +32,16 @@ class SessionReconfirm {
   bool _stopped = false;
 
   void start() {
-    if (!_ref.read(authProvider).sessionUnconfirmed) return;
+    final auth = _ref.read(authProvider);
+    if (!auth.sessionUnconfirmed) return;
+    final asked = auth.confirming;
+    if (asked == null) return _watch();
+    asked.whenComplete(() {
+      if (!_stopped && auth.sessionUnconfirmed && auth.user != null) _watch();
+    });
+  }
+
+  void _watch() {
     _network = _ref.listenManual(connectivityProvider, (_, next) {
       if (next.valueOrNull == true) unawaited(_ask());
     });

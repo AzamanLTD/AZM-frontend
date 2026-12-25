@@ -20,6 +20,8 @@ import 'package:azaman/work/eat/service_scene.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_stay/desk_data.dart';
+import 'package:azaman/business_stay/waiting_section.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -92,6 +94,7 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
     } else if (access.canRunFrontDesk &&
         !ref.read(frontDeskDayProvider(day)).isLoading) {
       ref.invalidate(frontDeskDayProvider(day));
+      ref.invalidate(waitingProvider(access.business.id));
     }
   }
 
@@ -257,7 +260,11 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
             clock: widget.clock,
           )
         else
-          _Arrivals(tone: widget.tone, clock: widget.clock),
+          _Arrivals(
+            businessId: widget.access.business.id,
+            tone: widget.tone,
+            clock: widget.clock,
+          ),
         if (widget.demo && widget.inShell)
           ExpansionTile(
             key: const ValueKey('stay-view-requests'),
@@ -755,7 +762,8 @@ class _DecisionSheet extends ConsumerWidget {
 // ── Arrivals ────────────────────────────────────────────────────────────────
 
 class _Arrivals extends ConsumerWidget {
-  const _Arrivals({required this.tone, this.clock});
+  const _Arrivals({required this.businessId, required this.tone, this.clock});
+  final String businessId;
   final WorkTone tone;
   final DateTime Function()? clock;
 
@@ -799,7 +807,27 @@ class _Arrivals extends ConsumerWidget {
     }
     if (!data.hasValue) return const AzLoadingRows(rows: 3);
     final board = data.requireValue;
-    final first = board.arrivals.firstOrNull;
+    // A request that waits is said once, on top, not again as an arrival.
+    final waits = {
+      for (final r
+          in ref.watch(waitingProvider(businessId)).valueOrNull ??
+              const <StayRequest>[])
+        r.id,
+    };
+    final arrivals = [
+      for (final s in board.arrivals)
+        if (!waits.contains(s.id)) s,
+    ];
+    final late = [
+      for (final s in board.inHouse)
+        if (s.late) s,
+    ];
+    final lateIds = {for (final s in late) s.id};
+    final leavingToday = [
+      for (final s in board.departures)
+        if (!lateIds.contains(s.id)) s,
+    ];
+    final first = arrivals.firstOrNull;
     bool ready(FrontDeskStay s) =>
         s.status == 'CONFIRMED' && s.room?.status == 'AVAILABLE';
     String state(FrontDeskStay s) => s.status != 'CONFIRMED'
@@ -808,15 +836,12 @@ class _Arrivals extends ConsumerWidget {
         ? 'Unassigned'
         : arrivalRoomLabel(s.room?.status);
     String facts(FrontDeskStay s) {
-      final n = s.start != null && s.end != null
-          ? DateUtils.dateOnly(
-              s.end!,
-            ).difference(DateUtils.dateOnly(s.start!)).inDays
-          : null;
+      final when = s.when;
       final guests = s.partySize;
       return [
         if (guests != null) '$guests guest${guests == 1 ? '' : 's'}',
-        if (n != null && n > 0) '$n night${n == 1 ? '' : 's'}',
+        if (when != null)
+          when.forDay ? '${when.from} to ${when.until}' : when.length,
       ].join('  /  ');
     }
 
@@ -863,7 +888,13 @@ class _Arrivals extends ConsumerWidget {
         runSpacing: 3,
         children: [
           label(
-            leaving ? 'Check-out due today' : state(s),
+            s.late
+                ? s.when?.until == null
+                      ? 'Should have left by now'
+                      : 'Should have left at ${s.when!.until}'
+                : leaving
+                ? 'Check-out due today'
+                : state(s),
             13,
             color: !leaving && ready(s) ? ink : colors.textSecondary,
             weight: FontWeight.w600,
@@ -887,6 +918,14 @@ class _Arrivals extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        WaitingSection(
+          businessId: businessId,
+          tone: AzTwoTone.of(ref.watch(themeProvider)),
+          onAnswered: reload,
+        ),
+        if (waits.isNotEmpty) const SizedBox(height: 14),
+        if (late.isNotEmpty) heading('Late to leave'),
+        for (final s in late) row(s, leaving: true),
         if (first == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1010,10 +1049,10 @@ class _Arrivals extends ConsumerWidget {
             onPressed: desk,
             child: const Text('Open front desk'),
           ),
-        if (board.arrivals.length > 1) heading('Also arriving'),
-        for (final s in board.arrivals.skip(1)) row(s),
-        if (board.departures.isNotEmpty) heading('Leaving today'),
-        for (final s in board.departures) row(s, leaving: true),
+        if (arrivals.length > 1) heading('Also arriving'),
+        for (final s in arrivals.skip(1)) row(s),
+        if (leavingToday.isNotEmpty) heading('Leaving today'),
+        for (final s in leavingToday) row(s, leaving: true),
       ],
     );
   }

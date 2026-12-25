@@ -20,10 +20,19 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart';
 import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/ride_memory.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
+import 'package:azaman/screens/marketplace/give_up_seat_screen.dart';
+import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
+import 'package:azaman/business_ride/parcel_data.dart' show myParcelsProvider;
+import 'package:azaman/business_ride/trip_data.dart' show dayAndClock;
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/marketplace/transit/trip_changed_note.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -128,16 +137,25 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
         AzTwoTone.of(ref.watch(themeProvider));
     final colors = tone.lower;
     final trips = ref.watch(myTransitBookingsProvider);
+    final moved = ref.watch(movedTripsProvider).valueOrNull ?? const {};
+    final parcels = ref.watch(myParcelsProvider).valueOrNull ?? const [];
     return trips.when(
       loading: () => ActivitySkeleton(tone: tone),
-      error: (e, _) => _Message(
-        tone: tone,
-        scene: AzStateScene.error,
-        title: 'We could not load your trips.',
-        action: 'Try again',
-        onAction: () => ref.invalidate(myTransitBookingsProvider),
-      ),
-      data: (items) => items.isEmpty
+      error: (e, _) {
+        void again() => ref.invalidate(myTransitBookingsProvider);
+        final passes = ref.watch(keptPassesProvider).valueOrNull ?? const [];
+        if (passes.isNotEmpty) {
+          return _KeptPasses(passes: passes, tone: tone, onAgain: again);
+        }
+        return _Message(
+          tone: tone,
+          scene: AzStateScene.error,
+          title: 'We could not load your trips.',
+          action: 'Try again',
+          onAction: again,
+        );
+      },
+      data: (items) => items.isEmpty && parcels.isEmpty
           ? _Message(
               tone: tone,
               scene: AzStateScene.emptyBox,
@@ -145,33 +163,95 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
               detail: 'Rides you book appear here.',
             )
           : RefreshIndicator(
-              onRefresh: () => ref.refresh(myTransitBookingsProvider.future),
+              onRefresh: () {
+                ref.invalidate(myParcelsProvider);
+                return ref.refresh(myTransitBookingsProvider.future);
+              },
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                itemCount: items.length,
+                itemCount: items.length + (parcels.isEmpty ? 0 : 1),
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, i) => _TripCard(
-                  trip: items[i],
-                  colors: colors,
-                  busy: _busyId == items[i].id,
-                  onBoardingQr: () => context.push(
-                    '/marketplace/transit/boarding/${items[i].id}',
-                  ),
-                  onOpenTicket: () => showRideTicketSheet(
-                    context,
+                itemBuilder: (context, at) {
+                  // Parcels sent or to collect stand above the trips.
+                  final i = parcels.isEmpty ? at : at - 1;
+                  if (i < 0) return MyParcelsRow(tone: tone);
+                  return _TripCard(
                     trip: items[i],
+                    was: moved[items[i].id],
                     colors: colors,
-                    onPaid: () => ref.invalidate(myTransitBookingsProvider),
+                    busy: _busyId == items[i].id,
                     onBoardingQr: () => context.push(
                       '/marketplace/transit/boarding/${items[i].id}',
                     ),
-                  ),
-                  onPaid: () => ref.invalidate(myTransitBookingsProvider),
-                  onConfirmBoarding: () => _confirm(items[i]),
-                  onReportBoarding: () => _report(items[i]),
-                ),
+                    onOpenTicket: () => showRideTicketSheet(
+                      context,
+                      trip: items[i],
+                      colors: colors,
+                      was: moved[items[i].id],
+                      onGiveUp: () => pushWithHorizontalTransition<Object?>(
+                        context,
+                        GiveUpSeatScreen(trip: items[i]),
+                      ),
+                      onPaid: () => ref.invalidate(myTransitBookingsProvider),
+                      onBoardingQr: () => context.push(
+                        '/marketplace/transit/boarding/${items[i].id}',
+                      ),
+                    ),
+                    onPaid: () => ref.invalidate(myTransitBookingsProvider),
+                    onConfirmBoarding: () => _confirm(items[i]),
+                    onReportBoarding: () => _report(items[i]),
+                  );
+                },
               ),
             ),
+    );
+  }
+}
+
+/// The trips did not come, as at a station without a signal: the boarding
+/// passes opened on this phone are still one tap away.
+class _KeptPasses extends StatelessWidget {
+  const _KeptPasses({
+    required this.passes,
+    required this.tone,
+    required this.onAgain,
+  });
+
+  final List<KeptPass> passes;
+  final AzTwoTone tone;
+  final VoidCallback onAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = SettingsLook.of(tone);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        SettingsNote(
+          'We could not load your trips. The boarding passes you opened '
+          'before are here.',
+          look: look,
+        ),
+        SettingsCard(
+          tone: tone,
+          children: [
+            for (final p in passes)
+              SettingsRow(
+                key: ValueKey('kept-pass-${p.bookingId}'),
+                look: look,
+                icon: HugeIconsStroke.ticket01,
+                title: p.route ?? 'Boarding pass',
+                subtitle: p.leaves == null
+                    ? p.ref
+                    : dayAndClock(p.leaves!.toLocal()),
+                onTap: () => context.push(
+                  '/marketplace/transit/boarding/${p.bookingId}',
+                ),
+              ),
+          ],
+        ),
+        SettingsButton(look: look, label: 'Try again', onTap: onAgain),
+      ],
     );
   }
 }
@@ -185,10 +265,14 @@ class _TripCard extends StatelessWidget {
     required this.onReportBoarding,
     required this.onOpenTicket,
     required this.onPaid,
+    this.was,
     this.busy = false,
   });
 
   final TransitBookingSummary trip;
+
+  /// When it left before the operator moved it, as this phone showed it.
+  final DateTime? was;
   final AzamanColors colors;
   final VoidCallback onBoardingQr;
   final VoidCallback onConfirmBoarding;
@@ -197,21 +281,7 @@ class _TripCard extends StatelessWidget {
   final VoidCallback onPaid;
   final bool busy;
 
-  String get _statusLabel => switch (trip.status.toUpperCase()) {
-    'CONFIRMED' =>
-      trip.isPaidToOperator
-          ? 'Paid to the operator · ready to board'
-          : trip.owesOperator
-          ? 'Confirmed · pay the operator'
-          : 'Paid · ready to board',
-    'PENDING' => 'Reserved · not paid',
-    'IN_PROGRESS' =>
-      trip.boardedByIdCheck ? 'On board · ID checked' : 'On board',
-    'COMPLETED' => 'Completed',
-    'CANCELLED' => 'Cancelled',
-    'NO_SHOW' => 'Missed',
-    _ => trip.status,
-  };
+  String get _statusLabel => tripStatusWord(trip);
 
   @override
   Widget build(BuildContext context) {
@@ -287,6 +357,12 @@ class _TripCard extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+          TripChangedNote(
+            key: ValueKey('my-trip-changed-${trip.id}'),
+            trip: trip,
+            was: was,
+            colors: colors,
           ),
           // Where the coach is, as the crew tapped it: boarding, late and
           // why, on the road with the arrival, arrived.
@@ -560,3 +636,20 @@ class _Message extends StatelessWidget {
     ),
   );
 }
+
+/// Where a seat is, in words.
+String tripStatusWord(TransitBookingSummary trip) => switch (trip.status
+    .toUpperCase()) {
+  'CONFIRMED' =>
+    trip.isPaidToOperator
+        ? 'Paid to the operator · ready to board'
+        : trip.owesOperator
+        ? 'Confirmed · pay the operator'
+        : 'Paid · ready to board',
+  'PENDING' => 'Reserved · not paid',
+  'IN_PROGRESS' => trip.boardedByIdCheck ? 'On board · ID checked' : 'On board',
+  'COMPLETED' => 'Completed',
+  'CANCELLED' => 'Cancelled',
+  'NO_SHOW' => 'Missed',
+  _ => trip.status,
+};

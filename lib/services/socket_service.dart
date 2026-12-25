@@ -76,6 +76,11 @@ class SocketService {
   final _supportUpdates = StreamController<void>.broadcast();
   Stream<void> get supportUpdates => _supportUpdates.stream;
 
+  /// What this person may do at a job changed: the business paused them,
+  /// brought them back, or gave them another job or other rights.
+  final _workAccessChanges = StreamController<void>.broadcast();
+  Stream<void> get workAccessChanges => _workAccessChanges.stream;
+
   final _storyDeletions = StreamController<String>.broadcast();
 
   /// The id of each story its author deletes, as it happens.
@@ -187,6 +192,7 @@ class SocketService {
     'floor_tab_updated',
     'waiter_pass_ready',
     'waiter_confirm_needed',
+    'table_booking_updated',
   ];
 
   void _dispatchFloor(String event, dynamic data) {
@@ -414,6 +420,7 @@ class SocketService {
       case 'floor_tab_updated':
       case 'waiter_pass_ready':
       case 'waiter_confirm_needed':
+      case 'table_booking_updated':
         _dispatchFloor(event, data);
       case 'shop_order_new':
       case 'shop_order_updated':
@@ -439,9 +446,19 @@ class SocketService {
     _connect();
   }
 
-  void initWithRef(Ref ref) {
+  /// The sign-in the open connection was made with.
+  String? _socketToken;
+
+  /// Makes sure the signed-in person has a live connection, and leaves a good
+  /// one alone. Dropping it would also drop the open chats and every listener,
+  /// so it is only made again for a new sign-in or after a refusal.
+  Future<void> keepConnected(Ref ref) async {
     _ref = ref;
-    _connect();
+    if (_socket == null && !_authBlocked) return _connect();
+    final generation = _connectionGeneration;
+    final token = await _storage.read(key: 'auth_token');
+    if (generation != _connectionGeneration) return;
+    if (_authBlocked || token != _socketToken) await forceReconnect();
   }
 
   int _connectionGeneration = 0;
@@ -464,6 +481,7 @@ class SocketService {
       final socket = io.io(_resolvedHost, liveConnectionOptions(token));
 
       _socket = socket;
+      _socketToken = token;
       _attachListeners(socket);
       _connecting = false;
     } catch (e) {
@@ -547,6 +565,7 @@ class SocketService {
           _dispatchMapListeners(_tradeUpdateListeners, data, 'trade_update'),
     );
     socket.on('biz_new_message', (_) => _supportUpdates.add(null));
+    socket.on('work_access_changed', (_) => _workAccessChanges.add(null));
     socket.on('story_deleted', (data) {
       if (data is Map && data['storyId'] != null) {
         _storyDeletions.add('${data['storyId']}');
@@ -921,6 +940,7 @@ class SocketService {
     _ref = null;
     _connecting = false;
     _authBlocked = false;
+    _socketToken = null;
     _currentUserId = null;
     _joinedTradeRooms.clear();
     _joinedFriendRooms.clear();

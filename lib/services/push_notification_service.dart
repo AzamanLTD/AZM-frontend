@@ -110,10 +110,27 @@ class PushNotificationService {
     }
   }
 
+  Future<void>? _forgetting;
+
+  /// Ends this phone's notices at sign-out. The next person to sign in gets a
+  /// new token, so nothing meant for the last one can reach them. Signing out
+  /// never waits for it: the server ends the notices of a closed session too.
+  Future<void> forget() => _forgetting = _forget();
+
+  Future<void> _forget() async {
+    try {
+      await _messaging.deleteToken().timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('⚠️ [Push] token not deleted: $e');
+    }
+  }
+
   /// Fetch the current FCM token and upload it to the backend. Called
   /// from AuthProvider.setUser after login, and safe to call again on
   /// token refresh.
   Future<String?> syncToken(String authToken) async {
+    // A sign-in right after a sign-out must not save the token being deleted.
+    await _forgetting;
     try {
       if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.iOS &&

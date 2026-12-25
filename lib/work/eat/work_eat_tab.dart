@@ -4,82 +4,38 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'service_scene.dart';
-import 'package:azaman/work/shop/shop_data.dart';
-import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/work/eat/service_scene.dart';
+import 'package:azaman/work/eat/work_bookings_tab.dart';
 import 'package:azaman/work/eat/work_floor_tab.dart';
 import 'package:azaman/work/eat/work_kitchen_tab.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
 
-class WorkEatSection extends ConsumerStatefulWidget {
+class WorkEatSection extends ConsumerWidget {
   const WorkEatSection({super.key, required this.access, required this.tone});
   final StaffAccess access;
   final WorkTone tone;
 
   @override
-  ConsumerState<WorkEatSection> createState() => _WorkEatSectionState();
-}
-
-class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final a = widget.access;
-    final floorActive = showingFloor(a, ref);
-    final hasTill = canTakeaway(a);
-    final till = showingTakeaway(a, ref);
-    final store = a.business.id;
+    final store = access.business.id;
+    final views = eatViewsFor(access);
+    final open = eatViewOf(access, ref);
     // Keep an unfinished order when the cashier checks the kitchen.
-    if (hasTill) {
+    if (views.contains(EatView.till)) {
       ref.watch(tillCartProvider(store).select((cart) => cart.count));
-    }
-    final switchable =
-        (a.canWaitTables && a.canViewKitchen) ||
-        (hasTill && (a.canWaitTables || a.canViewKitchen));
-
-    Widget seg(String label, bool? floor) {
-      final on = floor == null ? till : !till && floorActive == floor;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: InkWell(
-            key: ValueKey('eat-view-${label.toLowerCase()}'),
-            onTap: () {
-              ref.read(takeawayChoice(store).notifier).state = floor == null;
-              if (floor != null) {
-                ref.read(floorChoice(store).notifier).state = floor;
-              }
-            },
-            child: Container(
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: on ? widget.tone.seed : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: on ? Colors.white : colors.textSecondary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (switchable) ...[
+        if (views.length > 1)
           Container(
             padding: const EdgeInsets.all(4),
             margin: const EdgeInsets.only(bottom: 14),
@@ -90,30 +46,70 @@ class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
             ),
             child: Row(
               children: [
-                if (a.canWaitTables) seg('Floor', true),
-                if (a.canViewKitchen) seg('Kitchen', false),
-                if (hasTill) seg('Till', null),
+                for (final v in views)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: v == open,
+                      child: InkWell(
+                        key: ValueKey('eat-view-${v.name}'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () =>
+                            ref.read(eatViewChoice(store).notifier).state = v,
+                        child: Container(
+                          height: 48,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: v == open ? tone.seed : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              v.label,
+                              style: TextStyle(
+                                color: v == open
+                                    ? Colors.white
+                                    : colors.textSecondary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-        ],
-        if (till) ...[
-          Text(
-            'Takeaway cash sales only. Give the order to the kitchen separately.',
-            style: TextStyle(color: colors.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          WorkTillTab(
-            key: ValueKey('eat-till-$store'),
-            workplaceId: store,
-            bizId: a.business.bizId,
-            tone: widget.tone,
-            takeaway: true,
-          ),
-        ] else if (floorActive)
-          WorkFloorTab(tone: widget.tone)
-        else if (a.canViewKitchen)
-          WorkKitchenTab(tone: widget.tone, canManage: a.canRunKitchen),
+        ...switch (open) {
+          EatView.floor => [WorkFloorTab(tone: tone, access: access)],
+          EatView.kitchen => [
+            WorkKitchenTab(
+              tone: tone,
+              canManage: access.canRunKitchen,
+              canSet: access.can('settings.manage'),
+            ),
+          ],
+          EatView.bookings => [WorkBookingsTab(tone: tone, access: access)],
+          EatView.till => [
+            Text(
+              'Takeaway, paid in cash. The kitchen gets the order at once.',
+              style: TextStyle(color: colors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            WorkTillTab(
+              key: ValueKey('eat-till-$store'),
+              workplaceId: store,
+              bizId: access.business.bizId,
+              tone: tone,
+              takeaway: true,
+            ),
+          ],
+          null => const [],
+        },
       ],
     );
   }

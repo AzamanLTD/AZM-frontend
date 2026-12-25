@@ -60,7 +60,24 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
   final BusinessService _service;
   MyBusinessNotifier(this._service) : super(const MyBusinessState());
 
-  Future<void> load() async {
+  Future<void>? _running;
+
+  /// For pages that only need the profile to be there: does nothing when it
+  /// is, and joins a call that is already on its way.
+  Future<void> loadOnce() async {
+    if (!state.hasLoaded) await (_running ?? load());
+  }
+
+  /// Always asks the server, so a change just made is in the answer.
+  Future<void> load() {
+    final run = _load();
+    _running = run;
+    return run.whenComplete(() {
+      if (identical(_running, run)) _running = null;
+    });
+  }
+
+  Future<void> _load() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final profile = await _service.getMyBusiness();
@@ -450,18 +467,20 @@ final featuredBusinessesProvider = Provider.autoDispose<List<BusinessProfile>>((
 // One-shot family providers (reviews + products by bizId)
 // ─────────────────────────────────────────────────────────────────────────────
 
-final businessReviewsProvider = FutureProvider.family<ReviewPage, String>((
-  ref,
-  bizId,
-) {
-  return BusinessService().getReviews(bizId);
-});
+/// What customers said about a business: the newest ones, or those that
+/// follow [cursor].
+final businessReviewsProvider = FutureProvider.autoDispose
+    .family<ReviewPage, ({String bizId, String? cursor})>(
+      (ref, of) => ref
+          .watch(businessServiceProvider)
+          .getReviews(of.bizId, cursor: of.cursor),
+    );
 
 final businessProductsProvider = FutureProvider.family<ProductPage, String>((
   ref,
   bizId,
 ) {
-  return BusinessService().getBusinessProducts(bizId);
+  return ref.watch(businessServiceProvider).getBusinessProducts(bizId);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:http/http.dart' as http;
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_page_transitions.dart';
 import 'package:azaman/theme/az_radius.dart';
@@ -371,9 +372,9 @@ class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
   /// Push the local theme to the backend when the server has no preference.
   /// Local SharedPreferences is the source of truth; we never override the
   /// active theme from the server so new installs always start in light mode.
-  Future<void> loadFromBackend() async {
+  Future<void> loadFromBackend(Future<http.Response> answer) async {
     try {
-      final response = await apiClient.get('/users/preferences');
+      final response = await answer;
       // A non-200 is a normal answer (offline, unauthenticated, no preference
       // stored). Log it rather than returning silently, because "the backend
       // never had my theme" and "the request was rejected" are very different

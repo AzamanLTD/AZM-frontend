@@ -14,6 +14,7 @@
 
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/models/hotel_models.dart' show StayPrice;
+import 'package:azaman/models/stay_when.dart';
 
 // ── HELPERS ──────────────────────────────────────────────────────────────────
 
@@ -940,6 +941,9 @@ class TransitBookingSummary {
   /// The operator is one of Azaman's own testing businesses (shown with its tag).
   final bool isTesting;
 
+  /// The operator put the passenger on another coach after they booked.
+  final bool coachChanged;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -968,7 +972,17 @@ class TransitBookingSummary {
     this.tripId,
     this.businessProfileId,
     this.isTesting = false,
+    this.coachChanged = false,
   });
+
+  /// The seats can still be given up: booked, and the coach has not left.
+  bool get canGiveUp =>
+      const {'PENDING', 'CONFIRMED'}.contains(status.toUpperCase()) &&
+      !(journey?.isCancelled ?? false) &&
+      (journey?.step ?? 0) < 2;
+
+  /// The operator called the whole trip off.
+  bool get tripCancelled => journey?.isCancelled ?? false;
 
   /// Whether the booking carries a cedi fare.
   bool get isCedi => currency == 'GHS' && amountGhs != null;
@@ -1037,6 +1051,7 @@ class TransitBookingSummary {
       feeUsdc: _toDouble(json['feeUsdc']),
       operatorName: business?['businessName']?.toString(),
       isTesting: business?['isTesting'] == true,
+      coachChanged: metadata is Map && metadata['reassigned'] is Map,
       boardingMethod: boarding is Map ? boarding['method']?.toString() : null,
       boardedAt: boarding is Map && boarding['at'] != null
           ? DateTime.tryParse('${boarding['at']}')
@@ -1186,6 +1201,14 @@ class RideJourney {
   }
 }
 
+/// What became of seats a passenger gave up.
+typedef GivenUpSeats = ({
+  List<String> seats,
+  bool paidDirectly,
+  String? paidGhs,
+  String? refundGhs,
+});
+
 /// The passenger's signed boarding code for one booking, from
 /// GET /marketplace/transit/bookings/:id/checkin-qr. Valid inside the
 /// boarding window (an hour either side of departure), each code for at
@@ -1276,7 +1299,22 @@ class ReservationSummary {
   /// The business is one of Azaman's own testing businesses (shown with its tag).
   final bool isTesting;
 
+  /// When a hotel stay is, by nights or for the day. Null for a table, and
+  /// when the server gave no dates.
+  final StayWhen? when;
+
+  /// Other dates the business offered, waiting for the guest's answer.
+  final OtherDates? otherDates;
+
+  /// The hotel's own times, "14:00"; null when it never said.
+  final String? checkInTime;
+  final String? checkOutTime;
+
   const ReservationSummary({
+    this.when,
+    this.otherDates,
+    this.checkInTime,
+    this.checkOutTime,
     required this.id,
     required this.reservationRef,
     required this.status,
@@ -1439,6 +1477,11 @@ class ReservationSummary {
     return 'Room $n · $words';
   }
 
+  static String? _hourOf(Object? v) {
+    final t = v?.toString().trim() ?? '';
+    return t.isEmpty ? null : t;
+  }
+
   static int? _ghsPesewas(String? v) {
     final m = RegExp(r'^(\d+)\.(\d{2})$').firstMatch(v?.trim() ?? '');
     if (m == null) return null;
@@ -1505,7 +1548,10 @@ class ReservationSummary {
     return b.difference(a).inDays.clamp(0, 365);
   }
 
-  bool get isStay => nights > 0 || category == 'HOSPITALITY';
+  bool get isStay => nights > 0 || forDay || category == 'HOSPITALITY';
+
+  /// A room taken for the day, between two hours, without a night.
+  bool get forDay => when?.forDay ?? false;
 
   bool get isActive => const {
     'PENDING',
@@ -1530,7 +1576,15 @@ class ReservationSummary {
     final direct = metadata is Map ? metadata['directPayment'] : null;
     int termInt(String k) =>
         stayTerms is Map ? (int.tryParse('${stayTerms[k] ?? 0}') ?? 0) : 0;
+    // The server says DAY or NIGHT for a hotel's bookings only.
+    final isRoom =
+        json['kind'] != null ||
+        (business is Map && business['category'] == 'HOSPITALITY');
     return ReservationSummary(
+      when: isRoom ? StayWhen.read(json) : null,
+      otherDates: OtherDates.read(json['otherDates'], room: isRoom),
+      checkInTime: _hourOf(json['checkInTime']),
+      checkOutTime: _hourOf(json['checkOutTime']),
       expiresAt: d(json['expiresAt'])?.toLocal(),
       cancelReason: json['cancelReason'] == null
           ? null

@@ -1,11 +1,12 @@
 // The restaurant tray follows the way of ordering the member chose on the
-// menu: a pickup order does not ask where it should arrive, and a delivery
-// order asks for an address and will not send without one.
+// menu, and lets them change it: a pickup order does not ask where it should
+// arrive, and a delivery goes to one of their saved addresses, never without.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 
@@ -13,7 +14,12 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> pump(WidgetTester tester, {String? note}) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      // Somebody with no address kept yet.
+      overrides: [
+        savedAddressesProvider.overrideWith((ref) async => const []),
+      ],
+    );
     addTearDown(container.dispose);
     container
         .read(cartProvider.notifier)
@@ -47,7 +53,7 @@ void main() {
     await pump(tester);
     expect(find.textContaining('Pickup order'), findsOneWidget);
     expect(find.textContaining('table order'), findsNothing);
-    expect(find.text('Where should it arrive?'), findsNothing);
+    expect(find.text('Pickup or delivery'), findsOneWidget);
     expect(find.byKey(const ValueKey('cart-directions')), findsNothing);
   });
 
@@ -56,9 +62,8 @@ void main() {
   ) async {
     await pump(tester, note: 'Delivery');
     expect(find.textContaining('Delivery order'), findsOneWidget);
-    expect(find.text('Where should it arrive?'), findsOneWidget);
     expect(find.byKey(const ValueKey('cart-directions')), findsOneWidget);
-    expect(find.text('Delivery address'), findsOneWidget);
+    expect(find.text('Directions for the rider (optional)'), findsOneWidget);
   });
 
   testWidgets('a delivery tray will not send without an address', (
@@ -67,6 +72,6 @@ void main() {
     await pump(tester, note: 'Delivery');
     await tester.tap(find.textContaining('Send order'));
     await tester.pump();
-    expect(find.text('Add where the food should go.'), findsOneWidget);
+    expect(find.text('Choose where to deliver.'), findsOneWidget);
   });
 }

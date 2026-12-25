@@ -8,7 +8,8 @@
 //
 // Existing server routes answered here (shapes as AZM-backend sends them):
 //
-//   GET   /business/:bizId/products                     the public shelf (tiles)
+//   GET   /business/:bizId/products                     the public shelf
+//   GET   /business-os/pos/products                     the till's tiles
 //   GET   /business-os/retail/products/lookup           ?barcode= or ?sku=
 //   GET   /business-os/retail/low-stock                 low products
 //   PATCH /business-os/retail/products/:id/barcode      stockQty (retail.manage)
@@ -293,7 +294,9 @@ DemoReply? workShopHandler(DemoCall call) {
     _model(s); // seeds the pickup orders, then the shared orders read answers
     return null;
   }
-  final isShelf = RegExp(r'^/business/AZB-SHOP01/products$').hasMatch(path);
+  final isShelf =
+      path == '/business-os/pos/products' ||
+      RegExp(r'^/business/AZB-SHOP01/products$').hasMatch(path);
   final isOs =
       path.startsWith('/business-os/retail/') ||
       path.startsWith('/business-os/pos/');

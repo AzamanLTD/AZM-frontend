@@ -6,7 +6,8 @@
 // and date. Tapping an order with a linked ticket opens its workspace.
 // =============================================================================
 
-import 'package:azaman/external_payments/external_payments_screen.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:go_router/go_router.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -329,7 +330,12 @@ class _OrderCard extends StatelessWidget {
                     if (order.currency == 'GHS' &&
                         order.escrowId == null &&
                         order.status == BusinessOrderStatus.awaitingPayment)
-                      ShopReceiptButton(orderId: order.id)
+                      TextButton(
+                        onPressed: () => context.push(
+                          AzRoutes.payOutside('ORDER', order.id),
+                        ),
+                        child: const Text('Pay the shop'),
+                      )
                     else if (needsEscrowFunding) ...[
                       const SizedBox(height: 4),
                       GestureDetector(

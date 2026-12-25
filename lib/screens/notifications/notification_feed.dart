@@ -64,11 +64,17 @@ enum NeedsYouVerb {
   confirmBoarding,
   reportBoarding,
   confirmCheckIn,
-  reportCheckIn;
+  reportCheckIn,
+  acceptDates,
+  declineDates;
 
   /// Refuses to pay somebody, or lets money that is held go or stay.
   bool get aboutMoney => switch (this) {
-    open || acceptFriend || declineFriend => false,
+    open ||
+    acceptFriend ||
+    declineFriend ||
+    acceptDates ||
+    declineDates => false,
     _ => true,
   };
 }
@@ -277,6 +283,7 @@ List<NeedsYouItem> bookingTickets(
       HubTaskKind.checkIn => (HugeIconsStroke.hotel01, 0xFF0F766E),
       HubTaskKind.payBill ||
       HubTaskKind.payTab => (HugeIconsStroke.invoice01, 0xFF6D28D9),
+      HubTaskKind.answerDates => (HugeIconsStroke.calendar03, 0xFF0F766E),
       _ => (HugeIconsStroke.shoppingBag01, 0xFF0369A1),
     };
     final (
@@ -299,6 +306,10 @@ List<NeedsYouItem> bookingTickets(
           NeedsYouVerb.reportCheckIn,
           askAgain: 'Report that someone else checked in with your booking?',
         ),
+      ),
+      HubTaskKind.answerDates => (
+        const NeedsYouButton('Accept', NeedsYouVerb.acceptDates),
+        const NeedsYouButton('Decline', NeedsYouVerb.declineDates),
       ),
       _ => (open, null),
     };

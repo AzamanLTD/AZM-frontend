@@ -21,11 +21,11 @@ import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/chat_unread_badge.dart';
+import 'package:azaman/widgets/chat/people_sheet.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 
@@ -57,14 +57,21 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 import 'package:azaman/router/back_layers.dart';
-import 'package:azaman/widgets/az_icon_tap.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
-  const FriendsHubScreen({super.key, this.showRequests = false});
+  const FriendsHubScreen({
+    super.key,
+    this.showRequests = false,
+    this.inShell = false,
+  });
 
   /// Opens the friend requests once the screen shows (a friend-request
   /// notification lands here).
   final bool showRequests;
+
+  /// The Chat tab: the bottom bar has the People circle then. Opened as a page
+  /// of its own there is no such bar, and the header has it.
+  final bool inShell;
 
   @override
   ConsumerState<FriendsHubScreen> createState() => _FriendsHubScreenState();
@@ -123,7 +130,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     _inboxScroll.addListener(_onInboxScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(friendProvider).refreshAll();
-      if (widget.showRequests) _openRequestsSheet();
+      if (widget.showRequests) _openPeople();
     });
   }
 
@@ -235,8 +242,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     context.push(AzRoutes.storyCamera);
   }
 
-  Future<void> _openRequestsSheet() async {
-    HapticFeedback.selectionClick();
+  /// People: requests to answer, friends, and the ways to find somebody.
+  void _openPeople() {
     if (_isSearching) {
       setState(() {
         _isSearching = false;
@@ -244,97 +251,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
       });
       ref.read(friendProvider).clearSearch();
     }
-
-    await ref.read(friendProvider).fetchPendingRequests();
-    if (!mounted) return;
-
-    final colors = ref.read(themeProvider).colors;
-
-    // NEW-B: Panel weight. The request list is unbounded — a user can have any
-    // number of pending requests — and the old code faked a maxHeight of 0.72
-    // rather than using a detent. The Panel supplies that, and the list scrolls
-    // through the sheet's own controller.
-    await AzamanSheet.showPanel<void>(
-      context,
-      builder: (sheetContext, scrollController) {
-        return Consumer(
-          builder: (context, ref, _) {
-            final provider = ref.watch(friendProvider);
-            final bottomInset = MediaQuery.of(sheetContext).padding.bottom;
-            // NEW-B: the weight owns surface, radius, safe-area and the
-            // handle, so the old Container + handle bar are deleted.
-            return Padding(
-              padding: EdgeInsets.fromLTRB(18, 8, 18, bottomInset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Requests',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      if (provider.pendingRequests.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.softSurface,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${provider.pendingRequests.length}',
-                            style: TextStyle(
-                              color: colors.textSecondary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      const Spacer(),
-                      AzIconTap(
-                        label: 'Close',
-                        onTap: () => Navigator.pop(sheetContext),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: colors.softSurface,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            HugeIconsSolid.cancel01,
-                            color: colors.textPrimary,
-                            size: 18,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Expanded(
-                    child: _buildRequestsSheetBody(
-                      colors,
-                      provider,
-                      scrollController,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+    showPeopleSheet(context);
   }
 
   void _showAddFriendDialog(Map<String, dynamic> user) {
@@ -638,8 +555,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
   }
 
-  /// Title (or the collapsed stories in its place), the two header
-  /// actions, the search field and the action pills: all on the upper
+  /// Title (or the collapsed stories in its place), the search field and the action pills: all on the upper
   /// tone.
   Widget _buildHeader(InboxTone tone, FriendProvider provider) {
     final colors = tone.upper;
@@ -711,41 +627,30 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     ),
                   ),
                 ),
-                Semantics(
-                  button: true,
-                  label: 'Contacts',
-                  child: ScaleTap(
-                    onTap: () => pushWithVerticalTransition(
-                      context,
-                      const ContactsScreen(),
-                    ),
-                    child: circle(icon: HugeIconsStroke.contactBook, size: 18),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Semantics(
-                  button: true,
-                  label: 'Friend requests',
-                  child: ScaleTap(
-                    onTap: _openRequestsSheet,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        circle(icon: HugeIconsStroke.userAdd01),
-                        if (provider.pendingRequests.isNotEmpty)
-                          Positioned(
-                            top: -2,
-                            right: -2,
-                            child: ChatUnreadBadge(
-                              count: provider.pendingRequests.length,
-                              fontSize: 10,
-                              glow: false,
+                if (!widget.inShell)
+                  Semantics(
+                    button: true,
+                    label: 'People',
+                    child: ScaleTap(
+                      onTap: _openPeople,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          circle(icon: HugeIconsStroke.userMultiple),
+                          if (provider.pendingRequests.isNotEmpty)
+                            Positioned(
+                              top: -2,
+                              right: -2,
+                              child: ChatUnreadBadge(
+                                count: provider.pendingRequests.length,
+                                fontSize: 10,
+                                glow: false,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1869,220 +1774,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         ),
       ),
     );
-  }
-
-  Widget _buildRequestsSheetBody(
-    AzamanColors colors,
-    FriendProvider provider,
-    ScrollController scrollController,
-  ) {
-    if (provider.isLoading && provider.pendingRequests.isEmpty) {
-      return Center(
-        child: CircularProgressIndicator(color: colors.accent, strokeWidth: 2),
-      );
-    }
-
-    if (provider.pendingRequests.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              HugeIconsStroke.userGroup,
-              size: 44,
-              color: colors.textTertiary,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'No requests',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return AzPullToRefresh(
-      onRefresh: () => ref.read(friendProvider).fetchPendingRequests(),
-      color: colors.accent,
-      backgroundColor: colors.card,
-      child: ListView.separated(
-        controller: scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: ClampingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(0, 4, 0, 28),
-        itemCount: provider.pendingRequests.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          final request = provider.pendingRequests[index];
-          return _buildRequestSheetTile(request, colors);
-        },
-      ),
-    );
-  }
-
-  Widget _buildRequestSheetTile(
-    Map<String, dynamic> request,
-    AzamanColors colors,
-  ) {
-    final requester = request['requester'] ?? request['sender'] ?? {};
-    final username = requester['username'] ?? request['username'] ?? 'Unknown';
-    final message = request['message'] ?? '';
-    final id = request['id']?.toString() ?? '';
-    final time = _formatRelativeTime(
-      request['createdAt'] ?? request['updatedAt'] ?? request['sentAt'],
-    );
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: colors.softSurface,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  username.isNotEmpty ? username[0].toUpperCase() : '?',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    NameWithTeamBadge(
-                      badge: TeamBadge.parse(requester['teamBadge']),
-                      ink: colors.textPrimary,
-                      paper: colors.softSurface,
-                      name: Text(
-                        username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 17,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      message.toString().trim().isNotEmpty
-                          ? message.toString().trim()
-                          : 'Wants to connect',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (time.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    time,
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () async {
-                    HapticFeedback.selectionClick();
-                    await ref.read(friendProvider).acceptRequest(id);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      color: colors.accent,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'Accept',
-                      style: TextStyle(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () async {
-                    HapticFeedback.selectionClick();
-                    await ref.read(friendProvider).rejectRequest(id);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      color: colors.card,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: colors.divider, width: 1),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'Decline',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatRelativeTime(dynamic timestamp) {
-    if (timestamp == null) return '';
-    final dt = timestamp is DateTime
-        ? timestamp
-        : DateTime.tryParse(timestamp.toString());
-    return InboxEntry.relativeTime(dt);
   }
 }
 

@@ -30,6 +30,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
@@ -317,6 +318,17 @@ String? _descriptionOf(BusinessProduct p) {
 
 String _priceOf(BusinessProduct p) => cataloguePriceLabel(p);
 
+/// What the price was and until when, under the price while an offer is on.
+Widget? _offerOf(BusinessProduct p, Color color, double size) {
+  final offer = _soldOut(p) ? null : p.offerNow;
+  return offer == null
+      ? null
+      : Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: OfferNote(offer, color: color, fontSize: size),
+        );
+}
+
 bool _hasPhoto(BusinessProduct p) =>
     (p.primaryImage?.trim() ?? '').isNotEmpty || (p.cutoutUrl ?? '').isNotEmpty;
 
@@ -439,6 +451,7 @@ class _Item extends StatelessWidget {
       ?heading,
       product.name,
       _priceOf(product),
+      if (!_soldOut(product)) ?product.offerNow?.line(),
       ?_stockOf(product).shelfNote,
       if (s.styling?.label == 'category') ?s.categoryOf(product),
       if (s.describes) ?_descriptionOf(product),
@@ -570,6 +583,7 @@ class _Words extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(_priceOf(product), style: s.sans(13)),
+        ?_offerOf(product, s.quiet, 12),
         if (stock.shelfNote != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -670,6 +684,7 @@ class _StyledWords extends StatelessWidget {
                 SizedBox(width: double.infinity, child: cost(TextAlign.end)),
             ],
           ],
+          ?_offerOf(product, quiet ?? s.quiet, small),
           if (stock.shelfNote != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -1001,7 +1016,12 @@ class _Lookbook extends StatelessWidget {
           )
         else ...[
           Text(
-            [lead.name, _priceOf(lead), ?stock].join(' · '),
+            [
+              lead.name,
+              _priceOf(lead),
+              if (stock == null) ?lead.offerNow?.line(),
+              ?stock,
+            ].join(' · '),
             style: s.sans(14, color: Colors.white, weight: FontWeight.w600),
           ),
           if (description != null)
@@ -1505,6 +1525,7 @@ class _DropState extends State<_Drop> {
                     style: s.sans(13.5, color: Colors.white),
                   ),
                 ),
+              if (!styled) ?_offerOf(lead, Colors.white, 13),
               if (!styled && stock.shelfNote != null)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -1769,6 +1790,7 @@ class _CatalogueState extends State<_Catalogue> {
                         style: s.sans(12, color: s.quiet),
                       ),
                     ),
+                  ?_offerOf(p, s.quiet, 12),
                   if (stock.shelfNote != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -1991,6 +2013,7 @@ class _SpotlightState extends State<_Spotlight> {
                     _priceOf(p),
                     style: s.sans(17, color: s.ink, weight: FontWeight.w600),
                   ),
+                  ?_offerOf(p, s.quiet, 13),
                   if (stock.shelfNote != null)
                     Align(
                       alignment: Alignment.centerLeft,
@@ -2367,6 +2390,7 @@ class _Boutique extends StatelessWidget {
                   _priceOf(p),
                   style: s.sans(13, color: ink, weight: FontWeight.w700),
                 ),
+                ?_offerOf(p, ink, 11.5),
                 if (note != null)
                   Text(
                     note,

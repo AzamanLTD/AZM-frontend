@@ -6,8 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/screens/marketplace/business_dashboard_screen.dart'
-    show showProductEditor;
+import 'package:azaman/business_goods/good_steps.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/models/story_sale.dart';
@@ -20,6 +19,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/stories/story_selling_today.dart';
 
 /// The items chosen from [business]'s shelf, or null when the member closed
@@ -207,7 +207,10 @@ class _PickerState extends ConsumerState<_Picker> {
                         foregroundColor: colors.textPrimary,
                       ),
                       onPressed: () async {
-                        final made = await showProductEditor(context);
+                        final made = await pushWithHorizontalTransition<bool>(
+                          context,
+                          GoodSteps.add(businessId: widget.business.id),
+                        );
                         if (made == true && mounted) {
                           ref.invalidate(storeShelfProvider(key));
                         }

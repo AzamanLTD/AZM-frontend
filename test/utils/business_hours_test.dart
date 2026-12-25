@@ -65,11 +65,20 @@ void main() {
       );
     });
 
+    test('a day marked closed is closed, however it is written', () {
+      for (final day in ['closed', 'Closed', ' CLOSED ']) {
+        expect(
+          BusinessHours.stateOfRange(day, wedNoon),
+          OpenState.closed,
+          reason: day,
+        );
+      }
+    });
+
     test('malformed → unknown', () {
       for (final bad in [
         null,
         '',
-        'closed',
         '8-22',
         '8:00-',
         '25:00-26:00',

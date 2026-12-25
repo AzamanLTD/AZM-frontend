@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/work/eat/service_place.dart';
 
 /// A buzz the waiter should see: "T4: Jollof x2 ready".
 class FloorBuzz {
@@ -27,7 +28,12 @@ class FloorBuzz {
 }
 
 class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
-  FloorController(this._service, this._socket, {Duration? fallbackRefresh})
+  FloorController(
+    this._service,
+    this._socket, {
+    Duration? fallbackRefresh,
+    this.branch,
+  })
     : super(const AsyncValue.loading()) {
     _socket.onFloorEvent(_onEvent);
     _socket.joinBusinessKitchen();
@@ -39,6 +45,9 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   }
 
   final FloorService _service;
+
+  /// Only this branch's tables, or every table.
+  final String? branch;
   final SocketService _socket;
   Timer? _timer;
   Timer? _debounce;
@@ -57,7 +66,7 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
     }
     _loading = true;
     try {
-      final snap = await _service.floor();
+      final snap = await _service.floor(locationId: branch);
       if (mounted) state = AsyncValue.data(snap);
     } catch (e, st) {
       // Keep what is on screen when a refresh fails; say so only when there
@@ -81,14 +90,22 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
       if (snap.byTab(table.tabId) == null) table,
     ];
     state = AsyncValue.data(
-      FloorSnapshot(
-        myUserId: snap.myUserId,
-        canAssign: snap.canAssign,
-        tables: tables,
-        freeTables: snap.freeTables
-            .where((f) => f.id != table.tableId)
-            .toList(),
-        waiters: snap.waiters,
+      snap.withTables(
+        tables,
+        snap.freeTables.where((f) => f.id != table.tableId).toList(),
+      ),
+    );
+    _soon();
+  }
+
+  /// A paid table is off the floor at once; the read after it says more.
+  void takeOffFloor(String tabId) {
+    final snap = state.valueOrNull;
+    if (snap == null || !mounted) return;
+    state = AsyncValue.data(
+      snap.withTables(
+        snap.tables.where((t) => t.tabId != tabId).toList(),
+        snap.freeTables,
       ),
     );
     _soon();
@@ -131,5 +148,6 @@ final floorControllerProvider =
       (ref) => FloorController(
         ref.watch(floorServiceProvider),
         ref.read(socketServiceProvider),
+        branch: ref.watch(serviceBranchProvider),
       ),
     );

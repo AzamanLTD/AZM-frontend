@@ -7,7 +7,6 @@
 //   handed over      → Got it (pays the store) or Report a problem; with no
 //                      answer the store is paid 3 days after hand-over
 //   problem reported → held for review
-import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -700,7 +699,12 @@ class _OrderCard extends ConsumerWidget {
                   order['escrow'] == null &&
                   order['id'] != null &&
                   status == 'AWAITING_PAYMENT')
-                ShopReceiptButton(orderId: order['id'].toString())
+                TextButton(
+                  onPressed: () => context.push(
+                    AzRoutes.payOutside('ORDER', order['id'].toString()),
+                  ),
+                  child: const Text('Pay the shop'),
+                )
               else if (storeOrderStage(order) == StoreOrderStage.pay &&
                   ref.watch(payDirectOnlyProvider))
                 const Text('Contact the store about this earlier order.')
@@ -750,7 +754,7 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (problem, label) = _statusStyle(status);
+    final (problem, label) = storeOrderStatusWord(status);
     // One ink for every state; only a cancelled or reported order is tinted,
     // because those are the ones the buyer must notice.
     final scheme = Theme.of(context).colorScheme;
@@ -773,30 +777,20 @@ class _StatusChip extends StatelessWidget {
       ),
     );
   }
-
-  (bool, String) _statusStyle(String s) {
-    switch (s) {
-      case 'AWAITING_PAYMENT':
-        return (false, 'Not paid');
-      case 'PAID':
-        return (false, 'Paid');
-      case 'FULFILLED':
-        return (false, 'Fulfilled');
-      case 'DELIVERED':
-        return (false, 'Handed over');
-      case 'COMPLETED':
-        return (false, 'Completed');
-      case 'DISPUTED':
-        return (true, 'Problem reported');
-      case 'CANCELLED':
-        return (true, 'Cancelled');
-      case 'REFUNDED':
-        return (false, 'Refunded');
-      default:
-        return (false, s);
-    }
-  }
 }
+
+/// Where a store order is, in words, and whether the buyer must notice it.
+(bool, String) storeOrderStatusWord(String status) => switch (status) {
+  'AWAITING_PAYMENT' => (false, 'Not paid'),
+  'PAID' => (false, 'Paid'),
+  'FULFILLED' => (false, 'Fulfilled'),
+  'DELIVERED' => (false, 'Handed over'),
+  'COMPLETED' => (false, 'Completed'),
+  'DISPUTED' => (true, 'Problem reported'),
+  'CANCELLED' => (true, 'Cancelled'),
+  'REFUNDED' => (false, 'Refunded'),
+  _ => (false, status),
+};
 
 // ── Order Detail Sheet ───────────────────────────────────────────────────────
 

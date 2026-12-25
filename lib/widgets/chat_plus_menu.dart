@@ -19,7 +19,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
@@ -330,17 +329,12 @@ class _StaggeredBubble extends StatelessWidget {
                   ),
                 ],
               ),
-              child: ClipOval(
-                child: AzGlassBackdrop(
-                  sigma: 6,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.accentSurface,
-                    ),
-                    child: Icon(item.icon, color: colors.accent, size: 19),
-                  ),
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.accentSurface,
                 ),
+                child: Icon(item.icon, color: colors.accent, size: 19),
               ),
             ),
           ],

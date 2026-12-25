@@ -106,6 +106,16 @@ abstract final class AzRouteNames {
   static const payOutside = 'pay-outside';
   static const paymentsToCheck = 'payments-to-check';
   static const paymentToCheck = 'payment-to-check';
+  static const businessPeople = 'business-people';
+  static const businessVehicles = 'business-vehicles';
+  static const businessTrips = 'business-trips';
+  static const businessRooms = 'business-rooms';
+  static const businessRequest = 'business-request';
+  static const businessGoods = 'business-goods';
+  static const businessPlace = 'business-place';
+  static const businessService = 'business-service';
+  static const businessOrders = 'business-orders';
+  static const businessReviews = 'business-reviews';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -310,6 +320,50 @@ abstract final class AzRoutes {
   /// One of them, for the shop. [kind] is the server's name for the bill.
   static String paymentToCheck(String kind, String id) =>
       '/payments-to-check/${kind.toLowerCase()}/${Uri.encodeComponent(id)}';
+
+  /// The people who work for a business, for those who may see them.
+  static String businessPeople(String business) =>
+      '/business-people?business=${_encode(business)}';
+
+  /// The vehicles of a transport business.
+  static String businessVehicles(String business) =>
+      '/business-vehicles?business=${_encode(business)}';
+
+  /// The trips of a transport business, a day at a time; [trip] opens one.
+  static String businessTrips(String business, {String? trip}) =>
+      '/business-trips?business=${_encode(business)}'
+      '${trip == null ? '' : '&trip=${_encode(trip)}'}';
+
+  /// The rooms of a hotel, and what they cost.
+  static String businessRooms(String business) =>
+      '/business-rooms?business=${_encode(business)}';
+
+  /// One request that waits for the business's answer.
+  static String businessRequest(String business, String request) =>
+      '/business-request?business=${_encode(business)}'
+      '&request=${_encode(request)}';
+
+  /// What a shop or a restaurant sells: its products, its menu.
+  static String businessGoods(String business) =>
+      '/business-goods?business=${_encode(business)}';
+
+  /// The orders of a shop or a restaurant, or [order] itself.
+  static String businessOrders(String business, {String? order}) =>
+      '/business-orders?business=${_encode(business)}'
+      '${order == null ? '' : '&order=${_encode(order)}'}';
+
+  /// What customers said about a business, [review] first.
+  static String businessReviews(String business, {String? review}) =>
+      '/business-reviews?business=${_encode(business)}'
+      '${review == null ? '' : '&review=${_encode(review)}'}';
+
+  /// The place itself: its branches, hours, tables, words and papers.
+  static String businessPlace(String business) =>
+      '/business-place?business=${_encode(business)}';
+
+  /// A restaurant at work: its floor, kitchen, bookings and till.
+  static String businessService(String business) =>
+      '/business-service?business=${_encode(business)}';
   static const businessSearch = '/business/search';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.
