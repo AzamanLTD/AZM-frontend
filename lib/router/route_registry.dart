@@ -112,6 +112,7 @@ abstract final class AzRouteNames {
   static const businessGoods = 'business-goods';
   static const businessPlace = 'business-place';
   static const businessOrders = 'business-orders';
+  static const businessReviews = 'business-reviews';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -337,6 +338,11 @@ abstract final class AzRoutes {
   static String businessOrders(String business, {String? order}) =>
       '/business-orders?business=${_encode(business)}'
       '${order == null ? '' : '&order=${_encode(order)}'}';
+
+  /// What customers said about a business, [review] first.
+  static String businessReviews(String business, {String? review}) =>
+      '/business-reviews?business=${_encode(business)}'
+      '${review == null ? '' : '&review=${_encode(review)}'}';
 
   /// The place itself: its branches, hours, tables, words and papers.
   static String businessPlace(String business) =>

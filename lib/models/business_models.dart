@@ -1645,6 +1645,11 @@ class BusinessReview {
   final String reviewerUsername;
   final String? reviewerProfilePictureUrl;
   final String? locationLabel;
+  final List<String> pictures;
+
+  /// What the business answered, and when.
+  final String? answer;
+  final DateTime? answeredAt;
 
   const BusinessReview({
     required this.id,
@@ -1660,6 +1665,9 @@ class BusinessReview {
     this.invoiceId,
     this.reviewerProfilePictureUrl,
     this.locationLabel,
+    this.pictures = const [],
+    this.answer,
+    this.answeredAt,
   });
 
   factory BusinessReview.fromJson(Map<String, dynamic> json) {
@@ -1683,6 +1691,18 @@ class BusinessReview {
       reviewerUsername: (reviewer['username'] ?? 'User').toString(),
       reviewerProfilePictureUrl: reviewer['profilePictureUrl']?.toString(),
       locationLabel: loc['label']?.toString(),
+      pictures: [
+        if (json['photoUrls'] case final List<dynamic> urls)
+          for (final url in urls)
+            if (url is String && url.isNotEmpty) url,
+      ],
+      answer: switch (json['businessResponse']?.toString().trim()) {
+        '' || null => null,
+        final said => said,
+      },
+      answeredAt: DateTime.tryParse(
+        '${json['businessResponseAt'] ?? ''}',
+      )?.toLocal(),
     );
   }
 }

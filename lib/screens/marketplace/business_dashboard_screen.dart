@@ -783,8 +783,7 @@ class _BusinessDashboardScreenState
       (
         'View Reviews',
         HugeIconsStroke.star,
-        // NEW-A: canonical business profile route.
-        () => context.push(AzRoutes.businessProfile(profile.bizId)),
+        () => context.push(AzRoutes.businessReviews(profile.id)),
       ),
       if (profile.category == 'RETAIL')
         (

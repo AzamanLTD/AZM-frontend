@@ -136,6 +136,7 @@ import 'package:azaman/business_ride/fleet_screen.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
 import 'package:azaman/business_orders/orders_page.dart';
 import 'package:azaman/business_place/place_screen.dart';
+import 'package:azaman/business_reviews/reviews_screen.dart';
 import 'package:azaman/business_stay/rooms_screen.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/outside_payment_flow.dart';
@@ -1180,6 +1181,18 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       builder: (_, state) => BusinessOrdersPage(
         businessId: state.uri.queryParameters['business']!,
         orderId: state.uri.queryParameters['order'],
+      ),
+    ),
+    GoRoute(
+      path: '/business-reviews',
+      name: AzRouteNames.businessReviews,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => ReviewsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        reviewId: state.uri.queryParameters['review'],
       ),
     ),
     GoRoute(
