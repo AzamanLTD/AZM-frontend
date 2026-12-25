@@ -229,6 +229,56 @@ class _PeopleTile extends ConsumerWidget {
   }
 }
 
+/// The way to what customers wrote, for those who may answer.
+class _ChatsTile extends ConsumerWidget {
+  const _ChatsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('customers.messages')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-chats'),
+      icon: HugeIconsStroke.message01,
+      title: 'Customer chats',
+      body: 'Read what customers write and answer',
+      onTap: () => context.push(AzRoutes.businessChats(access.business.id)),
+    );
+  }
+}
+
+/// The way to what came in, for those who may see the money.
+class _SalesTile extends ConsumerWidget {
+  const _SalesTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('finance.view')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-sales'),
+      icon: HugeIconsStroke.chartHistogram,
+      title: 'Sales',
+      body: 'What came in, beside last week',
+      onTap: () => context.push(AzRoutes.businessSales(access.business.id)),
+    );
+  }
+}
+
 /// The way to everybody's shifts, for those who plan them. Whoever only works
 /// them has their own above.
 class _ShiftsTile extends ConsumerWidget {
@@ -1000,7 +1050,8 @@ class WorkToolsTab extends ConsumerWidget {
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: shopTools || (eatTools && eatViewOf(access, ref) == EatView.till)
+      onRefresh:
+          shopTools || (eatTools && eatViewOf(access, ref) == EatView.till)
           ? () => refreshShopWork(context, access)
           : fuelTools &&
                 !access.permissions.contains('fuel.pumps.attend') &&
@@ -1142,6 +1193,8 @@ class WorkTeamTab extends ConsumerWidget {
           tileKey: const ValueKey('work-open-swaps'),
           onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
+        _ChatsTile(colors: colors, tone: tone),
+        _SalesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         if (people.isNotEmpty && !people.first.canChat)
@@ -1724,6 +1777,8 @@ class WorkMyBusinessTab extends ConsumerWidget {
               : '${team.length} on duty now',
           onTap: openTeam,
         ),
+        _ChatsTile(colors: colors, tone: tone),
+        _SalesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         _TripsTile(colors: colors, tone: tone),

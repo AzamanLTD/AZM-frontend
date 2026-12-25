@@ -730,6 +730,16 @@ class _BusinessDashboardScreenState
     final eat =
         profile.category == 'FOOD_BEVERAGE' || profile.category == 'RESTAURANT';
     final actions = [
+      (
+        'Sales',
+        HugeIconsStroke.chartHistogram,
+        () => context.push(AzRoutes.businessSales(profile.id)),
+      ),
+      (
+        'Customer chats',
+        HugeIconsStroke.message01,
+        () => context.push(AzRoutes.businessChats(profile.id)),
+      ),
       ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
       if (eat)
         (
@@ -773,31 +783,6 @@ class _BusinessDashboardScreenState
           HugeIconsStroke.add01,
           () => _openGoods(then: GoodSteps.add(businessId: profile.id)),
         ),
-      (
-        'People',
-        HugeIconsStroke.userGroup,
-        () => context.push(AzRoutes.businessPeople(profile.id)),
-      ),
-      (
-        'Shifts',
-        HugeIconsStroke.calendar03,
-        () => context.push(AzRoutes.businessShifts(profile.id)),
-      ),
-      (
-        'Payments to check',
-        HugeIconsStroke.invoice01,
-        () => context.push(AzRoutes.paymentsToCheck(profile.id)),
-      ),
-      (
-        'Payment details',
-        HugeIconsStroke.moneyReceive01,
-        () => _openPaymentDetails(profile),
-      ),
-      (
-        'View Reviews',
-        HugeIconsStroke.star,
-        () => context.push(AzRoutes.businessReviews(profile.id)),
-      ),
       if (profile.category == 'RETAIL')
         (
           'Stock history',
@@ -822,6 +807,31 @@ class _BusinessDashboardScreenState
             ),
           ),
         ),
+      (
+        'View Reviews',
+        HugeIconsStroke.star,
+        () => context.push(AzRoutes.businessReviews(profile.id)),
+      ),
+      (
+        'People',
+        HugeIconsStroke.userGroup,
+        () => context.push(AzRoutes.businessPeople(profile.id)),
+      ),
+      (
+        'Shifts',
+        HugeIconsStroke.calendar03,
+        () => context.push(AzRoutes.businessShifts(profile.id)),
+      ),
+      (
+        'Payments to check',
+        HugeIconsStroke.invoice01,
+        () => context.push(AzRoutes.paymentsToCheck(profile.id)),
+      ),
+      (
+        'Payment details',
+        HugeIconsStroke.moneyReceive01,
+        () => _openPaymentDetails(profile),
+      ),
       // A restaurant's guests are let in from its bookings.
       if (!eat && profile.category != 'RETAIL' && profile.category != 'FUEL')
         (

@@ -68,7 +68,9 @@ String? businessNoticePage(
     // What a guest asks for in a room: the rooms. Staff have theirs in Work.
     'ROOM_TASK' when who == NoticeFor.owner => of(AzRoutes.businessRooms),
     'TABLE_BOOKING' || 'ROOM_TASK' => nearest,
-    'CUSTOMER_CHAT' => AzRoutes.messages,
+    'CUSTOMER_CHAT' => of(
+      (b) => AzRoutes.businessChats(b, customer: id('customerId')),
+    ),
     _ => null,
   };
 }

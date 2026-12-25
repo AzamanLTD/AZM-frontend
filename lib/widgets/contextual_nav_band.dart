@@ -102,6 +102,8 @@ abstract final class AzRouteTitles {
     AzRouteNames.paymentToCheck: 'Payment',
     AzRouteNames.businessPeople: 'People',
     AzRouteNames.businessShifts: 'Shifts',
+    AzRouteNames.businessSales: 'Sales',
+    AzRouteNames.businessChats: 'Customer chats',
     AzRouteNames.businessVehicles: 'Vehicles',
     AzRouteNames.businessTrips: 'Trips',
     AzRouteNames.businessRooms: 'Rooms',

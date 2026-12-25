@@ -205,7 +205,12 @@ void main() {
       ),
       ('TABLE_BOOKING', '/business-service?business=b1', '/worker', null),
       ('ROOM_TASK', '/business-rooms?business=b1', '/worker', '/worker'),
-      ('CUSTOMER_CHAT', '/messages', '/messages', null),
+      (
+        'CUSTOMER_CHAT',
+        '/business-chats?business=b1&customer=9',
+        '/business-chats?business=b1&customer=9',
+        null,
+      ),
     ]) {
       test(word, () {
         String? at(NoticeFor who, String action, String side) {
