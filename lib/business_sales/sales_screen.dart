@@ -17,6 +17,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_sales/dishes_screen.dart';
 import 'package:azaman/business_sales/sales_data.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -26,6 +28,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/work/eat/service_scene.dart' show serviceDuration;
 
@@ -248,6 +251,14 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     return [?sold, words].join('\n');
   }
 
+  /// A restaurant's own part of the report, for whoever the server gives it to.
+  bool get _seesTables {
+    final hands = ref.watch(handsProvider(widget.businessId)).valueOrNull;
+    return hands != null &&
+        hands.kind == 'FOOD_BEVERAGE' &&
+        (hands.can('restaurant.reports.view') || hands.can('analytics.view'));
+  }
+
   Widget _lists(AzTwoTone tone, SettingsLook look, Sales s) {
     Widget line(
       SalesLine of,
@@ -334,6 +345,18 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         SettingsCard(
           tone: tone,
           children: [
+            if (_seesTables)
+              SettingsRow(
+                key: const ValueKey('sales-dishes'),
+                look: look,
+                icon: HugeIconsStroke.restaurant01,
+                title: 'Dishes and tables',
+                subtitle: 'What sells most and least, tables and waiters',
+                onTap: () => pushWithHorizontalTransition<void>(
+                  context,
+                  DishesScreen(of: _of, days: _title),
+                ),
+              ),
             SettingsRow(
               key: const ValueKey('sales-month'),
               look: look,
