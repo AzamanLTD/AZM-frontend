@@ -258,6 +258,12 @@ enum SettingsDestination {
     'haptics vibrate buzz feel',
     page: 'Appearance and motion',
   ),
+  oneTapActions(
+    'Open actions with one tap',
+    'Instead of holding the Azaman button',
+    'accessibility hold press launcher send request hand tremor touch',
+    page: 'Appearance and motion',
+  ),
   sounds(
     'Sounds',
     null,
@@ -401,6 +407,7 @@ enum SettingsDestination {
     theme || cardColour => HugeIconsStroke.paintBoard,
     textSize => HugeIconsStroke.textFont,
     vibration => HugeIconsStroke.touch01,
+    oneTapActions => HugeIconsStroke.tap01,
     sounds => HugeIconsStroke.volumeHigh,
     motion => HugeIconsStroke.sparkles,
     doodles => HugeIconsStroke.paintBrush01,
@@ -492,6 +499,7 @@ enum SettingsDestination {
           cardColour ||
           textSize ||
           vibration ||
+          oneTapActions ||
           sounds ||
           motion ||
           doodles:

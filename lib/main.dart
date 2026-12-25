@@ -41,11 +41,14 @@ import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
+import 'package:azaman/screens/settings/work_card.dart'
+    show openWorkPlace, workEntriesProvider;
+import 'package:azaman/widgets/chat/people_sheet.dart';
+import 'package:azaman/widgets/marketplace/cart_sheet.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
-import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
-import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
@@ -65,7 +68,7 @@ import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/text_size_provider.dart';
 import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
-import 'package:azaman/providers/marketplace_nav_focus.dart';
+import 'package:azaman/providers/nav_page_focus.dart';
 import 'package:azaman/services/az_sound.dart';
 
 import 'package:azaman/services/socket_service.dart';
@@ -714,7 +717,16 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       case 1:
         return KeyedSubtree(
           key: _pageKeys[1] ??= GlobalKey(debugLabel: 'shell-page-chat'),
-          child: const FriendsHubScreen(),
+          // Touching the chats brings Chat's own bar back, as Marketplace does.
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) {
+              if (_selectedIndex == 1 && !ref.read(navPageFocusProvider)) {
+                ref.read(navPageFocusProvider.notifier).state = true;
+              }
+            },
+            child: const FriendsHubScreen(inShell: true),
+          ),
         );
       case 2:
         return KeyedSubtree(
@@ -742,11 +754,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // Home stops being the displayed tab — pages stay MOUNTED, so only
     // this explicit signal separates "mounted" from "active".
     ref.read(homeShellActiveProvider.notifier).state = i == 0;
-    // CORRECTION I: the focused Marketplace nav is a presentation of the
-    // Marketplace ROOT tab. Entering Marketplace turns it on; leaving to
-    // Home/Chat turns it off. (The "…" control and Marketplace content
-    // taps adjust it without navigating.)
-    ref.read(marketplaceNavFocusProvider.notifier).state = i == 2;
+    // Chat and Marketplace each have a bar of their own; Home has the full
+    // one. (Back in that bar and touching the page change it without
+    // navigating.)
+    ref.read(navPageFocusProvider.notifier).state = i != 0;
     final page = _pages[i] ?? _pageFor(i);
     // TASK-010: compression tracks the CURRENT page's offset. The incoming
     // page starts at its top, so the pill must start at rest — otherwise a
@@ -787,12 +798,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   /// outermost scrollable to the top with `kHouseSpring`, or lifts the
   /// content (1.0 → 0.985 → 1.0) when it is already there.
   void _onActiveTabRetap() {
+    if (_selectedIndex != 0 && !ref.read(navPageFocusProvider)) {
+      ref.read(navPageFocusProvider.notifier).state = true;
+      return;
+    }
     if (_selectedIndex == kMarketTabIndex) {
-      if (ref.read(marketplaceNavFocusProvider)) {
-        showMarketplaceCategories(context, ref);
-      } else {
-        ref.read(marketplaceNavFocusProvider.notifier).state = true;
-      }
+      showMarketplaceCategories(context, ref);
       return;
     }
     _retap.handleRetap(
@@ -990,11 +1001,22 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       openAssistant();
     }
 
-    final plusActions = buildHomePlusActions(
+    final moneyActions = buildHomePlusActions(
       context,
       externalRecords: LaunchEdition.externalRecords,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
+    final plusActions = [
+      ...moneyActions,
+      // The assistant used to open on a hold. The hold is the actions now, so
+      // it is one of them.
+      if (enabled && moneyActions.isNotEmpty)
+        PlusLauncherAction(
+          icon: HugeIconsSolid.aiChat01,
+          label: 'Ask Azaman',
+          onTap: assist,
+        ),
+    ];
     // Back closes what is open (drawer, launcher, search), then returns to
     // the first tab, and only from there leaves the app.
     return AzBackLayer(
@@ -1005,12 +1027,22 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     );
   }
 
+  /// The first two actions in words: "send or request".
+  static String? _holdFor(List<PlusLauncherAction> actions) {
+    final words = [
+      for (final a in actions.where((a) => a.prominent).take(2))
+        a.label.toLowerCase(),
+    ];
+    return words.isEmpty ? null : words.join(' or ');
+  }
+
   Widget _shell(
     theme_pkg.AzamanColors colors,
     List<PlusLauncherAction> plusActions,
     VoidCallback assist,
     bool enabled,
   ) {
+    final work = ref.watch(workEntriesProvider);
     return NavBandInsetExempt(
       child: AzRevealDrawer(
         controller: _drawer,
@@ -1027,25 +1059,22 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
               : colors.surface,
           extendBody: _selectedIndex != kMarketTabIndex,
           bottomNavigationBar: PremiumBottomNav(
-            centeredHome: true,
-            onWork:
-                ref.watch(myEmployeeProvider).asData?.value?.status ==
-                    EmployeeStatus.active
-                ? () {
-                    ref.read(marketplaceNavFocusProvider.notifier).state =
-                        false;
-                    openWorkMode(context);
-                  }
-                : null,
-            // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
-            // BESIDE the nav pill — [navigation] [+] — themed by the AZM
-            // accent identity, sharing the pill's band and safe-area handling.
-            trailing: plusActions.isEmpty
-                ? (enabled ? AssistantButton(onOpen: assist) : null)
-                : PlusLauncherTrigger(
-                    controller: _plus,
-                    onAssist: enabled ? assist : null,
+            // The launcher is the Home button in the middle of the bar; a
+            // hold opens the actions. With none on offer the hold is the
+            // assistant's, where there is one.
+            launcher: plusActions.isEmpty ? null : _plus,
+            holdFor: _holdFor(plusActions),
+            onHoldWithoutActions: enabled ? assist : null,
+            onWork: work.isEmpty
+                ? null
+                : () => openWorkPlace(
+                    context,
+                    ref,
+                    work,
+                    AzTwoTone.of(ref.read(theme_pkg.themeProvider)),
                   ),
+            onCart: () => showCartSheet(context),
+            onPeople: () => showPeopleSheet(context),
             selectedIndex: _selectedIndex,
             onItemSelected: _onNavItemSelected,
             // NEW-C (§2.3): tap on the already-active tab springs the page to

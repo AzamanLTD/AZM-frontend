@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -35,7 +36,7 @@ final workEntriesProvider = Provider<List<WorkEntry>>((ref) {
     if (jobs.isNotEmpty)
       for (final job in jobs)
         WorkEntry(name: job.businessName, owner: false, workplaceId: job.id)
-    else if (employee != null)
+    else if (employee != null && employee.status == EmployeeStatus.active)
       WorkEntry(name: employee.businessName ?? 'Workplace', owner: false),
   ];
 });
@@ -48,6 +49,69 @@ final mayOpenBusinessProvider = Provider<bool>((ref) {
       business.error == null &&
       business.profile == null;
 });
+
+/// Opens where this person works: their own business, or the job. With more
+/// than one of them it asks first.
+Future<void> openWorkPlace(
+  BuildContext context,
+  WidgetRef ref,
+  List<WorkEntry> places,
+  AzTwoTone tone,
+) async {
+  void go(WorkEntry place) {
+    if (place.owner) {
+      context.push(AzRoutes.businessMarketDashboard);
+      return;
+    }
+    if (place.workplaceId != null) {
+      ref.read(activeWorkplaceProvider.notifier).state = place.workplaceId;
+    }
+    openWorkMode(context);
+  }
+
+  if (places.length == 1) return go(places.single);
+  final look = SettingsLook.of(tone);
+  final picked = await AzamanSheet.showWhisper<WorkEntry>(
+    context,
+    maxHeightFraction: 0.6,
+    builder: (sheet) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+            child: Text(
+              'Where to?',
+              style: TextStyle(
+                color: tone.upper.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          SettingsCard(
+            tone: tone,
+            children: [
+              for (final place in places)
+                SettingsRow(
+                  look: look,
+                  icon: place.owner
+                      ? HugeIconsStroke.store01
+                      : HugeIconsStroke.briefcase01,
+                  title: place.name,
+                  subtitle: place.owner ? 'Your business' : 'You work here',
+                  onTap: () => Navigator.of(sheet).pop(place),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+  if (picked != null && context.mounted) go(picked);
+}
 
 /// The person's work, one tap away, and the way to open a business for anyone
 /// who has none. Nothing is drawn until it is known which of the two it is.
@@ -73,61 +137,8 @@ class _WorkCardState extends ConsumerState<WorkCard> {
     });
   }
 
-  void _openPlace(WorkEntry place) {
-    if (place.owner) {
-      context.push(AzRoutes.businessMarketDashboard);
-      return;
-    }
-    if (place.workplaceId != null) {
-      ref.read(activeWorkplaceProvider.notifier).state = place.workplaceId;
-    }
-    openWorkMode(context);
-  }
-
-  Future<void> _open(List<WorkEntry> places) async {
-    if (places.length == 1) return _openPlace(places.single);
-    final look = SettingsLook.of(widget.tone);
-    final picked = await AzamanSheet.showWhisper<WorkEntry>(
-      context,
-      maxHeightFraction: 0.6,
-      builder: (sheet) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: Text(
-                'Where to?',
-                style: TextStyle(
-                  color: widget.tone.upper.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            SettingsCard(
-              tone: widget.tone,
-              children: [
-                for (final place in places)
-                  SettingsRow(
-                    look: look,
-                    icon: place.owner
-                        ? HugeIconsStroke.store01
-                        : HugeIconsStroke.briefcase01,
-                    title: place.name,
-                    subtitle: place.owner ? 'Your business' : 'You work here',
-                    onTap: () => Navigator.of(sheet).pop(place),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null && mounted) _openPlace(picked);
-  }
+  Future<void> _open(List<WorkEntry> places) =>
+      openWorkPlace(context, ref, places, widget.tone);
 
   @override
   Widget build(BuildContext context) {

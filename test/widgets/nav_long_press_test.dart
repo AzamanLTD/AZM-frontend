@@ -68,11 +68,9 @@ Future<void> _pumpNav(
 
 // UX-CORRECTION §3/§4: the resting nav is icon-only (no visible labels),
 // so long-presses target the stable `nav-item-N` keys on the nav buttons.
-final _keys = [
-  const ValueKey('nav-item-0'),
-  const ValueKey('nav-item-1'),
-  const ValueKey('nav-item-2'),
-];
+// Home is the launcher: what holding it does is NavBubble's own contract
+// (nav_bubble_test.dart), so the seam is Chat's and Marketplace's.
+final _keys = [const ValueKey('nav-item-1'), const ValueKey('nav-item-2')];
 
 void main() {
   setUp(() {
@@ -90,7 +88,7 @@ void main() {
       for (var i = 0; i < _keys.length; i++) {
         await tester.longPress(find.byKey(_keys[i]));
       }
-      expect(longPresses, [0, 1, 2]);
+      expect(longPresses, [1, 2]);
       expect(selections, isEmpty);
     });
 
@@ -101,7 +99,7 @@ void main() {
       for (final label in _keys) {
         await tester.longPress(find.byKey(label));
       }
-      expect(longPresses, [0, 1, 2]);
+      expect(longPresses, [1, 2]);
       expect(
         selections,
         isEmpty,

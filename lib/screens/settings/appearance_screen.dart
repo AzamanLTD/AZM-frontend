@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/movement_choice.dart';
+import 'package:azaman/providers/launcher_habits.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/text_size_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -548,6 +549,19 @@ class _SoundAndTouch extends ConsumerWidget {
           title: 'Vibration',
           value: prefs.hapticsEnabled,
           onChanged: (v) => ref.read(sensoryProvider).setHapticsEnabled(v),
+        ),
+        // The actions open with a hold on the middle button. Not every hand
+        // can hold still.
+        SettingsSwitchRow(
+          key: const ValueKey('appearance-one-tap'),
+          look: look,
+          tone: tone,
+          icon: HugeIconsStroke.tap01,
+          title: 'Open actions with one tap',
+          subtitle: 'A tap on the Azaman button while you are Home',
+          value: ref.watch(launcherHabitsProvider.select((h) => h.oneTap)),
+          onChanged: (v) =>
+              ref.read(launcherHabitsProvider.notifier).setOneTap(v),
         ),
       ],
     );

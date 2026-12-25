@@ -11,9 +11,8 @@
 //       datum, the SAMPLE marks and the programme abstraction survive.
 //   §4  Every production fallback Home heading message fits the heading
 //       width at full size — no paragraph-length copy.
-//   §5  The + action group visually originates from the + control —
-//       anchored to its right edge, rising above it — never a centered
-//       modal column.
+//   §5  The action group originates from the launcher in the middle of the
+//       bar: on its centre line, rising above it.
 //   §6  The Recent Activity doorway says "Pull up" and sits LOW in the
 //       resting composition (bottom of the first viewport, above the nav
 //       band) via the measured, bounded gap.
@@ -208,8 +207,8 @@ Future<void> _enterActivity(WidgetTester tester) async {
   fail('the deliberate entry drag never committed the activity state');
 }
 
-/// Pumps the SHELL grammar of main.dart in miniature: the nav band with
-/// the + trigger structurally beside the pill, the launcher overlay
+/// Pumps the SHELL grammar of main.dart in miniature: the bar with the
+/// launcher in its middle, the launcher overlay
 /// topmost in a Stack — the geometry the §5 anchor contract asserts.
 Future<PlusLauncherController> _pumpShell(
   WidgetTester tester, {
@@ -241,7 +240,7 @@ Future<PlusLauncherController> _pumpShell(
             bottomNavigationBar: PremiumBottomNav(
               selectedIndex: 0,
               onItemSelected: (_) {},
-              trailing: PlusLauncherTrigger(controller: controller),
+              launcher: controller,
             ),
             body: Stack(
               children: [
@@ -321,8 +320,8 @@ void main() {
   });
 
   group('§1 dark nav pill separation', () {
-    // Phase 3 glass: the pill is now an AzGlassNav. The §1 contract is
-    // unchanged — the dark pill sits on the CARD step with an explicit rim
+    // The bar is one glass bubble (NavBubble). The §1 contract is
+    // unchanged — the dark bar sits on the CARD step with an explicit rim
     // and a top highlight — but it is expressed by the shared glass style
     // instead of a hand-built BoxDecoration, so it is checked there.
     testWidgets('the pill sits on the CARD step with an explicit rim', (
@@ -333,12 +332,10 @@ void main() {
 
       final pill = find.descendant(
         of: find.byType(PremiumBottomNav),
-        matching: find.byType(AzGlassNav),
+        matching: find.byKey(const ValueKey('nav-bubble-glass')),
       );
       expect(pill, findsOneWidget, reason: 'the nav pill is glass');
-      final glass = tester.widget<AzGlassSurface>(
-        find.descendant(of: pill, matching: find.byType(AzGlassSurface)).first,
-      );
+      final glass = tester.widget<AzGlassSurface>(pill);
       final style = AzGlassStyle.resolve(
         colors: dark,
         tier: glass.tier,
@@ -492,19 +489,16 @@ void main() {
 
   // ── §5 — the + actions originate from the + ───────────────────────────
 
-  group('§5 plus actions anchor to the + control', () {
-    testWidgets('the action group hangs off the + button\'s center axis — '
-        'never a centered modal column', (tester) async {
+  group('§5 the actions stand on the launcher', () {
+    testWidgets('the action group stands on the launcher\'s own centre line, '
+        'above it', (tester) async {
       final controller = await _pumpShell(tester);
       controller.open();
       await tester.pumpAndSettle();
 
       final triggerRect = tester.getRect(
-        find.byKey(const ValueKey('plus-launcher-trigger')),
+        find.byKey(const ValueKey('nav-launcher')),
       );
-      // The ROW widget (icon + label), not the bare label text: the
-      // follower pins the GROUP's right edge, so the contract is on the
-      // row container.
       final sendRow = tester.getRect(
         find
             .ancestor(
@@ -522,46 +516,22 @@ void main() {
             .first,
       );
 
-      // CORRECTION F (geometry fix): the rows' shared trailing edge is
-      // flush with the + button's RIGHT edge, measured live — the
-      // cluster hangs off the physical plus. (The earlier center-axis
-      // variant left the wide plus hanging right of the rows; the
-      // trailing edge is the axis the eye actually follows.) The only
-      // permitted shortfall is the launcher's own minimum screen margin
-      // (AzSpace.sm) when the plus itself sits flush at the viewport
-      // edge — the cluster may never touch the edge, and never pass
-      // beyond the plus.
+      // One width for every row, all of them centred over the mark.
       for (final row in [sendRow, withdrawRow]) {
-        expect(
-          row.right,
-          lessThanOrEqualTo(triggerRect.right + 2),
-          reason: 'the cluster never hangs past the +',
-        );
-        expect(
-          row.right,
-          greaterThanOrEqualTo(triggerRect.right - AzSpace.sm - 2),
-          reason:
-              'flush with the + right edge, minus only the '
-              'minimum screen margin',
-        );
+        expect(row.center.dx, closeTo(triggerRect.center.dx, 1));
       }
+      expect(sendRow.width, closeTo(withdrawRow.width, .5));
 
-      // The group RISES ABOVE the + — the last row sits above the
-      // trigger's top edge, not below it and not mid-screen.
-      expect(
-        withdrawRow.bottom,
-        lessThan(triggerRect.top + 8),
-        reason: 'actions must originate from the plus, above it',
-      );
-
-      // Never centered: the action group sits in the right half of the
-      // screen, next to the plus that opened it.
-      expect(sendRow.center.dx, greaterThan(_surfaceSize.width / 2));
+      // They rise from the mark: Send is the first, nearest the thumb, and
+      // it ends above the launcher.
+      expect(sendRow.bottom, lessThan(triggerRect.top));
+      expect(triggerRect.top - sendRow.bottom, lessThan(40));
+      expect(withdrawRow.bottom, lessThan(sendRow.top));
 
       // Every row stays on screen (bounded width, not stretched).
       expect(sendRow.left, greaterThan(0));
       expect(withdrawRow.left, greaterThan(0));
-      expect(sendRow.top, greaterThan(0));
+      expect(withdrawRow.top, greaterThan(0));
     });
   });
 

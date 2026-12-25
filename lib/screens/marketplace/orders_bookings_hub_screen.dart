@@ -303,6 +303,29 @@ List<HubTask> hubTasks({
   return out;
 }
 
+/// [hubTasks] over what the app has read so far, for this page and for the
+/// cart sheet of the bottom bar.
+List<HubTask> watchHubTasks(WidgetRef ref, DateTime now) {
+  final currency = ref.watch(currencyProvider);
+  final rate = ref.watch(fxRateProvider).valueOrNull;
+  return hubTasks(
+    orders: ref.watch(myStoreOrdersProvider).valueOrNull ?? const [],
+    trips: ref.watch(myTransitBookingsProvider).valueOrNull ?? const [],
+    reservations: ref.watch(myReservationsProvider).valueOrNull ?? const [],
+    invoices: ref.watch(myInvoicesProvider).invoices,
+    tabs: ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
+    now: now,
+    billAmount: (usdc) => resolveNativeAmount(
+      amountUsdc: usdc,
+      preference: currency,
+      snapshot: rate,
+    ),
+    payDirect: ref.watch(payDirectOnlyProvider)
+        ? ref.watch(editionMoneyProvider)
+        : null,
+  );
+}
+
 class OrdersBookingsHubScreen extends ConsumerStatefulWidget {
   const OrdersBookingsHubScreen({
     super.key,
@@ -376,22 +399,7 @@ class _OrdersBookingsHubScreenState
 
   @override
   Widget build(BuildContext context) {
-    final tasks = hubTasks(
-      orders: ref.watch(myStoreOrdersProvider).valueOrNull ?? const [],
-      trips: ref.watch(myTransitBookingsProvider).valueOrNull ?? const [],
-      reservations: ref.watch(myReservationsProvider).valueOrNull ?? const [],
-      invoices: ref.watch(myInvoicesProvider).invoices,
-      tabs: ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
-      now: widget.now ?? DateTime.now(),
-      billAmount: (usdc) => resolveNativeAmount(
-        amountUsdc: usdc,
-        preference: ref.watch(currencyProvider),
-        snapshot: ref.watch(fxRateProvider).valueOrNull,
-      ),
-      payDirect: ref.watch(payDirectOnlyProvider)
-          ? ref.watch(editionMoneyProvider)
-          : null,
-    );
+    final tasks = watchHubTasks(ref, widget.now ?? DateTime.now());
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final labels = [
       'Orders',
@@ -718,6 +726,17 @@ class MyReservationsView extends ConsumerWidget {
   }
 }
 
+/// Where a stay or a table booking is, in words.
+String reservationStatusWord(String status) => switch (status.toUpperCase()) {
+  'PENDING' => 'Requested · waiting for the business',
+  'CONFIRMED' => 'Confirmed',
+  'CHECKED_IN' => 'Checked in',
+  'CHECKED_OUT' || 'COMPLETED' => 'Completed',
+  'CANCELLED_CUSTOMER' || 'CANCELLED_BUSINESS' => 'Cancelled',
+  'NO_SHOW' => 'Missed',
+  _ => status,
+};
+
 class _ReservationCard extends ConsumerWidget {
   const _ReservationCard({
     required this.r,
@@ -867,15 +886,7 @@ class _ReservationCard extends ConsumerWidget {
     }
   }
 
-  String get _status => switch (r.status.toUpperCase()) {
-    'PENDING' => 'Requested · waiting for the business',
-    'CONFIRMED' => 'Confirmed',
-    'CHECKED_IN' => 'Checked in',
-    'CHECKED_OUT' || 'COMPLETED' => 'Completed',
-    'CANCELLED_CUSTOMER' || 'CANCELLED_BUSINESS' => 'Cancelled',
-    'NO_SHOW' => 'Missed',
-    _ => r.status,
-  };
+  String get _status => reservationStatusWord(r.status);
 
   String get _when {
     final s = r.start;

@@ -1,22 +1,14 @@
 // CORRECTION G/I — golden gate for the PremiumBottomNav surfaces.
 //
-// Locks the rendered pixels of the two nav presentations the correction
-// round rebuilt:
+// Locks the rendered pixels of the three faces of the bar:
 //
-//   1. REST — three tabs + the + beside the pill, the selected tab marked
-//      by colour only (the glow backdrop was removed in correction G).
-//   2. FOCUSED — Marketplace mode: [ (back) ( Marketplace ) ], a back
-//      circle beside the Marketplace pill in the bottom middle, the +
-//      handed off horizontally.
+//   1. REST — the one bubble: Chat, the launcher (Home), Marketplace, with
+//      Work as a circle of its own at the left.
+//   2. FOCUSED — Marketplace's own bar: back, the pill, the cart.
+//   3. CHAT — its mirror: people, the pill, back.
 //
-// in BOTH brightnesses, so any change to the rim hairline, the dark-surface
-// tint, the back circle or the pill geometry shows up as an
-// intentional, reviewable pixel diff rather than a silent visual
-// regression on device.
-//
-// The + is a grey-box stand-in (not the real PlusActionLauncher) so the
-// golden pins the NAV band only — the launcher has its own behaviour
-// suite, and letting it mount would bake its providers into the raster.
+// in BOTH brightnesses, so a change to the outline, the rim, the tint or the
+// places shows up as an intentional, reviewable pixel diff.
 //
 // Regenerate deliberately (never to make a suite green):
 //   flutter test --update-goldens test/widgets/premium_nav_golden_test.dart
@@ -26,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/chat_provider.dart';
-import 'package:azaman/providers/marketplace_nav_focus.dart';
+import 'package:azaman/providers/nav_page_focus.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/trade_provider.dart';
@@ -45,8 +37,8 @@ void main() {
   for (final brightness in Brightness.values) {
     final name = brightness == Brightness.dark ? 'dark' : 'light';
 
-    for (final focused in <bool>[false, true]) {
-      final state = focused ? 'focused' : 'rest';
+    for (final (state, tab) in [('rest', 0), ('focused', 2), ('chat', 1)]) {
+      final focused = tab != 0;
 
       testWidgets('PremiumBottomNav $state — $name', (tester) async {
         await pumpGoldenSurface(
@@ -62,19 +54,17 @@ void main() {
                 activeTradeCountProvider.overrideWith((ref) async => 0),
                 unreadCountProvider.overrideWith((ref) => 0),
                 // Direct state control: the shell sets this on tab entry.
-                marketplaceNavFocusProvider.overrideWith((ref) => focused),
+                navPageFocusProvider.overrideWith((ref) => focused),
               ],
               child: Scaffold(
                 body: const SizedBox.shrink(),
                 bottomNavigationBar: RepaintBoundary(
                   child: PremiumBottomNav(
-                    selectedIndex: focused ? 2 : 0,
+                    selectedIndex: tab,
                     onItemSelected: (_) {},
-                    trailing: const SizedBox(
-                      key: ValueKey('plus-stand-in'),
-                      width: 54,
-                      height: 54,
-                    ),
+                    onWork: () {},
+                    onCart: () {},
+                    onPeople: () {},
                   ),
                 ),
               ),

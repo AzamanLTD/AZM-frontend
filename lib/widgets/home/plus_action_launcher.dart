@@ -1,18 +1,16 @@
 // =============================================================================
-// AZAMAN — FLOATING PLUS ACTION LAUNCHER  (NEW-HOME §8)
+// AZAMAN — THE LAUNCHER'S ACTIONS
 //
-// A visually stronger, more vibrant + button beside the bottom nav. When
-// tapped the Home content de-emphasizes (dims + blurs out of focus) and the
-// action choices appear DIRECTLY on the screen — not inside a large
-// rectangular modal/card. The composition reads as the interface opening
-// around the +; the + itself becomes the close affordance while open.
+// Holding the launcher in the middle of the bottom bar (NavBubble) opens the
+// actions: the page goes out of focus and Send, Request and the rest stand
+// directly on the screen above the finger, never inside a boxed modal.
 //
-// Semantic distinction (brief §8): the + launcher means THINGS I CAN DO;
-// Recent Activity means THINGS THAT HAPPENED. Keep that clean.
+// The launcher means THINGS I CAN DO; Recent Activity means THINGS THAT
+// HAPPENED. Keep that clean.
 //
-// Reusable component: the launcher owns no Home-specific logic. Hosts pass
-// [PlusLauncherAction]s; motion/haptics come from the existing system and
-// reduced motion is honoured (actions appear immediately, no springs).
+// This file holds the shared open/close state and the layer the actions are
+// drawn in. It owns no Home-specific logic: hosts pass [PlusLauncherAction]s.
+// Reduced motion shows the actions at once.
 // =============================================================================
 
 import 'dart:math' as math;
@@ -23,17 +21,12 @@ import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/providers/money_access_provider.dart';
-import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
-import 'package:azaman/widgets/home/launcher_lock_face.dart';
-import 'package:azaman/visual/az_tier.dart';
 
 class PlusLauncherAction {
   final IconData icon;
@@ -51,35 +44,22 @@ class PlusLauncherAction {
   });
 }
 
-/// Shared open/close state for the launcher pair (audit §10): the TRIGGER
-/// lives structurally beside the bottom nav while the OVERLAY lives in the
-/// host's stack, so the two must share one explicit controller instead of
-/// the launcher owning both.
+/// Shared open/close state: the launcher itself is in the bottom bar while
+/// its actions are drawn in the host's stack, so the two share one controller.
 class PlusLauncherController extends ChangeNotifier {
   bool _isOpen = false;
   bool get isOpen => _isOpen;
 
-  /// CORRECTION F: the geometry anchor that ties the action cluster to
-  /// the physical + control — measured LIVE, every frame. The trigger
-  /// tags its own physical button (the 54px Container) with
-  /// [triggerKey]; the overlay re-measures that render box on every
-  /// build tick, so the cluster tracks the plus even while the nav band
-  /// compresses or moves. The frozen open-time rect is kept only as a
-  /// fallback for hosts that mount the overlay without the trigger.
-  ///
-  /// Why measured and NOT a CompositedTransformFollower/LayerLink: the
-  /// framework requires the leader to paint BEFORE the follower, but the
-  /// trigger lives in the nav band, which paints AFTER the body stack
-  /// the overlay lives in — leader-after-follower violates the
-  /// LeaderLayer invariant (asserted every frame in debug). Measured
-  /// geometry keeps the exact same anchor contract with zero
-  /// layer-order hazards.
-  final GlobalKey triggerKey = GlobalKey(debugLabel: 'plus-launcher-anchor');
+  /// The launcher in the bottom bar carries this key; the actions measure its
+  /// place on every frame, so they stand above it even while the bar changes
+  /// height. Measured rather than linked (LayerLink): the bar paints after
+  /// this layer, and a link needs its leader painted first. The rect given to
+  /// [open] is only for hosts without a bar.
+  final GlobalKey triggerKey = GlobalKey(debugLabel: 'launcher-anchor');
 
   Rect? _storedTriggerRect;
 
-  /// The LIVE global rect of the physical + button, or the last rect the
-  /// trigger reported, or null.
+  /// The launcher's rect on the screen now, or the last one reported, or null.
   Rect? get triggerRect {
     final ctx = triggerKey.currentContext;
     if (ctx != null) {
@@ -105,403 +85,30 @@ class PlusLauncherController extends ChangeNotifier {
   }
 
   void toggle() => _isOpen ? close() : open();
-}
 
-/// The + trigger. Structurally ADJACENT to the nav ([navigation] [+]) via
-/// PremiumBottomNav's `trailing` slot — not an unrelated FAB floating
-/// above the bar. It is an [AzGlassIconButton]: the nav's glass, washed
-/// with the theme accent, with the brand mark drawn in that accent, so
-/// light/dark/accent behavior follows the user's identity.
-class PlusLauncherTrigger extends ConsumerStatefulWidget {
-  const PlusLauncherTrigger({
-    super.key,
-    required this.controller,
-    this.onAssist,
-    this.size = 54,
-  });
+  /// Where the finger that opened the actions is now, while it is still
+  /// down. The person may slide to an action and let go on it.
+  final ValueNotifier<Offset?> finger = ValueNotifier<Offset?>(null);
 
-  final PlusLauncherController controller;
-  final VoidCallback? onAssist;
-  final double size;
+  bool Function(Offset at)? _pickAt;
 
-  @override
-  ConsumerState<PlusLauncherTrigger> createState() =>
-      _PlusLauncherTriggerState();
-}
-
-/// The shackle opens and the face changes over in about 420 ms (Full); Lite is
-/// a short cross-fade.
-const Duration _kLockMorphFull = Duration(milliseconds: 420);
-const Duration _kLockMorphLite = Duration(milliseconds: 180);
-
-class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
-    with TickerProviderStateMixin {
-  /// The single well-owned animation clock for the cumulative logo fill.
-  /// 0 = outline-only brand mark; 1 = all three segments filled.
-  late final AnimationController _fill = AnimationController(
-    vsync: this,
-    duration: MotionTokens.standard,
-    value: 0,
-  );
-
-  bool _filling = false;
-
-  /// The person came through this trigger to get to the actions, so they open
-  /// by themselves once the lock has opened. Money unlocked anywhere else only
-  /// changes the face.
-  bool _openAfterUnlock = false;
-
-  /// True while beat three (the logo celebration) is running. A tap during it
-  /// must OPEN the menu immediately: the member has just proven access, and
-  /// swallowing the tap they make next is the worst possible moment to go
-  /// unresponsive.
-  bool _celebrating = false;
-
-  /// True for exactly as long as the unlock choreography is on screen: the
-  /// badge opening, the brand mark filling, the hold, and the release back to
-  /// the idle mark. Derived from the animations themselves rather than a flag
-  /// cleared by hand, so it cannot get stuck on or leak past the sequence.
-  bool get _unlockChoreographyRunning =>
-      _unlockMorph.isAnimating || _fill.isAnimating || _celebrating || _filling;
-
-  /// The face morph: 0 = the closed lock (money locked), 1 = the Azaman logo
-  /// (money unlocked). It is seeded from the persisted lock state in initState,
-  /// so the very first frame already shows the right face. An unlock plays it
-  /// forward; a re-lock plays it back. Full lifts the shackle, Lite cross-fades,
-  /// Still sets the value outright.
-  late final AnimationController _unlockMorph;
-
-  @override
-  void initState() {
-    super.initState();
-    final unlocked = ref.read(moneyAccessProvider).canViewMoney;
-    _wasUnlocked = unlocked;
-    _unlockMorph = AnimationController(
-      vsync: this,
-      duration: _kLockMorphFull,
-      value: unlocked ? 1 : 0,
-    );
-    widget.controller.addListener(_sync);
+  /// The finger was lifted at [at]. True when that was on an action, which
+  /// then ran; false leaves the actions open to be tapped.
+  bool letGoAt(Offset at) {
+    finger.value = null;
+    return _isOpen && (_pickAt?.call(at) ?? false);
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_sync);
-    _fill.dispose();
-    _unlockMorph.dispose();
+    finger.dispose();
     super.dispose();
-  }
-
-  /// The unlock choreography:
-  ///
-  ///   1. LOCKED: the main face is the closed lock.
-  ///   2. UNLOCKING: the shackle lifts and swings open, then the lock morphs
-  ///      into the Azaman logo (Lite: a plain cross-fade).
-  ///   3. THE AZAMAN LOGO plays its own cumulative fill (Full only), holds a
-  ///      beat and releases to the idle mark, which is where the unlocked
-  ///      trigger rests.
-  ///
-  /// Still keeps the state change and drops every travel: the face swaps on the
-  /// frame the state flips and the mark never fills.
-  ///
-  /// After an unlock that began here the filled mark is the start of the open
-  /// menu, so the actions come out of it instead of the mark letting go again.
-  Future<void> _playUnlockMorph() async {
-    final opens = _openAfterUnlock;
-    _openAfterUnlock = false;
-    if (_instantFace) {
-      _unlockMorph.value = 1;
-      if (opens) _openIfStillHere();
-      return;
-    }
-    _unlockMorph.duration = _morphDuration;
-    try {
-      await _unlockMorph.forward().orCancel;
-    } on TickerCanceled {
-      return; // re-locked mid-way: the reverse owns the face now
-    }
-    if (!mounted || !_wasUnlocked || widget.controller.isOpen) return;
-    // Lite is the simple cross-fade, no logo celebration.
-    if (_tier != AzTier.full) {
-      if (opens) _openIfStillHere();
-      return;
-    }
-    if (_fill.isAnimating || _filling) return;
-    _filling = true;
-    _celebrating = true;
-    try {
-      await _fill.forward(from: 0);
-      if (!mounted || widget.controller.isOpen) return;
-      if (opens && _wasUnlocked) return _openIfStillHere();
-      await Future<void>.delayed(MotionTokens.control);
-      if (!mounted || widget.controller.isOpen) return;
-      await _fill.reverse();
-    } finally {
-      _filling = false;
-      _celebrating = false;
-    }
-  }
-
-  /// Not once the person has gone on to another page.
-  void _openIfStillHere() {
-    if (ModalRoute.of(context)?.isCurrent ?? true) _openFromTrigger();
-  }
-
-  /// Re-lock (auto-lock or manual): the logo morphs back to the closed lock.
-  Future<void> _playRelockMorph() async {
-    _interruptCelebration();
-    if (_instantFace) {
-      _unlockMorph.value = 0;
-      return;
-    }
-    _unlockMorph.duration = _morphDuration;
-    try {
-      await _unlockMorph.reverse().orCancel;
-    } on TickerCanceled {
-      return;
-    }
-  }
-
-  /// Still (reduced motion, or the member chose Still) swaps with no travel.
-  bool get _instantFace => !_travelEnabled || _tier == AzTier.still;
-
-  Duration get _morphDuration =>
-      _tier == AzTier.full ? _kLockMorphFull : _kLockMorphLite;
-
-  AzTier _tier = AzTier.lite;
-
-  /// A tap during the celebration cancels it and yields to the menu, rather
-  /// than being dropped on the floor.
-  void _interruptCelebration() {
-    _celebrating = false;
-    _filling = false;
-    _fill.stop();
-    _fill.value = 0;
-  }
-
-  void _sync() {
-    if (!mounted) return;
-    // Rebuild on EVERY controller transition — the label ("Open actions" /
-    // "Close actions") and the open-state fill must reflect the CURRENT
-    // state even when no fill animation is running (reduced motion, or a
-    // programmatic open from elsewhere).
-    setState(() {});
-    if (!widget.controller.isOpen) {
-      // Closing/resetting the launcher resets its visual state predictably
-      // so the next opening plays the full fill again (never leaves the
-      // logo half-filled while the menu is closed).
-      _filling = false;
-      if (_reduceMotion) {
-        _fill.value = 0;
-      } else {
-        _fill.reverse();
-      }
-    }
-  }
-
-  /// Cached from build. The unlock morph starts on a provider notification and
-  /// the launcher's own sync fires from a controller callback; both are outside
-  /// build, where an inherited lookup would throw. The motion decision comes
-  /// from the same source either way.
-  bool _travelEnabled = true;
-
-  /// The last access state this trigger rendered, so the unlock is detected as a
-  /// real edge (see build).
-  bool _wasUnlocked = false;
-
-  bool get _reduceMotion => !_travelEnabled || _tier == AzTier.still;
-
-  Future<void> _playLogoFill() async {
-    if (_filling || widget.controller.isOpen) return;
-    _filling = true;
-    try {
-      await _fill.forward(from: 0);
-    } finally {
-      _filling = false;
-    }
-  }
-
-  /// CUMULATIVE bottom-up segment fill (2026-10-12): the logo's BASE
-  /// (part3) fills first, then the middle band (part2), then the top peak
-  /// (part1). Once a lower segment fills it STAYS filled while the next
-  /// segment fills — the Home launcher fill is cumulative, unlike the chat
-  /// send button's sequential one-part-at-a-time treatment.
-  static double _cumulativeFill(int partFromBottom, double t) {
-    const seg = 1.0 / 3;
-    // Segment k occupies t = [k*seg, (k+1)*seg); all earlier segments are
-    // already fully filled (cumulative), later ones untouched.
-    return ((t - partFromBottom * seg) / seg).clamp(0.0, 1.0);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    _travelEnabled = AzMotion.of(context).travel;
-    _tier = azTierOf(context, ref);
-    // WATCH, not read: the badge and the label are part of the trigger's
-    // appearance, so a lock state change must repaint it.
-    final access = ref.watch(moneyAccessProvider);
-    final moneyUnlocked = access.canViewMoney;
-    final moneyAuthenticating = access.isAuthenticating;
-
-    // The morph belongs to the TRANSITION, not to the state: a member who is
-    // already unlocked must not see it replay on every rebuild.
-    //
-    // The edge is tracked here rather than compared against `previous`, because
-    // this provider carries a CHANGE NOTIFIER: `previous` and `next` are the
-    // same controller instance, mutated in place, so both report the new state
-    // by the time a listener runs. An unlocked->unlocked "transition" is what
-    // that comparison actually produces.
-    ref.listen<MoneyAccessController>(moneyAccessProvider, (_, next) {
-      final unlocked = next.canViewMoney;
-      final becameUnlocked = unlocked && !_wasUnlocked;
-      final becameLocked = next.isLocked && _wasUnlocked;
-      _wasUnlocked = unlocked;
-      if (becameUnlocked) _playUnlockMorph();
-      if (becameLocked) _playRelockMorph();
-    });
-
-    return AnimatedBuilder(
-      animation: Listenable.merge([_fill, _unlockMorph]),
-      builder: (context, _) {
-        final open = widget.controller.isOpen;
-        final morph = _unlockMorph.value;
-        // While the menu is open the brand mark reads as ACTIVE: fully
-        // filled. On close, _sync resets the fill so the next open plays.
-        // After an unlock the same fill plays as the access signal, so the mark
-        // reads the same way for "unlocked" as it does for "open".
-        final t = open ? 1.0 : _fill.value;
-        Future<void> handleTap() async {
-          // While money is locked this trigger opens the unlock page. When the
-          // person has shown it is them the page leaves, the lock opens into
-          // the Azaman mark, and the actions they came for open by themselves.
-          final access = ref.read(moneyAccessProvider);
-          if (!access.canViewMoney) {
-            if (access.isAuthenticating) return; // one page at a time
-            AzamanHaptics.nav();
-            _openAfterUnlock = true;
-            if (!await askForMoney(context)) _openAfterUnlock = false;
-            return;
-          }
-          if (widget.controller.isOpen) {
-            // Dismissal is silent (the liquid-launcher haptic
-            // convention).
-            widget.controller.close();
-            return;
-          }
-          // The unlock choreography owns this window: a tap here is
-          // swallowed, not queued. Starting the menu-opening fill under it
-          // would interleave two animations meant to be read in order.
-          if (_unlockChoreographyRunning) return;
-          if (_celebrating) {
-            _interruptCelebration();
-          } else if (_filling) {
-            return; // rapid duplicate taps never stack
-          }
-          AzamanHaptics.nav();
-          if (_reduceMotion) {
-            // Reduced motion: same semantics and final state, no
-            // travel animation.
-            _openFromTrigger();
-            return;
-          }
-          await _playLogoFill();
-          if (!mounted) return;
-          if (widget.controller.isOpen) return;
-          // Only after the FINAL segment completes does the menu open.
-          _openFromTrigger();
-        }
-
-        final assist = moneyAuthenticating ? null : widget.onAssist;
-        return Semantics(
-          onTap: handleTap,
-          onLongPress: assist,
-          hint: assist == null ? null : 'Hold for assistance',
-          button: true,
-          excludeSemantics: true,
-          // The trigger is icon-only — the semantic label is the entire
-          // affordance. It announces the CURRENT state honestly.
-          label: !moneyUnlocked
-              ? (moneyAuthenticating
-                    ? 'Unlocking'
-                    : 'Money locked, tap to unlock')
-              : (open ? 'Close actions' : 'Open actions'),
-          child: GestureDetector(
-            key: const ValueKey('plus-launcher-trigger'),
-            onTap: handleTap,
-            onLongPress: assist,
-            // Phase 3 glass: the trigger is an AzGlassIconButton made of
-            // the same glass as the nav pill beside it (blur, rim, sheen,
-            // short shadow), in the theme accent (`vivid`) so it still reads
-            // as the primary control and the onAccent mark stays legible.
-            child: SizedBox(
-              width: widget.size,
-              height: widget.size,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  AzGlassIconButton(
-                    // The physical button the launcher overlay anchors to.
-                    anchorKey: widget.controller.triggerKey,
-                    size: widget.size,
-                    accent: colors.accent,
-                    vivid: true,
-                    // The real AZM brand mark (same geometry/vocabulary as
-                    // the chat send affordance), rendered as a STATIC 45°
-                    // clockwise rotation so it reads like a send arrow. The
-                    // rotation is applied to the mark ONLY, never the
-                    // clickable container (hit geometry unchanged); it does
-                    // not animate.
-                    // The MAIN FACE: the closed lock while the money is locked,
-                    // the Azaman logo once it is unlocked, and the morph between
-                    // them (see LauncherLockFace). Same box and tone either way.
-                    child: LauncherLockFace(
-                      progress: morph,
-                      tier: _tier,
-                      size: widget.size * 0.5,
-                      color: colors.onAccent,
-                      logo: Transform.rotate(
-                        angle:
-                            math.pi / 4, // fixed 45° clockwise — no animation
-                        child: AzLogoMark(
-                          size: Size.square(widget.size * 0.5),
-                          outlineColor: colors.onAccent,
-                          fillColor: colors.onAccent,
-                          fill3: _cumulativeFill(0, t),
-                          fill2: _cumulativeFill(1, t),
-                          fill1: _cumulativeFill(2, t),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _openFromTrigger() {
-    // §5 anchor: measure MY OWN rect in global coordinates — the overlay
-    // positions the group from this.
-    final box = context.findRenderObject();
-    Rect? rect;
-    if (box is RenderBox && box.attached) {
-      rect = box.localToGlobal(Offset.zero) & box.size;
-    }
-    widget.controller.open(fromTriggerRect: rect);
   }
 }
 
-/// The launcher OVERLAY layer (scrim + actions). Render it as the topmost
-/// Stack child of a host that owns the full screen. The trigger is NOT part
-/// of this layer anymore: it sits structurally beside the bottom nav
-/// (PremiumBottomNav.trailing) and shares open/close state through
-/// [controller]. When open, the actions appear directly over the
-/// de-emphasized content; the trigger rotates into its close (×) role in
-/// place, in the nav band.
+/// The layer of the actions (dimmed page + actions). The topmost child of a
+/// host that owns the full screen. The launcher is not part of it: it stays in
+/// the bar, below, and shares [controller].
 class PlusActionLauncher extends ConsumerStatefulWidget {
   const PlusActionLauncher({
     super.key,
@@ -535,7 +142,7 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
     // branch only re-evaluates on a state change, so the controller has to
     // hand one over at completion.
     _open.addStatusListener(_onStatus);
-    widget.controller.addListener(_onController);
+    _attach(widget.controller);
     // NOTE: the initial sync deliberately does NOT happen here —
     // _syncFromController reads AzMotion.of(context), and inherited lookups
     // are illegal before initState completes. didChangeDependencies fires
@@ -556,17 +163,63 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
   void didUpdateWidget(PlusActionLauncher oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onController);
-      widget.controller.addListener(_onController);
+      _detach(oldWidget.controller);
+      _attach(widget.controller);
       _syncFromController();
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onController);
+    _detach(widget.controller);
     _open.dispose();
     super.dispose();
+  }
+
+  void _attach(PlusLauncherController c) {
+    c.addListener(_onController);
+    c.finger.addListener(_onFinger);
+    c._pickAt = _pickAt;
+  }
+
+  void _detach(PlusLauncherController c) {
+    c.removeListener(_onController);
+    c.finger.removeListener(_onFinger);
+    if (c._pickAt == _pickAt) c._pickAt = null;
+  }
+
+  // ── The finger that is still down ─────────────────────────────────────────
+
+  final Map<String, GlobalKey> _rowKeys = {};
+
+  /// The action under the finger, by label.
+  String? _under;
+
+  PlusLauncherAction? _actionAt(Offset at) {
+    for (final action in widget.actions) {
+      final box = _rowKeys[action.label]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.inflate(4).contains(at)) return action;
+    }
+    return null;
+  }
+
+  void _onFinger() {
+    final at = widget.controller.finger.value;
+    final under = at == null || !widget.controller.isOpen
+        ? null
+        : _actionAt(at)?.label;
+    if (under == _under || !mounted) return;
+    if (under != null) AzamanHaptics.selection();
+    setState(() => _under = under);
+  }
+
+  bool _pickAt(Offset at) {
+    final action = _actionAt(at);
+    if (action == null) return false;
+    _pick(action);
+    return true;
   }
 
   void _onController() => _syncFromController();
@@ -603,28 +256,16 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
     widget.controller.close();
   }
 
-  /// CORRECTION G anchor geometry, measured LIVE from the physical +
-  /// button's render box (see [PlusLauncherController.triggerRect]).
-  ///
-  /// The cluster's RIGHT edge rides the PLUS's own RIGHT edge — not its
-  /// center axis — so the cluster's trailing boundary is flush with the
-  /// control it opens from, close to the plus/right side of the
-  /// viewport, exactly as it is physically positioned. Combined with the
-  /// intrinsic-width constraint below (no `stretch`, an [IntrinsicWidth]
-  /// cap instead of a bare max-width Column), the cluster can no longer
-  /// balloon out to its 300px ceiling and drift toward the opposite side
-  /// of the screen — it is only ever as wide as its longest row actually
-  /// needs. Falls back to the bottom-right corner of the screen (beside
-  /// where the + lives) if the rect is somehow unavailable.
-  double _anchorRight(BuildContext context) {
+  /// The actions stand on the launcher's own centre line, measured from its
+  /// render box, and never wander off the screen.
+  double _shift(BuildContext context) {
     final local = _localTriggerRect(context);
-    if (local == null) return AzSpace.lg;
+    if (local == null) return 0;
     final box = context.findRenderObject();
     final width = box is RenderBox && box.attached
         ? box.size.width
         : MediaQuery.sizeOf(context).width;
-    final plusRight = local.left + local.width;
-    return (width - plusRight).clamp(AzSpace.sm, width - AzSpace.lg);
+    return local.center.dx - width / 2;
   }
 
   double _anchorBottom(BuildContext context) {
@@ -634,7 +275,7 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
     final height = box is RenderBox && box.attached
         ? box.size.height
         : MediaQuery.sizeOf(context).height;
-    return math.max(AzSpace.sm, height - local.top + 8);
+    return math.max(AzSpace.sm, height - local.top + 18);
   }
 
   Rect? _localTriggerRect(BuildContext context) {
@@ -657,8 +298,7 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
   @override
   Widget build(BuildContext context) {
     if (!widget.controller.isOpen && _open.isDismissed) {
-      // Closed at rest: the overlay layer is not alive at all (the
-      // trigger lives in the nav band and owns its own closed state).
+      // Closed at rest: the layer is not alive at all.
       return const SizedBox.shrink(key: ValueKey('plus-launcher-overlay'));
     }
 
@@ -690,65 +330,48 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
                 ),
               ),
             ),
-            // UX-CORRECTION §5: the actions visually ORIGINATE from the +
-            // control. The group is a CompositedTransformFollower of the
-            // trigger's LayerLink — its bottom-right pins to the trigger's
-            // top-right, so the column rises from the plus itself and stays
-            // right-aligned to the plus-side of the screen. Never centered,
-            // never a full-width modal column. Width is bounded (not
-            // stretched) so the group reads as an anchored action cluster;
-            // the scrim behind still covers the whole screen.
-            // CORRECTION F (geometry fix): the trigger's physical render
-            // box is measured LIVE (controller.triggerRect) and the group
-            // is Positioned so its bottom edge rises from just above the +
-            // and its RIGHT edge is flush with the + button's RIGHT edge
-            // (_anchorRight) — the column hangs off the physical plus, on
-            // the plus side of the screen, never centered, never a
-            // full-width modal column. Width is bounded (not stretched) so
-            // the group reads as an anchored action cluster; the scrim
-            // behind still covers the whole screen.
-            //
-            // (Measured geometry, not a LayerLink follower: the trigger
-            // lives in the nav band which paints AFTER this body-stack
-            // overlay, and the framework requires the leader to paint
-            // BEFORE the follower — the link form asserted every frame in
-            // debug.)
+            // The actions rise from the launcher and stand above it, the
+            // first of them nearest the thumb.
             Positioned(
-              right: _anchorRight(context),
+              left: 0,
+              right: 0,
               bottom: _anchorBottom(context),
               child: IgnorePointer(
                 ignoring: t < 0.5,
-                // CORRECTION G: a bounded INTRINSIC-width cluster. The
-                // ConstrainedBox only caps how wide the cluster is ALLOWED
-                // to get (so a very long label can't blow past the
-                // viewport); it is `IntrinsicWidth` that makes the Column
-                // actually size itself to its content instead of
-                // ballooning to that cap on every open. `stretch` is gone
-                // — each row keeps its own natural width and the Column
-                // right-aligns every row to a shared trailing edge, so the
-                // rows read as "[ action ]" blocks hanging off the plus,
-                // never a full-width mass centered across the screen.
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: math.min(
-                      MediaQuery.sizeOf(context).width - 2 * AzSpace.lg,
-                      300.0,
-                    ),
-                  ),
-                  child: IntrinsicWidth(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < widget.actions.length; i++)
-                          _LauncherRow(
-                            action: widget.actions[i],
-                            index: i,
-                            progress: _open,
-                            reduceMotion: _reduceMotion,
-                            onPick: _pick,
-                          ),
-                      ],
+                child: Transform.translate(
+                  offset: Offset(_shift(context), 0),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: 206,
+                        maxWidth: math.min(
+                          MediaQuery.sizeOf(context).width - 2 * AzSpace.lg,
+                          300.0,
+                        ),
+                      ),
+                      child: IntrinsicWidth(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = widget.actions.length - 1; i >= 0; i--)
+                              _LauncherRow(
+                                key: _rowKeys[widget.actions[i].label] ??=
+                                    GlobalKey(
+                                      debugLabel:
+                                          'launcher-${widget.actions[i].label}',
+                                    ),
+                                action: widget.actions[i],
+                                index: i,
+                                progress: _open,
+                                reduceMotion: _reduceMotion,
+                                under: _under == widget.actions[i].label,
+                                onPick: _pick,
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -766,13 +389,18 @@ class _LauncherRow extends ConsumerWidget {
   final int index;
   final Animation<double> progress;
   final bool reduceMotion;
+
+  /// The finger that opened the actions is over this one.
+  final bool under;
   final ValueChanged<PlusLauncherAction> onPick;
 
   const _LauncherRow({
+    super.key,
     required this.action,
     required this.index,
     required this.progress,
     required this.reduceMotion,
+    required this.under,
     required this.onPick,
   });
 
@@ -796,36 +424,23 @@ class _LauncherRow extends ConsumerWidget {
         offset: Offset(0, (1 - appear) * 18),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: AzSpace.xs),
-          // Phase 3 glass: each action is an AzGlassButton pill hanging off
-          // the +. Frosted (a lighter blur) because several sit on screen at
-          // once over the already-blurred scrim. Primary actions (Send /
-          // Receive) are washed with the accent; the rest stay neutral, so
-          // gold keeps its meaning (PASS E).
+          // Frosted (a lighter blur) because several stand on screen at once
+          // over the already blurred page. Send and Request are washed with
+          // the accent; the rest stay neutral, so the accent keeps its meaning.
           child: AzGlassButton(
             semanticLabel: action.label,
             onTap: () => onPick(action),
             tier: AzGlassTier.frosted,
-            accent: action.prominent ? colors.accent : null,
+            accent: under || action.prominent ? colors.accent : null,
             height: 52,
             padding: const EdgeInsets.only(left: AzSpace.lg, right: 4),
-            // CORRECTION G: `min` — this row claims only the width its own
-            // label+icon need. Combined with the Column's `end` cross-axis
-            // alignment, every row's RIGHT edge lands on the same shared
-            // trailing line while rows of different label length extend
-            // leftward from it by different amounts — "[ action ]" blocks
-            // hanging off the plus, not a uniform full-width bar.
-            //
-            // UX-CORRECTION §5A — text LEFT, icon RIGHT: the icon closes
-            // each row on the shared trailing edge (Send|icon, …,
-            // Withdraw|icon) so the stack reads as one right-aligned
-            // column of actions hanging directly above the plus.
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   action.label,
                   style: AzText.titleL.copyWith(
-                    color: colors.textPrimary,
+                    color: under ? colors.accent : colors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

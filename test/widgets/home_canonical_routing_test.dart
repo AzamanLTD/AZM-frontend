@@ -1,13 +1,10 @@
-// POST-MERGE CORRECTIVE PASS — canonical routing + the + trigger.
+// POST-MERGE CORRECTIVE PASS — canonical routing.
 //
 // * Activity Details, the trade fallback, and View Deposit dispatch
 //   through the CANONICAL GoRouter locations (AzRoutes), never bare
 //   MaterialPageRoutes — proven behaviorally by landing on sentinel
 //   screens registered at the real registry paths.
-// * The + trigger announces its state honestly (icon-only affordance:
-//   "Open actions" closed, "Close actions" open) and its VISUAL state
-//   rebuilds from the animation controller — mid-flight rotation ticks
-//   prove the tree tracks _rot itself, not incidental parent rebuilds.
+// (What the launcher announces and how its mark fills: nav_bubble_test.dart.)
 import '../support/money_access_test_support.dart';
 import 'dart:io';
 
@@ -21,8 +18,6 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/home/activity_actions.dart';
-import 'package:azaman/widgets/az_logo_mark.dart';
-import 'package:azaman/widgets/home/plus_action_launcher.dart';
 
 TransactionRecord _record(
   String rawType, {
@@ -187,192 +182,6 @@ void main() {
     });
   });
 
-  group('PlusLauncherTrigger — semantics + animation-driven visuals', () {
-    Future<void> pumpTrigger(
-      WidgetTester tester, {
-      required PlusLauncherController controller,
-      bool reducedMotion = false,
-    }) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [unlockedMoneyAccess()],
-          child: MaterialApp(
-            theme: ThemeProvider.getThemeData(AzamanTheme.light),
-            home: MediaQuery(
-              data: const MediaQueryData(
-                size: Size(400, 900),
-              ).copyWith(disableAnimations: reducedMotion),
-              child: Scaffold(
-                body: Center(
-                  child: PlusLauncherTrigger(controller: controller),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final triggerFinder = find.byKey(const ValueKey('plus-launcher-trigger'));
-
-    /// 2026-10-12: the trigger no longer rotates a plus glyph — the real
-    /// AZM brand mark fills cumulatively (bottom-up: fill3 → fill2 →
-    /// fill1) as the affordance becomes active. The measurable visual
-    /// state is the AzLogoMark's per-segment fill.
-    AzLogoMark logo(WidgetTester tester) => tester.widget(
-      find.descendant(of: triggerFinder, matching: find.byType(AzLogoMark)),
-    );
-
-    /// Pumps the logo-fill (220ms) to completion plus the menu's own
-    /// settlement — the menu only opens after the FINAL segment lands.
-    Future<void> pumpThroughFill(WidgetTester tester) async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
-      await tester.pump(const Duration(milliseconds: 110));
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-
-    testWidgets('icon-only trigger announces "Open actions" closed and '
-        '"Close actions" open', (tester) async {
-      final handle = tester.ensureSemantics();
-      final controller = PlusLauncherController();
-      addTearDown(controller.dispose);
-
-      await pumpTrigger(tester, controller: controller);
-
-      expect(
-        find.bySemanticsLabel('Open actions'),
-        findsOneWidget,
-        reason: 'the closed state announces what the button does',
-      );
-      expect(find.bySemanticsLabel('Close actions'), findsNothing);
-
-      // 2026-10-12: the tap first plays the cumulative logo fill; the
-      // menu (and the honest "Close actions" label) arrive only after the
-      // final segment lands.
-      await tester.tap(triggerFinder);
-      await pumpThroughFill(tester);
-
-      expect(
-        find.bySemanticsLabel('Close actions'),
-        findsOneWidget,
-        reason: 'the open state announces the current affordance',
-      );
-      expect(find.bySemanticsLabel('Open actions'), findsNothing);
-
-      // And back: closing flips the label again (silently, immediately).
-      await tester.tap(triggerFinder);
-      await tester.pump();
-      expect(find.bySemanticsLabel('Open actions'), findsOneWidget);
-
-      handle.dispose();
-    });
-
-    testWidgets('the cumulative logo fill tracks the transition '
-        'mid-flight (normal motion) — bottom-up, lower segments stay '
-        'filled', (tester) async {
-      final controller = PlusLauncherController();
-      addTearDown(controller.dispose);
-
-      await pumpTrigger(tester, controller: controller);
-
-      // Closed at rest: the brand mark is outline-only.
-      final rest = logo(tester);
-      expect(rest.fill3, 0.0);
-      expect(rest.fill2, 0.0);
-      expect(rest.fill1, 0.0);
-      expect(controller.isOpen, isFalse);
-
-      // Open. The tap plays the 220ms cumulative fill; the tree must
-      // rebuild from the fill controller tick by tick WITHOUT any parent
-      // rebuild — if the trigger relied on incidental rebuilds, the
-      // mid-flight fills below would all still read 0.
-      await tester.tap(triggerFinder);
-      // A zero-duration pump anchors the ticker's clock.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 55));
-      final m1 = logo(tester);
-      // t = 0.25 → the BASE segment (fill3) is a quarter-turned in…
-      expect(
-        m1.fill3,
-        allOf(greaterThan(0), lessThan(1)),
-        reason: 'the base segment fills first',
-      );
-      // …while the upper segments are still untouched.
-      expect(m1.fill2, 0.0, reason: 'the middle band has not started');
-      expect(m1.fill1, 0.0, reason: 'the top peak has not started');
-      expect(
-        controller.isOpen,
-        isFalse,
-        reason: 'the menu opens only after the final segment lands',
-      );
-
-      await tester.pump(const Duration(milliseconds: 55));
-      final m2 = logo(tester);
-      // t = 0.5 → the base is fully filled and STAYS filled, the middle
-      // band is in flight, the peak is still untouched.
-      expect(
-        m2.fill3,
-        1.0,
-        reason: 'the base stays filled while the next segment fills',
-      );
-      expect(
-        m2.fill2,
-        allOf(greaterThan(0), lessThan(1)),
-        reason: 'the middle band fills second',
-      );
-      expect(m2.fill1, 0.0);
-
-      await pumpThroughFill(tester);
-      final m3 = logo(tester);
-      expect(m3.fill3, 1.0);
-      expect(m2.fill3, 1.0); // (unchanged guard, restated for clarity)
-      expect(m3.fill2, 1.0);
-      expect(m3.fill1, 1.0, reason: 'settled: the mark is fully filled');
-      expect(
-        controller.isOpen,
-        isTrue,
-        reason: 'the menu opens once the fill completes',
-      );
-
-      // Closing resets the mark predictably — never left half-filled.
-      await tester.tap(triggerFinder);
-      await tester.pumpAndSettle();
-      final m4 = logo(tester);
-      expect(m4.fill3 + m4.fill2 + m4.fill1, 0.0);
-      expect(controller.isOpen, isFalse);
-    });
-
-    testWidgets('reduced motion: the visual state steps instantly between '
-        'closed and open (no mid-flight animation)', (tester) async {
-      final controller = PlusLauncherController();
-      addTearDown(controller.dispose);
-
-      await pumpTrigger(tester, controller: controller, reducedMotion: true);
-
-      expect(logo(tester).fill1, 0.0);
-
-      await tester.tap(triggerFinder);
-      await tester.pump();
-      // A step, not an animation: the mark is fully filled and the menu
-      // open immediately.
-      final m = logo(tester);
-      expect(m.fill3, 1.0);
-      expect(m.fill2, 1.0);
-      expect(m.fill1, 1.0);
-      expect(controller.isOpen, isTrue);
-
-      await tester.tap(triggerFinder);
-      await tester.pump();
-      expect(
-        logo(tester).fill3,
-        0.0,
-        reason: 'closing resets the mark instantly',
-      );
-      expect(controller.isOpen, isFalse);
-    });
-  });
-
   group('source contracts — no canonical-bypass regressions', () {
     test('the + launcher Add Cash action pushes the canonical '
         'deposit route', () {
@@ -446,20 +255,6 @@ void main() {
             'the withdrawal surface is reached through AzRoutes.withdraw(), '
             'never constructed imperatively',
       );
-    });
-
-    test('the + trigger rebuilds from the animation controller and '
-        'announces both states', () {
-      final source = File(
-        'lib/widgets/home/plus_action_launcher.dart',
-      ).readAsStringSync();
-      expect(
-        source,
-        contains('AnimatedBuilder'),
-        reason: 'the trigger listens to the rotation controller',
-      );
-      expect(source, contains("'Open actions'"));
-      expect(source, contains("'Close actions'"));
     });
   });
 }

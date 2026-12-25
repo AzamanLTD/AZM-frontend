@@ -60,7 +60,7 @@ import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
-import 'package:azaman/providers/marketplace_nav_focus.dart';
+import 'package:azaman/providers/nav_page_focus.dart';
 import 'package:azaman/providers/marketplace_search_binding.dart';
 import 'package:azaman/services/marketplace_booking_service.dart'
     show marketplaceBookingServiceProvider;
@@ -1120,10 +1120,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       child: Listener(
                         behavior: HitTestBehavior.translucent,
                         onPointerDown: (_) {
-                          if (!ref.read(marketplaceNavFocusProvider)) {
-                            ref
-                                    .read(marketplaceNavFocusProvider.notifier)
-                                    .state =
+                          if (!ref.read(navPageFocusProvider)) {
+                            ref.read(navPageFocusProvider.notifier).state =
                                 true;
                           }
                         },

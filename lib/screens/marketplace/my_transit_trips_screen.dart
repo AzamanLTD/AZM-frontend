@@ -197,21 +197,7 @@ class _TripCard extends StatelessWidget {
   final VoidCallback onPaid;
   final bool busy;
 
-  String get _statusLabel => switch (trip.status.toUpperCase()) {
-    'CONFIRMED' =>
-      trip.isPaidToOperator
-          ? 'Paid to the operator · ready to board'
-          : trip.owesOperator
-          ? 'Confirmed · pay the operator'
-          : 'Paid · ready to board',
-    'PENDING' => 'Reserved · not paid',
-    'IN_PROGRESS' =>
-      trip.boardedByIdCheck ? 'On board · ID checked' : 'On board',
-    'COMPLETED' => 'Completed',
-    'CANCELLED' => 'Cancelled',
-    'NO_SHOW' => 'Missed',
-    _ => trip.status,
-  };
+  String get _statusLabel => tripStatusWord(trip);
 
   @override
   Widget build(BuildContext context) {
@@ -560,3 +546,20 @@ class _Message extends StatelessWidget {
     ),
   );
 }
+
+/// Where a seat is, in words.
+String tripStatusWord(TransitBookingSummary trip) => switch (trip.status
+    .toUpperCase()) {
+  'CONFIRMED' =>
+    trip.isPaidToOperator
+        ? 'Paid to the operator · ready to board'
+        : trip.owesOperator
+        ? 'Confirmed · pay the operator'
+        : 'Paid · ready to board',
+  'PENDING' => 'Reserved · not paid',
+  'IN_PROGRESS' => trip.boardedByIdCheck ? 'On board · ID checked' : 'On board',
+  'COMPLETED' => 'Completed',
+  'CANCELLED' => 'Cancelled',
+  'NO_SHOW' => 'Missed',
+  _ => trip.status,
+};
