@@ -15,6 +15,7 @@ import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
 
 class GroupListScreen extends ConsumerWidget {
   const GroupListScreen({super.key});
@@ -219,7 +220,10 @@ class _GroupTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${group.members.length} members',
+                          switch (InboxEntry.activeMemberCount(group)) {
+                            1 => '1 member',
+                            final n => '$n members',
+                          },
                           style: TextStyle(
                             color: colors.textTertiary,
                             fontSize: 11,
