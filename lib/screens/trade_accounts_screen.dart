@@ -58,6 +58,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -205,6 +206,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           ),
           // Delete button
           IconButton(
+            tooltip: 'Remove ${account.displayLabel}',
             icon: Icon(Icons.delete_outline, color: colors.danger, size: 20),
             onPressed: () => _confirmDelete(account, colors),
           ),
@@ -903,6 +905,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                                     ? Image.file(
                                         File(_screenshot!.path),
                                         fit: BoxFit.cover,
+                                        cacheWidth: 320,
                                       )
                                     : Icon(
                                         Icons.image_outlined,

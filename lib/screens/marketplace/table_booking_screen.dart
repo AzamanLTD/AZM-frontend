@@ -223,6 +223,7 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: panel.textPrimary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
@@ -323,6 +324,7 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
                 c,
                 HugeIconsStroke.minusSign,
                 'party-less',
+                'One guest fewer',
                 _party > 1
                     ? () {
                         setState(() => _party -= 1);
@@ -335,6 +337,7 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
                 c,
                 HugeIconsStroke.plusSign,
                 'party-more',
+                'One guest more',
                 _party < 20
                     ? () {
                         setState(() => _party += 1);
@@ -414,12 +417,14 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
     AzamanColors c,
     IconData icon,
     String key,
+    String name,
     VoidCallback? onTap,
   ) => Material(
     color: c.softSurface,
     shape: const CircleBorder(),
     child: IconButton(
       key: Key(key),
+      tooltip: name,
       icon: Icon(icon, size: 18),
       color: c.textPrimary,
       disabledColor: c.textTertiary,

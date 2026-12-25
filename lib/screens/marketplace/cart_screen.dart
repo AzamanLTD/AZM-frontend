@@ -57,6 +57,7 @@ import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 enum _OrderOutcome { paid, saved, shortBalance, direct, payUnknown }
 
@@ -1180,8 +1181,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           const SizedBox(height: 2),
           AnimatedSwitcher(
             duration: motion,
-            child: Text(
+            child: AzFitText(
               _displayTotal(cart) ?? '—',
+              largeLines: 1,
               key: ValueKey('cart-upper-total:${_displayTotal(cart)}'),
               style: AzText.display.copyWith(color: ink, fontSize: 32),
             ),
@@ -1252,6 +1254,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             const SizedBox(height: 20),
             Text(
               presentation.emptyTitle,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
@@ -1649,7 +1652,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                               fontWeight: FontWeight.w800,
                             ),
                           )
-                        : Text(
+                        : AzFitText(
+                            largeLines: 1,
                             _displayTotal(cart) == null
                                 ? presentation.checkoutLabel
                                 : '${presentation.checkoutLabel} · ${_displayTotal(cart)}',

@@ -624,7 +624,11 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                   Row(
                     children: [
                       if (business != null && business.averageRating > 0) ...[
-                        RatingStars(rating: business.averageRating, size: 14),
+                        RatingStars(
+                          rating: business.averageRating,
+                          size: 14,
+                          showNumber: false,
+                        ),
                         const SizedBox(width: 5),
                         Text(
                           business.averageRating.toStringAsFixed(1),

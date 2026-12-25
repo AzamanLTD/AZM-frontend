@@ -168,4 +168,7 @@ dependencies {
     // The model is delivered by Google Play services, not bundled in the app.
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("com.google.android.gms:play-services-base:18.5.0")
+
+    // Reading a payment message from a picture (ReadTextChannel.kt), same way.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 }

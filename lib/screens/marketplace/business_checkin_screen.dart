@@ -15,6 +15,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -28,6 +29,8 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/widgets/az_choice.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
   const BusinessCheckInScreen({super.key});
@@ -56,7 +59,14 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
     _scanCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Held still, the line waits in the middle of the frame.
+    _scanCtrl.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override
@@ -283,22 +293,25 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
 
   Widget _modeButton(String label, _CheckInMode m, dynamic colors) {
     final active = _mode == m;
-    return GestureDetector(
-      onTap: () => setState(() => _mode = m),
-      child: AnimatedContainer(
-        duration: 200.ms,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? colors.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active
-                ? (colors.isDark ? Colors.black : Colors.white)
-                : colors.textPrimary,
-            fontWeight: active ? FontWeight.bold : FontWeight.normal,
+    return AzChoice(
+      selected: active,
+      child: GestureDetector(
+        onTap: () => setState(() => _mode = m),
+        child: AnimatedContainer(
+          duration: 200.ms,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? colors.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: active
+                  ? (colors.isDark ? Colors.black : Colors.white)
+                  : colors.textPrimary,
+              fontWeight: active ? FontWeight.bold : FontWeight.normal,
+            ),
           ),
         ),
       ),
@@ -739,15 +752,13 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = card.profilePictureUrl;
     final name = card.shownName;
-    return CircleAvatar(
+    return AzamanRoundPicture(
       radius: radius,
-      backgroundImage: url != null && url.isNotEmpty ? NetworkImage(url) : null,
-      child: url == null || url.isEmpty
-          ? Text(
-              name.isNotEmpty ? name[0].toUpperCase() : '?',
-              style: TextStyle(fontSize: radius * 0.7),
-            )
-          : null,
+      imageUrl: url,
+      fallback: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : '?',
+        style: TextStyle(fontSize: radius * 0.7),
+      ),
     );
   }
 }

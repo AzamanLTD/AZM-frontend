@@ -399,6 +399,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         backgroundColor: colors.surface,
         title: Text('Dine-In Tab', style: TextStyle(color: colors.textPrimary)),
         leading: IconButton(
+          tooltip: 'Close',
           icon: Icon(Icons.close, color: colors.textSecondary),
           onPressed: () => Navigator.maybePop(context),
         ),
@@ -701,6 +702,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: 'Close',
           icon: Icon(HugeIconsStroke.cancel01, color: panel.textSecondary),
           onPressed: () => Navigator.maybePop(context),
         ),

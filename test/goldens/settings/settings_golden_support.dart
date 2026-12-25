@@ -1,0 +1,153 @@
+// One way to draw a settings page for a golden: real fonts and icons, a fixed
+// person, a fixed date for the doodles, and no motion.
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/azaman_id/azaman_id_repository.dart';
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/app_version_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/safety/safety_service.dart';
+import 'package:azaman/screens/settings/contact_details.dart';
+import 'package:azaman/screens/settings/work_card.dart';
+import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+
+import '../golden_harness.dart';
+
+const settingsGoldenRoot = Key('settings-golden');
+
+bool _icons = false;
+Future<void> _loadIcons() async {
+  if (_icons) return;
+  for (final (family, file) in [
+    ('packages/hugeicons_pro/HugeIconsStroke', 'hugeicons-stroke.ttf'),
+    ('packages/hugeicons_pro/HugeIconsSolid', 'hugeicons-solid.ttf'),
+  ]) {
+    final bytes = await File('test/goldens/fonts/$file').readAsBytes();
+    await (FontLoader(
+      family,
+    )..addFont(Future.value(ByteData.view(bytes.buffer)))).load();
+  }
+  _icons = true;
+}
+
+final settingsGoldenUser = User(
+  id: 'u1',
+  username: 'efua',
+  displayName: 'Efua Sarpong',
+  email: 'efua@mail.example',
+  token: 't',
+  role: 'USER',
+  azamanId: 'AZM-8273941',
+  kycStatus: KycStatus.verified,
+);
+
+class GoldenCard implements AzamanIdRepository {
+  @override
+  Future<AzamanIdData> load() async =>
+      const AzamanIdData(username: 'efua', discoverable: true);
+  @override
+  Future<bool> setDiscoverable(bool enabled) async => enabled;
+  @override
+  Future<AzamanIdScanned> lookup(String number) => throw UnimplementedError();
+}
+
+class GoldenSafety implements SafetyService {
+  @override
+  Future<List<BlockedPerson>> blocks() async => const [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Draws [page] at 390 wide and [height] high.
+Future<void> pumpSettingsGolden(
+  WidgetTester tester,
+  Widget page, {
+  required bool dark,
+  required double height,
+  Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
+}) async {
+  doodleNow = () => DateTime(2026, 5, 12);
+  addTearDown(() => doodleNow = DateTime.now);
+  SharedPreferences.setMockInitialValues({
+    'azaman_theme': dark ? 1 : 0,
+    ...prefs,
+  });
+  final theme = ThemeProvider();
+  await tester.runAsync(() async {
+    await loadGoldenFonts();
+    await _loadIcons();
+    for (var i = 0; i < 200 && !theme.isLoaded; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  });
+  tester.view
+    ..physicalSize = Size(390 * 2, height * 2)
+    ..devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        launchEditionServerProvider.overrideWith((ref) => true),
+        themeProvider.overrideWith((ref) => theme),
+        currentUserProvider.overrideWith(
+          (ref) => Stream.value(settingsGoldenUser),
+        ),
+        appVersionProvider.overrideWith((ref) async => '1.0.0'),
+        contactDetailsProvider.overrideWith(
+          (ref) async => const ContactDetails(
+            phone: '+233200004210',
+            phoneVerified: true,
+            email: 'efua@mail.example',
+          ),
+        ),
+        azamanIdRepositoryProvider.overrideWithValue(GoldenCard()),
+        safetyServiceProvider.overrideWithValue(GoldenSafety()),
+        workEntriesProvider.overrideWithValue(const [
+          WorkEntry(name: 'Adom Kitchen', owner: false, workplaceId: 'a'),
+          WorkEntry(name: 'Osu Hotel', owner: false, workplaceId: 'b'),
+        ]),
+        phoneStorageProvider.overrideWith(
+          (ref) async => const PhoneStorage(
+            chat: 214 << 20,
+            stories: 61 << 20,
+            pictures: 280 << 20,
+            total: 312 << 20,
+          ),
+        ),
+        azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
+        ...overrides,
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeProvider.getThemeData(
+          dark ? AzamanTheme.dark : AzamanTheme.light,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: true,
+            padding: const EdgeInsets.only(top: 44),
+          ),
+          child: RepaintBoundary(key: settingsGoldenRoot, child: child),
+        ),
+        // Over another page, so the header has its back button.
+        initialRoute: '/page',
+        routes: {'/': (_) => const SizedBox(), '/page': (_) => page},
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+}

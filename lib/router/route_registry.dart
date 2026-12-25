@@ -30,6 +30,7 @@ abstract final class AzRouteNames {
   /// RESOLVER at '/', never the app itself.
   static const shell = 'shell';
   static const login = 'login';
+  static const resetPassword = 'reset-password';
   static const intro = 'intro';
   static const onboarding = 'onboarding';
   static const forceUpdate = 'force-update';
@@ -163,6 +164,9 @@ abstract final class AzRoutes {
   static const shell = '/home';
   static const login = '/login';
 
+  /// A new password without signing in. Reset links open it too.
+  static const resetPassword = '/reset-password';
+
   /// The PUBLIC first-launch intro (local `azaman_intro_seen` flag). Runs
   /// before login; unrelated to the authenticated setup below.
   static const intro = '/intro';
@@ -174,6 +178,7 @@ abstract final class AzRoutes {
   /// The primary phone step after account creation. Guarded: it needs a
   /// session because the code is bound to the signed-in user server-side.
   static const verifyPhone = '/verify-phone';
+  static const verifyPhoneThenOpenBusiness = '$verifyPhone?then=business';
   static const forceUpdate = '/force-update';
   static const notifications = '/notifications';
 

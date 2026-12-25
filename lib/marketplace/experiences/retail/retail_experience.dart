@@ -15,6 +15,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 import 'retail_variant_swatches.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 part 'shop_rack.dart';
 
@@ -765,10 +766,9 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                     // deliberately stays at full strength so the reason is
                     // always readable.
                     _desaturateWhenUnavailable(
-                      Text(
+                      AzFitText(
                         product.name,
                         maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: AzText.bodyL.copyWith(
                           color: colors.textPrimary,
                           fontWeight: FontWeight.w700,
@@ -776,10 +776,12 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    AzFitText(
                       product.available
                           ? product.formattedPrice
                           : 'Currently unavailable',
+                      maxLines: 2,
+                      largeLines: product.available ? 1 : 2,
                       style: AzText.bodyS.copyWith(
                         color: product.available && !product.stock.soldOut
                             ? colors.accent

@@ -1138,6 +1138,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                               height: 180,
                               width: 200,
                               fit: BoxFit.cover,
+                              cacheWidth: 800,
                             );
                           }
                           return Container(
@@ -1327,6 +1328,7 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
                   : accentColor.withValues(alpha: 0.3),
             ),
             child: IconButton(
+              tooltip: 'Send',
               icon: widget.isUploading
                   ? SizedBox(
                       width: 18,

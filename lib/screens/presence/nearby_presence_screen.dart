@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -186,18 +187,11 @@ class _NearbyPresenceScreenState extends ConsumerState<NearbyPresenceScreen> {
           children: [
             Row(
               children: [
-                CircleAvatar(
+                AzamanRoundPicture(
                   radius: 22,
                   backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                  backgroundImage:
-                      (candidate.logoUrl != null &&
-                          candidate.logoUrl!.isNotEmpty)
-                      ? NetworkImage(candidate.logoUrl!)
-                      : null,
-                  child:
-                      (candidate.logoUrl == null || candidate.logoUrl!.isEmpty)
-                      ? const Icon(HugeIconsSolid.store01, size: 20)
-                      : null,
+                  imageUrl: candidate.logoUrl,
+                  fallback: const Icon(HugeIconsSolid.store01, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

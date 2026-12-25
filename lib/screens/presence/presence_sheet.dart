@@ -19,6 +19,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -376,12 +377,12 @@ class _Squircle extends StatelessWidget {
     final url = (logoUrl ?? '').trim();
     final Widget inner;
     if (url.isNotEmpty) {
-      inner = Image.network(
-        url,
+      inner = AzamanNetworkImage(
+        imageUrl: url,
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _fallback(),
+        placeholder: (_, _) => _fallback(),
+        errorWidget: (_, _, _) => _fallback(),
       );
     } else {
       inner = _fallback();

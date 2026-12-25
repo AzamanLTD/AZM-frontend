@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
 import 'dart:convert';
@@ -53,6 +54,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
         title: const Text('Calls'),
         actions: [
           IconButton(
+            tooltip: 'New call',
             icon: const Icon(Icons.call_rounded),
             onPressed: () => _showNewCallDialog(context),
           ),
@@ -269,16 +271,14 @@ class _CallHistoryItem extends StatelessWidget {
     final isVideo = type == 'VIDEO';
 
     return ListTile(
-      leading: CircleAvatar(
+      leading: AzamanRoundPicture(
         radius: 26,
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-        backgroundImage: avatar != null ? NetworkImage(avatar) : null,
-        child: avatar == null
-            ? Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: const TextStyle(fontSize: 20),
-              )
-            : null,
+        imageUrl: avatar,
+        fallback: Text(
+          name.isNotEmpty ? name[0].toUpperCase() : '?',
+          style: const TextStyle(fontSize: 20),
+        ),
       ),
       title: Text(
         name,
@@ -308,6 +308,7 @@ class _CallHistoryItem extends StatelessWidget {
         ],
       ),
       trailing: IconButton(
+        tooltip: isVideo ? 'Video call $name' : 'Call $name',
         icon: Icon(
           isVideo ? Icons.videocam_rounded : Icons.call_rounded,
           color: Theme.of(context).colorScheme.primary,

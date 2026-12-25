@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class FilterChipBar extends ConsumerWidget {
   final List<String> labels;
@@ -64,26 +65,29 @@ class FilterChipBar extends ConsumerWidget {
     required Color onAccent,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected ? colors.accent : colors.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? colors.accent : colors.divider,
-            width: 1,
+    return AzChoice(
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? colors.accent : colors.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? colors.accent : colors.divider,
+              width: 1,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? onAccent : colors.textSecondary,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? onAccent : colors.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ),

@@ -270,6 +270,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
         elevation: 0,
         actions: [
           IconButton(
+            tooltip: 'Share this store',
             icon: Icon(Icons.share, color: colors.textSecondary),
             onPressed: _shareStorefront,
           ),

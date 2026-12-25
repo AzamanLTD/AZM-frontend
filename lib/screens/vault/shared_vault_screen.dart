@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,7 @@ import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -166,6 +168,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -456,22 +459,18 @@ class _SharedVaultCard extends ConsumerWidget {
                   final m = entry.value;
                   return Transform.translate(
                     offset: Offset(-i * 14.0, 0),
-                    child: CircleAvatar(
+                    child: AzamanRoundPicture(
                       radius: 13,
                       backgroundColor: colors.surface,
-                      backgroundImage: m.avatarUrl != null
-                          ? NetworkImage(m.avatarUrl!)
-                          : null,
-                      child: m.avatarUrl == null
-                          ? Text(
-                              m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          : null,
+                      imageUrl: m.avatarUrl,
+                      fallback: Text(
+                        m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   );
                 }),
@@ -824,7 +823,9 @@ class _CreateSharedVaultSheetState
                       ),
                       const Spacer(),
                       if (_maturity != null)
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Clear the date',
+                          minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
                             Icons.close,
@@ -857,7 +858,8 @@ class _CreateSharedVaultSheetState
                       ),
                       if (_inviteControllers.length > 1) ...[
                         const SizedBox(width: 8),
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Remove this person',
                           onTap: () {
                             entry.value.dispose();
                             setState(() => _inviteControllers.removeAt(i));
@@ -1023,6 +1025,7 @@ class _SharedVaultDetailScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -1192,24 +1195,18 @@ class _SharedVaultDetailScreenState
                     ),
                     child: Row(
                       children: [
-                        CircleAvatar(
+                        AzamanRoundPicture(
                           radius: 18,
                           backgroundColor: colors.card,
-                          backgroundImage: m.avatarUrl != null
-                              ? NetworkImage(m.avatarUrl!)
-                              : null,
-                          child: m.avatarUrl == null
-                              ? Text(
-                                  m.name.isNotEmpty
-                                      ? m.name[0].toUpperCase()
-                                      : '?',
-                                  style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                )
-                              : null,
+                          imageUrl: m.avatarUrl,
+                          fallback: Text(
+                            m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(

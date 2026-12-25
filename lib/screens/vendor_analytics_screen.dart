@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:azaman/providers/vendor_analytics_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 // =============================================================================
 // AZAMAN — VENDOR ANALYTICS SCREEN (Phase Q16-FE)
@@ -132,25 +133,28 @@ class _PeriodSelector extends ConsumerWidget {
         children: AnalyticsPeriod.values.map((period) {
           final isActive = period == activePeriod;
           return Expanded(
-            child: GestureDetector(
-              onTap: () =>
-                  ref.read(vendorAnalyticsProvider).switchPeriod(period),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isActive ? colors.accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Center(
-                  child: Text(
-                    period.displayLabel,
-                    style: TextStyle(
-                      color: isActive
-                          ? (colors.isDark ? Colors.black : Colors.white)
-                          : colors.textSecondary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+            child: AzChoice(
+              selected: isActive,
+              child: GestureDetector(
+                onTap: () =>
+                    ref.read(vendorAnalyticsProvider).switchPeriod(period),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: isActive ? colors.accent : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(
+                    child: Text(
+                      period.displayLabel,
+                      style: TextStyle(
+                        color: isActive
+                            ? (colors.isDark ? Colors.black : Colors.white)
+                            : colors.textSecondary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),

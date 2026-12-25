@@ -15,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
-import 'package:azaman/widgets/sensory_preferences_section.dart';
+import 'package:azaman/screens/settings/appearance_screen.dart';
 
 /// Loads the real theme provider with its async palette init. SharedPreferences
 /// must be mocked before calling.
@@ -360,9 +360,7 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(
-              home: Scaffold(body: SensoryPreferencesSection()),
-            ),
+            child: const MaterialApp(home: AppearanceScreen()),
           ),
         );
         await tester.pump(const Duration(milliseconds: 300));

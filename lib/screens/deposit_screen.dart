@@ -68,6 +68,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -1671,6 +1672,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
                         width: 110,
                         height: 110,
                         repeat: false,
+                        animate: AzMotion.of(context).travel,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -2357,6 +2359,7 @@ class _PaymentSelectorSheetState extends State<_PaymentSelectorSheet> {
                     label: 'Close payment methods',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         Icons.close,
@@ -2987,8 +2990,22 @@ class _PulsingDotsState extends State<_PulsingDots>
     );
     for (var i = 0; i < 3; i++) {
       Future.delayed(Duration(milliseconds: i * 180), () {
-        if (mounted) _ctrls[i].repeat(reverse: true);
+        if (!mounted) return;
+        _started[i] = true;
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
       });
+    }
+  }
+
+  final List<bool> _started = [false, false, false];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (var i = 0; i < 3; i++) {
+      if (_started[i]) {
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
+      }
     }
   }
 

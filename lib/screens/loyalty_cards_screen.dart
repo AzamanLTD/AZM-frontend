@@ -10,6 +10,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -24,6 +25,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -199,6 +201,7 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'No loyalty cards yet',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         color: tone.lowerInk,
                         fontSize: 18,
@@ -327,20 +330,17 @@ class _LoyaltyCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            AzFitText(
                               bizName,
                               maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
+                            AzFitText(
                               program['name']?.toString() ?? 'Loyalty Program',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.8),
                                 fontSize: 12,
@@ -562,10 +562,12 @@ class _BizAvatar extends StatelessWidget {
             clipper: const ShapeBorderClipper(shape: shape),
             child: logoUrl == null
                 ? fallback
-                : Image.network(
-                    logoUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => fallback,
+                : AzamanNetworkImage(
+                    imageUrl: logoUrl,
+                    width: 40,
+                    height: 40,
+                    placeholder: (_, __) => fallback,
+                    errorWidget: (_, __, ___) => fallback,
                   ),
           ),
         ),

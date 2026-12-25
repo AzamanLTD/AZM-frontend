@@ -597,6 +597,8 @@ class _BookmarkButton extends ConsumerWidget {
         child: glass
             ? AzGlassSurface(
                 tier: AzGlassTier.frosted,
+                // It scrolls with its card, so it never blurs live.
+                backdrop: false,
                 castShadow: false,
                 width: size,
                 height: size,

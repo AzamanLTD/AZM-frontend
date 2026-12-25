@@ -433,6 +433,12 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Set up your account',
         'Follow the steps on this page to finish setting up.',
       );
+    case 'reset-password':
+      return _setup(
+        'Reset your password',
+        'Ask for a link or a code on this page, then choose a new password. '
+            'Never share the link or the code with anyone.',
+      );
     case 'verify-phone':
       return _setup(
         'Verify your phone',
@@ -571,7 +577,8 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'dispute':
       return AssistantPage._(
         'Dispute',
-        'This page shows that your dispute is being reviewed.',
+        'See what the dispute is about, what is held and what was decided. '
+            'Write to Azaman from here if you have more to show.',
         [_notifications, _orders, _settings],
       );
 
@@ -640,7 +647,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'settings':
       return AssistantPage._(
         'Settings',
-        'Use Search settings to find theme, Security & PIN, help and more. '
+        'Use Search settings to find theme, security, help and more. '
             'Never type your PIN or password into this chat.',
         [_profile, _alertSettings, _nearbySettings, _accountActivity],
       );
@@ -662,7 +669,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
           : AssistantPage._(
               'Account activity',
               'Look for sign-ins or changes you do not recognise. If you see '
-                  'one, open Security & PIN in Settings.',
+                  'one, open Security in Settings.',
               [_settings, _notifications],
             );
     case 'notifications':
