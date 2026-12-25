@@ -25,6 +25,7 @@ import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// A shop whose own name fits what was searched for.
 typedef BrowseShop = ({String bizId, String name, String? logoUrl});
@@ -126,7 +127,7 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
   void _say(String words, {SnackBarAction? action}) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(words), action: action));
+      ..showSnackBar(azMessage(words, action: action));
   }
 
   Future<void> _save(BrowseCard card) async {
