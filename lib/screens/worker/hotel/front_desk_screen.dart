@@ -1,23 +1,37 @@
 // =============================================================================
 // FRONT DESK — the hotel's day on a receptionist's phone, in the work hub.
 //
+//   • What waits first: requests nobody answered (business_stay/), then guests
+//     who are late to leave.
+//   • Walk-in: somebody takes a room now, with or without an Azaman account.
 //   • Arriving: check a guest in by scanning their code (the check-in
 //     scanner), or by looking at their photo ID and typing their AZM-ID.
 //     A booking still pending is confirmed first (stay_confirm.dart).
 //   • Leaving: check out. An open room bill stops it; the server says so.
-//   • In the hotel: move a guest to another room, or report a problem with
-//     the room.
+//   • In the hotel: move a guest to another room, with both prices said before
+//     it is saved, or report a problem with the room.
+//   • Rooms: close a room for some days and open it again.
 //
 // The same routes and rights as the business portal's front desk
 // (services/hotel_staff_service.dart).
 // =============================================================================
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_stay/desk_data.dart';
+import 'package:azaman/business_stay/room_data.dart' show ghanaToday;
+import 'package:azaman/business_stay/rooms_screen.dart';
+import 'package:azaman/business_stay/waiting_section.dart';
+import 'package:azaman/business_stay/walk_in_steps.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/api_client.dart';
@@ -29,6 +43,7 @@ import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 
 String arrivalRoomLabel(String? status) => switch (status) {
   'AVAILABLE' => 'Ready',
@@ -42,23 +57,11 @@ String arrivalRoomLabel(String? status) => switch (status) {
 
 const _scanner = '/marketplace/business/checkin';
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-String _date(DateTime? d) =>
-    d == null ? '' : '${d.day} ${_months[d.month - 1]}';
+/// The hotel this desk is for: the one it was opened for, else the job that is
+/// selected in Work. Null while that is not known.
+String? _deskOf(WidgetRef ref) =>
+    ref.watch(hotelStaffServiceProvider).workplaceId ??
+    ref.watch(scheduleBusinessIdProvider);
 
 Future<void> openStayCheckIn(
   BuildContext context,
@@ -120,6 +123,33 @@ bool _canConfirmStays(BuildContext context, WidgetRef ref) {
       access.canAny(_confirmRights);
 }
 
+/// The desk of one named hotel, whatever job is selected in Work: for its
+/// owner, and for a notice about it.
+class FrontDeskOf extends StatelessWidget {
+  const FrontDeskOf({super.key, required this.businessId});
+
+  final String businessId;
+
+  @override
+  Widget build(BuildContext context) => ProviderScope(
+    overrides: [
+      stayConfirmServiceProvider.overrideWith(
+        (ref) => StayConfirmService(
+          ref.watch(apiClientProvider),
+          workplaceId: businessId,
+        ),
+      ),
+      hotelStaffServiceProvider.overrideWith(
+        (ref) => HotelStaffService(
+          ref.watch(apiClientProvider),
+          workplaceId: businessId,
+        ),
+      ),
+    ],
+    child: const FrontDeskScreen(),
+  );
+}
+
 class FrontDeskScreen extends ConsumerStatefulWidget {
   const FrontDeskScreen({super.key, this.today});
 
@@ -143,10 +173,43 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
 
   DateTime get _day => _tomorrow ? _today.add(const Duration(days: 1)) : _today;
 
+  void _reload() => ref.invalidate(frontDeskDayProvider);
+
+  Future<void> _walkIn(String id) async {
+    final done = await pushWithHorizontalTransition<Object?>(
+      context,
+      WalkInSteps(businessId: id),
+    );
+    if (done == true && mounted) _reload();
+  }
+
+  Future<void> _rooms(String id) async {
+    await pushWithHorizontalTransition<void>(
+      context,
+      RoomsScreen(businessId: id),
+    );
+    if (mounted) _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final day = ref.watch(frontDeskDayProvider(_day));
     final d = day.valueOrNull;
+    final desk = _deskOf(ref);
+    final hands = desk == null
+        ? null
+        : ref.watch(handsProvider(desk)).valueOrNull;
+    final maySeat = hands?.can('hotel.front_desk.manage') ?? false;
+    final mayClose = hands?.can('hotel.rooms.manage') ?? false;
+    // A request that waits is said once, on top, not again as an arrival.
+    final waits = desk == null
+        ? const <String>{}
+        : {
+            for (final r
+                in ref.watch(waitingProvider(desk)).valueOrNull ??
+                    const <StayRequest>[])
+              r.id,
+          };
     return AzTwoToneFrame(
       title: 'Front desk',
       titleKey: const ValueKey('front-desk-title'),
@@ -156,6 +219,10 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
         if (ref.exists(staffAccessProvider) &&
             ref.read(staffAccessProvider).hasError) {
           ref.invalidate(staffAccessProvider);
+        }
+        if (desk != null) {
+          ref.invalidate(waitingProvider(desk));
+          ref.invalidate(handsProvider(desk));
         }
         final _ = await ref.refresh(frontDeskDayProvider(_day).future);
       },
@@ -172,47 +239,50 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
               style: AzText.bodyL.copyWith(color: tone.upper.textSecondary),
             ),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                SizedBox(
-                  width: 92,
-                  child: AzFrameAction(
-                    key: const ValueKey('front-desk-scan'),
-                    icon: HugeIconsSolid.qrCode01,
-                    label: 'Scan',
-                    semanticLabel: 'Scan a guest code',
-                    primary: true,
-                    onTap: () => context.push(_scanner),
-                  ),
+            _actions([
+              AzFrameAction(
+                key: const ValueKey('front-desk-scan'),
+                icon: HugeIconsSolid.qrCode01,
+                label: 'Scan',
+                semanticLabel: 'Scan a guest code',
+                primary: true,
+                onTap: () => context.push(_scanner),
+              ),
+              if (maySeat)
+                AzFrameAction(
+                  key: const ValueKey('front-desk-walk-in'),
+                  icon: HugeIconsSolid.userAdd01,
+                  label: 'Walk-in',
+                  semanticLabel: 'Somebody walks in',
+                  onTap: () => _walkIn(desk!),
                 ),
-                SizedBox(
-                  width: 92,
-                  child: AzFrameAction(
-                    key: const ValueKey('front-desk-today'),
-                    icon: _tomorrow
-                        ? HugeIconsSolid.calendar03
-                        : HugeIconsSolid.checkmarkCircle02,
-                    label: 'Today',
-                    semanticLabel: _tomorrow ? 'Show today' : 'Showing today',
-                    onTap: () => setState(() => _tomorrow = false),
-                  ),
+              if (mayClose)
+                AzFrameAction(
+                  key: const ValueKey('front-desk-rooms'),
+                  icon: HugeIconsSolid.bed,
+                  label: 'Rooms',
+                  semanticLabel: 'Close or open a room',
+                  onTap: () => _rooms(desk!),
                 ),
-                SizedBox(
-                  width: 92,
-                  child: AzFrameAction(
-                    key: const ValueKey('front-desk-tomorrow'),
-                    icon: _tomorrow
-                        ? HugeIconsSolid.checkmarkCircle02
-                        : HugeIconsSolid.calendar03,
-                    label: 'Tomorrow',
-                    semanticLabel: _tomorrow
-                        ? 'Showing tomorrow'
-                        : 'Show tomorrow',
-                    onTap: () => setState(() => _tomorrow = true),
-                  ),
-                ),
-              ],
-            ),
+              AzFrameAction(
+                key: const ValueKey('front-desk-today'),
+                icon: _tomorrow
+                    ? HugeIconsSolid.calendar03
+                    : HugeIconsSolid.checkmarkCircle02,
+                label: 'Today',
+                semanticLabel: _tomorrow ? 'Show today' : 'Showing today',
+                onTap: () => setState(() => _tomorrow = false),
+              ),
+              AzFrameAction(
+                key: const ValueKey('front-desk-tomorrow'),
+                icon: _tomorrow
+                    ? HugeIconsSolid.checkmarkCircle02
+                    : HugeIconsSolid.calendar03,
+                label: 'Tomorrow',
+                semanticLabel: _tomorrow ? 'Showing tomorrow' : 'Show tomorrow',
+                onTap: () => setState(() => _tomorrow = true),
+              ),
+            ]),
           ],
         ),
       ),
@@ -231,21 +301,66 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
             ),
           ),
           data: (d) {
-            final leaving = {for (final s in d.departures) s.id};
+            // Everybody is listed once, where they need something first.
+            final late = _tomorrow ? const <FrontDeskStay>[] : _late(d);
+            final lateIds = {for (final s in late) s.id};
+            final departures = d.departures
+                .where((s) => !lateIds.contains(s.id))
+                .toList();
+            final leaving = {...lateIds, for (final s in departures) s.id};
             final staying = d.inHouse
                 .where((s) => !leaving.contains(s.id))
                 .toList();
+            final arrivals = d.arrivals
+                .where((s) => !waits.contains(s.id))
+                .toList();
+            final earlier = _tomorrow
+                ? const <FrontDeskStay>[]
+                : d.expectedEarlier;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (desk != null)
+                  WaitingSection(
+                    businessId: desk,
+                    tone: tone,
+                    onAnswered: _reload,
+                  ),
+                if (late.isNotEmpty) ...[
+                  StaffHeading(
+                    title: 'Late to leave',
+                    tone: tone,
+                    count: late.length,
+                  ),
+                  for (final s in late)
+                    _StayCard(
+                      stay: s,
+                      tone: tone,
+                      kind: _Kind.leaving,
+                      day: _day,
+                    ),
+                ],
                 StaffHeading(
                   title: _tomorrow ? 'Arriving tomorrow' : 'Arriving',
                   tone: tone,
-                  count: d.arrivals.length,
+                  count: arrivals.length + earlier.length,
                 ),
-                if (d.arrivals.isEmpty)
-                  StaffEmpty(tone: tone, text: 'Nobody is due.'),
-                for (final s in d.arrivals)
+                if (arrivals.isEmpty && earlier.isEmpty)
+                  StaffEmpty(
+                    tone: tone,
+                    text: d.arrivals.isEmpty
+                        ? 'Nobody is due.'
+                        : 'Nobody else is due.',
+                  ),
+                for (final s in earlier)
+                  _StayCard(
+                    stay: s,
+                    tone: tone,
+                    kind: _Kind.arriving,
+                    day: _day,
+                    wasDue: true,
+                  ),
+                for (final s in arrivals)
                   _StayCard(
                     stay: s,
                     tone: tone,
@@ -255,11 +370,16 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
                 StaffHeading(
                   title: _tomorrow ? 'Leaving tomorrow' : 'Leaving',
                   tone: tone,
-                  count: d.departures.length,
+                  count: departures.length,
                 ),
-                if (d.departures.isEmpty)
-                  StaffEmpty(tone: tone, text: 'Nobody is due to leave.'),
-                for (final s in d.departures)
+                if (departures.isEmpty)
+                  StaffEmpty(
+                    tone: tone,
+                    text: late.isEmpty
+                        ? 'Nobody is due to leave.'
+                        : 'Nobody else is due to leave.',
+                  ),
+                for (final s in departures)
                   _StayCard(
                     stay: s,
                     tone: tone,
@@ -290,8 +410,28 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
     );
   }
 
+  /// Side by side where they fit, on a second line where they do not.
+  Widget _actions(List<Widget> all) => LayoutBuilder(
+    builder: (context, box) {
+      final width = (box.maxWidth / all.length).clamp(68.0, 92.0);
+      return Wrap(
+        runSpacing: 14,
+        children: [for (final a in all) SizedBox(width: width, child: a)],
+      );
+    },
+  );
+
+  List<FrontDeskStay> _late(FrontDeskDay d) => [
+    for (final s in {
+      for (final s in [...d.inHouse, ...d.departures]) s.id: s,
+    }.values)
+      if (s.late && s.status == 'CHECKED_IN') s,
+  ];
+
   String _summary(FrontDeskDay d) {
+    final late = _tomorrow ? 0 : _late(d).length;
     final parts = <String>[
+      if (late > 0) '$late late to leave',
       '${d.arrivals.length} arriving',
       '${d.departures.length} leaving',
       if (!_tomorrow) '${d.inHouse.length} in',
@@ -310,12 +450,16 @@ class _StayCard extends ConsumerStatefulWidget {
     required this.tone,
     required this.kind,
     required this.day,
+    this.wasDue = false,
   });
 
   final FrontDeskStay stay;
   final AzTwoTone tone;
   final _Kind kind;
   final DateTime day;
+
+  /// They were due on an earlier day and have not come.
+  final bool wasDue;
 
   @override
   ConsumerState<_StayCard> createState() => _StayCardState();
@@ -385,7 +529,12 @@ class _StayCardState extends ConsumerState<_StayCard> {
       ),
     );
     if (moved != null && mounted) {
-      showStaffNote(context, '${widget.stay.guest} is now in room $moved.');
+      showStaffNote(
+        context,
+        widget.kind == _Kind.arriving
+            ? '${widget.stay.guest} gets room $moved.'
+            : '${widget.stay.guest} is now in room $moved.',
+      );
       _reload();
     }
   }
@@ -397,6 +546,11 @@ class _StayCardState extends ConsumerState<_StayCard> {
     final c = tone.lower;
     final confirmed = s.status == 'CONFIRMED';
     final inHouse = s.status == 'CHECKED_IN';
+    // Another room for somebody who has not come needs their dates, and the
+    // hotel whose rooms are free then.
+    final mayMove =
+        inHouse ||
+        (confirmed && s.when != null && s.room != null && _deskOf(ref) != null);
     final canConfirm =
         widget.kind == _Kind.arriving &&
         stayNeedsConfirming(s) &&
@@ -406,9 +560,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
       if (widget.kind == _Kind.arriving && s.room != null)
         arrivalRoomLabel(s.room?.status),
       if (s.partySize != null && s.partySize! > 1) '${s.partySize} guests',
-      if (s.start != null && s.end != null)
-        '${_date(s.start)} – ${_date(s.end)}',
+      ?s.when?.words,
     ];
+    final note = s.late && widget.kind == _Kind.leaving
+        ? s.when?.until == null
+              ? 'Should have left by now'
+              : 'Should have left at ${s.when!.until}'
+        : widget.wasDue
+        ? 'Was due earlier and has not come'
+        : widget.kind == _Kind.arriving && !confirmed
+        ? 'Not confirmed yet'
+        : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: AzSpace.sm),
       child: StaffCard(
@@ -429,12 +591,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
               lines.join(' · '),
               style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
             ),
-            if (widget.kind == _Kind.arriving && !confirmed)
+            if (note != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
-                  'Not confirmed yet',
-                  style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
+                  note,
+                  style: AzText.bodyS.copyWith(
+                    color: tone.lowerSecondaryInk,
+                    fontWeight: s.late || widget.wasDue
+                        ? FontWeight.w700
+                        : null,
+                  ),
                 ),
               ),
             const SizedBox(height: AzSpace.md),
@@ -469,10 +636,10 @@ class _StayCardState extends ConsumerState<_StayCard> {
                     busy: _busy,
                     onTap: _checkOut,
                   ),
-                if (inHouse)
+                if (mayMove)
                   StaffPill(
                     key: ValueKey('stay-move-${s.id}'),
-                    label: 'Move room',
+                    label: inHouse ? 'Move room' : 'Other room',
                     tone: tone,
                     onTap: _move,
                   ),
@@ -539,11 +706,34 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
     }
   }
 
+  /// A guest without an account has nothing to scan or type.
+  Future<void> _byPaper() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(hotelStaffServiceProvider)
+          .checkInWithoutAccount(widget.stay.id);
+      if (!mounted) return;
+      Navigator.of(context).pop('${widget.stay.guest} is checked in.');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = staffSaid(e, 'Check-in did not go through.');
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.stay;
-    final ready = _looked && _id.text.trim().isNotEmpty && !_busy;
+    final paper = !s.hasAzaman;
+    final ready = _looked && (paper || _id.text.trim().isNotEmpty) && !_busy;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AzSpace.lg,
@@ -562,38 +752,40 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
             style: AzText.body.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: AzSpace.md),
-          FilledButton.icon(
-            key: const Key('checkin-scan'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(48, 52),
-              visualDensity: VisualDensity.standard,
-              backgroundColor: scheme.primary,
-              foregroundColor: scheme.onPrimary,
-              shape: ContinuousRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
+          if (!paper) ...[
+            FilledButton.icon(
+              key: const Key('checkin-scan'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 52),
+                visualDensity: VisualDensity.standard,
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                shape: ContinuousRectangleBorder(
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              onPressed: _busy ? null : () => Navigator.of(context).pop('scan'),
+              icon: const Icon(HugeIconsSolid.qrCode01, size: 18),
+              label: const Text('Scan their code'),
             ),
-            onPressed: _busy ? null : () => Navigator.of(context).pop('scan'),
-            icon: const Icon(HugeIconsSolid.qrCode01, size: 18),
-            label: const Text('Scan their code'),
-          ),
-          const SizedBox(height: AzSpace.lg),
-          Text(
-            'No code? Check their photo ID',
-            style: AzText.bodyL.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: AzSpace.xs),
-          TextField(
-            key: const Key('checkin-azm-id'),
-            controller: _id,
-            textCapitalization: TextCapitalization.characters,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Their AZM-ID',
-              hintText: 'AZM-000000123',
+            const SizedBox(height: AzSpace.lg),
+            Text(
+              'No code? Check their photo ID',
+              style: AzText.bodyL.copyWith(fontWeight: FontWeight.w600),
             ),
-          ),
+            const SizedBox(height: AzSpace.xs),
+            TextField(
+              key: const Key('checkin-azm-id'),
+              controller: _id,
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Their AZM-ID',
+                hintText: 'AZM-000000123',
+              ),
+            ),
+          ],
           CheckboxListTile(
             key: const Key('checkin-looked'),
             contentPadding: EdgeInsets.zero,
@@ -626,8 +818,14 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: ready ? _byId : null,
-            child: Text(_busy ? 'Checking in…' : 'Check in by ID'),
+            onPressed: ready ? (paper ? _byPaper : _byId) : null,
+            child: Text(
+              _busy
+                  ? 'Checking in…'
+                  : paper
+                  ? 'Check in'
+                  : 'Check in by ID',
+            ),
           ),
         ],
       ),
@@ -646,15 +844,80 @@ class _MoveSheet extends ConsumerStatefulWidget {
 
 class _MoveSheetState extends ConsumerState<_MoveSheet> {
   late final Future<List<StaffRoom>> _rooms;
+
+  /// What every room costs for this stay's own dates; null while it is read
+  /// and when it did not come.
+  Map<String, RoomForStay>? _costs;
+  bool _costing = false;
   final _reason = TextEditingController();
   StaffRoom? _to;
   bool _busy = false;
   String? _error;
 
+  bool get _here => widget.stay.status == 'CHECKED_IN';
+
   @override
   void initState() {
     super.initState();
-    _rooms = ref.read(hotelStaffServiceProvider).freeRooms();
+    final service = ref.read(hotelStaffServiceProvider);
+    final desk = service.workplaceId ?? ref.read(scheduleBusinessIdProvider);
+    final when = widget.stay.when;
+    if (desk == null || when == null) {
+      _rooms = service.freeRooms();
+      return;
+    }
+    _costing = true;
+    final costs = _costsOf(ref.read(deskApiProvider(desk)), when);
+    unawaited(
+      costs.then<void>(
+        (all) {
+          if (mounted) {
+            setState(() {
+              _costs = {for (final r in all) r.room.id: r};
+              _costing = false;
+            });
+          }
+        },
+        onError: (Object _) {
+          if (mounted) setState(() => _costing = false);
+        },
+      ),
+    );
+    // Somebody who is here needs a room that is ready now; somebody who is
+    // still to come needs one that is free on their dates.
+    _rooms = _here
+        ? service.freeRooms()
+        : costs.then(
+            (all) => [
+              for (final r in all)
+                if (r.bookable) StaffRoom(id: r.room.id, number: r.room.number),
+            ],
+          );
+  }
+
+  /// A day that has passed cannot be asked for, so a day stay reads the rooms'
+  /// day prices from another day's answer: that price is the same every day.
+  Future<List<RoomForStay>> _costsOf(DeskApi api, StayWhen when) =>
+      when.forDay && _here ? api.roomsNow() : api.roomsFor(when);
+
+  /// Both prices, said before anything is saved. The guest keeps the price
+  /// they agreed.
+  String? get _price {
+    final to = _to;
+    if (to == null) return null;
+    if (_costing) return 'Looking up the price…';
+    final when = widget.stay.when;
+    final cost = _costs?[to.id];
+    final now = (when?.forDay ?? false) ? cost?.room.dayPrice : cost?.price;
+    final agreed = widget.stay.amountGhs;
+    if (now == null || agreed == null) {
+      return 'What room ${to.number} costs for these dates is not known. The '
+          'guest keeps the price they agreed.';
+    }
+    return now == agreed
+        ? 'Room ${to.number} costs the same, ${cedis(agreed)}.'
+        : 'Room ${to.number} costs ${cedis(now)} for these dates. The guest '
+              'keeps the price they agreed, ${cedis(agreed)}.';
   }
 
   @override
@@ -689,8 +952,12 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.stay;
-    final ready = _to != null && _reason.text.trim().isNotEmpty && !_busy;
-    return Padding(
+    final ready =
+        _to != null && _reason.text.trim().isNotEmpty && !_busy && !_costing;
+    final price = _costs == null && !_costing && s.amountGhs == null
+        ? null
+        : _price;
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AzSpace.lg,
         AzSpace.lg,
@@ -704,7 +971,10 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
           Text('Move ${s.guest}', style: AzText.title),
           const SizedBox(height: 4),
           Text(
-            'Now in ${s.roomLabel.toLowerCase()}. Pick a room that is ready.',
+            _here
+                ? 'Now in ${s.roomLabel.toLowerCase()}. Pick a room that is ready.'
+                : 'Booked in ${s.roomLabel.toLowerCase()}. Pick a room that is '
+                      'free on their dates.',
             style: AzText.body.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: AzSpace.md),
@@ -727,12 +997,22 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
                   style: AzText.body.copyWith(color: scheme.error),
                 );
               }
+              // A room somebody else has for some of these dates is no choice.
+              // Once a night of the stay has passed, the answer is also about
+              // guests who left since, so the server decides then.
+              final from = widget.stay.when?.first;
+              final asked =
+                  _here && from != null && !from.isBefore(ghanaToday());
+              bool taken(StaffRoom r) =>
+                  asked && _costs?[r.id]?.bookable == false;
               final rooms = snap.data!
-                  .where((r) => r.id != s.room?.id)
+                  .where((r) => r.id != s.room?.id && !taken(r))
                   .toList();
               if (rooms.isEmpty) {
                 return Text(
-                  'No room is ready right now.',
+                  _here
+                      ? 'No room is ready right now.'
+                      : 'No other room is free on their dates.',
                   key: const Key('move-no-rooms'),
                   style: AzText.body.copyWith(color: scheme.onSurfaceVariant),
                 );
@@ -755,6 +1035,18 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
               );
             },
           ),
+          if (price != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AzSpace.md),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  price,
+                  key: const Key('move-price'),
+                  style: AzText.body.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           const SizedBox(height: AzSpace.sm),
           TextField(
             key: const Key('move-reason'),

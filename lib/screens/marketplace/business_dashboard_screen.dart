@@ -36,7 +36,6 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
-import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/ride_crew_service.dart';
@@ -52,6 +51,7 @@ import 'package:azaman/business_place/papers_screen.dart';
 import 'package:azaman/business_place/place_data.dart' show Checked, Place;
 import 'package:azaman/business_goods/good_screen.dart';
 import 'package:azaman/business_goods/good_steps.dart';
+import 'package:azaman/business_stay/desk_data.dart' show waitingProvider;
 
 final ownerDeskProvider = FutureProvider.autoDispose
     .family<FrontDeskDay, String>(
@@ -112,6 +112,7 @@ class _BusinessDashboardScreenState
     final profile = ref.read(myBusinessProvider).profile;
     if (profile?.category == 'HOSPITALITY' || profile?.category == 'HOTEL') {
       ref.invalidate(ownerDeskProvider(profile!.id));
+      ref.invalidate(waitingProvider(profile.id));
     }
     if (profile != null) ref.invalidate(shopPaymentCountsProvider(profile.id));
     BusinessStats? stats;
@@ -336,6 +337,10 @@ class _BusinessDashboardScreenState
     final id = profile.id;
     final desk = ref.watch(ownerDeskProvider(id));
     final day = desk.asData?.value;
+    // Requests nobody answered come before the rooms.
+    final waits = (ref.watch(waitingProvider(id)).valueOrNull ?? const [])
+        .where((r) => !r.forGuest)
+        .length;
     final blocked = day?.arrivals
         .where((s) => s.room?.status != 'AVAILABLE')
         .length;
@@ -375,7 +380,11 @@ class _BusinessDashboardScreenState
               ),
             ),
             subtitle: Text(
-              desk.hasError
+              waits > 0
+                  ? waits == 1
+                        ? '1 request waits for your answer'
+                        : '$waits requests wait for your answer'
+                  : desk.hasError
                   ? 'Could not load the desk. Open to retry.'
                   : day == null
                   ? 'Checking rooms...'
@@ -391,26 +400,13 @@ class _BusinessDashboardScreenState
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => ProviderScope(
-                    overrides: [
-                      stayConfirmServiceProvider.overrideWith(
-                        (ref) => StayConfirmService(
-                          ref.watch(apiClientProvider),
-                          workplaceId: id,
-                        ),
-                      ),
-                      hotelStaffServiceProvider.overrideWith(
-                        (ref) => HotelStaffService(
-                          ref.watch(apiClientProvider),
-                          workplaceId: id,
-                        ),
-                      ),
-                    ],
-                    child: const FrontDeskScreen(),
-                  ),
+                  builder: (_) => FrontDeskOf(businessId: id),
                 ),
               );
-              if (mounted) ref.invalidate(ownerDeskProvider(id));
+              if (mounted) {
+                ref.invalidate(ownerDeskProvider(id));
+                ref.invalidate(waitingProvider(id));
+              }
             },
           ),
         ),

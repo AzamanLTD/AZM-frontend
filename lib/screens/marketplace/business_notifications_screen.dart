@@ -170,6 +170,12 @@ class _BusinessNotificationsScreenState
     if (n.type == 'PAYMENT_TO_CHECK') {
       final page = NotificationActionDispatcher.paymentToCheck(n.metadata);
       if (page != null) unawaited(context.push(page));
+    } else {
+      final page = NotificationActionDispatcher.requestToAnswer(
+        n.metadata,
+        business: ref.read(myBusinessProvider).profile?.id,
+      );
+      if (page != null) unawaited(context.push(page));
     }
     if (!n.isRead) {
       try {
