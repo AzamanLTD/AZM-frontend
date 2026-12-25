@@ -97,6 +97,7 @@ import 'package:azaman/widgets/send/send_party.dart';
 import 'package:azaman/widgets/seal/az_seal.dart' show azSealAppAccent;
 import 'package:azaman/widgets/send/send_result_panel.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Composer stages — a deliberate review gate sits between amount entry
 /// and the money action.
@@ -1912,6 +1913,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
               return Padding(
           padding: EdgeInsets.fromLTRB(20, 16, 20, 12 + bottomInset),
           child: SlideToConfirm(
+readersMayConfirm: true,
             key: _slideKey,
             // PR #165 review finding 1: the money action requires the
             // same audited safeguards as the legacy TransferModal —
@@ -2139,7 +2141,7 @@ class _UnknownBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.help_outline, size: 18, color: colors.danger),
+          Icon(HugeIconsStroke.helpCircle, size: 18, color: colors.danger),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -2170,11 +2172,7 @@ class _SendingBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          const AzTurning(size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

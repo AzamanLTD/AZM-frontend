@@ -12,6 +12,8 @@ import 'package:azaman/providers/smart_route_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SmartRouteCreateScreen extends ConsumerStatefulWidget {
   const SmartRouteCreateScreen({super.key});
@@ -47,9 +49,9 @@ class _SmartRouteCreateScreenState
   Future<void> _submit() async {
     final amt = double.tryParse(_amount.text.trim());
     if (amt == null || amt <= 0 || _name.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a name and a positive amount.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a name and a positive amount.'));
       return;
     }
     final body = <String, dynamic>{
@@ -65,7 +67,7 @@ class _SmartRouteCreateScreenState
       if (_momoNumber.text.trim().isEmpty) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Enter a MoMo number.')));
+        ).showSnackBar(azMessage('Enter a MoMo number.'));
         return;
       }
       dest['momoNumber'] = _momoNumber.text.trim();
@@ -80,9 +82,7 @@ class _SmartRouteCreateScreenState
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -103,7 +103,12 @@ class _SmartRouteCreateScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
@@ -133,7 +138,7 @@ class _SmartRouteCreateScreenState
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.bolt_outlined, size: 18, color: colors.accent),
+                  Icon(HugeIconsStroke.flash, size: 18, color: colors.accent),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

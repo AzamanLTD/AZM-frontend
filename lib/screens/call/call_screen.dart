@@ -19,6 +19,10 @@ import 'package:azaman/services/webrtc_service.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -59,12 +63,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
 
     _ringController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat();
+    );
 
     _webrtc = ref.read(webrtcServiceProvider);
     _webrtc.setSocket(ref.read(socketServiceProvider));
@@ -98,6 +102,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (widget.isCaller) {
       _startCall();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true);
+    _ringController.loopInMotion(context, rest: 0.35);
   }
 
   void _startCall() async {
@@ -292,11 +303,13 @@ class _AvatarRings extends StatelessWidget {
                   return Container(
                     width: size,
                     height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: opacity),
-                        width: 2,
+                    decoration: ShapeDecoration(
+                      shape: azSquircle(
+                        size,
+                        border: BorderSide(
+                          color: Colors.white.withValues(alpha: opacity),
+                          width: 2,
+                        ),
                       ),
                     ),
                   );
@@ -312,26 +325,15 @@ class _AvatarRings extends StatelessWidget {
                 child: Container(
                   width: 130,
                   height: 130,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: ShapeDecoration(
+                    shape: azSquircle(130),
                     gradient: const LinearGradient(
                       colors: [Color(0xFF6C5CE7), Color(0xFF4834D4)],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6C5CE7).withValues(alpha: 0.4),
-                        blurRadius: 30,
-                        spreadRadius: 2,
-                      ),
-                    ],
                   ),
                   child: avatar != null
-                      ? ClipOval(
-                          child: AzamanNetworkImage(
-                            imageUrl: avatar!,
-                            fit: BoxFit.cover,
-                          ),
-                        )
+                      ? AzamanNetworkImage(imageUrl: avatar!, fit: BoxFit.cover)
                       : Center(
                           child: Text(
                             name.isNotEmpty ? name[0].toUpperCase() : '?',
@@ -375,7 +377,7 @@ class _VideoCallView extends StatelessWidget {
               );
             }
             return const Center(
-              child: CircularProgressIndicator(color: Colors.white),
+              child: AzTurning(size: 28, color: Colors.white),
             );
           },
         ),
@@ -444,13 +446,13 @@ class _CallControls extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _ControlButton(
-            icon: Icons.close_rounded,
+            icon: HugeIconsStroke.cancel01,
             label: 'Reject',
             color: Colors.red,
             onPressed: onReject,
           ),
           _ControlButton(
-            icon: Icons.call_rounded,
+            icon: HugeIconsStroke.call,
             label: 'Accept',
             color: const Color(0xFF2ECC71),
             onPressed: onAccept,
@@ -465,7 +467,7 @@ class _CallControls extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _ControlButton(
-          icon: audioEnabled ? Icons.mic_rounded : Icons.mic_off_rounded,
+          icon: audioEnabled ? HugeIconsStroke.mic01 : HugeIconsStroke.micOff01,
           label: audioEnabled ? 'Mute' : 'Unmute',
           color: Colors.white,
           active: !audioEnabled,
@@ -474,8 +476,8 @@ class _CallControls extends StatelessWidget {
         if (isVideoCall)
           _ControlButton(
             icon: videoEnabled
-                ? Icons.videocam_rounded
-                : Icons.videocam_off_rounded,
+                ? HugeIconsStroke.video01
+                : HugeIconsStroke.videoOff,
             label: videoEnabled ? 'Video On' : 'Video Off',
             color: Colors.white,
             active: !videoEnabled,
@@ -483,15 +485,15 @@ class _CallControls extends StatelessWidget {
           ),
         _ControlButton(
           icon: speakerEnabled
-              ? Icons.volume_up_rounded
-              : Icons.volume_off_rounded,
+              ? HugeIconsStroke.volumeHigh
+              : HugeIconsStroke.volumeOff,
           label: 'Speaker',
           color: Colors.white,
           active: speakerEnabled,
           onPressed: onToggleSpeaker,
         ),
         _ControlButton(
-          icon: Icons.call_end_rounded,
+          icon: HugeIconsStroke.callEnd01,
           label: 'End',
           color: Colors.red,
           onPressed: onEndCall,
@@ -533,6 +535,7 @@ class _ControlButton extends StatelessWidget {
             border: Border.all(color: Colors.white24, width: 1),
           ),
           child: IconButton(
+            tooltip: label,
             icon: Icon(
               icon,
               color: active ? Colors.black : color,

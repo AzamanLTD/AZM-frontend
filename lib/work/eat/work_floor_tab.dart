@@ -32,6 +32,8 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 enum FloorCell { serveNow, cooking, held, bill, seated, free, other }
 
@@ -132,7 +134,7 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
     return floor.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(child: CircularProgressIndicator()),
+        child: AzLoadingRows(rows: 3),
       ),
       error: (e, _) => WorkNote(
         kind: WorkNoteKind.warning,
@@ -195,9 +197,9 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
                             ],
                           ),
                         ),
-                        CircleAvatar(
-                          radius: 24,
-                          backgroundColor: widget.tone.seed,
+                        AzSquircle(
+                          side: 48,
+                          color: widget.tone.seed,
                           child: const Icon(
                             HugeIconsStroke.arrowRight01,
                             color: Colors.white,
@@ -1100,7 +1102,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
               key: const ValueKey('seat-minus'),
               tooltip: 'Remove one guest',
               onPressed: _guests > 1 ? () => setState(() => _guests--) : null,
-              icon: const Icon(Icons.remove_circle_outline),
+              icon: const Icon(HugeIconsStroke.minusSignCircle),
               iconSize: 32,
             ),
             SizedBox(
@@ -1121,7 +1123,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
               key: const ValueKey('seat-plus'),
               tooltip: 'Add one guest',
               onPressed: _guests < 20 ? () => setState(() => _guests++) : null,
-              icon: const Icon(Icons.add_circle_outline),
+              icon: const Icon(HugeIconsStroke.addCircle),
               iconSize: 32,
             ),
           ],

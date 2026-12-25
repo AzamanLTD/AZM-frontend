@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class QuickInfoBarWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -20,16 +21,16 @@ class QuickInfoBarWidget extends StatelessWidget {
 
     final items = <Widget>[];
     if (showCategory && business.category != null) {
-      items.add(_chip(Icons.store, _formatCategory(business.category!)));
+      items.add(_chip(HugeIconsStroke.store01, _formatCategory(business.category!)));
     }
-    if (showHours) items.add(_chip(Icons.access_time, 'Open Now'));
+    if (showHours) items.add(_chip(HugeIconsStroke.clock01, 'Open Now'));
     if (showRating) {
       final rating = business.averageRating;
       if (rating != null) {
-        items.add(_chip(Icons.star, rating.toStringAsFixed(1)));
+        items.add(_chip(HugeIconsSolid.star, rating.toStringAsFixed(1)));
       }
     }
-    if (customInfo.isNotEmpty) items.add(_chip(Icons.info_outline, customInfo));
+    if (customInfo.isNotEmpty) items.add(_chip(HugeIconsStroke.informationCircle, customInfo));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

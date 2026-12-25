@@ -39,6 +39,11 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/escrow_status_panel.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class TicketWorkspaceScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -180,7 +185,6 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
     List<int> waveformPeaks,
   ) async {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     setState(() => _isUploadingAudio = true);
     try {
       final uploaded = await ChatMediaService.instance.uploadAudio(
@@ -207,9 +211,9 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Voice note not sent. ${plainError(e)}'),
-            backgroundColor: colors.danger,
+          azMessage(
+            'Voice note not sent. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -219,7 +223,6 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
   }
 
   Future<void> _confirmAndChange(TicketStatus target) async {
-    final colors = ref.read(themeProvider).colors;
     final notifier = ref.read(
       ticketWorkspaceProvider(widget.ticketId).notifier,
     );
@@ -228,37 +231,14 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
         : target == TicketStatus.cancelled
         ? 'cancel'
         : 'reopen';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text(
-          '${verb[0].toUpperCase()}${verb.substring(1)} ticket?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: '${verb[0].toUpperCase()}${verb.substring(1)} ticket?',
+      message:
           'You are about to $verb this ticket. ${target == TicketStatus.open ? 'Both parties will be able to post again.' : 'Posting will be locked thereafter; the ticket history is preserved.'}',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Back', style: TextStyle(color: colors.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              verb.toUpperCase(),
-              style: TextStyle(
-                color: target == TicketStatus.cancelled
-                    ? colors.danger
-                    : colors.accent,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
+      confirmLabel: '${verb[0].toUpperCase()}${verb.substring(1)} ticket',
+      cancelLabel: 'Back',
+      destructive: true,
     );
     if (ok != true) return;
     AzamanHaptics.confirm();
@@ -322,7 +302,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
         actions: [
           if (state.ticket != null)
             PopupMenuButton<TicketStatus>(
-              icon: Icon(Icons.more_vert, color: colors.textPrimary),
+              icon: Icon(HugeIconsStroke.moreVertical, color: colors.textPrimary),
               color: colors.surface,
               onSelected: _confirmAndChange,
               itemBuilder: (_) {
@@ -333,7 +313,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                     PopupMenuItem(
                       value: TicketStatus.closed,
                       child: _menuRow(
-                        Icons.check_circle_outline,
+                        HugeIconsStroke.checkmarkCircle02,
                         'Close ticket',
                         colors,
                       ),
@@ -343,7 +323,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                     PopupMenuItem(
                       value: TicketStatus.cancelled,
                       child: _menuRow(
-                        Icons.cancel_outlined,
+                        HugeIconsStroke.cancelCircle,
                         'Cancel ticket',
                         colors,
                         danger: true,
@@ -354,7 +334,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                   items.add(
                     PopupMenuItem(
                       value: TicketStatus.open,
-                      child: _menuRow(Icons.refresh, 'Reopen ticket', colors),
+                      child: _menuRow(HugeIconsStroke.refresh, 'Reopen ticket', colors),
                     ),
                   );
                 }
@@ -394,7 +374,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
             _PresenceBanner(colors: colors, friendName: widget.friendUsername),
           Expanded(
             child: state.isLoading && state.messages.isEmpty
-                ? Center(child: CircularProgressIndicator(color: colors.accent))
+                ? AzLoadingRows()
                 : state.messages.isEmpty
                 ? _EmptyState(colors: colors)
                 : ListView.builder(
@@ -483,7 +463,13 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
     _sheenCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3800),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sheenCtrl.loopInMotion(context);
   }
 
   @override
@@ -936,7 +922,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.chat_bubble_outline,
+              HugeIconsStroke.message01,
               color: colors.textTertiary,
               size: 36,
             ),
@@ -1044,17 +1030,14 @@ class _InputBarState extends State<_InputBar> {
                 color: colors.accent,
               ),
               child: IconButton(
+                tooltip: widget.isSending ? 'Sending' : 'Send',
                 icon: widget.isSending
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        ),
+                    ? AzTurning(
+                        size: 18,
+                        color: colors.isDark ? Colors.black : Colors.white,
                       )
                     : Icon(
-                        Icons.send_outlined,
+                        HugeIconsStroke.sent,
                         color: colors.isDark ? Colors.black : Colors.white,
                         size: 20,
                       ),
@@ -1097,7 +1080,7 @@ class _LockedFooter extends StatelessWidget {
       color: colors.surface,
       child: Row(
         children: [
-          Icon(Icons.lock_outline, color: colors.textTertiary, size: 16),
+          Icon(HugeIconsStroke.lockKey, color: colors.textTertiary, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

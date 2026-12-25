@@ -18,6 +18,7 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart'
     show WalletCardDeckState;
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The circular control's footprint (>= the 44dp minimum touch target).
 const double kSeamControlSize = 48;
@@ -110,7 +111,7 @@ class _SeamControlButton extends StatelessWidget {
             ],
           ),
           alignment: Alignment.center,
-          child: Icon(Icons.swap_vert, size: 22, color: colors.accent),
+          child: Icon(HugeIconsStroke.arrowDataTransferVertical, size: 22, color: colors.accent),
         ),
       ),
     );

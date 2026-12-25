@@ -36,6 +36,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class AzamanBiometricGate {
   AzamanBiometricGate._();
@@ -121,12 +122,6 @@ class AzamanBiometricGate {
   }
 
   static void _showSnack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
   }
 }

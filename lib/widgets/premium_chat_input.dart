@@ -26,6 +26,7 @@ import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class PremiumChatInput extends ConsumerStatefulWidget {
   final ChatMessage? replyTo;
@@ -140,9 +141,6 @@ class _State extends ConsumerState<PremiumChatInput> {
         context: context,
         showDragHandle: false,
         clipBehavior: Clip.antiAlias,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
         builder: (_) =>
             StickerSheet(onStickerSelected: (path, _) => picked ??= path),
       );
@@ -211,14 +209,12 @@ class _State extends ConsumerState<PremiumChatInput> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is FormatException
-                  ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
-                  : _isUploading
-                  ? 'Upload failed. Try again.'
-                  : 'Cannot open media. Check camera access or choose from your gallery.',
-            ),
+          azMessage(
+            e is FormatException
+                ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
+                : _isUploading
+                ? 'Upload failed. Try again.'
+                : 'Cannot open media. Check camera access or choose from your gallery.',
           ),
         );
       }
@@ -251,9 +247,9 @@ class _State extends ConsumerState<PremiumChatInput> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Upload failed. Try again.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Upload failed. Try again.'));
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
@@ -292,6 +288,9 @@ class _State extends ConsumerState<PremiumChatInput> {
     );
   }
 
+  /// The composer's shapes share one blur of the messages behind them.
+  final BackdropKey _glass = BackdropKey();
+
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(themeProvider);
@@ -299,251 +298,258 @@ class _State extends ConsumerState<PremiumChatInput> {
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final bottom = MediaQuery.of(context).padding.bottom;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // ── Reply preview ───────────────────────────────────────────────
-        // A small quoted card above the composer: who is being replied to
-        // and one line of what they said, in a soft glass fill. No side bar.
-        if (widget.replyTo != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            child: ChatReplyPreview(
-              key: const ValueKey('chat_reply_preview'),
-              senderName: widget.replyTo!.senderUsername ?? 'Message',
-              text: widget.replyTo!.quoteText,
-              tone: tone,
-              onClose: widget.onClearReply,
-            ),
-          ),
-        // ── Upload progress bar ──────────────────────────────────────────
-        if (_isUploading)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: _uploadProgress > 0 ? _uploadProgress : null,
-                backgroundColor: tone.systemFill,
-                valueColor: AlwaysStoppedAnimation<Color>(tone.accent),
-                minHeight: 2,
+    return BackdropGroup(
+      backdropKey: _glass,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // ── Reply preview ───────────────────────────────────────────────
+          // A small quoted card above the composer: who is being replied to
+          // and one line of what they said, in a soft glass fill. No side bar.
+          if (widget.replyTo != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              child: ChatReplyPreview(
+                key: const ValueKey('chat_reply_preview'),
+                senderName: widget.replyTo!.senderUsername ?? 'Message',
+                text: widget.replyTo!.quoteText,
+                tone: tone,
+                onClose: widget.onClearReply,
               ),
             ),
-          ),
+          // ── Upload progress bar ──────────────────────────────────────────
+          if (_isUploading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: _uploadProgress > 0 ? _uploadProgress : null,
+                  backgroundColor: tone.systemFill,
+                  valueColor: AlwaysStoppedAnimation<Color>(tone.accent),
+                  minHeight: 2,
+                ),
+              ),
+            ),
 
-        // ── Composer: three separate shapes ──────────────────────────────
-        // A round glass + (attachments and money), a rounded glass field,
-        // and a round accent mic (or send, once there is text). They sit
-        // apart on the ground instead of sharing one long pill.
-        Padding(
-          padding: EdgeInsets.fromLTRB(12, 6, 12, bottom > 0 ? bottom + 6 : 14),
-          child: ListenableBuilder(
-            listenable: _voice,
-            builder: (context, _) {
-              final recording = _voice.active;
-              return Row(
-                key: const ValueKey('chat_composer_row'),
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  // ── Attach (plus) button ── (out of the way while recording)
-                  if (!recording)
-                    KeyedSubtree(
-                      key: const ValueKey('chat_composer_plus'),
-                      child: LiquidDropdownMenu(
-                        colors: c,
-                        size: _kShape,
-                        glass: true,
-                        items: [
-                          LiquidDropdownItem(
-                            icon: HugeIconsStroke.camera01,
-                            label: 'Camera',
-                            onTap: () => _pickImage(ImageSource.camera),
-                          ),
-                          LiquidDropdownItem(
-                            icon: HugeIconsStroke.video01,
-                            label: 'Record video',
-                            onTap: () =>
-                                _pickImage(ImageSource.camera, video: true),
-                          ),
-                          LiquidDropdownItem(
-                            icon: HugeIconsStroke.image01,
-                            label: 'Gallery',
-                            onTap: () => _pickImage(ImageSource.gallery),
-                          ),
-                          LiquidDropdownItem(
-                            icon: Icons.folder_outlined,
-                            label: 'Document',
-                            onTap: _pickDocument,
-                          ),
-                          // Unified Send (2026-10-20): Send routes to the
-                          // shared composer; Request keeps the audited
-                          // transfer-modal request rail. Legacy onTransfer is
-                          // retained for other callers.
-                          if (widget.onSendMoney != null)
+          // ── Composer: three separate shapes ──────────────────────────────
+          // A round glass + (attachments and money), a rounded glass field,
+          // and a round accent mic (or send, once there is text). They sit
+          // apart on the ground instead of sharing one long pill.
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              6,
+              12,
+              bottom > 0 ? bottom + 6 : 14,
+            ),
+            child: ListenableBuilder(
+              listenable: _voice,
+              builder: (context, _) {
+                final recording = _voice.active;
+                return Row(
+                  key: const ValueKey('chat_composer_row'),
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // ── Attach (plus) button ── (out of the way while recording)
+                    if (!recording)
+                      KeyedSubtree(
+                        key: const ValueKey('chat_composer_plus'),
+                        child: LiquidDropdownMenu(
+                          colors: c,
+                          size: _kShape,
+                          glass: true,
+                          items: [
                             LiquidDropdownItem(
-                              icon: Icons.north_east_rounded,
-                              label: 'Send Money',
-                              onTap: widget.onSendMoney!,
+                              icon: HugeIconsStroke.camera01,
+                              label: 'Camera',
+                              onTap: () => _pickImage(ImageSource.camera),
                             ),
-                          if (widget.onRequestMoney != null)
                             LiquidDropdownItem(
-                              icon: Icons.call_received_rounded,
-                              label: 'Request Money',
-                              onTap: widget.onRequestMoney!,
+                              icon: HugeIconsStroke.video01,
+                              label: 'Record video',
+                              onTap: () =>
+                                  _pickImage(ImageSource.camera, video: true),
                             ),
-                          if (widget.onTransfer != null)
                             LiquidDropdownItem(
-                              icon: Icons.compare_arrows_rounded,
-                              label: 'Transfer',
-                              onTap: widget.onTransfer!,
+                              icon: HugeIconsStroke.image01,
+                              label: 'Gallery',
+                              onTap: () => _pickImage(ImageSource.gallery),
                             ),
-                          if (widget.onTickets != null)
                             LiquidDropdownItem(
-                              icon: Icons.confirmation_number_outlined,
-                              label: 'Tickets',
-                              onTap: widget.onTickets!,
+                              icon: HugeIconsStroke.folder01,
+                              label: 'Document',
+                              onTap: _pickDocument,
                             ),
-                        ],
-                      ),
-                    ),
-                  if (!recording) const SizedBox(width: 8),
-                  // ── Text field, or the recording strip in its place ──
-                  Expanded(
-                    child: recording
-                        ? VoiceRecordingStrip(
-                            controller: _voice,
-                            colors: c,
-                            height: _kShape,
-                          )
-                        : AzGlassSurface(
-                            key: const ValueKey('chat_composer_field'),
-                            tier: AzGlassTier.frosted,
-                            borderRadius: BorderRadius.circular(_kShape / 2),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minHeight: _kShape,
-                                maxHeight: 120,
+                            // Unified Send (2026-10-20): Send routes to the
+                            // shared composer; Request keeps the audited
+                            // transfer-modal request rail. Legacy onTransfer is
+                            // retained for other callers.
+                            if (widget.onSendMoney != null)
+                              LiquidDropdownItem(
+                                icon: HugeIconsStroke.arrowUpRight01,
+                                label: 'Send Money',
+                                onTap: widget.onSendMoney!,
                               ),
-                              // heightFactor 1: the field grows with its text
-                              // (up to the cap) instead of filling the cap.
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                heightFactor: 1,
-                                child: _withStickerButton(
-                                  c,
-                                  TextField(
-                                    controller: _ctrl,
-                                    focusNode: _focus,
-                                    maxLines: null,
-                                    textInputAction: TextInputAction.newline,
-                                    keyboardType: TextInputType.multiline,
-                                    style: TextStyle(
-                                      color: c.textPrimary,
-                                      fontSize: 15,
-                                      height: 1.35,
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: 'Message',
-                                      hintMaxLines: 1,
-                                      hintStyle: TextStyle(
-                                        color: c.textTertiary,
+                            if (widget.onRequestMoney != null)
+                              LiquidDropdownItem(
+                                icon: HugeIconsStroke.arrowDownLeft01,
+                                label: 'Request Money',
+                                onTap: widget.onRequestMoney!,
+                              ),
+                            if (widget.onTransfer != null)
+                              LiquidDropdownItem(
+                                icon:
+                                    HugeIconsStroke.arrowDataTransferHorizontal,
+                                label: 'Transfer',
+                                onTap: widget.onTransfer!,
+                              ),
+                            if (widget.onTickets != null)
+                              LiquidDropdownItem(
+                                icon: HugeIconsStroke.ticket01,
+                                label: 'Tickets',
+                                onTap: widget.onTickets!,
+                              ),
+                          ],
+                        ),
+                      ),
+                    if (!recording) const SizedBox(width: 8),
+                    // ── Text field, or the recording strip in its place ──
+                    Expanded(
+                      child: recording
+                          ? VoiceRecordingStrip(
+                              controller: _voice,
+                              colors: c,
+                              height: _kShape,
+                            )
+                          : AzGlassSurface(
+                              key: const ValueKey('chat_composer_field'),
+                              tier: AzGlassTier.frosted,
+                              borderRadius: BorderRadius.circular(_kShape / 2),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: _kShape,
+                                  maxHeight: 120,
+                                ),
+                                // heightFactor 1: the field grows with its text
+                                // (up to the cap) instead of filling the cap.
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  heightFactor: 1,
+                                  child: _withStickerButton(
+                                    c,
+                                    TextField(
+                                      controller: _ctrl,
+                                      focusNode: _focus,
+                                      maxLines: null,
+                                      textInputAction: TextInputAction.newline,
+                                      keyboardType: TextInputType.multiline,
+                                      style: TextStyle(
+                                        color: c.textPrimary,
                                         fontSize: 15,
+                                        height: 1.35,
                                       ),
-                                      isDense: true,
-                                      filled: false,
-                                      // The sticker button's own margin takes
-                                      // the place of the right inset.
-                                      contentPadding: EdgeInsets.fromLTRB(
-                                        18,
-                                        12,
-                                        widget.onSendSticker == null ? 18 : 2,
-                                        12,
+                                      decoration: InputDecoration(
+                                        hintText: 'Message',
+                                        hintMaxLines: 1,
+                                        hintStyle: TextStyle(
+                                          color: c.textTertiary,
+                                          fontSize: 15,
+                                        ),
+                                        isDense: true,
+                                        filled: false,
+                                        // The sticker button's own margin takes
+                                        // the place of the right inset.
+                                        contentPadding: EdgeInsets.fromLTRB(
+                                          18,
+                                          12,
+                                          widget.onSendSticker == null ? 18 : 2,
+                                          12,
+                                        ),
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
                                       ),
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  // ── Send / Voice button ──
-                  SizedBox(
-                    width: _kShape,
-                    height: _kShape,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      transitionBuilder: (child, anim) =>
-                          ScaleTransition(scale: anim, child: child),
-                      child: _hasText
-                          ? AzamanSendButton(
-                              key: const ValueKey('chat_composer_send'),
-                              accentColor: c.accent,
-                              outlineColor: c.onAccent,
-                              fillColor: c.onAccent,
-                              onSend: _handleSend,
-                              isDark: c.isDark,
-                              size: _kShape,
-                              margin: EdgeInsets.zero,
-                            )
-                          : AudioRecorderButton(
-                              key: const ValueKey('chat_composer_mic'),
-                              size: _kShape,
-                              solid: true,
-                              controller: _voice,
-                              onRecorded:
-                                  (
-                                    File file,
-                                    int duration,
-                                    List<int> peaks,
-                                  ) async {
-                                    final messenger = ScaffoldMessenger.of(
-                                      context,
-                                    );
-                                    setState(() => _isUploading = true);
-                                    try {
-                                      final r = await ChatMediaService.instance
-                                          .uploadAudio(
-                                            file,
-                                            durationSeconds: duration,
-                                            waveformPeaks: peaks,
-                                          );
-                                      widget.onSendMedia(
-                                        mediaUrl: r.url,
-                                        mediaType: 'audio',
-                                        messageType: 'AUDIO',
-                                        mimeType: r.mimeType,
-                                        duration: r.duration ?? duration,
-                                        waveformPeaks: r.waveformPeaks ?? peaks,
-                                      );
-                                    } catch (e) {
-                                      if (mounted) {
-                                        messenger.showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Voice upload failed.',
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                    } finally {
-                                      if (mounted) {
-                                        setState(() => _isUploading = false);
-                                      }
-                                    }
-                                  },
-                            ),
                     ),
-                  ),
-                ],
-              );
-            },
+                    const SizedBox(width: 8),
+                    // ── Send / Voice button ──
+                    SizedBox(
+                      width: _kShape,
+                      height: _kShape,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        transitionBuilder: (child, anim) =>
+                            ScaleTransition(scale: anim, child: child),
+                        child: _hasText
+                            ? AzamanSendButton(
+                                key: const ValueKey('chat_composer_send'),
+                                accentColor: c.accent,
+                                outlineColor: c.onAccent,
+                                fillColor: c.onAccent,
+                                onSend: _handleSend,
+                                isDark: c.isDark,
+                                size: _kShape,
+                                margin: EdgeInsets.zero,
+                              )
+                            : AudioRecorderButton(
+                                key: const ValueKey('chat_composer_mic'),
+                                size: _kShape,
+                                solid: true,
+                                controller: _voice,
+                                onRecorded:
+                                    (
+                                      File file,
+                                      int duration,
+                                      List<int> peaks,
+                                    ) async {
+                                      final messenger = ScaffoldMessenger.of(
+                                        context,
+                                      );
+                                      setState(() => _isUploading = true);
+                                      try {
+                                        final r = await ChatMediaService
+                                            .instance
+                                            .uploadAudio(
+                                              file,
+                                              durationSeconds: duration,
+                                              waveformPeaks: peaks,
+                                            );
+                                        widget.onSendMedia(
+                                          mediaUrl: r.url,
+                                          mediaType: 'audio',
+                                          messageType: 'AUDIO',
+                                          mimeType: r.mimeType,
+                                          duration: r.duration ?? duration,
+                                          waveformPeaks:
+                                              r.waveformPeaks ?? peaks,
+                                        );
+                                      } catch (e) {
+                                        if (mounted) {
+                                          messenger.showSnackBar(
+                                            azMessage('Voice upload failed.'),
+                                          );
+                                        }
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => _isUploading = false);
+                                        }
+                                      }
+                                    },
+                              ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -618,7 +624,7 @@ class ChatReplyPreview extends StatelessWidget {
                 width: 36,
                 height: 36,
                 child: Icon(
-                  Icons.close_rounded,
+                  HugeIconsStroke.cancel01,
                   size: 18,
                   color: ink.withValues(alpha: 0.55),
                 ),

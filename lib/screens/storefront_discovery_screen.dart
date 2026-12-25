@@ -20,6 +20,8 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StorefrontDiscoveryScreen extends ConsumerStatefulWidget {
   const StorefrontDiscoveryScreen({super.key});
@@ -131,7 +133,7 @@ class _StorefrontDiscoveryScreenState
         elevation: 0,
         actions: [
           IconButton(
-            icon: Icon(Icons.receipt_long_rounded, color: colors.textPrimary),
+            icon: Icon(HugeIconsStroke.invoice01, color: colors.textPrimary),
             // Orders & bookings, on Orders.
             onPressed: () => context.push(AzRoutes.ordersBookingsTab('orders')),
             tooltip: 'My Orders',
@@ -151,14 +153,15 @@ class _StorefrontDiscoveryScreenState
                 hintText: 'Search businesses...',
                 hintStyle: TextStyle(color: colors.textSecondary, fontSize: 14),
                 prefixIcon: Icon(
-                  Icons.search,
+                  HugeIconsStroke.search01,
                   color: colors.textSecondary,
                   size: 20,
                 ),
                 suffixIcon: _search != null
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: Icon(
-                          Icons.close,
+                          HugeIconsStroke.cancel01,
                           color: colors.textSecondary,
                           size: 18,
                         ),
@@ -231,9 +234,7 @@ class _StorefrontDiscoveryScreenState
           // Results
           Expanded(
             child: asyncResults.when(
-              loading: () => Center(
-                child: CircularProgressIndicator(color: colors.accent),
-              ),
+              loading: () => AzLoadingRows(),
               error: (err, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),
@@ -241,7 +242,7 @@ class _StorefrontDiscoveryScreenState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.cloud_off,
+                        HugeIconsStroke.wifiOff01,
                         size: 48,
                         color: colors.textSecondary,
                       ),
@@ -278,7 +279,7 @@ class _StorefrontDiscoveryScreenState
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.storefront_outlined,
+                            HugeIconsStroke.store01,
                             size: 48,
                             color: colors.textSecondary,
                           ),
@@ -314,10 +315,7 @@ class _StorefrontDiscoveryScreenState
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: CircularProgressIndicator(
-                            color: colors.accent,
-                            strokeWidth: 2,
-                          ),
+                          child: AzTurning(size: 28, color: colors.accent),
                         ),
                       );
                     }
@@ -446,13 +444,13 @@ class _StorefrontCard extends StatelessWidget {
                               imageUrl: logoUrl,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => Icon(
-                                Icons.store,
+                                HugeIconsStroke.store01,
                                 color: colors.textSecondary,
                                 size: 24,
                               ),
                             )
                           : Icon(
-                              Icons.store,
+                              HugeIconsStroke.store01,
                               color: colors.textSecondary,
                               size: 24,
                             ),
@@ -480,7 +478,7 @@ class _StorefrontCard extends StatelessWidget {
                           children: [
                             if (rating != null && rating > 0) ...[
                               Icon(
-                                Icons.star,
+                                HugeIconsSolid.star,
                                 size: 14,
                                 color: Colors.amber[600],
                               ),
@@ -601,7 +599,7 @@ class _CoverFallback extends StatelessWidget {
       ),
       child: Center(
         child: Icon(
-          Icons.storefront,
+          HugeIconsStroke.store01,
           size: 36,
           color: Color(int.parse('0xFF${accent.replaceAll('#', '')}')),
         ),

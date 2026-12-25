@@ -36,6 +36,9 @@ import 'package:azaman/services/recipient_discovery_service.dart'
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
@@ -239,9 +242,9 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
           Container(
             width: 60,
             height: 60,
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: colors.accent.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
+              shape: azSquircle(60),
             ),
             child: Center(
               child: Text(
@@ -354,12 +357,10 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
 
   void _showSnack(String msg, {bool isSuccess = false}) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: isSuccess ? colors.success : colors.danger,
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        msg,
+        kind: isSuccess ? AzMessageKind.done : AzMessageKind.problem,
       ),
     );
   }
@@ -385,7 +386,8 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            icon: const Icon(Icons.bolt_outlined, color: Colors.white70),
+            tooltip: 'Turn the light on or off',
+            icon: const Icon(HugeIconsStroke.flash, color: Colors.white70),
             onPressed: () => _controller.toggleTorch(),
           ),
         ],

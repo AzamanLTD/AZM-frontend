@@ -23,6 +23,9 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CheckInQrScreen extends ConsumerStatefulWidget {
   final String reservationId;
@@ -49,10 +52,16 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
     _pulseAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true, rest: 0.5);
   }
 
   @override
@@ -78,7 +87,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
           loading: () => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const AzTurning(size: 28),
               const SizedBox(height: 16),
               Text(
                 'Generating your QR code...',
@@ -91,7 +100,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.error_outline, size: 64, color: colors.danger),
+                Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
                 const SizedBox(height: 16),
                 Text(
                   'Could not generate QR',
@@ -108,7 +117,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
                   onPressed: () => ref.invalidate(
                     checkInTokenProvider(widget.reservationId),
                   ),
-                  icon: const Icon(Icons.refresh),
+                  icon: const Icon(HugeIconsStroke.refresh),
                   label: const Text('Try Again'),
                 ),
               ],
@@ -194,7 +203,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.timer, size: 16, color: colors.textSecondary),
+                Icon(HugeIconsStroke.timer02, size: 16, color: colors.textSecondary),
                 const SizedBox(width: 4),
                 Text(
                   'Valid until ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(token.expiresAt.toLocal()))}',

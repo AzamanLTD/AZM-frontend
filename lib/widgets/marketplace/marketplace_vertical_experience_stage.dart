@@ -143,7 +143,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
         stage = _hasMenu && (onAddToTray != null || onOrderProduct != null)
             ? _restaurantStage(blueprint, renderNow)
             : _bookCtaCard(
-                icon: Icons.table_restaurant_outlined,
+                icon: HugeIconsStroke.restaurantTable,
                 title: 'Reserve a Table',
                 subtitle:
                     'Request a dine-in reservation — the business will confirm or counter-propose a time.',
@@ -201,7 +201,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       }
       if (profile.supports(MarketplaceExperienceCapability.reservation)) {
         return _bookCtaCard(
-          icon: Icons.table_restaurant_outlined,
+          icon: HugeIconsStroke.restaurantTable,
           title: 'Reserve a Table',
           subtitle:
               'Request a dine-in reservation — the business will confirm or counter-propose a time.',
@@ -357,7 +357,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
   ) {
     if (business.products.isEmpty) {
       return _bookCtaCard(
-        icon: Icons.shopping_bag_outlined,
+        icon: HugeIconsStroke.shoppingBag01,
         title: 'Shop the Catalog',
         subtitle: 'Explore the shop for available products.',
         buttonLabel: 'Shop Now',
@@ -424,6 +424,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                               business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
+                              isTesting: business.isTesting,
                               retailOf: _retailOf,
                             ),
                           ),
@@ -436,6 +437,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                               business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
+                              isTesting: business.isTesting,
                               shelfKey: row.wallKey,
                               title: row.name,
                               retailOf: _retailOf,
@@ -492,6 +494,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                             business: business,
                             businessProfileId: business.id,
                             businessName: business.businessName,
+                            isTesting: business.isTesting,
                             retailOf: _retailOf,
                           ),
                         ),
@@ -541,6 +544,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                                   business: business,
                                   businessProfileId: business.id,
                                   businessName: business.businessName,
+                                  isTesting: business.isTesting,
                                   shelfKey: shelf.wallKey,
                                   title: shelf.name,
                                   retailOf: _retailOf,
@@ -665,6 +669,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       ref,
       businessProfileId: business.id,
       businessName: business.businessName,
+      isTesting: business.isTesting,
       product: product,
     );
     if (added && context.mounted) {
@@ -706,7 +711,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                   Navigator.of(context).pop();
                   onOpenCatalogView!();
                 },
-          icon: const Icon(Icons.arrow_forward_outlined),
+          icon: const Icon(HugeIconsStroke.arrowRight02),
           label: const Text('Open full catalog'),
         ),
       ),
@@ -766,6 +771,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           product: product,
           businessProfileId: business.id,
           businessName: business.businessName,
+          isTesting: business.isTesting,
         ),
       ],
     );
@@ -844,7 +850,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                   : () => onNavigate!.call(
                       '/business-market/${business.bizId}/hotel-booking',
                     ),
-              icon: const Icon(Icons.hotel_outlined),
+              icon: const Icon(HugeIconsStroke.hotel01),
               label: const Text('Continue to rooms'),
             ),
           ),
@@ -878,11 +884,11 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
   IconData _commitIcon(MarketplaceExperienceBlueprint blueprint) {
     switch (blueprint.commitStyle) {
       case MarketplaceCommitStyle.paperRip:
-        return Icons.receipt_long_outlined;
+        return HugeIconsStroke.invoice01;
       case MarketplaceCommitStyle.liftIntoTray:
-        return Icons.shopping_bag_outlined;
+        return HugeIconsStroke.shoppingBag01;
       case MarketplaceCommitStyle.material:
-        return Icons.arrow_forward_outlined;
+        return HugeIconsStroke.arrowRight02;
     }
   }
 

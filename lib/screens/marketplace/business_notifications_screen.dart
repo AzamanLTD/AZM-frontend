@@ -18,6 +18,8 @@ import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/biz_notification_card.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BusinessNotificationsScreen extends ConsumerStatefulWidget {
   const BusinessNotificationsScreen({super.key});
@@ -213,7 +215,7 @@ class _BusinessNotificationsScreenState
         actions: [
           IconButton(
             tooltip: 'Mark all read',
-            icon: Icon(Icons.done_all, color: colors.accent),
+            icon: Icon(HugeIconsStroke.tickDouble02, color: colors.accent),
             onPressed: _markAllRead,
           ),
         ],
@@ -222,7 +224,7 @@ class _BusinessNotificationsScreenState
           ? const SkeletonList(itemHeight: 64, count: 6)
           : _items.isEmpty
           ? const AzamanEmptyState(
-              icon: Icons.notifications_outlined,
+              icon: HugeIconsStroke.notification01,
               title: 'No notifications yet',
               subtitle: 'Order and payment alerts will appear here.',
             )
@@ -238,11 +240,7 @@ class _BusinessNotificationsScreenState
                     return const Center(
                       child: Padding(
                         padding: EdgeInsets.all(16),
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        child: AzTurning(size: 22),
                       ),
                     );
                   }

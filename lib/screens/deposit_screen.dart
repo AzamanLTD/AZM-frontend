@@ -68,6 +68,11 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // =============================================================================
 // DEPOSIT SCREEN — the Add Cash surface
@@ -160,14 +165,10 @@ class _DepositScreenState extends ConsumerState<DepositScreen> {
     if (panel != null &&
         (panel.isInitiating || panel.isPersistingContinuation)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            panel.isInitiating
+        azMessage(
+          panel.isInitiating
                 ? 'Setting up your deposit — hold on a moment.'
                 : 'Saving your deposit receipt — hold on a moment.',
-          ),
-          duration: const Duration(seconds: 3),
-          behavior: SnackBarBehavior.floating,
         ),
       );
       return; // no draft, no close — the operation owns the window
@@ -271,9 +272,9 @@ class _AddCashHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AzStageRoundButton(
-      // Icons.close (not _rounded): the surface's ONE close affordance,
+      // One plain cross: the surface's ONE close affordance,
       // as the surface tests pin it.
-      icon: Icons.close,
+      icon: HugeIconsStroke.cancel01,
       onTap: onClose,
       semanticsLabel: 'Close Add Cash',
     );
@@ -469,21 +470,16 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     // touched by deposit A's event, and the service's terminal
     // resolution makes this idempotent.
     ref.read(depositContinuationsProvider.notifier).resolve(owner, eventRef);
-    final colors = ref.read(themeProvider).colors;
     final visibleRef =
         _depositResult?['reference']?.toString() ?? _pendingReference ?? '';
     if (visibleRef == eventRef && _depositResult != null) {
       if (!_depositConfirmed) {
         setState(() => _depositConfirmed = true);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✓ Deposit confirmed — GH₵ ${amountGhs.toStringAsFixed(2)} credited to your wallet',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            backgroundColor: colors.success,
-            duration: const Duration(seconds: 5),
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Deposit confirmed — GH₵ ${amountGhs.toStringAsFixed(2)} credited to your wallet',
+            kind: AzMessageKind.done,
+            stay: const Duration(seconds: 5),
           ),
         );
       }
@@ -492,13 +488,10 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
       // (the user backed out, started another deposit, or is mid-OTP):
       // honest status for a pending operation the surface still tracks.
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '✓ Your earlier deposit $eventRef completed — your wallet was funded.',
-          ),
-          backgroundColor: colors.success,
-          duration: const Duration(seconds: 5),
-          behavior: SnackBarBehavior.floating,
+        azMessage(
+          'Your earlier deposit $eventRef completed — your wallet was funded.',
+          kind: AzMessageKind.done,
+          stay: const Duration(seconds: 5),
         ),
       );
     }
@@ -597,19 +590,15 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
       _continuationPersistFailed = true;
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-          "We couldn't save this deposit's receipt on your device "
+      azMessage(
+        "We couldn't save this deposit's receipt on your device "
           'yet. Tap Save receipt to keep your way back to it.',
-        ),
-        backgroundColor: colors.accentSurface,
-        duration: const Duration(seconds: 6),
-        behavior: SnackBarBehavior.floating,
         action: SnackBarAction(
           label: 'Save receipt',
           textColor: colors.accent,
           onPressed: _retryContinuationSave,
         ),
+        stay: const Duration(seconds: 6),
       ),
     );
   }
@@ -781,7 +770,6 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
       outcome = null; // network/refused: no claim, fresh form
     }
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     switch (outcome?.status) {
       case DepositRecoveryStatus.settled:
         setState(() {
@@ -794,13 +782,10 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
         // continuation lifecycle for good — under ITS owner.
         _resolveContinuationOwned(recoveredOwner, reference);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              '✓ Your deposit completed while you were away — your wallet was funded.',
-            ),
-            backgroundColor: colors.success,
-            duration: const Duration(seconds: 5),
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Your deposit completed while you were away — your wallet was funded.',
+            kind: AzMessageKind.done,
+            stay: const Duration(seconds: 5),
           ),
         );
       case DepositRecoveryStatus.pending:
@@ -838,11 +823,8 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
         // under the operation's owner.
         _resolveContinuationOwned(recoveredOwner, reference);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Your last deposit did not go through. You can start a new one.',
-            ),
-            duration: Duration(seconds: 4),
+          azMessage(
+            'Your last deposit did not go through. You can start a new one.',
           ),
         );
       case DepositRecoveryStatus.unknown:
@@ -972,33 +954,12 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     }
 
     if (_resolvedName != null && mounted) {
-      final colors = ref.read(themeProvider).colors;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: colors.surface,
-          title: Text(
-            'Confirm account',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: Text(
-            'Taking cash from: $_resolvedName\nIs this correct?',
-            style: TextStyle(color: colors.textSecondary),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(
-                'Cancel',
-                style: TextStyle(color: colors.textTertiary),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text('Confirm', style: TextStyle(color: colors.accent)),
-            ),
-          ],
-        ),
+      final confirmed = await AzamanConfirmSheet.show(
+        context,
+        title: 'Confirm account',
+        message: 'Taking cash from: $_resolvedName\nIs this correct?',
+        confirmLabel: 'Confirm',
+        cancelLabel: 'Cancel',
       );
       if (confirmed != true) return;
     }
@@ -1019,13 +980,9 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     // first. The user is told why, honestly.
     if (_recoveryUnresolved) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Confirm your earlier deposit first — tap "Check again" on '
+        azMessage(
+          'Confirm your earlier deposit first — tap "Check again" on '
             'the notice above.',
-          ),
-          duration: Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
@@ -1034,7 +991,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     if (amount == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a valid amount')));
+      ).showSnackBar(azMessage('Enter a valid amount'));
       return;
     }
     final account =
@@ -1045,7 +1002,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
     if (account == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Select a payment account')));
+      ).showSnackBar(azMessage('Select a payment account'));
       return;
     }
     // Belt and suspenders: a name that was resolved for a different account
@@ -1080,12 +1037,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
       setState(() => _isSubmitting = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Your session ended. Sign in again to start a deposit.',
-            ),
-            duration: Duration(seconds: 4),
-          ),
+          azMessage('Your session ended. Sign in again to start a deposit.'),
         );
       }
       return;
@@ -1165,10 +1117,8 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
         setState(() => _isSubmitting = false);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                data['message']?.toString() ?? 'Failed to initiate deposit',
-              ),
+            azMessage(
+              data['message']?.toString() ?? 'Failed to initiate deposit',
             ),
           );
         }
@@ -1185,7 +1135,10 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
           msg = 'Something went wrong. Please try again.';
         }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), duration: const Duration(seconds: 5)),
+          azMessage(
+            msg,
+            stay: const Duration(seconds: 5),
+          ),
         );
       }
     }
@@ -1222,10 +1175,8 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
         setState(() => _isConfirmingOtp = false);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                body['message']?.toString() ?? 'OTP verification failed',
-              ),
+            azMessage(
+              body['message']?.toString() ?? 'OTP verification failed',
             ),
           );
         }
@@ -1239,7 +1190,10 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
             ? 'Connection failed. Check your internet and retry.'
             : 'Something went wrong. Please try again.';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), duration: const Duration(seconds: 5)),
+          azMessage(
+            msg,
+            stay: const Duration(seconds: 5),
+          ),
         );
       }
     }
@@ -1384,7 +1338,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
                   const SizedBox(width: 8),
                   AzStageRoundButton(
                     key: const ValueKey('add-cash-add-account'),
-                    icon: Icons.add_rounded,
+                    icon: HugeIconsStroke.add01,
                     onTap: (_isSubmitting || _isValidatingName || _persistingContinuation)
                         ? null
                         : () => _openAddAccountSheet(),
@@ -1671,6 +1625,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
                         width: 110,
                         height: 110,
                         repeat: false,
+                        animate: AzMotion.of(context).travel,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -1939,7 +1894,7 @@ class _RecoveryUnresolvedBanner extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline_rounded, size: 18, color: colors.accent),
+              Icon(HugeIconsStroke.informationCircle, size: 18, color: colors.accent),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -2075,7 +2030,7 @@ class _SelectedMethodRow extends StatelessWidget {
                         if (account.isPrimary) ...[
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.star_rounded,
+                            HugeIconsSolid.star,
                             color: colors.warning,
                             size: 14,
                           ),
@@ -2095,7 +2050,7 @@ class _SelectedMethodRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -2136,7 +2091,7 @@ class _AddMethodRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.add_circle_outline, color: colors.accent, size: 20),
+              Icon(HugeIconsStroke.addCircle, color: colors.accent, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -2186,7 +2141,7 @@ class _ChooseMethodRow extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                Icons.account_balance_wallet_outlined,
+                HugeIconsStroke.wallet01,
                 color: colors.textTertiary,
                 size: 20,
               ),
@@ -2201,7 +2156,7 @@ class _ChooseMethodRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.expand_more, color: colors.textTertiary, size: 22),
+              Icon(HugeIconsStroke.arrowDown01, color: colors.textTertiary, size: 22),
             ],
           ),
         ),
@@ -2243,7 +2198,7 @@ class _MethodErrorRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: colors.danger, size: 18),
+          Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -2357,9 +2312,10 @@ class _PaymentSelectorSheetState extends State<_PaymentSelectorSheet> {
                     label: 'Close payment methods',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
-                        Icons.close,
+                        HugeIconsStroke.cancel01,
                         color: colors.textTertiary,
                         size: 20,
                       ),
@@ -2467,7 +2423,7 @@ class _PaymentOptionRow extends StatelessWidget {
             ),
           ),
           child: selected
-              ? const Icon(Icons.check, size: 15, color: Colors.black)
+              ? const Icon(HugeIconsStroke.tick02, size: 15, color: Colors.black)
               : null,
         ),
       ),
@@ -2545,11 +2501,9 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
     Clipboard.setData(ClipboardData(text: _address!));
     AzamanHaptics.confirm();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Address copied'),
-        backgroundColor: colors.success,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(16),
+      azMessage(
+        'Address copied',
+        kind: AzMessageKind.done,
       ),
     );
   }
@@ -2575,14 +2529,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: CircularProgressIndicator(
-                color: colors.accent,
-                strokeWidth: 2.6,
-              ),
-            ),
+            AzTurning(size: 34, color: colors.accent),
             const SizedBox(height: 16),
             Text(
               'Loading your receiving address…',
@@ -2603,7 +2550,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 44, color: colors.danger),
+              Icon(HugeIconsStroke.alertCircle, size: 44, color: colors.danger),
               const SizedBox(height: 12),
               Text(
                 _error!,
@@ -2613,7 +2560,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: _fetchDepositAddress,
-                icon: Icon(Icons.refresh, color: colors.accent),
+                icon: Icon(HugeIconsStroke.refresh, color: colors.accent),
                 label: Text('Retry', style: TextStyle(color: colors.accent)),
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),
@@ -2668,7 +2615,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.hexagon_outlined,
+                            HugeIconsStroke.hexagon,
                             color: Color(0xFF8247E5),
                             size: 13,
                           ),
@@ -2745,7 +2692,7 @@ class CryptoReceivePanelState extends ConsumerState<CryptoReceivePanel>
                   const SizedBox(width: 10),
                   _IconActionButton(
                     colors: colors,
-                    icon: Icons.share_outlined,
+                    icon: HugeIconsStroke.share01,
                     tooltip: 'Share address',
                     onTap: _address == null ? null : _shareAddress,
                   ),
@@ -2898,14 +2845,7 @@ class _PrimaryButton extends StatelessWidget {
               height: 56,
               alignment: Alignment.center,
               child: isBusy
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.onAccent,
-                      ),
-                    )
+                  ? AzTurning(color: colors.onAccent)
                   : Text(
                       label,
                       style: TextStyle(
@@ -2987,8 +2927,22 @@ class _PulsingDotsState extends State<_PulsingDots>
     );
     for (var i = 0; i < 3; i++) {
       Future.delayed(Duration(milliseconds: i * 180), () {
-        if (mounted) _ctrls[i].repeat(reverse: true);
+        if (!mounted) return;
+        _started[i] = true;
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
       });
+    }
+  }
+
+  final List<bool> _started = [false, false, false];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (var i = 0; i < 3; i++) {
+      if (_started[i]) {
+        _ctrls[i].loopInMotion(context, reverse: true, rest: 1);
+      }
     }
   }
 

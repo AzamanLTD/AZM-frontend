@@ -24,6 +24,10 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BillsSavedAccountsScreen extends ConsumerWidget {
   const BillsSavedAccountsScreen({super.key});
@@ -38,7 +42,12 @@ class BillsSavedAccountsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -116,12 +125,10 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is BillsUnavailableException
-                ? (e.message ?? 'That change was not saved.')
-                : "We couldn't save that change just now.",
-          ),
+        azMessage(
+          e is BillsUnavailableException
+              ? (e.message ?? 'That change was not saved.')
+              : "We couldn't save that change just now.",
         ),
       );
     }
@@ -190,26 +197,17 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     ),
   );
 
-  Future<bool?> _confirmDelete(SavedBillAccount account) => showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Remove this bill?'),
-      content: Text(
-        '${account.displayName} stops appearing here. Nothing is paid or '
-        'cancelled, and you can save it again later.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Keep it'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Remove'),
-        ),
-      ],
-    ),
-  );
+  Future<bool?> _confirmDelete(SavedBillAccount account) =>
+      AzamanConfirmSheet.show(
+        context,
+        title: 'Remove this bill?',
+        message:
+            '${account.displayName} stops appearing here. Nothing is paid or '
+            'cancelled, and you can save it again later.',
+        confirmLabel: 'Remove',
+        cancelLabel: 'Keep it',
+        destructive: true,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +223,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
         loading: () => const Center(
           child: Padding(
             padding: EdgeInsets.all(32),
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: AzTurning(size: 28),
           ),
         ),
         // An unavailable list is stated, never rendered as an empty one: "you
@@ -234,7 +232,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: const [
             BillsEmptyNote(
-              icon: Icons.cloud_off_outlined,
+              icon: HugeIconsStroke.wifiOff01,
               text:
                   'Saved bills are unavailable right now. That is not the same '
                   'as having none — pull down to try again.',
@@ -247,7 +245,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
                 const BillsEmptyNote(
-                  icon: Icons.receipt_long_outlined,
+                  icon: HugeIconsStroke.invoice01,
                   text:
                       'No saved bills yet. Save a service reference — a meter '
                       'or smartcard number — and it lives here, marked '
@@ -295,7 +293,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
                         key: ValueKey('saved-bill-actions-${account.id}'),
                         tooltip: 'Manage ${account.displayName}',
                         icon: Icon(
-                          Icons.more_horiz_rounded,
+                          HugeIconsStroke.moreHorizontal,
                           size: 20,
                           color: colors.textTertiary,
                         ),

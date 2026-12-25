@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class RatingStars extends ConsumerWidget {
   final double rating; // 0–5
@@ -28,22 +29,30 @@ class RatingStars extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final clamped = rating.clamp(0.0, 5.0);
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (int i = 0; i < 5; i++) _star(i, clamped, colors),
-        if (showNumber) ...[
-          SizedBox(width: size * 0.35),
-          Text(
-            clamped.toStringAsFixed(1),
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: size * 0.8,
-              fontWeight: FontWeight.w700,
+    // Five drawn stars are one fact, so they are spoken once.
+    return Semantics(
+      container: true,
+      label: rating <= 0
+          ? 'No ratings yet'
+          : 'Rated ${clamped.toStringAsFixed(1)} out of 5',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < 5; i++) _star(i, clamped, colors),
+          if (showNumber) ...[
+            SizedBox(width: size * 0.35),
+            Text(
+              clamped.toStringAsFixed(1),
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: size * 0.8,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -54,13 +63,13 @@ class RatingStars extends ConsumerWidget {
     IconData icon;
     Color color;
     if (value >= filledThreshold) {
-      icon = Icons.star_outline;
+      icon = HugeIconsStroke.star;
       color = colors.warning;
     } else if (value >= halfThreshold) {
-      icon = Icons.star_half;
+      icon = HugeIconsSolid.starHalf;
       color = colors.warning;
     } else {
-      icon = Icons.star_outline;
+      icon = HugeIconsStroke.star;
       color = colors.divider;
     }
 

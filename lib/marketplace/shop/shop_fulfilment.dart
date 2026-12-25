@@ -114,6 +114,7 @@ class ShopOrderView {
     this.pickupQr,
     this.pickupLocked = false,
     this.createdAt,
+    this.isTesting = false,
   });
 
   final String id;
@@ -143,6 +144,9 @@ class ShopOrderView {
   /// until the customer gets a new code.
   final bool pickupLocked;
   final DateTime? createdAt;
+
+  /// The store is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
 
   bool get isDelivery => fulfilment == 'DELIVERY';
   bool get handedOver => stage == 'HANDED_OVER';
@@ -200,6 +204,7 @@ class ShopOrderView {
       customerName: _text(customer?['displayName']),
       storeName: _text(store?['name']),
       storeId: _text(store?['id']),
+      isTesting: store?['isTesting'] == true,
       pickupCode: _text(json['pickupCode']),
       pickupQr: _text(json['pickupQr']),
       pickupLocked: json['pickupLocked'] == true,

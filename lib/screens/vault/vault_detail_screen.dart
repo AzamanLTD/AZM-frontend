@@ -19,6 +19,10 @@ import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -49,7 +53,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
     if (amt == null || amt <= 0) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a positive amount.')));
+      ).showSnackBar(azMessage('Enter a positive amount.'));
       return;
     }
     setState(() => _busy = true);
@@ -63,9 +67,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // The deposit keeps its safety key until it is answered, so an open
       // outcome is retried with the same key, never repeated.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault deposit'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault deposit')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -73,35 +77,16 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
   }
 
   Future<void> _confirmBreak(Vault v, AzamanColors colors) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: colors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Break vault early?',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Break vault early?',
+      message:
           'You will pay a ${(v.earlyBreakPenaltyPct * 100).toStringAsFixed(1)}% penalty on '
           '${v.currentAmountUsdc.toStringAsFixed(2)} USDC${_estimateSuffix(v.currentAmountUsdc)}. '
           'The remainder returns to your wallet. AZM already earned stays.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Break Vault', style: TextStyle(color: colors.danger)),
-          ),
-        ],
-      ),
+      confirmLabel: 'Break vault',
+      cancelLabel: 'Cancel',
+      destructive: true,
     );
     if (ok != true) return;
     setState(() => _busy = true);
@@ -114,9 +99,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // server's answer, and no answer is not a failure (the same key
       // retries the break).
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault break'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault break')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -152,7 +137,12 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -165,8 +155,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
         ),
       ),
       body: vaultAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
         data: (v) {
           if (v == null) return const Center(child: Text('Vault not found'));
@@ -204,7 +193,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 children: [
                   Expanded(
                     child: _ActionChip(
-                      icon: v.yieldEnabled ? Icons.flash_on : Icons.flash_off,
+                      icon: v.yieldEnabled
+                          ? HugeIconsStroke.flash
+                          : HugeIconsStroke.flashOff,
                       label: v.yieldEnabled
                           ? 'Yield ${v.yieldApr.toStringAsFixed(2)}%'
                           : 'DeFi Yield',
@@ -218,7 +209,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _ActionChip(
-                      icon: Icons.wallet,
+                      icon: HugeIconsStroke.wallet01,
                       label: 'Wallet Pass',
                       onTap: () => pushWithVerticalTransition(
                         context,
@@ -247,9 +238,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
               depositsAsync.when(
                 loading: () => Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: CircularProgressIndicator(color: colors.accent),
-                  ),
+                  child: AzLoadingRows(rows: 3),
                 ),
                 error: (e, _) => Text(plainError(e)),
                 data: (list) => list.isEmpty
@@ -280,7 +269,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _confirmBreak(v, colors),
                   icon: Icon(
-                    Icons.key_outlined,
+                    HugeIconsStroke.key01,
                     color: colors.danger,
                     size: 16,
                   ),
@@ -346,7 +335,7 @@ class _Hero extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.lock_outline, color: colors.accent, size: 18),
+              Icon(HugeIconsStroke.lockKey, color: colors.accent, size: 18),
               const SizedBox(width: 8),
               Text(
                 v.name,
@@ -429,28 +418,18 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (
-        'Streak',
-        '${v.streakCount}',
-        Icons.local_fire_department_outlined,
-        colors.warning,
-      ),
-      (
-        'Best',
-        '${v.longestStreak}',
-        Icons.emoji_events_outlined,
-        colors.accent,
-      ),
+      ('Streak', '${v.streakCount}', HugeIconsStroke.fire, colors.warning),
+      ('Best', '${v.longestStreak}', HugeIconsStroke.award01, colors.accent),
       (
         'AZM',
         v.totalAzmEarned.toStringAsFixed(0),
-        Icons.bolt_outlined,
+        HugeIconsStroke.flash,
         colors.accentSecondary,
       ),
       (
         'Score',
         '${v.consistencyScore.toStringAsFixed(0)}%',
-        Icons.analytics_outlined,
+        HugeIconsStroke.analytics01,
         colors.success,
       ),
     ];
@@ -559,14 +538,7 @@ class _DepositCard extends StatelessWidget {
               elevation: 0,
             ),
             child: busy
-                ? const SizedBox(
-                    height: 14,
-                    width: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.black,
-                    ),
-                  )
+                ? const AzTurning(size: 14, color: Colors.black)
                 : const Text(
                     'Deposit',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
@@ -585,9 +557,9 @@ class _DepositTile extends StatelessWidget {
   const _DepositTile({required this.d, required this.colors, this.nowFn});
 
   IconData get _icon => switch (d.type) {
-    'AUTO_RULE' => Icons.refresh,
-    'BONUS' => Icons.card_giftcard_outlined,
-    _ => Icons.arrow_downward,
+    'AUTO_RULE' => HugeIconsStroke.refresh,
+    'BONUS' => HugeIconsStroke.giftCard,
+    _ => HugeIconsStroke.arrowDown02,
   };
 
   Color get _color => switch (d.status) {

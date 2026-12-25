@@ -17,6 +17,7 @@ import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BillsRequestScreen extends ConsumerStatefulWidget {
   /// When [requestId] is given the screen opens an existing request instead of
@@ -170,12 +171,7 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
         ),
       ),
       body: _loading
-          ? Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: colors.mutedAccent,
-              ),
-            )
+          ? Center(child: AzTurning(size: 28, color: colors.mutedAccent))
           : ListView(
               padding: navBandScrollPadding(
                 context,
@@ -221,7 +217,7 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
                 subtitle: account.billerName,
                 maskedIdentifier: account.identifierMasked,
                 trailing: _account?.id == account.id
-                    ? Icon(Icons.check_rounded, size: 18, color: colors.success)
+                    ? Icon(HugeIconsStroke.tick02, size: 18, color: colors.success)
                     : null,
                 onTap: () => setState(() => _account = account),
               ),

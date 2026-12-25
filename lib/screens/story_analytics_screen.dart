@@ -20,6 +20,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Stats fetch ────────────────────────────────────────────────────────────────
 
@@ -89,11 +90,13 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
           style: TextStyle(color: colors.textPrimary, fontSize: 16),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           IconButton(
+            tooltip: 'Refresh',
             icon: Icon(
               HugeIconsSolid.arrowReloadHorizontal,
               color: colors.accent,
@@ -104,7 +107,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
         ],
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          ? AzLoadingRows()
           : _error != null
           ? Center(
               child: Text(

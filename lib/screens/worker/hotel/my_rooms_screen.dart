@@ -36,6 +36,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class MyRoomsScreen extends ConsumerWidget {
   const MyRoomsScreen({super.key});
@@ -124,7 +125,7 @@ class RoomAssignments extends ConsumerWidget {
   Widget _standalone() => rooms.when(
     loading: () => const Padding(
       padding: EdgeInsets.all(AzSpace.xxl),
-      child: Center(child: CircularProgressIndicator()),
+      child: AzLoadingRows(rows: 3),
     ),
     error: (e, _) => StaffEmpty(
       tone: tone,
@@ -233,11 +234,7 @@ class _WorkRooms extends ConsumerWidget {
     return rooms.when(
       loading: () => Padding(
         padding: const EdgeInsets.all(AzSpace.xxl),
-        child: Center(
-          child: CircularProgressIndicator(
-            color: _workInk(work, colors.isDark),
-          ),
-        ),
+        child: AzLoadingRows(rows: 3, ink: _workInk(work, colors.isDark)),
       ),
       error: (e, _) =>
           quiet(staffSaid(e, 'Your rooms did not load. Pull to try again.')),
@@ -728,13 +725,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
             textStyle: AzText.button,
           ),
           onPressed: _busy ? null : step.run,
-          child: _busy
-              ? SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-                )
-              : Text(step.label),
+          child: _busy ? AzTurning(size: 16, color: ink) : Text(step.label),
         ),
       ],
     );

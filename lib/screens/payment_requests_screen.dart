@@ -19,6 +19,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_message.dart';
 
 enum _RequestDirection { incoming, outgoing }
 
@@ -274,9 +275,6 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetContext) => _RequestDetailSheet(
         key: const ValueKey('payment-request-detail'),
         request: Map<String, dynamic>.from(request),
@@ -632,7 +630,7 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
       AzamanHaptics.confirm();
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
-      messenger.showSnackBar(SnackBar(content: Text(result)));
+      messenger.showSnackBar(azMessage(result));
       return;
     }
     setState(() => _working = false);

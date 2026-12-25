@@ -26,6 +26,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AccountActivityScreen extends ConsumerStatefulWidget {
   const AccountActivityScreen({super.key});
@@ -196,7 +198,8 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          tooltip: 'Back',
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -263,7 +266,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 80),
-          Icon(Icons.error_outline, color: colors.danger, size: 48),
+          Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 48),
           const SizedBox(height: 12),
           Center(
             child: Padding(
@@ -291,7 +294,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 80),
-          Icon(Icons.history, color: colors.textTertiary, size: 56),
+          Icon(HugeIconsStroke.clock04, color: colors.textTertiary, size: 56),
           const SizedBox(height: 12),
           Center(
             child: Text(
@@ -326,16 +329,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
           // Tail loader
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.accent,
-                ),
-              ),
-            ),
+            child: Center(child: AzTurning(size: 22, color: colors.accent)),
           );
         }
         return StaggeredItem(index: i, child: _entryCard(_entries[i], colors));
@@ -402,17 +396,17 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
 
   IconData _iconFor(String title) {
     final t = title.toLowerCase();
-    if (t.contains('password')) return Icons.lock_outline;
+    if (t.contains('password')) return HugeIconsStroke.lockKey;
     if (t.contains('2fa') || t.contains('two-factor')) {
-      return Icons.security;
+      return HugeIconsStroke.shield01;
     }
-    if (t.contains('pin')) return Icons.dialpad;
+    if (t.contains('pin')) return HugeIconsStroke.dialpadCircle01;
     if (t.contains('login') || t.contains('signed in')) {
-      return Icons.login;
+      return HugeIconsStroke.login01;
     }
-    if (t.contains('logout')) return Icons.logout;
-    if (t.contains('device')) return Icons.smartphone_outlined;
-    return Icons.shield_outlined;
+    if (t.contains('logout')) return HugeIconsStroke.logout01;
+    if (t.contains('device')) return HugeIconsStroke.smartPhone01;
+    return HugeIconsStroke.shield01;
   }
 
   String _formatTimestamp(DateTime? ts) {

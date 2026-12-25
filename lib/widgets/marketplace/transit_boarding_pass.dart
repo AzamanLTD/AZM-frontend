@@ -31,6 +31,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/visual/az_second_clock.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // Paper palette shared with the restaurant build sheet (TASK-013).
 const _paperTop = Color(0xFFF3E9D2);
@@ -63,7 +65,7 @@ class TransitBoardingPassCard extends StatefulWidget {
 
 class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
     with TickerProviderStateMixin {
-  late final AnimationController _ticker;
+  final AzSecondClock _ticker = AzSecondClock();
   late final AnimationController _tearController;
   double _tearDrag = 0;
   bool _torn = false;
@@ -71,11 +73,6 @@ class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
   @override
   void initState() {
     super.initState();
-    // 1-second ticker for the live departure status (ticker, not a Timer).
-    _ticker = AnimationController(
-      duration: const Duration(seconds: 1),
-      vsync: this,
-    )..repeat();
     // Duration starts at the normal value; the accessibility-aware duration
     // is resolved in didChangeDependencies (never MediaQuery in initState).
     _tearController = AnimationController(
@@ -87,6 +84,8 @@ class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The live departure status.
+    _ticker.running = TickerMode.valuesOf(context).enabled;
     final duration = MotionTokens.accessibleDuration(
       context,
       MotionTokens.standard,
@@ -285,7 +284,7 @@ class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
                 child: Column(
                   children: [
                     const Icon(
-                      Icons.arrow_forward_rounded,
+                      HugeIconsStroke.arrowRight02,
                       size: 18,
                       color: _inkMuted,
                     ),

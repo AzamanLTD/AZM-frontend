@@ -5,6 +5,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// One compact row keeps the discovery feed within reach on smaller screens.
 class RecentShopVisits extends ConsumerWidget {
@@ -37,7 +38,6 @@ class RecentShopVisits extends ConsumerWidget {
         final account = ref.read(shopVisitAccountProvider);
         final visit = await showModalBottomSheet<ShopVisit>(
           context: context,
-          backgroundColor: colors.surface,
           showDragHandle: true,
           useSafeArea: true,
           isScrollControlled: true,
@@ -160,12 +160,7 @@ class _VisitSheetState extends ConsumerState<_VisitSheet> {
                   visit.seller.businessName,
                   style: TextStyle(color: colors.textSecondary),
                 ),
-                trailing: loading == visit
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
+                trailing: loading == visit ? const AzTurning() : null,
                 onTap: loading == null ? () => _open(visit) : null,
               ),
           ],

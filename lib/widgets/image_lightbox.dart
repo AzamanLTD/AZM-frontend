@@ -16,6 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/services/screen_turning.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ImageLightbox extends StatefulWidget {
   final List<String> urls;
@@ -83,7 +85,7 @@ class _ImageLightboxState extends State<ImageLightbox>
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
+            icon: const Icon(HugeIconsStroke.cancel01, color: Colors.white),
             onPressed: () => Navigator.maybePop(context),
           ),
         ],
@@ -105,12 +107,11 @@ class _ImageLightboxState extends State<ImageLightbox>
                       imageUrl: widget.urls[i],
                       fit: BoxFit.contain,
                       fullSize: true,
-                      placeholder: (_, __) => const Center(
-                        child: CircularProgressIndicator(color: Colors.white54),
-                      ),
+                      placeholder: (_, __) =>
+                          const AzLoadingRows(ink: Colors.white54),
                       errorWidget: (_, __, ___) => const Center(
                         child: Icon(
-                          Icons.broken_image,
+                          HugeIconsStroke.imageNotFound01,
                           color: Colors.white54,
                           size: 48,
                         ),

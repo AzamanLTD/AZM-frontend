@@ -6,6 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../storefront/providers/storefront_provider.dart';
 import '../storefront/models/storefront_models.dart';
 import '../providers/theme_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StorefrontStakingScreen extends ConsumerStatefulWidget {
   const StorefrontStakingScreen({super.key});
@@ -31,7 +35,7 @@ class _StorefrontStakingScreenState
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a valid AZM amount')));
+      ).showSnackBar(azMessage('Enter a valid AZM amount'));
       return;
     }
     setState(() => _loading = true);
@@ -41,17 +45,15 @@ class _StorefrontStakingScreenState
       ref.invalidate(storefrontEligibilityProvider);
       ref.invalidate(stakesProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Staked $amount AZM successfully!')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Staked $amount AZM successfully!'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'stake', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'stake', sameKeyRetry: false),
           ),
         );
       }
@@ -61,24 +63,13 @@ class _StorefrontStakingScreenState
   }
 
   Future<void> _unstake(AzmStake stake) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Request Unstake'),
-        content: Text(
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: 'Request Unstake',
+      message:
           'Unstake ${stake.amountAzm} AZM? A cooldown period applies before funds are available.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Unstake'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Unstake',
+      cancelLabel: 'Cancel',
     );
     if (confirmed != true) return;
 
@@ -88,19 +79,15 @@ class _StorefrontStakingScreenState
       ref.invalidate(stakesProvider);
       ref.invalidate(storefrontEligibilityProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Unstake requested. Cooldown period active.'),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Unstake requested. Cooldown period active.'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'unstake', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'unstake', sameKeyRetry: false),
           ),
         );
       }
@@ -212,14 +199,7 @@ class _StorefrontStakingScreenState
                         ),
                       ),
                       child: _loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
+                          ? const AzTurning(color: Colors.white)
                           : const Text(
                               'Stake Now',
                               style: TextStyle(
@@ -279,7 +259,7 @@ class _StorefrontStakingScreenState
               loading: () => const Center(
                 child: Padding(
                   padding: EdgeInsets.all(20),
-                  child: CircularProgressIndicator(),
+                  child: AzTurning(size: 28),
                 ),
               ),
               error: (e, _) =>
@@ -332,7 +312,7 @@ class _TierCard extends StatelessWidget {
             width: 56,
             height: 56,
             decoration: BoxDecoration(color: tierColor, shape: BoxShape.circle),
-            child: const Icon(Icons.bolt, color: Colors.white, size: 28),
+            child: const Icon(HugeIconsStroke.flash, color: Colors.white, size: 28),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -540,7 +520,7 @@ class _TierLadder extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    unlocked ? Icons.check_circle : Icons.lock,
+                    unlocked ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.lockKey,
                     size: 20,
                     color: unlocked ? colors.success : colors.textSecondary,
                   ),

@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:azaman/services/after_opening.dart';
 import 'package:azaman/services/api_client.dart';
 
 import 'package:azaman/screens/home_screen.dart';
@@ -58,6 +59,7 @@ import 'package:azaman/providers/theme_provider.dart' as theme_pkg;
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/providers/text_size_provider.dart';
 import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
@@ -81,6 +83,7 @@ import 'package:azaman/theme/az_vertical_accent.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_motion_host.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
 import 'package:azaman/router/back_layers.dart';
@@ -174,7 +177,7 @@ void main() {
 }
 
 Future<void> _startAzaman() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  AzWidgetsBinding.ensureInitialized();
   StartupCoordinator.registerBackgroundMessageHandler();
 
   if (AppConfig.sentryEnabled) {
@@ -311,7 +314,7 @@ class AzamanApp extends ConsumerWidget {
     // static sink BEFORE any screen fires a haptic — not only after the user
     // opens Settings. Provider is single-instantiated by the root ProviderScope;
     // no second provider or sink is created here.
-    final sensory = ref.watch(sensoryProvider);
+    ref.watch(sensoryProvider);
 
     // Launch edition: keep the router's plain flag in step with the provider.
     // Written during build on purpose, so it is already right for the first
@@ -346,29 +349,30 @@ class AzamanApp extends ConsumerWidget {
         // router's page stack and any widget that opts in via
         // restorationId / RestorationMixin (scroll offsets, page state).
         restorationScopeId: 'root',
-        builder: (context, child) => DemoOverlay(
-          child: RouteDepthTrackerHost(
-            tracker: routeDepthTracker,
-            child: AzMotionScope(
-              notifier: sensory,
-              child: ThemedAppBackdrop(
-                child: AzamanConnectivityBanner(
-                  // NEW-C: the depth-aware contextual nav band mounts ABOVE
-                  // the navigator so it can own the bottom edge while a
-                  // pushed route owns the screen (the shell's own pill is
-                  // covered by any router push). The band hides itself at
-                  // depth 0, when no shell is engaged, and whenever an
-                  // imperative route covers the top router page.
-                  child: NavBandChrome(
-                    overlays: const [
-                      AssistantHost(),
-                      // App-wide money privacy gate: relocks when the app
-                      // leaves the foreground. Paints nothing itself.
-                      MoneyLockLifecycleGuard(child: SizedBox.shrink()),
-                    ],
-                    // Pushed pages see the band's footprint in their
-                    // MediaQuery, so nothing ends up underneath it.
-                    child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => AzTextSizeScope(
+          child: DemoOverlay(
+            child: RouteDepthTrackerHost(
+              tracker: routeDepthTracker,
+              child: AzMotionHost(
+                child: ThemedAppBackdrop(
+                  child: AzamanConnectivityBanner(
+                    // NEW-C: the depth-aware contextual nav band mounts ABOVE
+                    // the navigator so it can own the bottom edge while a
+                    // pushed route owns the screen (the shell's own pill is
+                    // covered by any router push). The band hides itself at
+                    // depth 0, when no shell is engaged, and whenever an
+                    // imperative route covers the top router page.
+                    child: NavBandChrome(
+                      overlays: const [
+                        AssistantHost(),
+                        // App-wide money privacy gate: relocks when the app
+                        // leaves the foreground. Paints nothing itself.
+                        MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                      ],
+                      // Pushed pages see the band's footprint in their
+                      // MediaQuery, so nothing ends up underneath it.
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),
@@ -671,11 +675,17 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initUnifiedSocket();
-      _initPostFrameStartup();
+      // A notification tapped before the shell was up (PushTaps).
+      PushTaps.shellReady();
       _sessionReconfirm.start();
       // A shared link that arrived before sign-in (PendingDeepLink).
       final held = PendingDeepLink.take();
       if (held != null && mounted) appRouter.push(held);
+      // Firebase, push and the business profile: nothing on Home waits for
+      // them, so they do not share a frame with the card's arrival.
+      afterOpening(() {
+        if (mounted) _initPostFrameStartup();
+      });
     });
   }
 
@@ -855,9 +865,6 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         );
       },
     );
-    // A notification tapped before the shell was up (PushTaps).
-    PushTaps.shellReady();
-
     StartupCoordinator.instance.hydrateBusinessState(
       loadBusiness: () => ref.read(myBusinessProvider.notifier).load(),
       loadUnreadCount: () async {

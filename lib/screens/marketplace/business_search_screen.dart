@@ -28,6 +28,9 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/business_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 enum _Sort { topRated, mostPopular, newest }
 
@@ -210,7 +213,12 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
       child: Row(
         children: [
           IconButton(
-            icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 22),
+            tooltip: 'Back',
+            icon: Icon(
+              HugeIconsStroke.arrowLeft01,
+              color: colors.textPrimary,
+              size: 22,
+            ),
             onPressed: () => Navigator.maybePop(context),
           ),
           Expanded(
@@ -231,18 +239,19 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                     fontSize: 14,
                   ),
                   prefixIcon: Icon(
-                    Icons.search,
+                    HugeIconsStroke.search01,
                     size: 18,
                     color: colors.textTertiary,
                   ),
                   suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? GestureDetector(
+                      ? AzIconTap(
+                          label: 'Clear search',
                           onTap: () {
                             _searchCtrl.clear();
                             setState(() => _hasSearched = false);
                           },
                           child: Icon(
-                            Icons.cancel_outlined,
+                            HugeIconsStroke.cancelCircle,
                             size: 18,
                             color: colors.textTertiary,
                           ),
@@ -330,7 +339,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.check_circle_outline,
+                    HugeIconsStroke.checkmarkCircle02,
                     size: 13,
                     color: _verifiedOnly
                         ? (colors.isDark ? Colors.black : Colors.white)
@@ -368,7 +377,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.filter_list,
+                    HugeIconsStroke.filterHorizontal,
                     size: 13,
                     color: !_filters.isEmpty
                         ? colors.accent
@@ -422,7 +431,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.access_time,
+                        HugeIconsStroke.clock01,
                         size: 13,
                         color: colors.textTertiary,
                       ),
@@ -533,7 +542,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
     final sorted = _sorted(state.results);
     if (sorted.isEmpty && !state.isLoading) {
       return const AzamanEmptyState(
-        icon: Icons.storefront_outlined,
+        icon: HugeIconsStroke.store01,
         title: 'No businesses found',
         subtitle: 'Try adjusting your search or filters.',
       );
@@ -564,11 +573,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                 return const Center(
                   child: Padding(
                     padding: EdgeInsets.all(16),
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                    child: AzTurning(size: 22),
                   ),
                 );
               }

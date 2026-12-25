@@ -57,6 +57,7 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
   const FriendsHubScreen({super.key, this.showRequests = false});
@@ -299,7 +300,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                           ),
                         ),
                       const Spacer(),
-                      GestureDetector(
+                      AzIconTap(
+                        label: 'Close',
                         onTap: () => Navigator.pop(sheetContext),
                         child: Container(
                           width: 36,
@@ -717,7 +719,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                       context,
                       const ContactsScreen(),
                     ),
-                    child: circle(icon: Icons.contacts_rounded, size: 18),
+                    child: circle(icon: HugeIconsStroke.contactBook, size: 18),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -729,7 +731,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        circle(icon: Icons.person_add_rounded),
+                        circle(icon: HugeIconsStroke.userAdd01),
                         if (provider.pendingRequests.isNotEmpty)
                           Positioned(
                             top: -2,
@@ -1066,7 +1068,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 turns: _showArchived ? 0.5 : 0,
                 duration: MotionTokens.standard,
                 child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
+                  HugeIconsStroke.arrowDown01,
                   size: 20,
                   color: colors.textTertiary,
                 ),
@@ -1707,7 +1709,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final list = <InboxEntry>[
       for (final f in provider.friends)
         InboxEntry.fromFriend(f, currentUsername: currentUsername),
-      for (final g in groups) InboxEntry.fromGroup(g),
+      for (final g in groups)
+        InboxEntry.fromGroup(g, currentUsername: currentUsername),
     ]..sort(InboxEntry.compare);
     return list;
   }
@@ -1806,7 +1809,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     size: 56,
                   ),
                 )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
+                .animate(onPlay: (c) => c.loopInMotion(context, reverse: true))
                 .scale(
                   begin: const Offset(1, 1),
                   end: const Offset(1.05, 1.05),
@@ -1816,6 +1819,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             const SizedBox(height: 28),
             Text(
               'Your inbox is empty',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontWeight: FontWeight.w800,

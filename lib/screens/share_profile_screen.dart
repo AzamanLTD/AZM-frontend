@@ -20,6 +20,9 @@ import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
@@ -54,7 +57,7 @@ class ShareProfileScreen extends ConsumerWidget {
         },
         backgroundColor: colors.accent,
         foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(Icons.qr_code_outlined, size: 20),
+        icon: const Icon(HugeIconsStroke.qrCode, size: 20),
         label: const Text(
           'Scan',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -66,16 +69,18 @@ class ShareProfileScreen extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Avatar circle with initial
+              // Avatar with the initial
               Container(
                 width: 80,
                 height: 80,
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.accent.withValues(alpha: 0.3),
-                    width: 2,
+                  shape: azSquircle(
+                    80,
+                    border: BorderSide(
+                      color: colors.accent.withValues(alpha: 0.3),
+                      width: 2,
+                    ),
                   ),
                 ),
                 child: Center(
@@ -144,20 +149,12 @@ class ShareProfileScreen extends ConsumerWidget {
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: username));
                     HapticFeedback.mediumImpact();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Username copied: @$username',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(azMessage('Username copied: @$username'));
                   },
                   icon: Icon(
-                    Icons.copy_outlined,
+                    HugeIconsStroke.copy01,
                     color: colors.accent,
                     size: 18,
                   ),
@@ -196,18 +193,10 @@ class ShareProfileScreen extends ConsumerWidget {
                     );
                     HapticFeedback.mediumImpact();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Share text copied to clipboard!',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
+                      azMessage('Share text copied to clipboard!'),
                     );
                   },
-                  icon: const Icon(Icons.share_outlined, size: 18),
+                  icon: const Icon(HugeIconsStroke.share01, size: 18),
                   label: const Text(
                     'Share Invite Link',
                     style: TextStyle(fontWeight: FontWeight.w600),
@@ -240,7 +229,7 @@ class ShareProfileScreen extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: colors.accent, size: 18),
+                    Icon(HugeIconsStroke.informationCircle, color: colors.accent, size: 18),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(

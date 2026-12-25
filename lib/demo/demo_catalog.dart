@@ -178,7 +178,20 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.start,
     AzRoutes.login,
     AzRoutes.login,
-    files: ['login_screen.dart', 'signup_screen.dart'],
+    files: [
+      'login_screen.dart',
+      'signup_screen.dart',
+      'connect_account_sheet.dart',
+    ],
+    depth: DemoDepth.shell,
+  ),
+  _r(
+    'reset-password',
+    'Reset password',
+    DemoGroups.start,
+    AzRoutes.resetPassword,
+    AzRoutes.resetPassword,
+    files: ['reset_password_screen.dart'],
     depth: DemoDepth.shell,
   ),
   _r(
@@ -615,7 +628,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   ),
   _r(
     'dispute',
-    'A P2P dispute',
+    'A dispute',
     DemoGroups.market,
     '/dispute/:disputeId',
     '/dispute/dispute-1',
@@ -804,6 +817,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['invoice_detail_screen.dart'],
   ),
   _r(
+    'pay-outside',
+    'Pay a shop outside Azaman',
+    DemoGroups.orders,
+    '/pay-outside/:kind/:id',
+    '/pay-outside/invoice/inv-restaurant-001',
+    files: ['outside_payment_flow.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'order-tracking',
     'Track an order',
     DemoGroups.orders,
@@ -973,7 +995,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Business tools ───────────────────────────────────────────────────────
   _r(
     'business-register',
-    'Register a business',
+    'Open a business',
     DemoGroups.business,
     AzRoutes.businessRegister,
     AzRoutes.businessRegister,
@@ -1114,6 +1136,22 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.accountDelete,
     AzRoutes.accountDelete,
     files: ['account_deactivation_screen.dart'],
+  ),
+  _r(
+    'support-messages',
+    'Your messages to Azaman',
+    DemoGroups.account,
+    AzRoutes.support,
+    AzRoutes.support,
+    files: ['support_messages_screen.dart'],
+  ),
+  _r(
+    'support-conversation',
+    'A conversation with Azaman',
+    DemoGroups.account,
+    '/support/:id',
+    AzRoutes.supportConversation('demo'),
+    files: ['support_conversation_screen.dart'],
   ),
 ];
 

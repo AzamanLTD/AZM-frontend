@@ -12,6 +12,9 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Public, share-link landing for a standalone payment request.
 ///
@@ -177,7 +180,7 @@ class _PaymentRequestLandingScreenState
                         context.go(AzRoutes.shell);
                       }
                     },
-                    icon: Icon(Icons.close, color: colors.textPrimary),
+                    icon: Icon(HugeIconsStroke.cancel01, color: colors.textPrimary),
                   ),
                   const SizedBox(width: AzSpace.sm),
                   Expanded(
@@ -191,7 +194,7 @@ class _PaymentRequestLandingScreenState
               Expanded(
                 child: Center(
                   child: _loading
-                      ? const CircularProgressIndicator()
+                      ? const AzTurning(size: 28)
                       : _error != null
                       ? _UnavailableRequest(message: _error!, onRetry: _load)
                       : request == null
@@ -208,19 +211,19 @@ class _PaymentRequestLandingScreenState
                                 child: Container(
                                   width: 76,
                                   height: 76,
-                                  decoration: BoxDecoration(
+                                  decoration: ShapeDecoration(
                                     color: active
                                         ? colors.isDark
                                               ? const Color(0xFF254B39)
                                               : const Color(0xFFC9DDCF)
                                         : colors.softSurface,
-                                    shape: BoxShape.circle,
+                                    shape: azSquircle(76),
                                   ),
                                   alignment: Alignment.center,
                                   child: Icon(
                                     active
-                                        ? Icons.request_quote_rounded
-                                        : Icons.receipt_long_rounded,
+                                        ? HugeIconsStroke.invoice03
+                                        : HugeIconsStroke.invoice01,
                                     size: 34,
                                     color: active
                                         ? colors.isDark
@@ -320,7 +323,7 @@ class _UnavailableRequest extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          Icons.link_off_rounded,
+          HugeIconsStroke.unlink01,
           color: colors.colorScheme.onSurface.withValues(alpha: 0.5),
           size: 44,
         ),

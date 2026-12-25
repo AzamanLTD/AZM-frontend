@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The palette for a Bills surface.
 ///
@@ -191,7 +193,7 @@ class BillsDemoBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.science_outlined, size: 15, color: colors.accent),
+          Icon(HugeIconsStroke.testTube01, size: 15, color: colors.accent),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
@@ -346,14 +348,7 @@ class BillsPrimaryButton extends StatelessWidget {
           ),
         ),
         child: busy
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.textSecondary,
-                ),
-              )
+            ? AzTurning(size: 18, color: colors.textSecondary)
             : Text(
                 label,
                 style: AzText.button.copyWith(

@@ -14,6 +14,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class ReviewCard extends ConsumerWidget {
   final BusinessReview review;
@@ -120,8 +121,8 @@ class ReviewCard extends ConsumerWidget {
       width: 32,
       height: 32,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
+      decoration: ShapeDecoration(
+        shape: azSquircle(32),
         color: colors.accentSurface,
       ),
       child: Text(
@@ -136,7 +137,8 @@ class ReviewCard extends ConsumerWidget {
       ),
     );
     if (url == null || url.isEmpty) return placeholder;
-    return ClipOval(
+    return ClipPath(
+      clipper: ShapeBorderClipper(shape: azSquircle(32)),
       child: AzamanNetworkImage(
         imageUrl: url,
         width: 32,

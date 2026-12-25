@@ -19,6 +19,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/image_lightbox.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class ProductCard extends ConsumerWidget {
   final BusinessProduct product;
@@ -107,7 +109,7 @@ class ProductCard extends ConsumerWidget {
                   Row(
                     children: [
                       Icon(
-                        Icons.access_time,
+                        HugeIconsStroke.clock01,
                         size: 11,
                         color: colors.textTertiary,
                       ),
@@ -166,7 +168,9 @@ class ProductCard extends ConsumerWidget {
   Widget _image(BuildContext context, AzamanColors colors) {
     final urls = product.imageUrls;
     if (urls.isEmpty) return _placeholder(colors);
-    return GestureDetector(
+    return AzIconTap(
+      label: 'See pictures of ${product.name}',
+      minSize: null,
       onTap: () => ImageLightbox.show(context, urls: urls, initialIndex: 0),
       child: Hero(
         tag: 'lightbox_${urls.first}',
@@ -184,7 +188,7 @@ class ProductCard extends ConsumerWidget {
     return Container(
       color: colors.softSurface,
       alignment: Alignment.center,
-      child: Icon(Icons.image_outlined, color: colors.textTertiary, size: 28),
+      child: Icon(HugeIconsStroke.image01, color: colors.textTertiary, size: 28),
     );
   }
 }

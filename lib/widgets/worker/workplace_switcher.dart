@@ -12,21 +12,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 IconData workplaceIcon(String vertical) {
   switch (vertical.toLowerCase()) {
     case 'eat':
-      return Icons.restaurant_rounded;
+      return HugeIconsStroke.restaurant01;
     case 'shop':
-      return Icons.storefront_rounded;
+      return HugeIconsStroke.store01;
     case 'stay':
-      return Icons.hotel_rounded;
+      return HugeIconsStroke.hotel01;
     case 'ride':
-      return Icons.directions_bus_rounded;
+      return HugeIconsStroke.bus01;
     case 'fuel':
-      return Icons.local_gas_station_rounded;
+      return HugeIconsStroke.fuelStation;
     default:
-      return Icons.work_rounded;
+      return HugeIconsStroke.briefcase01;
   }
 }
 
@@ -114,7 +115,7 @@ class WorkplaceSwitcher extends ConsumerWidget {
                     ),
                   ),
                   Icon(
-                    Icons.unfold_more_rounded,
+                    HugeIconsStroke.unfoldMore,
                     color: colors.textTertiary as Color,
                   ),
                 ],
@@ -134,7 +135,6 @@ class WorkplaceSwitcher extends ConsumerWidget {
   ) async {
     final picked = await showModalBottomSheet<Workplace>(
       context: context,
-      backgroundColor: colors.surface as Color,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
@@ -172,7 +172,7 @@ class WorkplaceSwitcher extends ConsumerWidget {
                     style: TextStyle(color: colors.textSecondary as Color),
                   ),
                   trailing: w.id == current.id
-                      ? Icon(Icons.check_rounded, color: colors.accent as Color)
+                      ? Icon(HugeIconsStroke.tick02, color: colors.accent as Color)
                       : null,
                   onTap: () => Navigator.of(sheet).pop(w),
                 ),

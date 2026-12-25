@@ -24,6 +24,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
   final String? imageUrl;
@@ -154,8 +155,9 @@ class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
               child: NavigationToolbar(
                 leading: Navigator.of(context).canPop()
                     ? IconButton(
+                        tooltip: 'Back',
                         icon: Icon(
-                          Icons.arrow_back_ios_new_rounded,
+                          HugeIconsStroke.arrowLeft01,
                           size: 18,
                           color: compactTitleOpacity > 0.5
                               ? (isDark ? Colors.white : Colors.black87)
@@ -254,7 +256,7 @@ class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
       ),
       child: Center(
         child: Icon(
-          Icons.storefront_outlined,
+          HugeIconsStroke.store01,
           size: 64,
           color: Colors.white.withValues(alpha: 0.3),
         ),

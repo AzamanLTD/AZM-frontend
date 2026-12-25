@@ -25,6 +25,10 @@ class ScaleTap extends StatefulWidget {
   final double scaleDown;
   final Duration? duration;
 
+  /// The spoken name, for a child that is only a picture. Leave it out when
+  /// the child has words of its own.
+  final String? semanticLabel;
+
   const ScaleTap({
     super.key,
     this.onTap,
@@ -32,6 +36,7 @@ class ScaleTap extends StatefulWidget {
     required this.child,
     this.scaleDown = 0.97,
     this.duration,
+    this.semanticLabel,
   });
 
   @override
@@ -78,26 +83,44 @@ class _ScaleTapState extends State<ScaleTap>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.of(context).disableAnimations) {
-      return GestureDetector(
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        child: widget.child,
+      return _named(
+        GestureDetector(
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: widget.child,
+        ),
       );
     }
 
-    return GestureDetector(
-      onTapDown: _handleTapDown,
-      onTapUp: _handleTapUp,
-      onTapCancel: _handleTapCancel,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      child: AnimatedBuilder(
-        animation: _scale,
-        builder: (context, child) {
-          return Transform.scale(scale: _scale.value, child: child);
-        },
-        child: widget.child,
+    return _named(
+      GestureDetector(
+        onTapDown: _handleTapDown,
+        onTapUp: _handleTapUp,
+        onTapCancel: _handleTapCancel,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: AnimatedBuilder(
+          animation: _scale,
+          builder: (context, child) {
+            return Transform.scale(scale: _scale.value, child: child);
+          },
+          child: widget.child,
+        ),
       ),
+    );
+  }
+
+  Widget _named(Widget child) {
+    final label = widget.semanticLabel;
+    if (label == null) return child;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: widget.onTap != null,
+      label: label,
+      onTap: widget.onTap,
+      excludeSemantics: true,
+      child: child,
     );
   }
 }

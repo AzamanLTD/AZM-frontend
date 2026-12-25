@@ -14,6 +14,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class DineInRestaurantOrderingScreen extends ConsumerStatefulWidget {
   final DineInTab tab;
@@ -119,12 +121,9 @@ class _DineInRestaurantOrderingScreenState
         'The restaurant could not add this dish to the open tab.',
       );
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${product.name} added to your table tab.'),
-        duration: const Duration(milliseconds: 1500),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage('${product.name} added to your table tab.'));
   }
 
   @override
@@ -139,7 +138,8 @@ class _DineInRestaurantOrderingScreenState
           backgroundColor: colors.surface,
           title: const Text('Order at the restaurant'),
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
+            tooltip: 'Back',
+            icon: const Icon(HugeIconsStroke.arrowLeft01),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
@@ -187,7 +187,8 @@ class _DineInRestaurantOrderingScreenState
           ),
         ),
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded, color: colors.textSecondary),
+          tooltip: 'Back',
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textSecondary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -200,7 +201,7 @@ class _DineInRestaurantOrderingScreenState
             child: Row(
               children: [
                 Icon(
-                  Icons.table_restaurant_outlined,
+                  HugeIconsStroke.restaurantTable,
                   size: 18,
                   color: colors.accent,
                 ),

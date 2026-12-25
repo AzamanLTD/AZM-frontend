@@ -210,15 +210,15 @@ void main() {
       drawer.open();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      // The async biometric chip settles.
+      // The entrance settles.
       await tester.pump(const Duration(milliseconds: 600));
 
       // The redesigned contract is on screen before the capture ships.
       expect(drawer.isOpen, isTrue);
       expect(find.text('Profile'), findsOneWidget);
-      expect(find.text('Verified'), findsOneWidget);
-      expect(find.text('Biometrics on'), findsOneWidget);
-      expect(find.text('All settings'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+      // What Settings holds is not repeated here.
+      expect(find.text('Verification'), findsNothing);
 
       await _capture(tester, '${mode}_drawer');
 
@@ -265,13 +265,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 1500));
 
-      // Identity moment + new IA before the capture ships. The Security
-      // group sits below the fold at this viewport — its real-state chip
-      // is pinned by the IA suite; here we assert the visible contract.
+      // The page before the capture ships.
       expect(find.text('@kofi'), findsOneWidget);
-      expect(find.text('AZM-8273941'), findsOneWidget);
-      expect(find.text('Account and Azaman ID'), findsOneWidget);
+      expect(find.text('Your account'), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Biometrics on'), findsOneWidget);
       expect(find.text('Accounts'), findsOneWidget);
 
       await _capture(tester, '${mode}_settings');

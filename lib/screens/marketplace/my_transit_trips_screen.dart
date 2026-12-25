@@ -27,6 +27,7 @@ import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_sheet.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class MyTransitTripsScreen extends ConsumerWidget {
   const MyTransitTripsScreen({super.key});
@@ -261,6 +262,10 @@ class _TripCard extends StatelessWidget {
                               fontSize: 12.5,
                             ),
                           ),
+                          if (trip.isTesting) ...[
+                            const SizedBox(height: 4),
+                            TestingTag(ink: colors.textPrimary),
+                          ],
                         ],
                       ),
                     ),
@@ -312,7 +317,7 @@ class _TripCard extends StatelessWidget {
                     minimumSize: const Size(48, 48),
                   ),
                   onPressed: onBoardingQr,
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  icon: const Icon(HugeIconsStroke.qrCode, size: 18),
                   label: const Text('Boarding QR'),
                 ),
             ],

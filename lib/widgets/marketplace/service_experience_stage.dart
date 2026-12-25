@@ -5,6 +5,7 @@ import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ServiceExperienceStage extends StatefulWidget {
   final BusinessProfile business;
@@ -141,7 +142,7 @@ class _ServiceExperienceStageState extends State<ServiceExperienceStage> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: widget.onOpenCatalog,
-                  icon: const Icon(Icons.grid_view_rounded, size: 17),
+                  icon: const Icon(HugeIconsStroke.gridView, size: 17),
                   label: const Text('See all offerings'),
                 ),
               ),
@@ -149,7 +150,7 @@ class _ServiceExperienceStageState extends State<ServiceExperienceStage> {
               Expanded(
                 child: FilledButton.icon(
                   onPressed: widget.onContinue,
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                  icon: const Icon(HugeIconsStroke.arrowRight02, size: 17),
                   label: Text(
                     widget.blueprint.commitStyle ==
                             MarketplaceCommitStyle.material
@@ -224,7 +225,7 @@ class _ServiceExperienceStageState extends State<ServiceExperienceStage> {
                         ),
                         IconButton(
                           onPressed: () => setState(() => _selected = null),
-                          icon: const Icon(Icons.close_rounded, size: 18),
+                          icon: const Icon(HugeIconsStroke.cancel01, size: 18),
                           tooltip: 'Close',
                         ),
                       ],
@@ -293,7 +294,7 @@ class _ServiceExperienceStageState extends State<ServiceExperienceStage> {
         child: Column(
           children: [
             Icon(
-              Icons.auto_awesome_outlined,
+              HugeIconsStroke.sparkles,
               size: 34,
               color: widget.colors.accent,
             ),
@@ -403,7 +404,7 @@ class _OfferingCard extends StatelessWidget {
                           ),
                         ),
                         Icon(
-                          Icons.open_in_full_rounded,
+                          HugeIconsStroke.arrowExpand01,
                           size: 17,
                           color: colors.textTertiary,
                         ),
@@ -440,7 +441,7 @@ class _OfferingImage extends StatelessWidget {
         color: colors.softSurface,
         child: Center(
           child: Icon(
-            Icons.auto_awesome_mosaic_outlined,
+            HugeIconsStroke.dashboardSquare01,
             color: colors.textTertiary,
             size: 26,
           ),

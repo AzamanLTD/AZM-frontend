@@ -9,6 +9,7 @@ import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/work/team_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The Work or Marketplace conversations, as a sliver: the chat hub keeps one
 /// scroll view (and so one story rail and one header) and swaps only its rows.
@@ -130,7 +131,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
       return const SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.all(28),
-          child: Center(child: CircularProgressIndicator()),
+          child: AzLoadingRows(rows: 3),
         ),
       );
     }

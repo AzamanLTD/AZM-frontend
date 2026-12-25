@@ -17,6 +17,6 @@ On Render, the owner should confirm FIREBASE_PROJECT_ID and the backend-only FIR
 1. On fresh installs, check the tour, then select a different card on Welcome. Cancel sign-in and verify the saved choice is unchanged.
 2. Complete sign-in and check the same card on Home and after a cold start. Check that the wallet material stayed the same.
 3. Test a new Google account and an Apple private-relay account. Change the display name in Settings and verify it survives sign-out and sign-in.
-4. With a controlled legacy account, check that linking requires both the verified provider address and the existing password. If two-factor authentication is enabled, a fresh authenticator code is also required. A different relay address cannot prove ownership of that account.
+4. With a controlled legacy account, check that linking requires both the verified provider address and the existing password. If two-factor authentication is enabled, a fresh authenticator code or a backup code is also required. A different relay address cannot prove ownership of that account.
 5. Test a revoked session, an unavailable backend, an expired code and provider cancellation. None should silently enter Demo. Check that manual Demo still opens and that signing out returns to Welcome.
 6. Test the account deletion confirmation with a test identity on an isolated environment. Require a fresh sign-in from the linked provider. Check Apple token revocation separately before submission.

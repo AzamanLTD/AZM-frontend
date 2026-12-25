@@ -20,6 +20,9 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/money_refusal_copy.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// What to tell the member after the server accepted a compound request.
 ///
@@ -201,7 +204,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
           iconTheme: IconThemeData(color: colors.textPrimary),
           elevation: 0,
         ),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AzLoadingRows(),
       );
     }
 
@@ -263,7 +266,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
                     )
                     .toList(),
               ),
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const AzLoadingRows(),
               error: (_, __) => Text(
                 'Failed to load strategies',
                 style: TextStyle(color: colors.danger),
@@ -274,7 +277,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
               _ActionButtons(
                 busy: _busy,
                 label: 'Enable Yield',
-                icon: Icons.flash_on,
+                icon: HugeIconsStroke.flash,
                 colors: colors,
                 onTap: () => _enableYield(colors),
               ),
@@ -292,7 +295,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
             _ActionButtons(
               busy: _busy,
               label: 'Compound Now',
-              icon: Icons.sync,
+              icon: HugeIconsStroke.refresh,
               colors: colors,
               onTap: () => _compoundNow(colors),
             ),
@@ -300,7 +303,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
             _ActionButtons(
               busy: _busy,
               label: 'Disable Yield',
-              icon: Icons.power_settings_new,
+              icon: HugeIconsStroke.shutDown,
               colors: colors,
               danger: true,
               onTap: () => _disableYield(colors),
@@ -360,23 +363,15 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       ref.invalidate(vaultYieldEarningsProvider(_vault!.id));
       ref.invalidate(vaultDetailProvider(_vault!.id));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Yield enabled!',
-              style: TextStyle(color: Colors.white),
-            ),
-            backgroundColor: colors.success,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Yield enabled!', kind: AzMessageKind.done));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
           ),
         );
       }
@@ -393,23 +388,13 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       ref.invalidate(vaultYieldEarningsProvider(_vault!.id));
       ref.invalidate(vaultDetailProvider(_vault!.id));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Yield disabled',
-              style: TextStyle(color: Colors.white),
-            ),
-            backgroundColor: colors.danger,
-          ),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(azMessage('Yield disabled'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyOutFailureText(e, action: 'change', sameKeyRetry: false),
           ),
         );
       }
@@ -436,12 +421,9 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       final result = compoundResultCopy(body['earned']);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              result.text,
-              style: const TextStyle(color: Colors.white),
-            ),
-            backgroundColor: result.credited ? colors.success : colors.card,
+          azMessage(
+            result.text,
+            kind: result.credited ? AzMessageKind.done : AzMessageKind.plain,
           ),
         );
       }
@@ -450,10 +432,8 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       // never offered as a safe retry.
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyRefusalText(e, action: 'compounding', sameKeyRetry: false),
-            ),
+          azMessage(
+            moneyRefusalText(e, action: 'compounding', sameKeyRetry: false),
           ),
         );
       }
@@ -471,9 +451,7 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       ref.invalidate(vaultDetailProvider(_vault!.id));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -520,7 +498,7 @@ class _YieldStatusCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                enabled ? Icons.flash_on : Icons.flash_off,
+                enabled ? HugeIconsStroke.flash : HugeIconsStroke.flashOff,
                 color: enabled ? Colors.amber : colors.textSecondary,
                 size: 28,
               ),
@@ -568,11 +546,7 @@ class _YieldStatusCard extends StatelessWidget {
                 'Daily: \$${info.dailyEarnedUsdc.toStringAsFixed(4)} · Projected: \$${info.projectedUsdc.toStringAsFixed(2)}',
                 style: const TextStyle(color: Colors.white60, fontSize: 12),
               ),
-              loading: () => const SizedBox(
-                height: 16,
-                width: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              loading: () => const AzTurning(size: 16),
               error: (_, __) => const SizedBox(),
             ),
           ] else ...[
@@ -662,10 +636,7 @@ class _EarningsBreakdown extends StatelessWidget {
           ],
         ),
       ),
-      loading: () => const SizedBox(
-        height: 80,
-        child: Center(child: CircularProgressIndicator()),
-      ),
+      loading: () => const SizedBox(height: 80, child: AzLoadingRows(rows: 1)),
       error: (_, __) => const SizedBox(),
     );
   }
@@ -844,13 +815,7 @@ class _ActionButtons extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: busy ? null : onTap,
-        icon: busy
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(icon, size: 20),
+        icon: busy ? const AzTurning(size: 18) : Icon(icon, size: 20),
         label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         style: ElevatedButton.styleFrom(
           backgroundColor: danger ? colors.danger : colors.accent,

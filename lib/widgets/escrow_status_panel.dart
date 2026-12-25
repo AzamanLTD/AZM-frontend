@@ -29,6 +29,9 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/currency_math.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class EscrowStatusPanel extends ConsumerStatefulWidget {
   final SmartEscrow? escrow;
@@ -77,7 +80,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
         child: Row(
           children: [
             const SizedBox(width: 16),
-            Icon(Icons.key_outlined, size: 18, color: colors.textTertiary),
+            Icon(HugeIconsStroke.key01, size: 18, color: colors.textTertiary),
             const SizedBox(width: 10),
             Text(
               widget.isLoading ? 'Loading escrow…' : 'No escrow on this ticket',
@@ -91,14 +94,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
             if (widget.isLoading)
               Padding(
                 padding: const EdgeInsets.only(right: 16),
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colors.textTertiary,
-                  ),
-                ),
+                child: AzTurning(size: 14, color: colors.textTertiary),
               ),
           ],
         ),
@@ -191,7 +187,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
                       turns: _expanded ? 0.5 : 0,
                       duration: const Duration(milliseconds: 200),
                       child: Icon(
-                        Icons.arrow_downward,
+                        HugeIconsStroke.arrowDown02,
                         size: 20,
                         color: colors.textTertiary,
                       ),
@@ -284,7 +280,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
           'Lock ${escrow.totalLocked.toStringAsFixed(2)} USDC (incl. ${escrow.feeUsdc.toStringAsFixed(2)} fee) into escrow?'
           '${_ghsEstimateSuffix(escrow.totalLocked)}',
       confirmLabel: 'Fund',
-      icon: Icons.key_outlined,
+      icon: HugeIconsStroke.key01,
     );
     if (ok != true || !mounted) return;
     await AzamanBiometricGate.run(
@@ -300,18 +296,15 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       title: title,
       message: message,
       confirmLabel: 'Confirm',
-      icon: Icons.check_circle_outline,
+      icon: HugeIconsStroke.checkmarkCircle02,
     );
     if (ok != true || !mounted) return;
     await AzamanBiometricGate.run(context, () async {
       final settled = await widget.onSatisfy();
       if (settled && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Escrow settled — funds released.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Escrow settled — funds released.'));
       }
     }, reason: 'Authenticate to confirm release');
   }
@@ -325,7 +318,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       confirmLabel: 'Cancel Escrow',
       cancelLabel: 'Keep',
       destructive: true,
-      icon: Icons.cancel_outlined,
+      icon: HugeIconsStroke.cancelCircle,
     );
     if (ok != true || !mounted) return;
     widget.onCancel();
@@ -350,7 +343,7 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.error_outline, color: colors.danger, size: 20),
+                      Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 20),
                       const SizedBox(width: 8),
                       Text(
                         'Raise a Dispute',
@@ -429,10 +422,9 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Problem not reported. ${plainError(e)}'),
-            backgroundColor: colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Problem not reported. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -522,10 +514,9 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Terms not changed. ${plainError(e)}'),
-            backgroundColor: colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Terms not changed. ${plainError(e)}',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -664,7 +655,7 @@ class _ExpandedBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, size: 16, color: colors.danger),
+                  Icon(HugeIconsStroke.alertCircle, size: 16, color: colors.danger),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -714,7 +705,7 @@ class _ExpandedBody extends StatelessWidget {
 
     // DRAFT — payer funds.
     if (status == EscrowStatus.draft && _isPayer) {
-      buttons.add(_primaryButton('Fund Escrow', Icons.key_outlined, onFund));
+      buttons.add(_primaryButton('Fund Escrow', HugeIconsStroke.key01, onFund));
     }
 
     // FUNDED / IN_PROGRESS.
@@ -723,7 +714,7 @@ class _ExpandedBody extends StatelessWidget {
         buttons.add(
           _primaryButton(
             'Mark Delivered',
-            Icons.check_circle_outline,
+            HugeIconsStroke.checkmarkCircle02,
             () => onSatisfy(
               'Mark Delivered',
               'Confirm you have delivered. This moves the escrow toward settlement.',
@@ -733,16 +724,16 @@ class _ExpandedBody extends StatelessWidget {
       }
       // Update terms (both parties may refine).
       buttons.add(
-        _secondaryButton('Update Terms', Icons.edit_outlined, onUpdateTerms),
+        _secondaryButton('Update Terms', HugeIconsStroke.pencilEdit02, onUpdateTerms),
       );
       if (_isPayer) {
         buttons.add(
-          _dangerButton('Cancel Escrow', Icons.cancel_outlined, onCancel),
+          _dangerButton('Cancel Escrow', HugeIconsStroke.cancelCircle, onCancel),
         );
       }
       // Either party can dispute.
       buttons.add(
-        _dangerButton('Raise Dispute', Icons.error_outline, onDispute),
+        _dangerButton('Raise Dispute', HugeIconsStroke.alertCircle, onDispute),
       );
     }
 
@@ -755,7 +746,7 @@ class _ExpandedBody extends StatelessWidget {
         buttons.add(
           _primaryButton(
             'Confirm Release',
-            Icons.check_circle_outline,
+            HugeIconsStroke.checkmarkCircle02,
             () => onSatisfy(
               'Confirm Release',
               'Release the locked funds? This settles the escrow.',
@@ -766,7 +757,7 @@ class _ExpandedBody extends StatelessWidget {
         buttons.add(_infoBar('Waiting for the other party to confirm.'));
       }
       buttons.add(
-        _dangerButton('Raise Dispute', Icons.error_outline, onDispute),
+        _dangerButton('Raise Dispute', HugeIconsStroke.alertCircle, onDispute),
       );
     }
 
@@ -949,7 +940,7 @@ class _ExpandedBody extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              satisfied ? Icons.check_circle_outline : Icons.access_time,
+              satisfied ? HugeIconsStroke.checkmarkCircle02 : HugeIconsStroke.clock01,
               size: 14,
               color: satisfied ? colors.success : colors.textTertiary,
             ),

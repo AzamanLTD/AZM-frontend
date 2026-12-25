@@ -12,6 +12,8 @@ import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart'
     show vehicleLayoutFromSeats;
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_geometry.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_painter.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Read-only preview of the next scheduled trip and its real seat map.
 ///
@@ -59,7 +61,7 @@ class TransitSeatPreview extends ConsumerWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       alignment: Alignment.center,
-      child: CircularProgressIndicator(color: colors.accent),
+      child: AzTurning(size: 28, color: colors.accent),
     );
   }
 
@@ -76,7 +78,7 @@ class TransitSeatPreview extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.directions_bus_outlined,
+            HugeIconsStroke.bus01,
             size: 38,
             color: colors.textTertiary,
           ),
@@ -145,7 +147,7 @@ class _TripPreview extends ConsumerWidget {
           height: 280,
           child: seats.when(
             loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.accent)),
+                Center(child: AzTurning(size: 28, color: colors.accent)),
             error: (error, stack) => Center(
               child: Text(
                 'Seat map unavailable right now.',
@@ -200,7 +202,7 @@ class _TripPreview extends ConsumerWidget {
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: onOpenTrips,
-              icon: const Icon(Icons.event_seat_outlined),
+              icon: const Icon(HugeIconsStroke.seatSelector),
               label: const Text('Open seat map'),
             ),
           ),
@@ -251,7 +253,7 @@ class _TripJourneySummary extends ConsumerWidget {
               const SizedBox(width: 10),
               _MetaPill(
                 label: '${trip.availableSeats} seats',
-                icon: Icons.event_seat_outlined,
+                icon: HugeIconsStroke.seatSelector,
                 colors: colors,
                 accent: true,
               ),
@@ -264,18 +266,18 @@ class _TripJourneySummary extends ConsumerWidget {
             children: [
               _MetaPill(
                 label: _date(trip.departureAt),
-                icon: Icons.calendar_today_outlined,
+                icon: HugeIconsStroke.calendar03,
                 colors: colors,
               ),
               _MetaPill(
                 label: _time(trip.departureAt),
-                icon: Icons.schedule_outlined,
+                icon: HugeIconsStroke.clock01,
                 colors: colors,
               ),
               if (duration != null)
                 _MetaPill(
                   label: duration,
-                  icon: Icons.timelapse_outlined,
+                  icon: HugeIconsStroke.timer02,
                   colors: colors,
                 ),
               _MetaPill(
@@ -284,7 +286,7 @@ class _TripJourneySummary extends ConsumerWidget {
                     (cediOnly
                         ? '—'
                         : '${trip.fareUsdc.toStringAsFixed(2)} USDC'),
-                icon: Icons.payments_outlined,
+                icon: HugeIconsStroke.money01,
                 colors: colors,
               ),
             ],

@@ -21,6 +21,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens the phone's own share sheet. A provider so tests can stand in for it.
 final marketplaceSystemShareProvider = Provider<Future<void> Function(String)>(
@@ -119,7 +121,7 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
       Navigator.of(context).pop();
     }
     if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(outcome)));
+      messenger.showSnackBar(azMessage(outcome));
     }
   }
 
@@ -153,7 +155,7 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
       Navigator.of(context).pop();
     }
     if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(outcome)));
+      messenger.showSnackBar(azMessage(outcome));
     }
   }
 
@@ -246,7 +248,7 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
                       if (loaded == null)
                         const Padding(
                           padding: EdgeInsets.all(AzSpace.xxxl),
-                          child: Center(child: CircularProgressIndicator()),
+                          child: AzLoadingRows(rows: 3),
                         )
                       else ...[
                         if (loaded.incomplete)

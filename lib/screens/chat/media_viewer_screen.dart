@@ -20,6 +20,9 @@ import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
@@ -95,21 +98,15 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
       await file.writeAsBytes(res.bodyBytes);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved to ${file.path}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Saved to ${file.path}'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not saved. ${plainError(e)}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Not saved. ${plainError(e)}'));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -134,12 +131,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
       await Share.shareXFiles([XFile(file.path)], text: item.caption);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Not shared. ${plainError(e)}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Not shared. ${plainError(e)}'));
       }
     }
   }
@@ -202,7 +196,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                   children: [
                     IconButton(
                       icon: const Icon(
-                        Icons.close,
+                        HugeIconsStroke.cancel01,
                         color: Colors.white,
                         size: 26,
                       ),
@@ -222,16 +216,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                     const Spacer(),
                     IconButton(
                       icon: _isSaving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
+                          ? const AzTurning(color: Colors.white)
                           : const Icon(
-                              Icons.download_rounded,
+                              HugeIconsStroke.download04,
                               color: Colors.white,
                               size: 24,
                             ),
@@ -239,7 +226,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                     ),
                     IconButton(
                       icon: const Icon(
-                        Icons.share_rounded,
+                        HugeIconsStroke.share01,
                         color: Colors.white,
                         size: 24,
                       ),
@@ -311,12 +298,10 @@ class _ImageViewer extends StatelessWidget {
       fullSize: true,
       // The copy the thread already holds shows while the original loads.
       requestWidth: kChatPhotoMaxWidth,
-      placeholder: (_, __) => const Center(
-        child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
-      ),
+      placeholder: (_, __) => const AzLoadingRows(ink: Colors.white54),
       errorWidget: (_, __, ___) => const Center(
         child: Icon(
-          Icons.broken_image_rounded,
+          HugeIconsStroke.imageNotFound01,
           color: Colors.white38,
           size: 48,
         ),
@@ -415,9 +400,7 @@ class _VideoViewerState extends State<_VideoViewer> {
   @override
   Widget build(BuildContext context) {
     if (!_isInitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
-      );
+      return const AzLoadingRows(rows: 3, ink: Colors.white54);
     }
 
     final aspectRatio = _controller!.value.aspectRatio;
@@ -444,7 +427,7 @@ class _VideoViewerState extends State<_VideoViewer> {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                _isPlaying ? HugeIconsStroke.pause : HugeIconsStroke.play,
                 color: Colors.white,
                 size: 36,
               ),

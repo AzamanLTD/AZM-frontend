@@ -37,9 +37,12 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
+
 import 'ride_presentation.dart';
 import 'ride_vehicle.dart';
+
 import 'package:azaman/widgets/az_crate.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The departures for a query (one day).
 final rideDeparturesProvider = FutureProvider.autoDispose
@@ -685,6 +688,10 @@ class RideDepartureRow extends StatelessWidget {
                               fontSize: AzText.sizeBodyS,
                             ),
                           ),
+                          if (d.isTesting) ...[
+                            const SizedBox(height: 4),
+                            TestingTag(ink: ink),
+                          ],
                         ],
                       ),
                     ),

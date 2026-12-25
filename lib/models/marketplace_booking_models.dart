@@ -79,6 +79,9 @@ class TransitTrip {
   final String? coDriverPhotoUrl;
   final int bookingCount;
 
+  /// The operator is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   const TransitTrip({
     required this.id,
     required this.businessProfileId,
@@ -106,6 +109,7 @@ class TransitTrip {
     this.coDriverName,
     this.coDriverPhotoUrl,
     this.bookingCount = 0,
+    this.isTesting = false,
   });
 
   String get vehicleLabel {
@@ -157,6 +161,7 @@ class TransitTrip {
       vehicleMake: vehicle?['make']?.toString(),
       vehicleModel: vehicle?['model']?.toString(),
       operatorName: (op?['name'] ?? legacy?['businessName'])?.toString().trim(),
+      isTesting: op?['isTesting'] == true || legacy?['isTesting'] == true,
       operatorLiveryName: op?['liveryName']?.toString().trim(),
       operatorAccentHex: op?['accentColor']?.toString(),
       vehicleColor: vehicle?['color']?.toString(),
@@ -932,6 +937,9 @@ class TransitBookingSummary {
   final String? tripId;
   final String? businessProfileId;
 
+  /// The operator is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -959,6 +967,7 @@ class TransitBookingSummary {
     this.feeGhs,
     this.tripId,
     this.businessProfileId,
+    this.isTesting = false,
   });
 
   /// Whether the booking carries a cedi fare.
@@ -1021,6 +1030,7 @@ class TransitBookingSummary {
       amountUsdc: _toDouble(json['amountUsdc']),
       feeUsdc: _toDouble(json['feeUsdc']),
       operatorName: business?['businessName']?.toString(),
+      isTesting: business?['isTesting'] == true,
       boardingMethod: boarding is Map ? boarding['method']?.toString() : null,
       boardedAt: boarding is Map && boarding['at'] != null
           ? DateTime.tryParse('${boarding['at']}')
@@ -1253,6 +1263,9 @@ class ReservationSummary {
   final String? cancelReason;
   final int? roomFloor;
 
+  /// The business is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   const ReservationSummary({
     required this.id,
     required this.reservationRef,
@@ -1284,6 +1297,7 @@ class ReservationSummary {
     this.roomFloor,
     this.expiresAt,
     this.cancelReason,
+    this.isTesting = false,
   });
 
   bool get isCedi => currency?.toUpperCase() == 'GHS';
@@ -1512,6 +1526,7 @@ class ReservationSummary {
       logoUrl: business is Map ? business['logoUrl']?.toString() : null,
       category: business is Map ? business['category']?.toString() : null,
       bizId: business is Map ? business['bizId']?.toString() : null,
+      isTesting: business is Map && business['isTesting'] == true,
       escrowStatus: json['escrow'] is Map
           ? json['escrow']['status']?.toString()
           : null,

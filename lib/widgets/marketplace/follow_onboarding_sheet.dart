@@ -35,6 +35,9 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/theme_provider.dart'
     show themeProvider, AzamanColors;
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The per-business follow request lifecycle inside the sheet. Only
 /// the CONFIRMED result of a real request may become [confirmed].
@@ -474,7 +477,11 @@ class _FollowOnboardingSheetState extends ConsumerState<FollowOnboardingSheet> {
       button: true,
       label:
           '${b.businessName}, ${cat.label}'
-          '${b.isVerified ? ', verified' : ''}'
+          '${b.isTesting
+              ? ', testing business'
+              : b.isVerified
+              ? ', verified'
+              : ''}'
           '${row.selected ? ', selected' : ''}',
       child: ListTile(
         key: ValueKey('follow-onboarding-pick-${b.id}'),
@@ -482,10 +489,12 @@ class _FollowOnboardingSheetState extends ConsumerState<FollowOnboardingSheet> {
         leading: Container(
           width: 42,
           height: 42,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
+          decoration: ShapeDecoration(
+            shape: azSquircle(
+              42,
+              border: BorderSide(color: cat.color, width: 1.5),
+            ),
             color: cat.color.withValues(alpha: 0.14),
-            border: Border.all(color: cat.color, width: 1.5),
           ),
           clipBehavior: Clip.antiAlias,
           child: b.logoUrl != null && b.logoUrl!.isNotEmpty
@@ -511,11 +520,18 @@ class _FollowOnboardingSheetState extends ConsumerState<FollowOnboardingSheet> {
                 ),
               ),
             ),
-            if (b.isVerified)
+            if (b.isTesting)
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: ExcludeSemantics(
+                  child: TestingTag(ink: colors.textPrimary),
+                ),
+              )
+            else if (b.isVerified)
               Padding(
                 padding: const EdgeInsets.only(left: 4),
                 child: Icon(
-                  Icons.verified_rounded,
+                  HugeIconsSolid.checkmarkBadge01,
                   size: 15,
                   color: colors.accent,
                 ),
@@ -540,9 +556,9 @@ class _FollowOnboardingSheetState extends ConsumerState<FollowOnboardingSheet> {
           child: CircularProgressIndicator(strokeWidth: 2),
         );
       case _FollowPickStatus.confirmed:
-        return Icon(Icons.check_circle_rounded, color: colors.accent);
+        return Icon(HugeIconsSolid.checkmarkCircle02, color: colors.accent);
       case _FollowPickStatus.failed:
-        return Icon(Icons.error_outline_rounded, color: colors.danger);
+        return Icon(HugeIconsStroke.alertCircle, color: colors.danger);
       case _FollowPickStatus.idle:
         return Checkbox(
           value: row.selected,

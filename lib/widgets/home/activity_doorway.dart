@@ -44,6 +44,7 @@ import 'package:azaman/widgets/home/activity_actions.dart';
 import 'package:azaman/widgets/home/recent_circles.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Pure, unit-testable handoff physics — the TENSIONED SHEET (pass A1/A2).
 ///
@@ -890,6 +891,7 @@ class _CuedHeading extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
       child: Center(
         child: ScaleTap(
+          semanticLabel: 'Close recent activity',
           onTap: () {
             AzamanHaptics.nav();
             onClose();
@@ -978,9 +980,7 @@ class _LoadMoreTile extends StatelessWidget {
         child: SizedBox(
           width: 18,
           height: 18,
-          child: loading
-              ? const CircularProgressIndicator(strokeWidth: 2)
-              : const SizedBox.shrink(),
+          child: loading ? const AzTurning(size: 28) : const SizedBox.shrink(),
         ),
       ),
     );

@@ -1,226 +1,391 @@
 // =============================================================================
-// HELP & FAQ — the Support surface for the settings redesign (2026-10-16).
+// HELP — write to a person, a few quick answers, and what the app is.
 //
-// Design contract (Phantom-inspired settings refresh):
-//   • icon-first, sentence case, no ALL-CAPS enterprise labels;
-//   • real answers only — every FAQ below documents behaviour that exists
-//     in the codebase (STK-push MoMo deposits, payout destinations, KYC
-//     tiers, AZM ID, biometric lock);
-//   • one real contact channel: the support address (utils/support_contact).
-//     No answer time is promised, because none is set.
+//   • every answer describes something the app does today; an answer about a
+//     feature that waits is not shown while it waits;
+//   • two real ways to reach us: a message in the app, where the server has
+//     the support desk, and the support address (utils/support_contact). No
+//     answer time is promised, because none is set;
+//   • "Report a problem" starts an email the person can read before sending.
 // =============================================================================
 
+import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/labs/labs_provider.dart';
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/app_version_provider.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/settings/settings_destination.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/screens/support/support_parts.dart';
+import 'package:azaman/services/support_service.dart';
+import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/support_contact.dart';
 
-class _FaqItem {
-  final IconData icon;
-  final String question;
-  final String answer;
-  const _FaqItem(this.icon, this.question, this.answer);
-}
+typedef _Answer = ({IconData icon, String question, String answer});
 
-const _faq = <_FaqItem>[
-  _FaqItem(
-    Icons.arrow_downward,
-    'How do deposits work?',
-    'Add a MoMo number under Money, then start a deposit. Azaman sends an '
-        'STK push to that number; approve it on your phone and the funds '
-        'settle to your balance once confirmed.',
+const _everyday = <_Answer>[
+  (
+    icon: HugeIconsStroke.deliveryBox01,
+    question: 'Something is wrong with my order',
+    answer:
+        'Open Orders from the top of Marketplace and choose the order to see '
+        'where it is. If that does not settle it, write to us with the name '
+        'of the store and the day you ordered.',
   ),
-  _FaqItem(
-    Icons.arrow_outward,
-    'Where do withdrawals arrive?',
-    'Withdrawals go to a saved payout destination. Payout destinations '
-        'live under Money in Settings, saved either as MoMo or as a crypto '
-        'wallet address.',
+  (
+    icon: HugeIconsStroke.key01,
+    question: 'I cannot sign in',
+    answer:
+        'Continue with the same Google or Apple account you joined with. If '
+        'you no longer have it, write to us and tell us your Azaman handle.',
   ),
-  _FaqItem(
-    Icons.verified_user_outlined,
-    'What does verification (KYC) do?',
-    'Verifying confirms your identity with our KYC provider. Start from '
-        'Account, then Identity Verification; your status shows on your '
-        'profile. Withdrawals arrive at payout destinations you verify '
-        'yourself under Money, Accounts.',
+  (
+    icon: HugeIconsStroke.userIdVerification,
+    question: 'My identity check failed',
+    answer:
+        'Open Your account in Settings, then Identity check. It shows the '
+        'reason when there is one, and you can try again from there. The '
+        'check confirms your identity and nothing else.',
   ),
-  _FaqItem(
-    Icons.badge_outlined,
-    'What is my AZM ID?',
-    'Your AZM ID is your public Azaman identity, like AZM-000123456. '
-        'Share it instead of bank details: people can send to it and find '
-        'your profile. It never reveals your balance.',
-  ),
-  _FaqItem(
-    Icons.lock_outline,
-    'How do I protect my account?',
-    'Turn on the biometric lock under Security so sensitive actions ask '
-        'for your fingerprint or face, and keep two-factor sign-in on. '
-        'You can review recent sign-ins under Account Activity.',
+  (
+    icon: HugeIconsStroke.userBlock01,
+    question: 'Someone is bothering me',
+    answer:
+        'Open their profile or your chat with them, then the menu at the top, '
+        'and choose Block or Report. They are not told. Everyone you have '
+        'blocked is under Privacy in Settings.',
   ),
 ];
 
-class SupportScreen extends StatelessWidget {
-  const SupportScreen({super.key});
+/// About features that wait at launch: shown only once they are open.
+const _money = <_Answer>[
+  (
+    icon: HugeIconsStroke.moneyReceive01,
+    question: 'How do deposits work?',
+    answer:
+        'Add a MoMo number under Accounts, then start a deposit. Azaman sends '
+        'an STK push to that number; approve it on your phone and the money '
+        'reaches your balance once it is confirmed.',
+  ),
+  (
+    icon: HugeIconsStroke.moneySend01,
+    question: 'Where do withdrawals arrive?',
+    answer:
+        'At a saved payout destination. You add and check your own under '
+        'Accounts in Settings.',
+  ),
+  (
+    icon: HugeIconsStroke.identityCard,
+    question: 'What is my AZM ID?',
+    answer:
+        'It is your public Azaman number, like AZM-000123456. People can use '
+        'it to find your profile and send to you. It never reveals your '
+        'balance.',
+  ),
+  (
+    icon: HugeIconsStroke.lockKey,
+    question: 'How do I protect my account?',
+    answer:
+        'Turn on the biometric lock under Security so payments ask for your '
+        'fingerprint or face, and keep two-step sign-in on. Recent sign-ins '
+        'are there too.',
+  ),
+];
+
+class SupportScreen extends ConsumerStatefulWidget {
+  const SupportScreen({super.key, this.inApp = false});
+
+  /// Asks the server whether people can write to Azaman in the app. Until it
+  /// says yes, only the email address is offered.
+  final bool inApp;
+
+  @override
+  ConsumerState<SupportScreen> createState() => _SupportScreenState();
+}
+
+class _SupportScreenState extends ConsumerState<SupportScreen> {
+  /// The person's conversations with Azaman, or null while the server has not
+  /// said that it takes messages.
+  SupportList? _desk;
+  StreamSubscription<String>? _news;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.inApp) return;
+    _news = ref.read(supportNewsProvider).listen((_) => _ask());
+    _ask();
+  }
+
+  @override
+  void dispose() {
+    _news?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    try {
+      final desk = await ref.read(supportServiceProvider).list();
+      if (mounted) setState(() => _desk = desk);
+    } catch (e) {
+      // The address is still there, and so is what was already shown.
+      debugPrint('[Support] could not be asked: ${e.runtimeType}');
+    }
+  }
+
+  Future<void> _go(Future<void> Function() page) async {
+    AzamanHaptics.nav();
+    await page();
+    if (mounted) await _ask();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colors = ThemeProvider.getColors(
-      Theme.of(context).brightness == Brightness.dark
-          ? AzamanTheme.dark
-          : AzamanTheme.light,
-    );
+    final desk = _desk;
+    final version = ref.watch(appVersionProvider).valueOrNull;
+    final early = ref.watch(labsProvider).enabledCount;
+    final answers = [
+      ..._everyday,
+      if (!ref.watch(launchEditionProvider)) ..._money,
+    ];
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Help & FAQ',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      body: ListView.builder(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        itemCount: _faq.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 12),
-              child: Text(
-                'Quick answers to the everyday questions.',
-                style: TextStyle(color: colors.textTertiary, fontSize: 13),
+    return SettingsPage(
+      title: 'Help',
+      scrollKey: const ValueKey('help-scroll'),
+      upper: (context, tone, look) {
+        final write = SettingsButton(
+          look: look,
+          label: 'Write to us',
+          icon: desk == null
+              ? HugeIconsStroke.mail01
+              : HugeIconsStroke.bubbleChat,
+          solid: true,
+          onTap: desk == null
+              ? () => writeToSupportOrCopy(context)
+              : () => _go(() => writeToAzaman(context)),
+        );
+        final other = desk != null
+            ? SettingsButton(
+                look: look,
+                label: 'Send an email',
+                icon: HugeIconsStroke.mail01,
+                fill: tone.chipFill,
+                ink: tone.upper.textPrimary,
+                onTap: () => writeToSupportOrCopy(context),
+              )
+            : Tooltip(
+                message: 'Copy the address',
+                child: SettingsButton(
+                  look: look,
+                  label: 'Copy address',
+                  icon: HugeIconsStroke.copy01,
+                  fill: tone.chipFill,
+                  ink: tone.upper.textPrimary,
+                  onTap: () => copySupportAddress(context, 'Address copied.'),
+                ),
+              );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Write to a person',
+              style: TextStyle(
+                color: tone.upper.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
               ),
-            );
-          }
-          if (index == _faq.length + 1) return _WriteToUs(colors: colors);
-          final item = _faq[index - 1];
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.divider),
             ),
-            child: ExpansionTile(
-              initiallyExpanded: index == 1,
-              tilePadding: const EdgeInsets.fromLTRB(16, 2, 12, 2),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              shape: const Border(),
-              iconColor: colors.textTertiary,
-              collapsedIconColor: colors.textTertiary,
-              onExpansionChanged: (_) => AzamanHaptics.toggle(),
-              title: Row(
+            const SizedBox(height: 2),
+            if (desk != null)
+              Text(
+                desk.hours.line,
+                style: TextStyle(color: tone.upper.textSecondary, fontSize: 14),
+              ),
+            Text(
+              kSupportEmail,
+              style: TextStyle(color: tone.upper.textSecondary, fontSize: 14),
+            ),
+            const SizedBox(height: 14),
+            if (settingsStacks(context)) ...[
+              write,
+              const SizedBox(height: 8),
+              other,
+            ] else
+              Row(
                 children: [
-                  Icon(item.icon, color: colors.accent, size: 19),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      item.question,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  Expanded(child: write),
+                  const SizedBox(width: 8),
+                  Expanded(child: other),
+                ],
+              ),
+          ],
+        );
+      },
+      lower: (context, tone, look) {
+        Widget row(SettingsDestination d, {String? value}) => SettingsRow(
+          look: look,
+          icon: d.icon,
+          title: d.title,
+          subtitle: d.subtitle,
+          value: value,
+          onTap: () => d.open(context),
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (desk != null && desk.conversations.isNotEmpty) ...[
+              SettingsCard(
+                tone: tone,
+                children: [
+                  SettingsRow(
+                    look: look,
+                    icon: HugeIconsStroke.inbox,
+                    title: 'Your messages',
+                    subtitle: desk.conversations.any((c) => c.unread)
+                        ? 'You have a new answer'
+                        : 'What you wrote and our answers',
+                    onTap: () =>
+                        _go(() => context.push<void>(AzRoutes.support)),
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+            ],
+            SettingsGroupTitle('Quick answers', look: look),
+            SettingsCard(
+              tone: tone,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 31),
-                  child: Text(
-                    item.answer,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 13,
-                      height: 1.45,
-                    ),
+                for (final item in answers) _AnswerRow(look: look, item: item),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SettingsCard(
+              tone: tone,
+              children: [
+                SettingsRow(
+                  look: look,
+                  icon: SettingsDestination.reportProblem.icon,
+                  title: SettingsDestination.reportProblem.title,
+                  subtitle: SettingsDestination.reportProblem.subtitle,
+                  onTap: () => writeToSupportOrCopy(
+                    context,
+                    subject: 'A problem in the Azaman app',
+                    body:
+                        'What happened:\n\n\n'
+                        'Azaman ${version ?? '(version not known)'} on '
+                        '${Platform.isIOS ? 'iPhone' : 'Android'}, '
+                        '${Platform.operatingSystemVersion}',
                   ),
                 ),
               ],
             ),
-          );
-        },
-      ),
+            SettingsGroupTitle('About', look: look),
+            SettingsCard(
+              tone: tone,
+              children: [
+                row(SettingsDestination.privacyPolicy),
+                row(SettingsDestination.terms),
+                SettingsRow(
+                  look: look,
+                  icon: SettingsDestination.licences.icon,
+                  title: SettingsDestination.licences.title,
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'Azaman',
+                    applicationVersion: version,
+                  ),
+                ),
+                row(
+                  SettingsDestination.labs,
+                  // Unknown until the saved choices are read.
+                  value: early == null
+                      ? '—'
+                      : early == 0
+                      ? 'None on'
+                      : '$early on',
+                ),
+                SettingsRow(
+                  look: look,
+                  icon: HugeIconsStroke.informationCircle,
+                  title: 'Version',
+                  value: version ?? '—',
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-/// Opens a message to support, or copies the address when the phone has no
-/// mail app. The address itself is always readable.
-class _WriteToUs extends StatelessWidget {
-  final AzamanColors colors;
-  const _WriteToUs({required this.colors});
+/// A question that opens to its answer.
+class _AnswerRow extends StatefulWidget {
+  const _AnswerRow({required this.look, required this.item});
 
-  Future<void> _write(BuildContext context) async {
-    AzamanHaptics.nav();
-    if (await writeToSupport() || !context.mounted) return;
-    await _copy(context, 'No mail app on this phone. Address copied.');
-  }
+  final SettingsLook look;
+  final _Answer item;
 
-  Future<void> _copy(BuildContext context, String said) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(const ClipboardData(text: kSupportEmail));
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(said)));
-  }
+  @override
+  State<_AnswerRow> createState() => _AnswerRowState();
+}
+
+class _AnswerRowState extends State<_AnswerRow> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: colors.divider),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Material(
-        color: colors.card,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          contentPadding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-          leading: Icon(HugeIconsStroke.mail01, color: colors.accent, size: 21),
-          minLeadingWidth: 19,
-          title: Text(
-            'Write to us',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 14.5,
-              fontWeight: FontWeight.w600,
+    final look = widget.look;
+    return Semantics(
+      expanded: _open,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsRow(
+            look: look,
+            icon: widget.item.icon,
+            title: widget.item.question,
+            trailing: Icon(
+              _open ? HugeIconsStroke.arrowUp01 : HugeIconsStroke.arrowDown01,
+              size: 16,
+              color: look.quietInk,
             ),
+            onTap: () {
+              AzamanHaptics.toggle();
+              setState(() => _open = !_open);
+            },
           ),
-          subtitle: Text(
-            kSupportEmail,
-            style: TextStyle(color: colors.textSecondary, fontSize: 13),
-          ),
-          trailing: IconButton(
-            tooltip: 'Copy the address',
-            icon: Icon(
-              HugeIconsStroke.copy01,
-              color: colors.textTertiary,
-              size: 19,
+          AnimatedSize(
+            duration: MotionTokens.accessibleDuration(
+              context,
+              const Duration(milliseconds: 200),
             ),
-            onPressed: () => _copy(context, 'Address copied.'),
+            alignment: Alignment.topCenter,
+            child: _open
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(63, 0, 16, 14),
+                    child: Text(
+                      widget.item.answer,
+                      style: TextStyle(
+                        color: look.quietInk,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
-          onTap: () => _write(context),
-        ),
+        ],
       ),
     );
   }

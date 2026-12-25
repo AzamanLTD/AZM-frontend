@@ -43,6 +43,7 @@ import 'seat3d_catalogue.dart';
 import 'seat3d_geometry.dart';
 import 'seat_stage_geometry.dart';
 import 'seat_stage_painter.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Loads one frame. Tests pass a loader that returns null (no picture).
 typedef Seat3dFrameLoader = Future<ui.Image?> Function(String assetPath);
@@ -864,8 +865,8 @@ class _Legend extends StatelessWidget {
         ),
       ],
     );
-    const x = Icon(Icons.close_rounded, size: 12, color: Colors.white);
-    const dash = Icon(Icons.remove_rounded, size: 12, color: Colors.white);
+    const x = Icon(HugeIconsStroke.cancel01, size: 12, color: Colors.white);
+    const dash = Icon(HugeIconsStroke.minusSign, size: 12, color: Colors.white);
     final key = Wrap(
       key: const ValueKey('seat-legend'),
       spacing: 16,
@@ -895,7 +896,6 @@ class _Legend extends StatelessWidget {
             TextButton(
               onPressed: () => showModalBottomSheet<void>(
                 context: context,
-                backgroundColor: colors.surface,
                 builder: (_) => SafeArea(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
@@ -1052,14 +1052,14 @@ class _ConfirmBar extends StatelessWidget {
           pill(
             const ValueKey('seat-change'),
             seats.length == 1 ? 'Change seat' : 'Change seats',
-            Icons.swap_horiz_rounded,
+            HugeIconsStroke.arrowDataTransferHorizontal,
             onChange,
           ),
           const SizedBox(width: 10),
           pill(
             const ValueKey('seat-add'),
             'Add a seat',
-            Icons.add_rounded,
+            HugeIconsStroke.add01,
             onAdd,
           ),
         ],

@@ -37,6 +37,9 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/visual/az_second_clock.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Where the money ends up when this escrow completes.
 enum EscrowSealDestination { buyer, vendor }
@@ -131,11 +134,8 @@ class _EscrowVaultRailState extends ConsumerState<EscrowVaultRail>
     value: 1.0,
   );
 
-  /// One-second repeater refreshing the countdown while the escrow is active.
-  late final AnimationController _ticker = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 1),
-  );
+  /// Refreshes the countdown once a second while the escrow is active.
+  final AzSecondClock _ticker = AzSecondClock();
 
   SmartEscrow? _lastEscrow;
   bool _playedUnseal = false;
@@ -161,7 +161,7 @@ class _EscrowVaultRailState extends ConsumerState<EscrowVaultRail>
     final next = widget.escrow;
     _lastEscrow = next;
     if (next == null) {
-      _ticker.stop();
+      _ticker.running = false;
       return;
     }
 
@@ -186,11 +186,17 @@ class _EscrowVaultRailState extends ConsumerState<EscrowVaultRail>
   }
 
   void _syncTicker(SmartEscrow? escrow) {
-    if (escrow != null && escrow.status.isActive) {
-      if (!_ticker.isAnimating) _ticker.repeat();
-    } else {
-      _ticker.stop();
-    }
+    _ticker.running = escrow != null && escrow.status.isActive && _pageIsShown;
+  }
+
+  /// False while another page covers this one.
+  bool _pageIsShown = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pageIsShown = TickerMode.valuesOf(context).enabled;
+    _syncTicker(widget.escrow);
   }
 
   @override
@@ -675,12 +681,14 @@ class _PartyNode extends StatelessWidget {
         Container(
           width: _kNodeDot,
           height: _kNodeDot,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
+          decoration: ShapeDecoration(
+            shape: azSquircle(
+              _kNodeDot,
+              border: BorderSide(color: dot.withValues(alpha: 0.8), width: 1.5),
+            ),
             color: dot.withValues(alpha: isYou ? 0.18 : 0.12),
-            border: Border.all(color: dot.withValues(alpha: 0.8), width: 1.5),
           ),
-          child: Icon(Icons.person_outline, size: 13, color: dot),
+          child: Icon(HugeIconsStroke.user, size: 13, color: dot),
         ),
         const SizedBox(height: 5),
         SizedBox(

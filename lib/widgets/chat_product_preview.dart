@@ -42,6 +42,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 part 'chat_listing_preview.dart';
 
@@ -218,16 +219,7 @@ class _LoadingState extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 260,
-      child: Center(
-        child: SizedBox(
-          width: 26,
-          height: 26,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.4,
-            color: colors.accent,
-          ),
-        ),
-      ),
+      child: Center(child: AzTurning(size: 26, color: colors.accent)),
     );
   }
 }
@@ -252,7 +244,7 @@ class _UnavailableState extends StatelessWidget {
             borderRadius: AzRadius.brLg,
           ),
           child: Icon(
-            Icons.inventory_2_outlined,
+            HugeIconsStroke.package,
             color: colors.textTertiary,
             size: 26,
           ),
@@ -503,7 +495,7 @@ class _PhotoSwiperState extends State<_PhotoSwiper> {
                 color: colors.softSurface,
                 alignment: Alignment.center,
                 child: Icon(
-                  Icons.image_outlined,
+                  HugeIconsStroke.image01,
                   color: colors.textTertiary,
                   size: 34,
                 ),

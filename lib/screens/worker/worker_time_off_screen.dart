@@ -8,6 +8,9 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class WorkerTimeOffScreen extends ConsumerStatefulWidget {
   const WorkerTimeOffScreen({super.key});
@@ -52,10 +55,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
         _endDate = null;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Time off request submitted'),
-              backgroundColor: Colors.green,
-            ),
+            azMessage('Time off request submitted', kind: AzMessageKind.done),
           );
         }
       } else {
@@ -64,11 +64,9 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Request unconfirmed. Check your requests before sending again.',
-            ),
-            backgroundColor: Colors.red,
+          azMessage(
+            'Request unconfirmed. Check your requests before sending again.',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -255,14 +253,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                       ),
                     ),
                     child: _submitting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
-                            ),
-                          )
+                        ? const AzTurning(size: 18, color: Colors.black)
                         : const Text(
                             'Submit Request',
                             style: TextStyle(
@@ -287,8 +278,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
           ),
           const SizedBox(height: 12),
           timeOffAsync.when(
-            loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.accent)),
+            loading: () => AzLoadingRows(),
             error: (_, __) => TextButton(
               onPressed: () => ref.invalidate(myTimeOffProvider),
               child: const Text('Could not load requests. Try again'),
@@ -362,7 +352,7 @@ class _TimeOffTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.beach_access, color: colors.accent, size: 20),
+          Icon(HugeIconsStroke.umbrella, color: colors.accent, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

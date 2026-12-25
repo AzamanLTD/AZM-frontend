@@ -11,6 +11,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The shifts colleagues at the picked workplace want covered. A failed read
 /// is an error, never an empty list.
@@ -190,9 +191,7 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
               loading: () => [
                 Padding(
                   padding: const EdgeInsets.only(top: 80),
-                  child: Center(
-                    child: CircularProgressIndicator(color: colors.accent),
-                  ),
+                  child: AzLoadingRows(rows: 3),
                 ),
               ],
               error: (_, _) => [

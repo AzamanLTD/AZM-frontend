@@ -32,6 +32,7 @@ import 'package:azaman/widgets/team_badge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 const _offline = 'Could not reach Azaman. Check your connection and try again.';
 
@@ -338,11 +339,7 @@ class _SharedLinkPage extends StatelessWidget {
             : busy
             ? [
                 Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: tone.upper.textSecondary,
-                    semanticsLabel: 'Loading',
-                  ),
+                  child: AzTurning(size: 28, color: tone.upper.textSecondary, label: 'Loading'),
                 ),
               ]
             : content!(tone),

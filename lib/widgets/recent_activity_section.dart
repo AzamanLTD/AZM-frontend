@@ -10,6 +10,7 @@ import 'package:azaman/services/home_summary_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 String _recentLabel(String title) {
   final t = title.toUpperCase();
@@ -142,7 +143,9 @@ class _ActivityRow extends StatelessWidget {
               color: colors.softSurface,
             ),
             child: Icon(
-              txn.isCredit ? Icons.south_west : Icons.north_east,
+              txn.isCredit
+                  ? HugeIconsStroke.arrowDownLeft01
+                  : HugeIconsStroke.arrowUpRight01,
               size: 18,
               color: txn.isCredit ? colors.success : colors.textSecondary,
             ),
@@ -253,7 +256,11 @@ class _EmptyActivity extends StatelessWidget {
             shape: BoxShape.circle,
             color: colors.softSurface,
           ),
-          child: Icon(Icons.history, size: 19, color: colors.textTertiary),
+          child: Icon(
+            HugeIconsStroke.clock04,
+            size: 19,
+            color: colors.textTertiary,
+          ),
         ),
         const SizedBox(width: 14),
         Expanded(

@@ -37,6 +37,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,8 +45,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/utils/picture_size.dart';
@@ -250,7 +253,7 @@ Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
 // IMAGE
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ImageBubble extends StatefulWidget {
+class _ImageBubble extends ConsumerStatefulWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
   final double? maxWidth;
@@ -263,10 +266,12 @@ class _ImageBubble extends StatefulWidget {
   });
 
   @override
-  State<_ImageBubble> createState() => _ImageBubbleState();
+  ConsumerState<_ImageBubble> createState() => _ImageBubbleState();
 }
 
-class _ImageBubbleState extends State<_ImageBubble> {
+class _ImageBubbleState extends ConsumerState<_ImageBubble> {
+  /// Tapped while pictures wait for a tap.
+  bool _asked = false;
   int? _w;
   int? _h;
   ChatPhotoSizeProbe? _probe;
@@ -276,7 +281,6 @@ class _ImageBubbleState extends State<_ImageBubble> {
     super.initState();
     _w = widget.payload.width;
     _h = widget.payload.height;
-    _probeIfUnknown();
   }
 
   @override
@@ -290,15 +294,16 @@ class _ImageBubbleState extends State<_ImageBubble> {
     } else if (p.url != old.payload.url) {
       _w = null;
       _h = null;
-      _probeIfUnknown();
+      _probe?.cancel();
+      _probe = null;
     }
+    if (p.url != old.payload.url) _asked = false;
   }
 
   // An older message names no size: read it from the picture once it
   // loads (the same cached download the bubble draws).
   void _probeIfUnknown() {
-    _probe?.cancel();
-    _probe = null;
+    if (!mounted || _probe != null) return;
     final url = widget.payload.url;
     if (_w != null && _h != null || url == null || isArtUrl(url)) return;
     _probe = ChatPhotoSizeProbe(
@@ -311,6 +316,7 @@ class _ImageBubbleState extends State<_ImageBubble> {
                 .views
                 .first
                 .devicePixelRatio,
+        less: ref.read(fetchLessProvider),
       ),
       (w, h) {
         if (!mounted) return;
@@ -339,6 +345,26 @@ class _ImageBubbleState extends State<_ImageBubble> {
       width: _w,
       height: _h,
     );
+    final url = _resolveMediaUrl(payload.url!);
+    // Pictures may wait for a tap (Settings, Storage and data). One that is
+    // on the phone already costs nothing and is shown.
+    final waits =
+        !_asked &&
+        !isArtUrl(url) &&
+        !ref.watch(chatPicturesLoadProvider) &&
+        ref.watch(pictureSavedProvider(url)).valueOrNull != true;
+    if (waits) {
+      return _WaitingPhoto(
+        colors: widget.colors,
+        box: box,
+        size: _formatBytes(payload.size),
+        rounded: !widget.bare,
+        onTap: () => setState(() => _asked = true),
+      );
+    }
+    if ((_w == null || _h == null) && _probe == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _probeIfUnknown());
+    }
     final reduce = MediaQuery.disableAnimationsOf(context);
     final image = AzamanNetworkImage(
       imageUrl: _resolveMediaUrl(payload.url!),
@@ -350,7 +376,7 @@ class _ImageBubbleState extends State<_ImageBubble> {
       height: box.height,
       errorWidget: (_, __, ___) => _ErrorTile(
         colors: widget.colors,
-        icon: Icons.image_outlined,
+        icon: HugeIconsStroke.image01,
         label: 'Image unavailable',
       ),
       placeholder: (_, url) =>
@@ -413,7 +439,7 @@ class _VideoBubble extends StatelessWidget {
               height: 160,
               color: colors.card,
               child: const Icon(
-                Icons.movie_outlined,
+                HugeIconsStroke.film01,
                 size: 40,
                 color: Colors.white24,
               ),
@@ -425,7 +451,7 @@ class _VideoBubble extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: const Icon(
-                Icons.play_circle_outline,
+                HugeIconsStroke.playCircle,
                 color: Colors.white,
                 size: 28,
               ),
@@ -651,8 +677,8 @@ class _AudioBubbleState extends State<_AudioBubble>
                       )
                     : Icon(
                         _playing
-                            ? Icons.pause_circle_outline
-                            : Icons.play_circle_outline,
+                            ? HugeIconsStroke.pauseCircle
+                            : HugeIconsStroke.playCircle,
                         color: accent,
                         size: 22,
                       ),
@@ -881,7 +907,7 @@ class _DocumentBubble extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.download_outlined, color: colors.textTertiary, size: 18),
+            Icon(HugeIconsStroke.download04, color: colors.textTertiary, size: 18),
           ],
         ),
       ),
@@ -889,17 +915,17 @@ class _DocumentBubble extends StatelessWidget {
   }
 
   IconData _iconForMime(String? mime) {
-    if (mime == null) return Icons.insert_drive_file_outlined;
-    if (mime.contains('pdf')) return Icons.picture_as_pdf_outlined;
+    if (mime == null) return HugeIconsStroke.file01;
+    if (mime.contains('pdf')) return HugeIconsStroke.pdf01;
     if (mime.contains('word') || mime.contains('msword')) {
-      return Icons.note_outlined;
+      return HugeIconsStroke.note01;
     }
     if (mime.contains('excel') || mime.contains('spreadsheet')) {
-      return Icons.grid_on_outlined;
+      return HugeIconsStroke.grid;
     }
-    if (mime.contains('presentation')) return Icons.movie_outlined;
-    if (mime.startsWith('text')) return Icons.note_outlined;
-    return Icons.insert_drive_file_outlined;
+    if (mime.contains('presentation')) return HugeIconsStroke.film01;
+    if (mime.startsWith('text')) return HugeIconsStroke.note01;
+    return HugeIconsStroke.file01;
   }
 }
 
@@ -907,13 +933,13 @@ class _DocumentBubble extends StatelessWidget {
 // LINK
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _LinkBubble extends StatelessWidget {
+class _LinkBubble extends ConsumerWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
   const _LinkBubble({required this.payload, required this.colors});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final preview = payload.linkPreview;
     final url = [payload.url, payload.caption, preview?.url]
         .whereType<String>()
@@ -948,7 +974,7 @@ class _LinkBubble extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.link, color: colors.accent, size: 18),
+              Icon(HugeIconsStroke.link01, color: colors.accent, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -983,7 +1009,16 @@ class _LinkBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (preview.image != null)
+            if (preview.image != null &&
+                (ref.watch(chatPicturesLoadProvider) ||
+                    ref
+                            .watch(
+                              pictureSavedProvider(
+                                _resolveMediaUrl(preview.image!),
+                              ),
+                            )
+                            .valueOrNull ==
+                        true))
               AspectRatio(
                 aspectRatio: 16 / 9,
                 child: AzamanNetworkImage(
@@ -1048,6 +1083,70 @@ class _LinkBubble extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared placeholders
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// A photo that has not been fetched: what it is, how big, and a tap to get it.
+class _WaitingPhoto extends StatelessWidget {
+  const _WaitingPhoto({
+    required this.colors,
+    required this.box,
+    required this.size,
+    required this.rounded,
+    required this.onTap,
+  });
+
+  final AzamanColors colors;
+  final Size box;
+  final String size;
+  final bool rounded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: size.isEmpty
+        ? 'Photo, not loaded. Tap to load'
+        : 'Photo, $size, not loaded. Tap to load',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: GestureDetector(
+      key: const ValueKey('chat_photo_waiting'),
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onTap();
+      },
+      child: Container(
+        width: box.width,
+        constraints: BoxConstraints(minHeight: box.height),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: rounded ? BorderRadius.circular(14) : null,
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              HugeIconsStroke.imageDownload02,
+              color: colors.textPrimary,
+              size: 28,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              size.isEmpty ? 'Tap to load' : 'Tap to load, $size',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 class _LoadingTile extends StatelessWidget {
   final AzamanColors colors;

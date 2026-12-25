@@ -19,6 +19,7 @@ import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/story_actions.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/marketplace/product_options_sheet.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 
@@ -60,7 +61,7 @@ Future<void> buyFromStory(
     if (messenger == null || !messenger.mounted) return;
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(azMessage(text));
   }
 
   final StoryShop? now;

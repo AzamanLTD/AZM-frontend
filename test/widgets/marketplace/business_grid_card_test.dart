@@ -32,6 +32,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/marketplace/business_grid_card.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
     show storefrontCoverHeroTag, storefrontLogoHeroTag;
+import 'package:hugeicons_pro/hugeicons.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
@@ -814,7 +815,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(client.calls, contains('POST /bookmarks bp-1'));
-      expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
+      expect(find.byIcon(HugeIconsSolid.bookmark01), findsOneWidget);
     });
 
     _testCard('a rejected save reverts and says so', (tester) async {
@@ -833,8 +834,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(client.calls, contains('POST /bookmarks bp-1'));
-      expect(find.byIcon(Icons.bookmark_border_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.bookmark_rounded), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.bookmark01), findsOneWidget);
+      expect(find.byIcon(HugeIconsSolid.bookmark01), findsNothing);
       expect(find.textContaining('Could not save'), findsOneWidget);
     });
   });

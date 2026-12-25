@@ -8,6 +8,9 @@ import 'package:azaman/services/azm_spend_service.dart';
 import 'package:azaman/widgets/peer_transfer_card.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AzamanStoreScreen extends ConsumerStatefulWidget {
   const AzamanStoreScreen({super.key});
@@ -36,7 +39,8 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          tooltip: 'Back',
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -50,7 +54,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(
-                Icons.storefront_outlined,
+                HugeIconsStroke.store01,
                 color: Colors.white,
                 size: 16,
               ),
@@ -76,7 +80,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.diamond_outlined,
+                      HugeIconsStroke.diamond02,
                       size: 14,
                       color: colors.accent,
                     ),
@@ -128,15 +132,7 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
 
   Widget _cardSkinSection(AzamanColors colors, CardSkinState skinState) {
     if (skinState.loading && skinState.catalog == null) {
-      return SizedBox(
-        height: 160,
-        child: Center(
-          child: CircularProgressIndicator(
-            color: colors.accent,
-            strokeWidth: 2.5,
-          ),
-        ),
-      );
+      return SizedBox(height: 160, child: AzLoadingRows(rows: 1));
     }
 
     final catalog = skinState.catalog;
@@ -150,7 +146,11 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, size: 18, color: colors.textTertiary),
+            Icon(
+              HugeIconsStroke.alertCircle,
+              size: 18,
+              color: colors.textTertiary,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -278,13 +278,10 @@ class _AzamanStoreScreenState extends ConsumerState<AzamanStoreScreen> {
   }
 
   void _showSnack(String message, {bool isError = false}) {
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 13)),
-        backgroundColor: isError ? Colors.red.shade700 : colors.accent,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
+      azMessage(
+        message,
+        kind: isError ? AzMessageKind.problem : AzMessageKind.plain,
       ),
     );
   }
@@ -359,7 +356,11 @@ class _SkinTile extends StatelessWidget {
               Positioned(
                 top: 0,
                 right: 0,
-                child: Icon(Icons.check_circle, color: def.textColor, size: 18),
+                child: Icon(
+                  HugeIconsSolid.checkmarkCircle02,
+                  color: def.textColor,
+                  size: 18,
+                ),
               ),
             if (isPending)
               Positioned.fill(
@@ -368,16 +369,7 @@ class _SkinTile extends StatelessWidget {
                     color: Colors.black.withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: def.textColor,
-                      ),
-                    ),
-                  ),
+                  child: Center(child: AzTurning(color: def.textColor)),
                 ),
               ),
           ],

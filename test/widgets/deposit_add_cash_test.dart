@@ -32,6 +32,7 @@ import 'package:azaman/router/transitions.dart';
 import 'package:azaman/screens/deposit_screen.dart';
 import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class _FakeSavedMomo extends SavedMomoNotifier {
   _FakeSavedMomo(this.accounts);
@@ -193,9 +194,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(find.text('Add Cash'), findsWidgets); // header title (and CTA)
-      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.cancel01), findsOneWidget);
       // No back arrow — the X is the ONE close affordance.
-      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.arrowLeft01), findsNothing);
     });
 
     testWidgets('Add Cash is dedicated to fiat and has no currency toggle', (
@@ -361,6 +362,8 @@ void main() {
       expect(find.text('Confirm account'), findsOneWidget);
       expect(find.textContaining('Kwame Mensah'), findsWidgets);
 
+      // The question is a sheet: let it come up before answering it.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Confirm'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -399,7 +402,10 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(find.text('Confirm account'), findsOneWidget);
+      // The question is a sheet: let it come up before answering it.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
 
       // Back on the resting instrument; the amount survives.

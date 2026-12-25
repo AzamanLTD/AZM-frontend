@@ -6,6 +6,7 @@
 // =============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AnimatedRatingStars extends StatefulWidget {
   final double rating;
@@ -80,17 +81,25 @@ class _AnimatedRatingStarsState extends State<AnimatedRatingStars> {
         ],
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(5, (i) {
-        final starValue = i + 1.0;
-        final isFilled = _currentRating >= starValue;
-        final isHalf = !isFilled && _currentRating >= starValue - 0.5;
-        return Padding(
-          padding: EdgeInsets.only(right: i < 4 ? widget.size * 0.15 : 0),
-          child: _buildStar(isFilled, isHalf, filled, empty, i),
-        );
-      }),
+    return Semantics(
+      container: true,
+      label: _currentRating <= 0
+          ? 'No ratings yet'
+          : 'Rated ${_currentRating.toStringAsFixed(1)} out of 5',
+      child: ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(5, (i) {
+            final starValue = i + 1.0;
+            final isFilled = _currentRating >= starValue;
+            final isHalf = !isFilled && _currentRating >= starValue - 0.5;
+            return Padding(
+              padding: EdgeInsets.only(right: i < 4 ? widget.size * 0.15 : 0),
+              child: _buildStar(isFilled, isHalf, filled, empty, i),
+            );
+          }),
+        ),
+      ),
     );
   }
 
@@ -102,10 +111,10 @@ class _AnimatedRatingStarsState extends State<AnimatedRatingStars> {
     int index,
   ) {
     final icon = isFilled
-        ? Icons.star_rounded
+        ? HugeIconsSolid.star
         : isHalf
-        ? Icons.star_half_rounded
-        : Icons.star_outline_rounded;
+        ? HugeIconsSolid.starHalf
+        : HugeIconsStroke.star;
     final star = Icon(
       icon,
       size: widget.size,

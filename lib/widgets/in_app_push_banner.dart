@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Lightweight in-app notification banner for foreground FCM messages.
 ///
@@ -158,7 +159,7 @@ class _InAppPushBannerState extends State<InAppPushBanner>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  Icons.notifications_active_rounded,
+                  HugeIconsStroke.notification02,
                   size: 18,
                   color: theme.colorScheme.primary,
                 ),
@@ -202,7 +203,7 @@ class _InAppPushBannerState extends State<InAppPushBanner>
                             ),
                             const SizedBox(width: 3),
                             Icon(
-                              Icons.arrow_forward_rounded,
+                              HugeIconsStroke.arrowRight02,
                               size: 14,
                               color: theme.colorScheme.primary,
                             ),
@@ -221,7 +222,7 @@ class _InAppPushBannerState extends State<InAppPushBanner>
                     tooltip: 'Dismiss notification',
                     visualDensity: VisualDensity.compact,
                     icon: Icon(
-                      Icons.close_rounded,
+                      HugeIconsStroke.cancel01,
                       size: 18,
                       color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                     ),

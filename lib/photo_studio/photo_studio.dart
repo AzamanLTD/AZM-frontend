@@ -21,6 +21,8 @@ import '../services/business_service.dart';
 import 'photo_studio_screen.dart';
 import 'studio_canvas.dart';
 import 'studio_export.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// A product picture made in the studio, uploaded.
 class ProductPhoto {
@@ -232,7 +234,7 @@ Future<ImageSource?> showStudioSourceSheet(
             option(
               context,
               'studio-source-camera',
-              Icons.photo_camera_rounded,
+              HugeIconsStroke.camera01,
               'Take a photo',
               'Use this phone\'s camera now.',
               ImageSource.camera,
@@ -241,7 +243,7 @@ Future<ImageSource?> showStudioSourceSheet(
             option(
               context,
               'studio-source-gallery',
-              Icons.photo_library_rounded,
+              HugeIconsStroke.image02,
               'Choose a photo',
               'Pick one already on this phone.',
               ImageSource.gallery,
@@ -270,12 +272,10 @@ Future<ProductPhoto?> openProductPhotoStudio(
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            source == ImageSource.camera
-                ? 'The camera could not be opened. Allow camera access for Azaman in this phone\'s settings.'
-                : 'Your photos could not be opened. Allow photo access for Azaman in this phone\'s settings.',
-          ),
+        azMessage(
+          source == ImageSource.camera
+              ? 'The camera could not be opened. Allow camera access for Azaman in this phone\'s settings.'
+              : 'Your photos could not be opened. Allow photo access for Azaman in this phone\'s settings.',
         ),
       );
     }

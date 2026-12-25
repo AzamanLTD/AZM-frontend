@@ -35,6 +35,7 @@ import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class HotelArrivalSheet extends ConsumerStatefulWidget {
   final String reservationRef;
@@ -216,13 +217,13 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
               const SizedBox(height: AzSpace.xl),
               _row(
                 colors,
-                Icons.meeting_room_outlined,
+                HugeIconsStroke.door01,
                 'Room',
                 '${room.displayType} · Room ${room.roomNumber}',
               ),
               _row(
                 colors,
-                Icons.calendar_today_rounded,
+                HugeIconsStroke.calendar03,
                 'Check-in',
                 MaterialLocalizations.of(
                   context,
@@ -230,14 +231,14 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
               ),
               _row(
                 colors,
-                Icons.nightlight_outlined,
+                HugeIconsStroke.moon02,
                 'Nights',
                 '${widget.nights}',
               ),
-              _row(colors, Icons.group_outlined, 'Guests', '${widget.guests}'),
+              _row(colors, HugeIconsStroke.userMultiple, 'Guests', '${widget.guests}'),
               _row(
                 colors,
-                Icons.payments_rounded,
+                HugeIconsStroke.money01,
                 paid ? 'Paid' : 'Total',
                 paid
                     ? '${widget.paid!.label} · held until check-in'
@@ -247,7 +248,7 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
               ),
               _row(
                 colors,
-                Icons.receipt_long_outlined,
+                HugeIconsStroke.invoice01,
                 'Reference',
                 widget.reservationRef,
               ),

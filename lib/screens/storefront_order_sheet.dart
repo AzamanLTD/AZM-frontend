@@ -20,6 +20,9 @@ import '../utils/azaman_haptics.dart';
 import 'package:azaman/marketplace/store_price.dart'
     show storeUsdcPriceOf, cediPesewas, pesewasToGhsString;
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StorefrontOrderSheet extends ConsumerStatefulWidget {
   final String businessProfileId;
@@ -121,13 +124,12 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
         // outcome must never be worded as "the order definitely failed",
         // and the durable identity for a same-intent retry stays armed.
         final failure = StorefrontService.classifyStorefrontFailure(e);
-        final colors = ref.read(themeProvider).colors;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(storefrontFailureMessage(failure, e)),
-            backgroundColor: failure.isUnconfirmed
-                ? colors.warning
-                : colors.danger,
+          azMessage(
+            storefrontFailureMessage(failure, e),
+            kind: failure.isUnconfirmed
+                ? AzMessageKind.care
+                : AzMessageKind.problem,
           ),
         );
         setState(() => _submitting = false);
@@ -186,7 +188,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                               errorWidget: (_, __, ___) => Container(
                                 color: colors.background,
                                 child: Icon(
-                                  Icons.inventory_2,
+                                  HugeIconsStroke.package,
                                   color: colors.textSecondary,
                                 ),
                               ),
@@ -194,7 +196,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                           : Container(
                               color: colors.background,
                               child: Icon(
-                                Icons.inventory_2,
+                                HugeIconsStroke.package,
                                 color: colors.textSecondary,
                               ),
                             ),
@@ -325,7 +327,8 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _QtyButton(
-                        icon: Icons.remove,
+                        icon: HugeIconsStroke.minusSign,
+                        label: 'One fewer',
                         onTap: () => setState(() {
                           if (_quantity > 1) _quantity--;
                         }),
@@ -348,7 +351,8 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                         ),
                       ),
                       _QtyButton(
-                        icon: Icons.add,
+                        icon: HugeIconsStroke.add01,
+                        label: 'One more',
                         onTap: () => setState(() {
                           if (_quantity < 99) _quantity++;
                         }),
@@ -438,18 +442,11 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
+                      ? const AzTurning(color: Colors.white)
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.shopping_bag, size: 18),
+                            const Icon(HugeIconsStroke.shoppingBag01, size: 18),
                             const SizedBox(width: 8),
                             Text(
                               !_canOrder
@@ -479,9 +476,14 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
     );
   }
 
-  Widget _QtyButton({required IconData icon, required VoidCallback onTap}) {
+  Widget _QtyButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     final colors = ref.read(themeProvider).colors;
     return ScaleTap(
+      semanticLabel: label,
       onTap: () {
         AzamanHaptics.nav();
         onTap();

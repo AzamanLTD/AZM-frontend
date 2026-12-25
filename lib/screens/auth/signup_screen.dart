@@ -19,6 +19,9 @@ import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -203,7 +206,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   labelText: 'Email',
                   labelStyle: TextStyle(color: colors.textTertiary),
                   prefixIcon: Icon(
-                    Icons.mail_outline,
+                    HugeIconsStroke.mail01,
                     color: colors.textTertiary,
                   ),
                   filled: true,
@@ -230,7 +233,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   labelText: 'Password',
                   labelStyle: TextStyle(color: colors.textTertiary),
                   prefixIcon: Icon(
-                    Icons.lock_outline,
+                    HugeIconsStroke.lockKey,
                     color: colors.textTertiary,
                   ),
                   filled: true,
@@ -263,7 +266,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   labelText: 'Confirm Password',
                   labelStyle: TextStyle(color: colors.textTertiary),
                   prefixIcon: Icon(
-                    Icons.lock_outline,
+                    HugeIconsStroke.lockKey,
                     color: colors.textTertiary,
                   ),
                   filled: true,
@@ -297,13 +300,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                     elevation: 0,
                   ),
                   child: _isLoading
-                      ? SizedBox(
-                          height: 22,
-                          width: 22,
-                          child: CircularProgressIndicator(
-                            color: colors.isDark ? Colors.black : Colors.white,
-                            strokeWidth: 2,
-                          ),
+                      ? AzTurning(
+                          size: 22,
+                          color: colors.isDark ? Colors.black : Colors.white,
                         )
                       : Text(
                           'Create Account',
@@ -427,15 +426,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (!mounted) return;
       final needsSetup = await accountNeedsSetup(ref.read(apiClientProvider));
       if (!mounted) return;
-      final colors = ref.read(themeProvider).colors;
       context.go(needsSetup ? AzRoutes.onboarding : AzRoutes.shell);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.fullMessage),
-          backgroundColor: result.referralApplied == false
-              ? colors.textSecondary
-              : colors.success,
-          behavior: SnackBarBehavior.floating,
+        azMessage(
+          result.fullMessage,
+          kind: result.referralApplied == false
+              ? AzMessageKind.plain
+              : AzMessageKind.done,
         ),
       );
     } on SsoCancelledException {
@@ -463,7 +460,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.info_outline, color: colors.accent),
+            Icon(HugeIconsStroke.informationCircle, color: colors.accent),
             const SizedBox(width: 10),
             Text(
               '$providerLabel Sign-In',

@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/theme_provider.dart';
 import '../services/launcher_drafts.dart';
 import 'azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 enum LauncherExitChoice { keep, discard, stay }
 
@@ -138,7 +139,7 @@ Future<LauncherExitChoice?> showLauncherExitPrompt(
               const SizedBox(height: 10),
               choice(
                 value: LauncherExitChoice.keep,
-                icon: Icons.schedule_outlined,
+                icon: HugeIconsStroke.clock01,
                 title: 'Keep for 5 minutes',
                 subtitle:
                     'Resume exactly where you left off, from Notifications.',
@@ -148,7 +149,7 @@ Future<LauncherExitChoice?> showLauncherExitPrompt(
               const SizedBox(height: 8),
               choice(
                 value: LauncherExitChoice.discard,
-                icon: Icons.delete_outline,
+                icon: HugeIconsStroke.delete02,
                 title: 'Discard draft',
                 subtitle: 'Close and clear what you typed.',
                 tint: c.danger,
@@ -156,7 +157,7 @@ Future<LauncherExitChoice?> showLauncherExitPrompt(
               const SizedBox(height: 8),
               choice(
                 value: LauncherExitChoice.stay,
-                icon: Icons.close,
+                icon: HugeIconsStroke.cancel01,
                 title: 'Stay here',
                 subtitle: 'Keep editing — nothing changes.',
                 tint: c.textSecondary,

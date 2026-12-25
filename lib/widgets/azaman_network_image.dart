@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Drop-in replacement for CachedNetworkImage that ALWAYS constrains decode
 /// resolution to the actual display size. This is the single biggest image
@@ -64,9 +67,10 @@ class AzamanNetworkImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final less = ref.watch(fetchLessProvider);
     // "As wide as you can" is not a size to decode at: the parent knows it.
     if ((width?.isFinite ?? false) && (height?.isFinite ?? false)) {
-      return _buildImage(context, colors, width!, height!);
+      return _buildImage(context, colors, less, width!, height!);
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -78,7 +82,7 @@ class AzamanNetworkImage extends ConsumerWidget {
             : 400.0;
         final resolvedW = settle(width, constraints.maxWidth);
         final resolvedH = settle(height, constraints.maxHeight);
-        return _buildImage(context, colors, resolvedW, resolvedH);
+        return _buildImage(context, colors, less, resolvedW, resolvedH);
       },
     );
   }
@@ -86,6 +90,7 @@ class AzamanNetworkImage extends ConsumerWidget {
   Widget _buildImage(
     BuildContext context,
     AzamanColors colors,
+    bool less,
     double w,
     double h,
   ) {
@@ -110,7 +115,11 @@ class AzamanNetworkImage extends ConsumerWidget {
       final waiting = placeholder ?? (_, __) => _shimmerBlock(colors, w, h);
       // A height-only decode still needs a width to ask for; the height with
       // room for a wide photo covers it.
-      final sized = sizedPictureUrl(url, decode.width ?? decode.height! * 1.5);
+      final sized = sizedPictureUrl(
+        url,
+        decode.width ?? decode.height! * 1.5,
+        less: less,
+      );
       CachedNetworkImage draw(
         String from, {
         required Widget Function(BuildContext, String, Object) onError,
@@ -130,7 +139,8 @@ class AzamanNetworkImage extends ConsumerWidget {
       Widget light() => sized == url
           ? draw(url, onError: missing)
           : draw(sized, onError: (_, __, ___) => draw(url, onError: missing));
-      image = fullSize
+      // Saving data, the original is not fetched even to look closer.
+      image = fullSize && !(less && sized != url)
           ? CachedNetworkImage(
               cacheManager: cacheManager,
               imageUrl: url,
@@ -196,16 +206,16 @@ class AzamanNetworkImage extends ConsumerWidget {
     height: height ?? h,
     color: colors.softSurface,
     child: Icon(
-      Icons.image_outlined,
+      HugeIconsStroke.image01,
       size: (w * 0.35).clamp(16.0, 48.0),
       color: colors.textTertiary,
     ),
   );
 }
 
-/// A person's or a store's picture in a circle. [fallback] (initials or an
+/// A person's or a store's picture in the house squircle. [fallback] (initials or an
 /// icon) shows while it loads, when there is none, and when it cannot be
-/// fetched, so a missing picture never leaves an empty disc.
+/// fetched, so a missing picture never leaves an empty box.
 class AzamanRoundPicture extends StatelessWidget {
   const AzamanRoundPicture({
     super.key,
@@ -224,19 +234,17 @@ class AzamanRoundPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = imageUrl?.trim() ?? '';
     final empty = Center(child: fallback);
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: backgroundColor,
+    return AzSquircle(
+      side: radius * 2,
+      color: backgroundColor ?? Theme.of(context).colorScheme.primaryContainer,
       child: url.isEmpty
           ? fallback
-          : ClipOval(
-              child: AzamanNetworkImage(
-                imageUrl: url,
-                width: radius * 2,
-                height: radius * 2,
-                placeholder: (_, __) => empty,
-                errorWidget: (_, __, ___) => empty,
-              ),
+          : AzamanNetworkImage(
+              imageUrl: url,
+              width: radius * 2,
+              height: radius * 2,
+              placeholder: (_, __) => empty,
+              errorWidget: (_, __, ___) => empty,
             ),
     );
   }

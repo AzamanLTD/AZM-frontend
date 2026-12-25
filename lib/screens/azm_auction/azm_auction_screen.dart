@@ -24,6 +24,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AzmAuctionScreen extends ConsumerStatefulWidget {
   const AzmAuctionScreen({super.key});
@@ -98,11 +100,9 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
   Future<void> _placeBid() async {
     final amt = double.tryParse(_amount.text.trim());
     if (amt == null || amt <= 0 || _selectedAdId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pick an ad and enter a positive AZM bid.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Pick an ad and enter a positive AZM bid.'));
       return;
     }
     setState(() => _busy = true);
@@ -113,18 +113,14 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       _amount.clear();
       if (mounted) {
         HapticFeedback.heavyImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Bid locked. Settlement at midnight.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Bid locked. Settlement at midnight.'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'bid', sameKeyRetry: false),
-            ),
-          ),
+          azMessage(moneyOutFailureText(e, action: 'bid', sameKeyRetry: false)),
         );
       }
     } finally {
@@ -137,15 +133,11 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
     try {
       await ref.read(auctionActionsProvider).withdrawBid();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Bid withdrawn.')));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage('Bid withdrawn.'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -171,7 +163,12 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -329,7 +326,7 @@ class _Hero extends StatelessWidget {
                 Row(
                   children: [
                     const Icon(
-                      Icons.auto_awesome,
+                      HugeIconsStroke.sparkles,
                       color: Color(0xFF9D8FFF),
                       size: 18,
                     ),
@@ -387,7 +384,7 @@ class _Hero extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.group_outlined,
+                      HugeIconsStroke.userMultiple,
                       color: colors.textTertiary,
                       size: 14,
                     ),
@@ -400,11 +397,7 @@ class _Hero extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Icon(
-                      Icons.local_fire_department_outlined,
-                      color: colors.warning,
-                      size: 14,
-                    ),
+                    Icon(HugeIconsStroke.fire, color: colors.warning, size: 14),
                     const SizedBox(width: 4),
                     Text(
                       'Top 3 burn AZM, get 24h boost',
@@ -447,7 +440,11 @@ class _MyBidCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.gavel, color: colors.textTertiary, size: 16),
+            Icon(
+              HugeIconsStroke.legalHammer,
+              color: colors.textTertiary,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Text(
               'No active bid',
@@ -466,7 +463,11 @@ class _MyBidCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.check_circle_outline, color: colors.accent, size: 16),
+          Icon(
+            HugeIconsStroke.checkmarkCircle02,
+            color: colors.accent,
+            size: 16,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -608,7 +609,7 @@ class _BidForm extends StatelessWidget {
               hintText: 'Bid (AZM)',
               hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
               prefixIcon: Icon(
-                Icons.bolt_outlined,
+                HugeIconsStroke.flash,
                 color: colors.accentSecondary,
                 size: 18,
               ),
@@ -682,7 +683,7 @@ class _PromotedStrip extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.local_fire_department_outlined,
+                        HugeIconsStroke.fire,
                         color: colors.warning,
                         size: 14,
                       ),

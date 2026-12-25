@@ -17,6 +17,8 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// ============================================================================
 /// CONVERT — an honest shell, not a fake converter.
@@ -260,7 +262,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
                 message: 'Close',
                 child: AzStageRoundButton(
                   key: const Key('convert_close'),
-                  icon: Icons.close,
+                  icon: HugeIconsStroke.cancel01,
                   onTap: _attemptClose,
                   semanticsLabel: 'Close',
                 ),
@@ -527,7 +529,7 @@ class _DirectionSwitchButton extends StatelessWidget {
             child: AnimatedRotation(
               turns: reversed ? 0.5 : 0.0,
               duration: const Duration(milliseconds: 220),
-              child: Icon(Icons.swap_vert, color: colors.onSurface, size: 24),
+              child: Icon(HugeIconsStroke.arrowDataTransferVertical, color: colors.onSurface, size: 24),
             ),
           ),
         ),
@@ -573,7 +575,7 @@ class _UsdcBalanceLine extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.account_balance_wallet_outlined,
+              HugeIconsStroke.wallet01,
               size: 13,
               color: colors.onSurfaceVariant,
             ),
@@ -788,7 +790,7 @@ class _ToPanel extends StatelessWidget {
         key: Key('convert_estimate_loading'),
         height: 24,
         width: 24,
-        child: CircularProgressIndicator(strokeWidth: 2.4),
+        child: AzTurning(size: 28),
       );
     }
 
@@ -1044,7 +1046,7 @@ class _ExecutionGate extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, size: 22, color: colors.onSurfaceVariant),
+          Icon(HugeIconsStroke.informationCircle, size: 22, color: colors.onSurfaceVariant),
           const SizedBox(height: 8),
           Text(
             supported

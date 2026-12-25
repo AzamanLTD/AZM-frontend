@@ -27,6 +27,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
@@ -126,8 +127,7 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
     final sale = StorySale.of(widget.business.id, _items);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final container = ProviderScope.containerOf(context, listen: false);
-    void say(String text) =>
-        messenger?.showSnackBar(SnackBar(content: Text(text)));
+    void say(String text) => messenger?.showSnackBar(azMessage(text));
     final photo = _photo;
     try {
       if (photo != null) {

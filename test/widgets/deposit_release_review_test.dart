@@ -511,8 +511,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('Taking cash from: Kwame Mensah'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 600));
 
       // 2. Switch to Ama through the (now unlocked) selector sheet.
       await tester.tap(find.text('Kwame Mensah'));

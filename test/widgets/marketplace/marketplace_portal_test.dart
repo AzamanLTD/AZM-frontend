@@ -9,6 +9,7 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// A label that is not the porthole row's or an entrance hero's own copy of
 /// the same word (the portholes carry the five vertical names too).
@@ -256,7 +257,7 @@ void main() {
     expect(find.text('Featured picks near you'), findsNothing);
     expect(find.textContaining('Featured'), findsNothing);
     // No star shortcut on the composition.
-    expect(find.byIcon(Icons.star_rounded), findsNothing);
+    expect(find.byIcon(HugeIconsSolid.star), findsNothing);
   });
 
   testWidgets('initialCategory still seeds the category filter', (

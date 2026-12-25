@@ -19,6 +19,11 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class UserLocalPaymentMethodsScreen extends ConsumerStatefulWidget {
   const UserLocalPaymentMethodsScreen({super.key});
@@ -87,11 +92,9 @@ class _UserLocalPaymentMethodsScreenState
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              ok ? 'Payment method saved' : 'Could not save — check details',
-            ),
-            backgroundColor: ok ? Colors.green.shade700 : Colors.red.shade700,
+          azMessage(
+            ok ? 'Payment method saved' : 'Could not save — check details',
+            kind: ok ? AzMessageKind.done : AzMessageKind.problem,
           ),
         );
       }
@@ -123,7 +126,8 @@ class _UserLocalPaymentMethodsScreenState
         elevation: 0,
         centerTitle: false,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          tooltip: 'Back',
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -152,7 +156,7 @@ class _UserLocalPaymentMethodsScreenState
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
         foregroundColor: Colors.black,
-        icon: const Icon(Icons.add),
+        icon: const Icon(HugeIconsStroke.add01),
         label: const Text(
           'Add Method',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -187,11 +191,7 @@ class _UserLocalPaymentMethodsScreenState
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          Icons.account_balance_wallet_outlined,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(
@@ -232,9 +232,9 @@ class _UserLocalPaymentMethodsScreenState
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: _typeColor(type, colors).withValues(alpha: 0.15),
+          AzSquircle(
+            side: 44,
+            color: _typeColor(type, colors).withValues(alpha: 0.15),
             child: Icon(
               _typeIcon(type),
               color: _typeColor(type, colors),
@@ -277,56 +277,38 @@ class _UserLocalPaymentMethodsScreenState
             ),
           ),
           IconButton(
-            icon: Icon(Icons.delete_outline, color: colors.danger),
-            onPressed: () => _confirmDelete(id, colors),
+            tooltip: 'Remove $number',
+            icon: Icon(HugeIconsStroke.delete02, color: colors.danger),
+            onPressed: () => _confirmDelete(id),
           ),
         ],
       ),
     );
   }
 
-  void _confirmDelete(int id, AzamanColors colors) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: colors.card,
-        title: Text(
-          'Remove method?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        content: Text(
-          'This payment method will no longer appear in withdrawals.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('CANCEL', style: TextStyle(color: colors.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _deleteMethod(id);
-            },
-            child: Text('REMOVE', style: TextStyle(color: colors.danger)),
-          ),
-        ],
-      ),
+  Future<void> _confirmDelete(int id) async {
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'Remove method?',
+      message: 'This payment method will no longer appear in withdrawals.',
+      confirmLabel: 'Remove',
+      destructive: true,
     );
+    if (yes == true && mounted) await _deleteMethod(id);
   }
 
   IconData _typeIcon(String type) {
     switch (type) {
       case 'MTN MoMo':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Telecel Cash':
-        return Icons.sim_card_outlined;
+        return HugeIconsStroke.simcard01;
       case 'AirtelTigo Money':
-        return Icons.smartphone_outlined;
+        return HugeIconsStroke.smartPhone01;
       case 'Bank Transfer':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       default:
-        return Icons.account_balance_wallet_outlined;
+        return HugeIconsStroke.wallet01;
     }
   }
 
@@ -506,14 +488,7 @@ class _UserLocalPaymentMethodsScreenState
                             );
                           },
                     child: _isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
-                            ),
-                          )
+                        ? const AzTurning(size: 18, color: Colors.black)
                         : const Text(
                             'SAVE METHOD',
                             style: TextStyle(fontWeight: FontWeight.bold),

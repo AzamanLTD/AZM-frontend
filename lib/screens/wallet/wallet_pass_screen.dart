@@ -24,6 +24,9 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Screen ──────────────────────────────────────────────────────────────────
 
@@ -78,9 +81,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -109,7 +110,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
           ? Center(
               child: AzRiveLoader(
                 accent: colors.accent,
-                fallback: CircularProgressIndicator(color: colors.accent),
+                fallback: AzTurning(size: 28, color: colors.accent),
               ),
             )
           : _passData == null
@@ -117,7 +118,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.error_outline, size: 64, color: colors.danger),
+                  Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
                   const SizedBox(height: 16),
                   Text(
                     'Failed to generate pass',
@@ -134,7 +135,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
                   children: [
                     _PlatformChip(
                       label: 'Apple',
-                      icon: Icons.phone_iphone,
+                      icon: HugeIconsStroke.smartPhone01,
                       selected: _platform == 'apple',
                       colors: colors,
                       onTap: () => _generatePass('apple'),
@@ -142,7 +143,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
                     const SizedBox(width: 8),
                     _PlatformChip(
                       label: 'Google',
-                      icon: Icons.android,
+                      icon: HugeIconsStroke.android,
                       selected: _platform == 'google',
                       colors: colors,
                       onTap: () => _generatePass('google'),
@@ -212,9 +213,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       await Share.shareXFiles([XFile(file.path)], text: 'Add to Apple Wallet');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -226,9 +225,9 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       // In production: launch URL to Google Wallet save link
       // For now, show the save URL
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Opening Google Wallet...')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Opening Google Wallet...'));
       }
     }
   }
@@ -479,7 +478,7 @@ class _PassPreview extends StatelessWidget {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Icon(
-                      Icons.qr_code_2,
+                      HugeIconsStroke.qrCode,
                       size: 80,
                       color: Colors.black,
                     ),
@@ -533,7 +532,7 @@ class _AppleWalletButton extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: onTap,
-        icon: const Icon(Icons.wallet, size: 20),
+        icon: const Icon(HugeIconsStroke.wallet01, size: 20),
         label: const Text(
           'Add to Apple Wallet',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -562,7 +561,7 @@ class _GoogleWalletButton extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: onTap,
-        icon: const Icon(Icons.account_balance_wallet, size: 20),
+        icon: const Icon(HugeIconsStroke.wallet01, size: 20),
         label: const Text(
           'Save to Google Wallet',
           style: TextStyle(fontWeight: FontWeight.w700),

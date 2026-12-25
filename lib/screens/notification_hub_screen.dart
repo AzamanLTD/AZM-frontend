@@ -25,6 +25,7 @@ import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class NotificationHubScreen extends ConsumerStatefulWidget {
   const NotificationHubScreen({super.key});
@@ -80,13 +81,7 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      ..showSnackBar(azMessage(text));
   }
 
   @override

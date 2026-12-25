@@ -24,6 +24,9 @@ import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class InitiateSusuSheet extends ConsumerStatefulWidget {
   final String groupId;
@@ -66,9 +69,7 @@ class _InitiateSusuSheetState extends ConsumerState<InitiateSusuSheet> {
     final amt = _contribution;
     if (amt <= 0 || amt > 1000000) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Contribution must be between \$0.01 and \$1,000,000.'),
-        ),
+        azMessage('Contribution must be between \$0.01 and \$1,000,000.'),
       );
       return;
     }
@@ -86,17 +87,11 @@ class _InitiateSusuSheetState extends ConsumerState<InitiateSusuSheet> {
       if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Susu initiated — members must verify before the deadline.',
-          ),
-        ),
+        azMessage('Susu initiated — members must verify before the deadline.'),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -270,15 +265,8 @@ class _InitiateSusuSheetState extends ConsumerState<InitiateSusuSheet> {
                 child: ElevatedButton.icon(
                   onPressed: _busy ? null : _submit,
                   icon: _busy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.black,
-                          ),
-                        )
-                      : const Icon(Icons.rocket_launch_outlined, size: 16),
+                      ? const AzTurning(size: 16, color: Colors.black)
+                      : const Icon(HugeIconsStroke.rocket01, size: 16),
                   label: Text(
                     _busy ? 'Initiating…' : 'Initiate Susu',
                     style: const TextStyle(

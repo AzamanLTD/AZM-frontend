@@ -57,6 +57,7 @@ class ChatUnreadBadge extends ConsumerWidget {
         heightFactor: 1,
         child: Text(
           text,
+          semanticsLabel: '$count unread',
           style: TextStyle(
             color: textColor ?? (colors.isDark ? Colors.black : Colors.white),
             fontSize: fontSize,

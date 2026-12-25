@@ -24,6 +24,9 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 @immutable
 class AzProfileChip {
@@ -173,7 +176,7 @@ class AzProfileHeader extends ConsumerWidget {
                               if (onBack != null)
                                 AzStageRoundButton(
                                   key: const ValueKey('profile-back'),
-                                  icon: Icons.arrow_back_rounded,
+                                  icon: HugeIconsStroke.arrowLeft01,
                                   onTap: onBack,
                                   semanticsLabel: 'Back',
                                 ),
@@ -193,15 +196,20 @@ class AzProfileHeader extends ConsumerWidget {
                 left: 0,
                 right: 0,
                 child: Center(
-                  child: GestureDetector(
+                  child: AzIconTap(
+                    label: 'Profile picture',
+                    minSize: null,
                     onTap: onAvatarTap,
                     child: Container(
                       key: const ValueKey('profile-avatar'),
                       width: avatarSize,
                       height: avatarSize,
                       padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: colors.background),
-                      child: ClipOval(child: _photo(colors)),
+                      decoration: ShapeDecoration(shape: azSquircle(avatarSize), color: colors.background),
+                      child: ClipPath(
+                        clipper: ShapeBorderClipper(shape: azSquircle(avatarSize - 8)),
+                        child: _photo(colors),
+                      ),
                     ),
                   ),
                 ),
@@ -234,7 +242,7 @@ class AzProfileHeader extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Tooltip(
                   message: verifiedTooltip,
-                  child: Icon(Icons.verified_rounded, size: 20, color: colors.accent),
+                  child: Icon(HugeIconsSolid.checkmarkBadge01, size: 20, color: colors.accent),
                 ),
               ],
               if (badge case final badge?) ...[

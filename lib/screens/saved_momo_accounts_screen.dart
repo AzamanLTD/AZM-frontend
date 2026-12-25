@@ -22,6 +22,10 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SavedMomoAccountsScreen extends ConsumerWidget {
   const SavedMomoAccountsScreen({super.key});
@@ -37,7 +41,12 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          tooltip: 'Back',
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -54,8 +63,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         backgroundColor: colors.card,
         onRefresh: () => ref.read(savedMomoProvider.notifier).refresh(),
         child: accountsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (e, _) => Center(child: Text(plainError(e))),
           data: (accounts) {
             if (accounts.isEmpty) {
@@ -64,7 +72,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      Icons.smartphone_outlined,
+                      HugeIconsStroke.smartPhone01,
                       size: 48,
                       color: colors.textTertiary,
                     ),
@@ -128,7 +136,7 @@ class SavedMomoAccountsScreen extends ConsumerWidget {
         },
         backgroundColor: colors.accent,
         foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(Icons.add, size: 18),
+        icon: const Icon(HugeIconsStroke.add01, size: 18),
         label: const Text(
           'Add Account',
           style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
@@ -192,7 +200,11 @@ class _MomoTile extends ConsumerWidget {
                     ),
                     if (account.isPrimary) ...[
                       const SizedBox(width: 6),
-                      Icon(Icons.star_outline, color: colors.warning, size: 12),
+                      Icon(
+                        HugeIconsStroke.star,
+                        color: colors.warning,
+                        size: 12,
+                      ),
                     ],
                   ],
                 ),
@@ -216,42 +228,22 @@ class _MomoTile extends ConsumerWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${account.provider} ${account.phoneNumber}',
             icon: Icon(
-              Icons.delete_outline,
+              HugeIconsStroke.delete02,
               color: colors.danger.withValues(alpha: 0.8),
               size: 18,
             ),
             onPressed: () async {
               HapticFeedback.mediumImpact();
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  backgroundColor: colors.card,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  title: Text(
-                    'Delete account?',
-                    style: TextStyle(color: colors.textPrimary),
-                  ),
-                  content: Text(
+              final ok = await AzamanConfirmSheet.show(
+                context,
+                title: 'Delete account?',
+                message:
                     'Remove "${account.nickname}" from your saved deposit addresses?',
-                    style: TextStyle(color: colors.textSecondary),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(
-                        'Delete',
-                        style: TextStyle(color: colors.danger),
-                      ),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Delete',
+                cancelLabel: 'Cancel',
+                destructive: true,
               );
               if (ok != true) return;
               try {
@@ -260,7 +252,7 @@ class _MomoTile extends ConsumerWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(
                     context,
-                  ).showSnackBar(SnackBar(content: Text(plainError(e))));
+                  ).showSnackBar(azMessage(plainError(e)));
                 }
               }
             },
@@ -306,9 +298,9 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
 
   Future<void> _lookup() async {
     if (_phone.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a phone number to look up.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a phone number to look up.'));
       return;
     }
     setState(() => _busy = true);
@@ -322,9 +314,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -335,13 +325,13 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
     if (_verifiedName == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Look up the name first.')));
+      ).showSnackBar(azMessage('Look up the name first.'));
       return;
     }
     if (_password.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Confirm with your password.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Confirm with your password.'));
       return;
     }
     setState(() => _busy = true);
@@ -363,9 +353,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -495,7 +483,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
                       child: Row(
                         children: [
                           Icon(
-                            Icons.check_circle_outline,
+                            HugeIconsStroke.checkmarkCircle02,
                             color: colors.success,
                             size: 16,
                           ),
@@ -565,7 +553,7 @@ class _AddMomoAccountSheetState extends ConsumerState<AddMomoAccountSheet> {
                     child: Row(
                       children: [
                         Icon(
-                          Icons.lock_outline,
+                          HugeIconsStroke.lockKey,
                           color: colors.warning,
                           size: 14,
                         ),
