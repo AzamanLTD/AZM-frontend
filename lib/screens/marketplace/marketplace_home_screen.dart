@@ -1909,6 +1909,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       child: AzGlassSurface(
         key: const ValueKey('marketplace-top-search-box'),
         tier: AzGlassTier.frosted,
+        // Only the plain panel is behind it; the nav has the page's one blur.
+        backdrop: false,
         accent: colors.accent,
         castShadow: false,
         borderRadius: const BorderRadius.all(

@@ -34,6 +34,23 @@ void _say(ScaffoldMessengerState? messenger, String text) {
   }
 }
 
+/// Something else a page offers in the same menu, above Report and Block.
+class SafetyMenuExtra {
+  const SafetyMenuExtra({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.onChosen,
+    this.danger = false,
+  });
+
+  final String id;
+  final IconData icon;
+  final String label;
+  final VoidCallback onChosen;
+  final bool danger;
+}
+
 /// Opens Report and Block for one thing. [reportWhat] finishes the sentence
 /// "Report ...", for example "Bella" or "this group". Without a [person]
 /// there is nobody to block, so only Report is offered.
@@ -46,16 +63,25 @@ Future<SafetyOutcome> showSafetyMenu(
   required String reportWhat,
   SafetyPerson? person,
   bool announce = true,
+  List<SafetyMenuExtra> extras = const [],
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final blocked =
       person != null && container.read(isBlockedProvider(person.id));
+  SafetyMenuExtra? extra;
   final choice = await AzamanSheet.showWhisper<_SafetyChoice>(
     context,
-    builder: (_) =>
-        _SafetyMenu(reportWhat: reportWhat, person: person, blocked: blocked),
+    builder: (_) => _SafetyMenu(
+      reportWhat: reportWhat,
+      person: person,
+      blocked: blocked,
+      extras: extras,
+      onExtra: (chosen) => extra = chosen,
+    ),
   );
-  if (choice == null || !context.mounted) return SafetyOutcome.nothing;
+  if (!context.mounted) return SafetyOutcome.nothing;
+  extra?.onChosen();
+  if (choice == null) return SafetyOutcome.nothing;
   switch (choice) {
     case _SafetyChoice.report:
       return showReportSheet(
@@ -163,11 +189,15 @@ class _SafetyMenu extends ConsumerWidget {
     required this.reportWhat,
     required this.person,
     required this.blocked,
+    required this.extras,
+    required this.onExtra,
   });
 
   final String reportWhat;
   final SafetyPerson? person;
   final bool blocked;
+  final List<SafetyMenuExtra> extras;
+  final ValueChanged<SafetyMenuExtra> onExtra;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -178,6 +208,17 @@ class _SafetyMenu extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          for (final extra in extras)
+            _MenuRow(
+              key: ValueKey('menu_${extra.id}'),
+              icon: extra.icon,
+              label: extra.label,
+              color: extra.danger ? colors.danger : colors.textPrimary,
+              onTap: () {
+                onExtra(extra);
+                Navigator.pop(context);
+              },
+            ),
           _MenuRow(
             key: const ValueKey('safety_report'),
             icon: HugeIconsStroke.flag01,
