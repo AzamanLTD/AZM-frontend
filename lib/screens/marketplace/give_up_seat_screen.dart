@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/trip_bits.dart' show AskPage;
@@ -39,15 +40,19 @@ class _GiveUpSeatScreenState extends ConsumerState<GiveUpSeatScreen> {
   TransitBookingSummary get _trip => widget.trip;
   bool get _paid => !(_trip.payment == 'UNPAID');
 
-  String get _money {
-    final amount = AzMoney.ghsExact(_trip.amountGhs) ?? 'your fare';
+  ({String title, String? under}) get _money {
+    final amount = AzMoney.ghsExact(_trip.amountGhs);
     return switch (_trip.payment) {
-      'PAID_DIRECT' =>
-        'You paid the operator $amount. Azaman holds none of this money. Ask '
-            'the operator about it.',
-      'UNPAID' => 'You have not paid, so no money has to come back.',
-      'HELD' => 'Azaman gives your fare back to you.',
-      _ => 'Ask the operator about your money.',
+      'PAID_DIRECT' => (
+        title: 'You paid the operator ${amount ?? 'your fare'}',
+        under: 'Azaman holds none of this money. Ask the operator about it.',
+      ),
+      'UNPAID' => (
+        title: 'You have not paid',
+        under: 'No money has to come back.',
+      ),
+      'HELD' => (title: 'Your fare comes back to you', under: amount),
+      _ => (title: 'Ask the operator about your money', under: null),
     };
   }
 
@@ -114,10 +119,17 @@ class _GiveUpSeatScreenState extends ConsumerState<GiveUpSeatScreen> {
             error: _error,
             errorKey: const ValueKey('give-up-error'),
           ),
-          SettingsNote(
-            _money,
-            key: const ValueKey('give-up-money'),
-            look: look,
+          SettingsCard(
+            tone: tone,
+            children: [
+              SettingsRow(
+                key: const ValueKey('give-up-money'),
+                look: look,
+                icon: HugeIconsStroke.money01,
+                title: _money.title,
+                subtitle: _money.under,
+              ),
+            ],
           ),
           SettingsNote(
             'Every seat on this ticket goes back. To keep some of them, ask '
