@@ -310,6 +310,159 @@ void main() {
     });
   });
 
+  group('every other part', () {
+    test('the reference, however it is printed', () {
+      expect(_one(_mtnName).reference, 'AZ-INV-2001');
+      expect(_one(_mtnNumber).reference, '2');
+      expect(_one(_telecel).reference, 'Lunch');
+      expect(_one(_mtnMerchant).reference, '', reason: 'left empty');
+      expect(
+        _one(_mtnPush).reference,
+        '1',
+        reason: 'the receiver in front of it is not the reference',
+      );
+      expect(_one(_mtnShort).reference, isNull, reason: 'never printed');
+      expect(
+        _one(
+          'You have sent GHS 5.00 to ESI. Ref: AZM-20261224-482719365 Trans '
+          'ID: 51200000001',
+        ).reference,
+        'AZM-20261224-482719365',
+      );
+    });
+
+    test('the bill it was written for', () {
+      const bill = 'AZM-20261224-482719365';
+      PaymentMessage wrote(String? reference) =>
+          PaymentMessage(kind: PaymentMessageKind.sent, reference: reference);
+      for (final right in [
+        bill,
+        'azm 20261224 482719365',
+        '20261224482719365',
+        '482719365',
+        'AZM-2O261224-482719365',
+        'Food AZM-20261224-482719365',
+      ]) {
+        expect(referenceAgrees(wrote(right), bill), isTrue, reason: right);
+      }
+      expect(referenceAgrees(wrote('AZM-20261224-482719356'), bill), isFalse);
+      expect(referenceAgrees(wrote(''), bill), isFalse);
+      expect(referenceAgrees(wrote(null), bill), isNull);
+      expect(referenceAgrees(wrote('1'), 'INV-261224-A3F1'), isFalse);
+    });
+
+    test('the reference finds the bill among equal payments', () {
+      String paid(String id, String reference) =>
+          'Payment made for GHS 20.00 to MAKOLA TRADING CO. Reference: '
+          '$reference. Transaction ID: $id. ';
+      final all = readPaymentMessages(
+        paid('51200000001', 'AZM-20261224-482719365') +
+            paid('51200000002', 'Lunch'),
+      );
+      expect(
+        messageForBill(
+          all,
+          expectedPesewas: 2000,
+          reference: 'AZM-20261224-482719365',
+        )?.transactionId,
+        '51200000001',
+      );
+    });
+
+    test('who the message came from and who paid', () {
+      final m = _one('Mobile Money\nToday 10:02\n$_received');
+      expect(m.senderId, 'Mobile Money');
+      expect(m.senderName, 'SAMUEL ASANTE');
+      expect(_one('From: T-CASH\n$_telecel').senderId, 'T-CASH');
+      expect(_one('Sender ID: AcmePay\n$_mtnName').senderId, 'AcmePay');
+      expect(_one(_mtnName).senderId, isNull);
+      expect(_one(_mtnName).senderName, isNull);
+      expect(
+        _one(
+          'You have sent GHS 5.00 from your wallet to ESI QUAYE. Trans ID: '
+          '51200000001.',
+        ).senderName,
+        isNull,
+      );
+      final both = _one(
+        'Payment made for GHS 5.00 from KOFI BADU (0240000009) to ESI QUAYE. '
+        'Transaction ID: 51200000001.',
+      );
+      expect(both.senderName, 'KOFI BADU');
+      expect(both.senderNumber, '0240000009');
+      expect(both.receiverName, 'ESI QUAYE');
+    });
+
+    test('a message that is there twice counts once', () {
+      expect(readPaymentMessages('$_mtnName\n$_mtnName'), hasLength(1));
+      final turnedBack = _one(
+        '$_mtnShort Your payment of GHS 36.00 to Sika Shop was reversed. '
+        'Transaction ID: 51200000003.',
+      );
+      expect(turnedBack.kind, PaymentMessageKind.notDone);
+      expect(turnedBack.receiverName, 'Sika Shop');
+    });
+  });
+
+  group('a message in several pictures', () {
+    // Another phone's small screen, photographed as the message is scrolled.
+    const first =
+        'MobileMoney\nPayment made for\nGHS 298.00 to\nMAKOLA TRADING CO\n'
+        'Current Balance: GHS\nOptions Back';
+    const second =
+        'MAKOLA TRADING CO\nCurrent Balance: GHS\n1037.64 . Available\n'
+        'Balance: GHS 1037.64\nReference: AZ-INV-\nOptions Back';
+    const third =
+        'Balance: GHS 1037.64\nReference: AZ-INV-2001.\nTransaction ID:\n'
+        '51200000001. Fee\ncharged: GHS0.00';
+
+    test('gives the whole payment, in whatever order they come', () {
+      for (final order in [
+        [first, second, third],
+        [third, first, second],
+        [second, third, first],
+      ]) {
+        final m = _one(joinPictures(order));
+        expect(m.kind, PaymentMessageKind.sent);
+        expect(m.amount, '298.00');
+        expect(m.receiverName, 'MAKOLA TRADING CO');
+        expect(m.transactionId, '51200000001');
+        expect(m.senderId, 'MobileMoney');
+        expect(m.missing, isEmpty);
+        expect('${m.reference}|${m.amount}', isNot(contains('1037')));
+      }
+    });
+
+    test('the same picture twice changes nothing', () {
+      expect(
+        _one(joinPictures([_mtnName, _mtnName])).transactionId,
+        '51200000001',
+      );
+      expect(joinPictures(const []), isEmpty);
+      expect(joinPictures(const ['', '  ']), isEmpty);
+    });
+
+    test('says what is still missing', () {
+      expect(_one(first).missing, [
+        PaymentPart.transactionId,
+        PaymentPart.reference,
+      ]);
+      expect(_one(third).missing, [PaymentPart.amount, PaymentPart.receiver]);
+      expect(_one(_mtnShort).missing, isEmpty);
+    });
+
+    test('notices a transaction ID that runs out of the picture', () {
+      final cut = _one(
+        'Payment made for GHS 298.00 to MAKOLA TRADING CO. Reference: 1. '
+        'Transaction ID: 51200',
+      );
+      expect(cut.transactionId, '51200');
+      expect(cut.transactionIdCut, isTrue);
+      expect(cut.missing, [PaymentPart.transactionId]);
+      expect(_one(_mtnName).transactionIdCut, isFalse);
+    });
+  });
+
   test('a day that does not exist is not a day', () {
     expect(
       _one(
