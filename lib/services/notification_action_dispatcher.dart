@@ -191,6 +191,26 @@ abstract final class NotificationActionDispatcher {
 
     final action = _actionOf(payload);
 
+    // A trip, for whoever runs it: the owner and staff see it with everything
+    // about it, the crew see their own journeys.
+    if (payload['opens'] == 'TRIP') {
+      if (payload['side'] == 'BUSINESS') {
+        final business = _text(payload['businessId']);
+        final trip = _text(payload['tripId']);
+        if (business != null && _idPattern.hasMatch(business)) {
+          return NotificationAction.navigable(
+            AzRoutes.businessTrips(
+              business,
+              trip: trip != null && _idPattern.hasMatch(trip) ? trip : null,
+            ),
+          );
+        }
+      }
+      if (payload['side'] == 'WORKER') {
+        return const NotificationAction.navigable('/worker');
+      }
+    }
+
     // Seats reserved on the owner's own coach: their business notifications,
     // not their own trips.
     if (action == 'TRANSIT_BOOKING_NEW') {
@@ -444,6 +464,8 @@ abstract final class NotificationActionDispatcher {
         );
 
       // ── Transit: "You were boarded by ID check" → confirm or report it ──
+      // A parcel somebody sent or gets stands above their trips.
+      case 'OPEN_PARCEL':
       case 'OPEN_TRANSIT_TRIPS':
         return const NotificationAction.navigable('/bookings?tab=trips');
 
@@ -588,6 +610,7 @@ abstract final class NotificationActionDispatcher {
     '/payment-requests',
     '/business-people',
     '/business-vehicles',
+    '/business-trips',
     '/business-rooms',
     '/business-goods',
     '/business-place',

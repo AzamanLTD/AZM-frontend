@@ -261,6 +261,33 @@ class _VehiclesTile extends ConsumerWidget {
   }
 }
 
+/// The way to the trips of the day, for those who plan, sell or drive.
+class _TripsTile extends ConsumerWidget {
+  const _TripsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !_isA(access, const ['LOGISTICS', 'TRANSIT']) ||
+        !access.can('transit.trips.view')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-trips'),
+      icon: HugeIconsStroke.route01,
+      title: 'Trips',
+      body: 'Every day’s trips, seats, crew and parcels',
+      onTap: () => context.push(AzRoutes.businessTrips(access.business.id)),
+    );
+  }
+}
+
 /// The way to the rooms and their prices, for those who look after them.
 class _RoomsTile extends ConsumerWidget {
   const _RoomsTile({required this.colors, required this.tone});
@@ -412,7 +439,7 @@ class WorkTodayTab extends ConsumerWidget {
         !AppConfig.demoMode && workplace.vertical.toLowerCase() == 'ride'
         ? ref.watch(workerDashboardProvider).asData?.value?.employee
         : null;
-    final job = employee != null && drivesAt(employee, workplace.id)
+    final job = employee != null && ridesAt(employee, workplace.id)
         ? (businessId: workplace.id, employeeId: employee.id)
         : null;
     final roster = ref.watch(myShiftsProvider);
@@ -483,8 +510,12 @@ class WorkTodayTab extends ConsumerWidget {
           _Target(t: today.target!, colors: colors, tone: tone),
         ],
         if (job != null) ...[
-          const SizedBox(height: 14),
-          MyJourneys(key: ValueKey(job), job: job),
+          if (drivesAt(employee, workplace.id)) const SizedBox(height: 14),
+          MyJourneys(
+            key: ValueKey(job),
+            job: job,
+            onlyWhenAny: !drivesAt(employee, workplace.id),
+          ),
         ],
         _Section('My schedule', colors: colors),
         if (upcoming.isEmpty)
@@ -945,6 +976,7 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           ),
+        _TripsTile(colors: colors, tone: tone),
         _VehiclesTile(colors: colors, tone: tone),
         _RoomsTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
@@ -1600,6 +1632,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
           onTap: openTeam,
         ),
         _PeopleTile(colors: colors, tone: tone),
+        _TripsTile(colors: colors, tone: tone),
         _VehiclesTile(colors: colors, tone: tone),
         _RoomsTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),

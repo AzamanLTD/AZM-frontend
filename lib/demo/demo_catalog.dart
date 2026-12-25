@@ -1054,6 +1054,23 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'business-trips',
+    'Trips of a transport business',
+    DemoGroups.business,
+    '/business-trips',
+    '/business-trips?business=biz-transit-001',
+    files: [
+      'trips_screen.dart',
+      'trip_screen.dart',
+      'routes_screen.dart',
+      'unpaid_seats_screen.dart',
+      'passengers_screen.dart',
+      'counter_screen.dart',
+      'parcels_screen.dart',
+    ],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'business-rooms',
     'Rooms and prices of a hotel',
     DemoGroups.business,

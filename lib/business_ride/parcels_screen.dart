@@ -1,0 +1,549 @@
+// lib/business_ride/parcels_screen.dart
+// =============================================================================
+// PARCELS: those that need another trip first, then what is at the station, on
+// the coach and on the way, then what is over. One can be found by its number.
+// A parcel's own page has the next thing to do on top and what happened below.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_ride/parcel_data.dart';
+import 'package:azaman/business_ride/parcel_steps.dart';
+import 'package:azaman/business_ride/trip_bits.dart';
+import 'package:azaman/business_ride/trip_data.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+class ParcelsScreen extends ConsumerStatefulWidget {
+  const ParcelsScreen({super.key, required this.businessId, this.trip});
+
+  final String businessId;
+
+  /// Only those that go with this trip.
+  final Trip? trip;
+
+  @override
+  ConsumerState<ParcelsScreen> createState() => _ParcelsScreenState();
+}
+
+class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
+  final _number = TextEditingController();
+  bool _looking = false;
+  String? _notFound;
+
+  /// How many of the ones that are over are shown.
+  static const _oldest = 20;
+
+  (String, String?) get _key => (widget.businessId, widget.trip?.id);
+
+  @override
+  void dispose() {
+    _number.dispose();
+    super.dispose();
+  }
+
+  Future<void> _again() async {
+    ref.invalidate(parcelsProvider(_key));
+    try {
+      await ref.read(parcelsProvider(_key).future);
+    } catch (_) {
+      // The page says it.
+    }
+  }
+
+  Future<void> _go(Widget page) async {
+    await pushWithHorizontalTransition<Object?>(context, page);
+    if (mounted) await _again();
+  }
+
+  Future<void> _open(Parcel p) =>
+      _go(ParcelScreen(businessId: widget.businessId, parcelId: p.id));
+
+  Future<void> _find() async {
+    if (_looking || _number.text.trim().isEmpty) return;
+    setState(() {
+      _looking = true;
+      _notFound = null;
+    });
+    Parcel? found;
+    String? why;
+    try {
+      found = await ref
+          .read(parcelApiProvider(widget.businessId))
+          .find(_number.text);
+      why = found == null ? 'No parcel has this number.' : null;
+    } catch (e) {
+      why = plainError(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _looking = false;
+      _notFound = why;
+    });
+    if (found != null) {
+      _number.clear();
+      await _open(found);
+    } else {
+      AzamanHaptics.warn();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final read = ref.watch(parcelsProvider(_key));
+    final works = mayRide(ref, widget.businessId, workParcels);
+    final trip = widget.trip;
+    return SettingsPage(
+      title: 'Parcels',
+      onRefresh: _again,
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 16),
+          if (works && (trip == null || trip.waits)) ...[
+            SettingsButton(
+              key: const ValueKey('parcel-add'),
+              look: look,
+              solid: true,
+              icon: HugeIconsStroke.add01,
+              label: 'Take a parcel in',
+              onTap: () => _go(
+                TakeInSteps(businessId: widget.businessId, trip: trip),
+              ),
+            ),
+            rideGap,
+          ],
+          if (trip == null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: StepField(
+                    key: const ValueKey('parcel-find'),
+                    tone: tone,
+                    look: look,
+                    controller: _number,
+                    label: 'Number on the parcel',
+                    capitals: TextCapitalization.characters,
+                    onChanged: () => setState(() => _notFound = null),
+                    onDone: _find,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const ValueKey('parcel-find-go'),
+                  tooltip: 'Find the parcel',
+                  onPressed: _looking ? null : _find,
+                  icon: _looking
+                      ? const AzTurning(size: 20)
+                      : Icon(HugeIconsStroke.search01, color: look.groundInk),
+                ),
+              ],
+            ),
+            if (_notFound case final why?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    why,
+                    key: const ValueKey('parcel-not-found'),
+                    style: TextStyle(
+                      color: look.danger,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
+          ],
+          ...readRows(
+            read,
+            tone: tone,
+            again: _again,
+            rows: (all) => _list(tone, look, all, works),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _list(
+    AzTwoTone tone,
+    SettingsLook look,
+    List<Parcel> all,
+    bool works,
+  ) {
+    if (all.isEmpty) {
+      return [
+        SettingsNote(
+          widget.trip == null
+              ? 'No parcels yet. The ones you take in show here until they are '
+                    'handed over.'
+              : 'No parcels on this trip.',
+          look: look,
+        ),
+      ];
+    }
+    final stranded = [...all.where((p) => p.needsTrip)];
+    List<Parcel> at(ParcelState s) => [
+      for (final p in all)
+        if (p.state == s && !p.needsTrip) p,
+    ];
+    return [
+      if (stranded.isNotEmpty) ...[
+        SettingsGroupTitle('Need another trip', look: look),
+        _card(tone, look, stranded),
+        if (works) ...[
+          const SizedBox(height: 10),
+          SettingsButton(
+            key: const ValueKey('parcels-stranded'),
+            look: look,
+            solid: true,
+            label: 'Move ${stranded.length == 1 ? 'it' : 'them all'}',
+            onTap: () => _go(
+              MoveParcelsSteps(
+                businessId: widget.businessId,
+                parcels: stranded,
+              ),
+            ),
+          ),
+        ],
+      ],
+      for (final s in const [
+        ParcelState.way,
+        ParcelState.coach,
+        ParcelState.station,
+        ParcelState.lost,
+        ParcelState.unknown,
+      ])
+        if (at(s) case final these when these.isNotEmpty) ...[
+          SettingsGroupTitle(s.words, look: look),
+          _card(tone, look, these),
+        ],
+      if (all.where((p) => p.state.over) case final over
+          when over.isNotEmpty) ...[
+        SettingsGroupTitle('Finished', look: look),
+        _card(tone, look, over.take(_oldest).toList()),
+        if (over.length > _oldest)
+          SettingsNote('Older ones are found by their number.', look: look),
+      ],
+    ];
+  }
+
+  Widget _card(AzTwoTone tone, SettingsLook look, List<Parcel> parcels) =>
+      SettingsCard(
+        tone: tone,
+        children: [
+          for (final p in parcels)
+            SettingsRow(
+              key: ValueKey('parcel-${p.id}'),
+              look: look,
+              icon: HugeIconsStroke.package,
+              title: '${p.what}, for ${p.receiver}',
+              subtitle: widget.trip == null ? p.trip : p.number,
+              value: p.state.over ? p.state.words : null,
+              onTap: () => _open(p),
+            ),
+        ],
+      );
+}
+
+class ParcelScreen extends ConsumerStatefulWidget {
+  const ParcelScreen({
+    super.key,
+    required this.businessId,
+    required this.parcelId,
+  });
+
+  final String businessId;
+  final String parcelId;
+
+  @override
+  ConsumerState<ParcelScreen> createState() => _ParcelScreenState();
+}
+
+class _ParcelScreenState extends ConsumerState<ParcelScreen> {
+  bool _busy = false;
+
+  /// A code made a moment ago: shown until the page is left.
+  NewCode? _code;
+
+  (String, String) get _key => (widget.businessId, widget.parcelId);
+  ParcelApi get _api => ref.read(parcelApiProvider(widget.businessId));
+
+  Future<void> _again() async {
+    ref.invalidate(parcelProvider(_key));
+    try {
+      await ref.read(parcelProvider(_key).future);
+    } catch (_) {
+      // The page says it.
+    }
+  }
+
+  Future<void> _go(Widget page) async {
+    await pushWithHorizontalTransition<Object?>(context, page);
+    if (mounted) await _again();
+  }
+
+  Future<void> _do(Future<void> Function() act, String? done) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await act();
+      if (!mounted) return;
+      AzamanHaptics.confirm();
+      if (done != null) say(context, done);
+    } catch (e) {
+      if (!mounted) return;
+      AzamanHaptics.warn();
+      say(context, plainError(e), problem: true);
+    }
+    setState(() => _busy = false);
+    await _again();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final read = ref.watch(parcelProvider(_key));
+    final works = mayRide(ref, widget.businessId, workParcels);
+    return SettingsPage(
+      title: read.valueOrNull?.parcel.number ?? 'Parcel',
+      onRefresh: _again,
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...readRows(
+            read,
+            tone: tone,
+            again: _again,
+            rows: (one) => _about(tone, look, one.parcel, one.steps, works),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _about(
+    AzTwoTone tone,
+    SettingsLook look,
+    Parcel p,
+    List<ParcelStep> steps,
+    bool works,
+  ) {
+    final id = widget.businessId;
+    Widget act(String key, String label, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: SettingsButton(
+        key: ValueKey(key),
+        look: look,
+        solid: true,
+        label: label,
+        busy: _busy,
+        onTap: onTap,
+      ),
+    );
+    void move() => _go(MoveParcelsSteps(businessId: id, parcels: [p]));
+    final moves = works && !p.state.over && p.state != ParcelState.lost;
+    return [
+      StepQuestion(
+        p.what,
+        look: look,
+        under: [
+          p.needsTrip ? 'It needs another trip' : p.state.words,
+          if (p.state == ParcelState.way && steps.lastOrNull?.words == 'Arrived')
+            'arrived',
+          if (p.fragile) 'breaks easily',
+        ].join(' · '),
+      ),
+      if (_code case final made?) ...[
+        CodeToGive(tone: tone, look: look, made: made),
+        rideGap,
+      ],
+      if (works) ...[
+        if (p.needsTrip)
+          act('parcel-move-first', 'Choose another trip', move)
+        else if (p.state == ParcelState.station &&
+            p.next.contains(ParcelState.coach))
+          act(
+            'parcel-load',
+            'It is on the coach',
+            () => _do(
+              () => _api.step(p.id, ParcelState.coach),
+              'On the coach.',
+            ),
+          )
+        else if (p.next.contains(ParcelState.handed))
+          act(
+            'parcel-hand',
+            'Hand it over',
+            () => _go(HandOverSteps(businessId: id, parcel: p)),
+          ),
+      ],
+      if (works && p.state == ParcelState.coach && !p.needsTrip) ...[
+        SettingsNote(
+          'It goes along by itself when the crew tap that the coach has left.',
+          look: look,
+        ),
+        rideGap,
+      ],
+      SettingsCard(
+        tone: tone,
+        children: [
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.user,
+            title: 'For ${p.receiver}',
+            subtitle: p.receiverPhone ?? 'No phone number',
+          ),
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.user,
+            title: 'From ${p.sender}',
+            subtitle: p.senderPhone ?? 'No phone number',
+          ),
+          SettingsRow(
+            key: const ValueKey('parcel-trip'),
+            look: look,
+            icon: HugeIconsStroke.bus01,
+            title: p.route,
+            subtitle: dayAndClock(p.leaves),
+            onTap: moves ? move : null,
+          ),
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.package,
+            title: 'Weight',
+            value: p.kilos ?? '—',
+          ),
+          SettingsRow(
+            key: const ValueKey('parcel-price-row'),
+            look: look,
+            icon: HugeIconsStroke.money01,
+            title: 'Price',
+            value: cedis(p.price),
+            onTap: works && !p.state.over
+                ? () => _go(ParcelPriceStep(businessId: id, parcel: p))
+                : null,
+          ),
+        ],
+      ),
+      if (works && !p.state.over) ...[
+        rideGap,
+        SettingsCard(
+          tone: tone,
+          children: [
+            if (p.state == ParcelState.coach)
+              SettingsRow(
+                key: const ValueKey('parcel-unload'),
+                look: look,
+                icon: HugeIconsStroke.arrowLeft01,
+                title: 'It is not on the coach',
+                onTap: _busy
+                    ? null
+                    : () => _do(
+                        () => _api.step(p.id, ParcelState.station),
+                        'Back at the station.',
+                      ),
+              ),
+            SettingsRow(
+              key: const ValueKey('parcel-new-code'),
+              look: look,
+              icon: HugeIconsStroke.key01,
+              title: p.hasCode ? 'Make a new code' : 'Make a code',
+              subtitle: p.blocked
+                  ? 'Too many wrong codes were given'
+                  : p.hasCode
+                  ? 'The old one stops working'
+                  : null,
+              onTap: _busy
+                  ? null
+                  : () => _do(
+                      () async => _code = await _api.newCode(p.id),
+                      null,
+                    ),
+            ),
+            if (p.next.contains(ParcelState.returned))
+              SettingsRow(
+                key: const ValueKey('parcel-return'),
+                look: look,
+                icon: HugeIconsStroke.arrowTurnBackward,
+                title: 'It goes back to the sender',
+                onTap: () => _go(
+                  ParcelReasonSteps(
+                    businessId: id,
+                    parcel: p,
+                    to: ParcelState.returned,
+                  ),
+                ),
+              ),
+            if (p.next.contains(ParcelState.lost))
+              SettingsRow(
+                key: const ValueKey('parcel-lost'),
+                look: look,
+                icon: HugeIconsStroke.alert02,
+                danger: true,
+                title: 'We cannot find it',
+                onTap: () => _go(
+                  ParcelReasonSteps(
+                    businessId: id,
+                    parcel: p,
+                    to: ParcelState.lost,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      SettingsGroupTitle('What happened', look: look),
+      ParcelHistory(tone: tone, look: look, steps: steps),
+    ];
+  }
+}
+
+/// What happened to a parcel, the latest on top.
+class ParcelHistory extends StatelessWidget {
+  const ParcelHistory({
+    super.key,
+    required this.tone,
+    required this.look,
+    required this.steps,
+  });
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final List<ParcelStep> steps;
+
+  @override
+  Widget build(BuildContext context) => steps.isEmpty
+      ? SettingsNote('Nothing is written down yet.', look: look)
+      : SettingsCard(
+          tone: tone,
+          children: [
+            for (final (i, s) in steps.reversed.indexed)
+              SettingsRow(
+                look: look,
+                icon: i == 0
+                    ? HugeIconsStroke.checkmarkCircle02
+                    : HugeIconsStroke.clock01,
+                title: s.words,
+                subtitle: [
+                  dayAndClock(s.at),
+                  ?s.by,
+                  ?s.note,
+                ].join(' · '),
+              ),
+          ],
+        );
+}

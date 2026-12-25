@@ -1,0 +1,772 @@
+// lib/business_ride/parcel_steps.dart
+// =============================================================================
+// WHAT IS DONE WITH A PARCEL, one question at a time: take one in, hand it over
+// by the code, say why it is returned or not found, correct its price, and move
+// it to another trip. The code is shown to the desk once, when it is made.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_ride/parcel_data.dart';
+import 'package:azaman/business_ride/trip_bits.dart';
+import 'package:azaman/business_ride/trip_data.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/ride/ride_live_data.dart' show ridePhoneOk;
+
+/// A day, and the trips of it that have not left.
+class TripChoices extends ConsumerWidget {
+  const TripChoices({
+    super.key,
+    required this.businessId,
+    required this.tone,
+    required this.look,
+    required this.day,
+    required this.onDay,
+    required this.chosen,
+    required this.onChosen,
+    this.except,
+  });
+
+  final String businessId;
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final DateTime day;
+  final ValueChanged<DateTime> onDay;
+  final String? chosen;
+  final ValueChanged<Trip> onChosen;
+  final String? except;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = (businessId, dayKey(day));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StepDays(tone: tone, chosen: day, onChosen: onDay),
+        rideGap,
+        ...readRows(
+          ref.watch(dayTripsProvider(key)),
+          tone: tone,
+          again: () => ref.invalidate(dayTripsProvider(key)),
+          rows: (all) {
+            final open = [
+              for (final t in all)
+                if (t.waits && t.id != except) t,
+            ];
+            return [
+              for (final t in open)
+                ChoiceCard(
+                  key: ValueKey('onto-${t.id}'),
+                  tone: tone,
+                  title: '${clock(t.leaves)}  ${t.route}',
+                  words: t.vehicle?.name ?? '',
+                  chosen: chosen == t.id,
+                  onTap: () => onChosen(t),
+                ),
+              if (open.isEmpty)
+                SettingsNote('No trip leaves on this day.', look: look),
+            ];
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// The number and the code, right after they were made.
+class CodeToGive extends StatelessWidget {
+  const CodeToGive({
+    super.key,
+    required this.tone,
+    required this.look,
+    required this.made,
+  });
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final NewCode made;
+
+  @override
+  Widget build(BuildContext context) {
+    final quiet = TextStyle(color: look.quietInk, fontSize: 14);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsCard(
+          tone: tone,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  Text('Write this number on the parcel', style: quiet),
+                  SelectableText(
+                    made.parcel.number ?? '—',
+                    key: const ValueKey('parcel-number'),
+                    style: TextStyle(
+                      color: look.ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Code to collect it', style: quiet),
+                  SelectableText(
+                    made.code,
+                    key: const ValueKey('parcel-code'),
+                    style: TextStyle(
+                      color: look.ink,
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        SettingsNote(
+          'You see this code only now. Give it to the sender: '
+          '${made.parcel.receiver} says it to collect the parcel.',
+          look: look,
+        ),
+      ],
+    );
+  }
+}
+
+enum _Ask { trip, what, weight, sender, receiver, price, done }
+
+/// Taking a parcel in.
+class TakeInSteps extends ConsumerStatefulWidget {
+  const TakeInSteps({super.key, required this.businessId, this.trip});
+
+  final String businessId;
+
+  /// Already known when it starts from a trip.
+  final Trip? trip;
+
+  @override
+  ConsumerState<TakeInSteps> createState() => _TakeInStepsState();
+}
+
+class _TakeInStepsState extends ConsumerState<TakeInSteps> {
+  final _what = TextEditingController();
+  final _kilos = TextEditingController();
+  final _sender = TextEditingController();
+  final _senderPhone = TextEditingController();
+  final _receiver = TextEditingController();
+  final _receiverPhone = TextEditingController();
+  final _price = TextEditingController();
+  late Trip? _trip = widget.trip;
+  late DateTime _day = dayOf(ref.read(rideNowProvider)());
+  late _Ask _ask = _first;
+  bool _fragile = false;
+  bool _busy = false;
+  String? _error;
+  NewCode? _made;
+
+  _Ask get _first => widget.trip == null ? _Ask.trip : _Ask.what;
+
+  @override
+  void dispose() {
+    for (final c in [
+      _what,
+      _kilos,
+      _sender,
+      _senderPhone,
+      _receiver,
+      _receiverPhone,
+      _price,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  static String _of(TextEditingController c) => c.text.trim();
+
+  double? get _weight {
+    final kilos = double.tryParse(_of(_kilos));
+    return kilos == null || kilos <= 0 ? null : kilos;
+  }
+
+  bool get _said => switch (_ask) {
+    _Ask.trip => _trip != null,
+    _Ask.what => _of(_what).isNotEmpty,
+    _Ask.weight => _weight != null,
+    _Ask.sender =>
+      _of(_sender).isNotEmpty &&
+          (_of(_senderPhone).isEmpty || ridePhoneOk(_of(_senderPhone))),
+    _Ask.receiver =>
+      _of(_receiver).isNotEmpty && ridePhoneOk(_of(_receiverPhone)),
+    _Ask.price => twoPlaces(_of(_price)) != null,
+    _Ask.done => true,
+  };
+
+  void _go(_Ask ask) => setState(() {
+    _ask = ask;
+    _error = null;
+  });
+
+  void _next() {
+    if (!_said || _busy) return;
+    if (_ask == _Ask.price) {
+      _save();
+    } else {
+      _go(_Ask.values[_ask.index + 1]);
+    }
+  }
+
+  void _back() => _go(_Ask.values[_ask.index - 1]);
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final made = await ref.read(parcelApiProvider(widget.businessId)).takeIn({
+        'transitTripId': _trip!.id,
+        'description': _of(_what),
+        'weightKg': _weight,
+        'fragile': _fragile,
+        'senderName': _of(_sender),
+        if (_of(_senderPhone).isNotEmpty) 'senderPhone': _of(_senderPhone),
+        'receiverName': _of(_receiver),
+        'receiverPhone': _of(_receiverPhone),
+        'priceGhs': twoPlaces(_of(_price)),
+      });
+      if (!mounted) return;
+      AzamanHaptics.confirm();
+      setState(() {
+        _busy = false;
+        _made = made;
+        _ask = _Ask.done;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      AzamanHaptics.warn();
+      setState(() {
+        _busy = false;
+        _error = plainError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AskPage(
+    title: _trip == null ? 'New parcel' : _trip!.route,
+    step: _ask.index,
+    busy: _busy,
+    onBack: _ask == _first || _ask == _Ask.done ? null : _back,
+    children: (tone, look) => _ask == _Ask.done
+        ? [
+            StepQuestion('The parcel is taken in', look: look),
+            CodeToGive(tone: tone, look: look, made: _made!),
+            StepButtons(
+              nextKey: const ValueKey('parcel-done'),
+              look: look,
+              label: 'Done',
+              onNext: () => Navigator.of(context).pop(),
+            ),
+          ]
+        : [
+            ..._question(tone, look),
+            if (_ask == _Ask.trip)
+              const SizedBox(height: 12)
+            else
+              StepButtons(
+                nextKey: const ValueKey('parcel-next'),
+                look: look,
+                label: _ask == _Ask.price ? 'Take the parcel' : 'Next',
+                busy: _busy,
+                onBack: _ask == _first ? null : _back,
+                onNext: _said ? _next : null,
+              ),
+          ],
+  );
+
+  List<Widget> _question(AzTwoTone tone, SettingsLook look) {
+    StepQuestion ask(String text, [String? under]) => StepQuestion(
+      text,
+      look: look,
+      under: under,
+      error: _error,
+      errorKey: const ValueKey('parcel-error'),
+    );
+    Widget field(
+      String key,
+      TextEditingController controller,
+      String label, {
+      bool first = false,
+      bool last = false,
+      TextInputType? keyboard,
+      TextCapitalization capitals = TextCapitalization.words,
+      List<TextInputFormatter>? only,
+      String? prefix,
+    }) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: StepField(
+        key: ValueKey(key),
+        tone: tone,
+        look: look,
+        controller: controller,
+        label: label,
+        prefix: prefix,
+        autofocus: first,
+        keyboard: keyboard,
+        capitals: capitals,
+        only: only,
+        onChanged: () => setState(() => _error = null),
+        onDone: last ? _next : null,
+      ),
+    );
+    const number = TextInputType.numberWithOptions(decimal: true);
+    return switch (_ask) {
+      _Ask.trip => [
+        ask('Which trip does it go with?'),
+        TripChoices(
+          businessId: widget.businessId,
+          tone: tone,
+          look: look,
+          day: _day,
+          onDay: (d) => setState(() => _day = d),
+          chosen: _trip?.id,
+          onChosen: (t) {
+            _trip = t;
+            _next();
+          },
+        ),
+      ],
+      _Ask.what => [
+        ask('What is it?'),
+        field(
+          'parcel-what',
+          _what,
+          'A bag of clothes',
+          first: true,
+          last: true,
+          capitals: TextCapitalization.sentences,
+        ),
+        StepChips(
+          tone: tone,
+          keyName: 'parcel',
+          all: const ['It breaks easily'],
+          chosen: (_) => _fragile,
+          onTap: (_) => setState(() => _fragile = !_fragile),
+        ),
+      ],
+      _Ask.weight => [
+        ask('How heavy is it?', 'About right is enough.'),
+        field(
+          'parcel-kilos',
+          _kilos,
+          'Kilos',
+          first: true,
+          last: true,
+          keyboard: number,
+          only: [cedisTyped],
+        ),
+      ],
+      _Ask.sender => [
+        ask('Who sends it?', 'With a phone number they can follow it.'),
+        field('parcel-sender', _sender, 'Name', first: true),
+        field(
+          'parcel-sender-phone',
+          _senderPhone,
+          'Phone number, if they have one',
+          keyboard: TextInputType.phone,
+          last: true,
+        ),
+      ],
+      _Ask.receiver => [
+        ask('Who collects it?'),
+        field('parcel-receiver', _receiver, 'Name', first: true),
+        field(
+          'parcel-receiver-phone',
+          _receiverPhone,
+          'Phone number',
+          keyboard: TextInputType.phone,
+          last: true,
+        ),
+      ],
+      _Ask.price => [
+        ask(
+          'What does it cost?',
+          'The price is written down. You take the money yourself.',
+        ),
+        field(
+          'parcel-price',
+          _price,
+          'Price',
+          prefix: 'GH₵ ',
+          first: true,
+          last: true,
+          keyboard: number,
+          only: [cedisTyped],
+        ),
+      ],
+      _Ask.done => const [],
+    };
+  }
+}
+
+/// The receiver says the code.
+class HandOverSteps extends ConsumerStatefulWidget {
+  const HandOverSteps({
+    super.key,
+    required this.businessId,
+    required this.parcel,
+  });
+
+  final String businessId;
+  final Parcel parcel;
+
+  @override
+  ConsumerState<HandOverSteps> createState() => _HandOverStepsState();
+}
+
+class _HandOverStepsState extends ConsumerState<HandOverSteps> with SavesOnce {
+  late final bool _byCode = widget.parcel.hasCode && !widget.parcel.blocked;
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _give() {
+    if (_code.text.length != 6) return;
+    save(
+      () => ref
+          .read(parcelApiProvider(widget.businessId))
+          .handOver(widget.parcel.id, _code.text),
+      done: 'Handed over to ${widget.parcel.receiver}.',
+    );
+  }
+
+  Future<void> _without() async {
+    if (busy) return;
+    final sure = await AzamanConfirmSheet.show(
+      context,
+      title: 'Hand it over without the code?',
+      message:
+          'Be sure it is ${widget.parcel.receiver}. The parcel keeps a note '
+          'that no code was given.',
+      confirmLabel: 'Hand it over',
+      cancelLabel: 'Not now',
+      confirmKey: const ValueKey('without-yes'),
+    );
+    if (sure != true || !mounted) return;
+    await save(
+      () => ref
+          .read(parcelApiProvider(widget.businessId))
+          .step(widget.parcel.id, ParcelState.handed),
+      done: 'Handed over to ${widget.parcel.receiver}.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AskPage(
+    title: widget.parcel.number ?? 'Parcel',
+    step: 0,
+    busy: busy,
+    children: (tone, look) => [
+      StepQuestion(
+        _byCode
+            ? 'What code does ${widget.parcel.receiver} say?'
+            : 'Hand it over to ${widget.parcel.receiver}?',
+        look: look,
+        under: _byCode
+            ? 'Six digits. After five wrong ones a new code is needed.'
+            : widget.parcel.blocked
+            ? 'There were too many wrong codes. Go back and make a new one, or '
+                  'hand it over without.'
+            : 'This parcel has no code. Go back and make one, or hand it over '
+                  'without.',
+        error: error,
+        errorKey: const ValueKey('hand-error'),
+      ),
+      if (_byCode) ...[
+        StepField(
+          key: const ValueKey('hand-code'),
+          tone: tone,
+          look: look,
+          controller: _code,
+          label: 'Code',
+          keyboard: TextInputType.number,
+          only: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          autofocus: true,
+          size: 28,
+          onChanged: () => setState(() => error = null),
+          onDone: _give,
+        ),
+        StepButtons(
+          nextKey: const ValueKey('hand-over'),
+          look: look,
+          label: 'Hand it over',
+          busy: busy,
+          onNext: _code.text.length == 6 ? _give : null,
+        ),
+      ],
+      SettingsButton(
+        key: const ValueKey('hand-without'),
+        look: look,
+        label: _byCode ? 'They do not have the code' : 'Hand it over without',
+        onTap: busy ? null : _without,
+      ),
+      const SizedBox(height: 12),
+    ],
+  );
+}
+
+/// Returned to the sender, or not found: always with what happened.
+class ParcelReasonSteps extends ConsumerStatefulWidget {
+  const ParcelReasonSteps({
+    super.key,
+    required this.businessId,
+    required this.parcel,
+    required this.to,
+  });
+
+  final String businessId;
+  final Parcel parcel;
+  final ParcelState to;
+
+  @override
+  ConsumerState<ParcelReasonSteps> createState() => _ParcelReasonStepsState();
+}
+
+class _ParcelReasonStepsState extends ConsumerState<ParcelReasonSteps>
+    with SavesOnce {
+  final _why = TextEditingController();
+
+  bool get _returned => widget.to == ParcelState.returned;
+
+  @override
+  void dispose() {
+    _why.dispose();
+    super.dispose();
+  }
+
+  void _save() => save(
+    () => ref
+        .read(parcelApiProvider(widget.businessId))
+        .step(widget.parcel.id, widget.to, reason: _why.text.trim()),
+    done: _returned
+        ? 'Noted: it goes back to ${widget.parcel.sender}.'
+        : 'Noted: it is not found.',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _why.text.trim().length >= 3;
+    return AskPage(
+      title: widget.parcel.number ?? 'Parcel',
+      step: 0,
+      busy: busy,
+      children: (tone, look) => [
+        StepQuestion(
+          _returned ? 'Why does it go back?' : 'What happened?',
+          look: look,
+          under: _returned
+              ? 'Sender and receiver are told that it is returned.'
+              : 'Sender and receiver are told that you are looking for it.',
+          error: error,
+          errorKey: const ValueKey('reason-error'),
+        ),
+        StepChips(
+          tone: tone,
+          keyName: 'reason',
+          all: _returned
+              ? const ['Nobody collected it', 'The sender wants it back']
+              : const ['Not on the coach', 'Taken by somebody else'],
+          chosen: (one) => _why.text.trim() == one,
+          onTap: (one) => setState(() => _why.text = one),
+        ),
+        const SizedBox(height: 12),
+        StepField(
+          key: const ValueKey('reason-own'),
+          tone: tone,
+          look: look,
+          controller: _why,
+          label: 'In your words',
+          lines: 3,
+          onChanged: () => setState(() => error = null),
+        ),
+        StepButtons(
+          nextKey: const ValueKey('reason-save'),
+          look: look,
+          label: _returned ? 'It goes back' : 'It is not found',
+          busy: busy,
+          onNext: ready ? _save : null,
+        ),
+      ],
+    );
+  }
+}
+
+class ParcelPriceStep extends ConsumerStatefulWidget {
+  const ParcelPriceStep({
+    super.key,
+    required this.businessId,
+    required this.parcel,
+  });
+
+  final String businessId;
+  final Parcel parcel;
+
+  @override
+  ConsumerState<ParcelPriceStep> createState() => _ParcelPriceStepState();
+}
+
+class _ParcelPriceStepState extends ConsumerState<ParcelPriceStep>
+    with SavesOnce {
+  late final _price = TextEditingController(text: widget.parcel.price);
+
+  @override
+  void dispose() {
+    _price.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final price = twoPlaces(_price.text);
+    if (price == null || price == widget.parcel.price) return;
+    save(
+      () => ref
+          .read(parcelApiProvider(widget.businessId))
+          .price(widget.parcel.id, price),
+      done: 'The price is ${cedis(price)}.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final price = twoPlaces(_price.text);
+    return AskPage(
+      title: widget.parcel.number ?? 'Parcel',
+      step: 0,
+      busy: busy,
+      children: (tone, look) => [
+        StepQuestion(
+          'What does it cost?',
+          look: look,
+          error: error,
+          errorKey: const ValueKey('price-error'),
+        ),
+        StepField(
+          key: const ValueKey('new-price'),
+          tone: tone,
+          look: look,
+          controller: _price,
+          label: 'Price',
+          prefix: 'GH₵ ',
+          keyboard: const TextInputType.numberWithOptions(decimal: true),
+          only: [cedisTyped],
+          autofocus: true,
+          size: 24,
+          onChanged: () => setState(() => error = null),
+          onDone: _save,
+        ),
+        StepButtons(
+          nextKey: const ValueKey('price-save'),
+          look: look,
+          label: 'Save',
+          busy: busy,
+          onNext: price == null || price == widget.parcel.price ? null : _save,
+        ),
+      ],
+    );
+  }
+}
+
+/// One parcel, or all that were left behind, onto another trip.
+class MoveParcelsSteps extends ConsumerStatefulWidget {
+  const MoveParcelsSteps({
+    super.key,
+    required this.businessId,
+    required this.parcels,
+  });
+
+  final String businessId;
+  final List<Parcel> parcels;
+
+  @override
+  ConsumerState<MoveParcelsSteps> createState() => _MoveParcelsStepsState();
+}
+
+class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
+    with SavesOnce {
+  late DateTime _day = dayOf(ref.read(rideNowProvider)());
+  Trip? _to;
+
+  void _save() => save(
+    () => ref.read(parcelApiProvider(widget.businessId)).move([
+      for (final p in widget.parcels) p.id,
+    ], _to!.id),
+    done:
+        '${many(widget.parcels.length, 'parcel goes', 'parcels go')} with '
+        'the ${clock(_to!.leaves)} trip.',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final one = widget.parcels.length == 1;
+    return AskPage(
+      title: one
+          ? widget.parcels.first.number ?? 'Parcel'
+          : many(widget.parcels.length, 'parcel'),
+      step: 0,
+      busy: busy,
+      children: (tone, look) => [
+        StepQuestion(
+          'Which trip ${one ? 'does it' : 'do they'} go with?',
+          look: look,
+          under: 'Senders and receivers are told. Load them on the new coach.',
+          error: error,
+          errorKey: const ValueKey('move-error'),
+        ),
+        TripChoices(
+          businessId: widget.businessId,
+          tone: tone,
+          look: look,
+          day: _day,
+          except: one ? widget.parcels.first.tripId : null,
+          onDay: (d) => setState(() {
+            _day = d;
+            _to = null;
+          }),
+          chosen: _to?.id,
+          onChosen: (t) => setState(() {
+            _to = t;
+            error = null;
+          }),
+        ),
+        StepButtons(
+          nextKey: const ValueKey('parcels-move'),
+          look: look,
+          label: one ? 'Move it' : 'Move them',
+          busy: busy,
+          onNext: _to == null ? null : _save,
+        ),
+      ],
+    );
+  }
+}

@@ -1013,11 +1013,11 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SeatPlan(
+        RideSeatPlan(
           map: map,
           picked: seats.toSet(),
           colors: colors,
-          tone: widget.tone,
+          seed: widget.tone.seed,
           onTap: _desk.working
               ? null
               : (id) => setState(() {
@@ -1245,19 +1245,25 @@ class _CounterBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => _build(ref);
 }
 
-/// The vehicle's seats where its own map puts them.
-class _SeatPlan extends StatelessWidget {
-  const _SeatPlan({
+/// The vehicle's seats where its own map puts them. The owner's counter uses
+/// it too.
+class RideSeatPlan extends StatelessWidget {
+  const RideSeatPlan({
+    super.key,
     required this.map,
     required this.picked,
     required this.colors,
-    required this.tone,
+    required this.seed,
     required this.onTap,
+    this.onSeed = Colors.white,
   });
   final CounterSeatMap map;
   final Set<String> picked;
   final AzamanColors colors;
-  final WorkTone tone;
+
+  /// Behind a picked seat, and the ink on it.
+  final Color seed;
+  final Color onSeed;
   final ValueChanged<String>? onTap;
 
   @override
@@ -1306,7 +1312,7 @@ class _SeatPlan extends StatelessWidget {
     if (s == null || s.space) return const SizedBox(width: 52, height: 52);
     final mine = picked.contains(s.id);
     final (bg, fg) = mine
-        ? (tone.seed, Colors.white)
+        ? (seed, onSeed)
         : s.free
         ? (colors.surface, colors.textPrimary)
         : s.held

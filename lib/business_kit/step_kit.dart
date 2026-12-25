@@ -49,7 +49,8 @@ Future<String?> askTime(BuildContext context, String now) async {
 }
 
 /// A page that saves one thing and leaves. A refusal stays on the page, in
-/// words, with what was typed.
+/// words, with what was typed. [SavesOnce.save] says `done`, or `words` when
+/// they depend on what the server answered, and leaves with `answer`.
 mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool busy = false;
   String? error;
@@ -58,6 +59,8 @@ mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     Future<void> Function() act, {
     String done = 'Saved.',
     VoidCallback? after,
+    String Function()? words,
+    Object? Function()? answer,
   }) async {
     if (busy) return;
     setState(() {
@@ -78,8 +81,8 @@ mixin SavesOnce<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (!mounted) return;
     AzamanHaptics.confirm();
     after?.call();
-    say(context, done);
-    Navigator.of(context).pop(true);
+    say(context, words?.call() ?? done);
+    Navigator.of(context).pop(answer == null ? true : answer());
   }
 }
 

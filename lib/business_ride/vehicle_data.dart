@@ -120,6 +120,8 @@ class Vehicle {
     };
   }
 
+  bool get isOffRoad => onRoad == false;
+
   String get plateAndSeats => [
     plate ?? 'No plate yet',
     seats == null
