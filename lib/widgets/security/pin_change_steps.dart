@@ -18,7 +18,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -51,9 +50,6 @@ class PinChangeSteps extends ConsumerStatefulWidget {
     this.onForgot,
     this.under,
   });
-
-  /// How long "PIN is correct" stays before the next step.
-  static const Duration sayRight = Duration(milliseconds: 900);
 
   final AzTwoTone tone;
 
@@ -147,7 +143,7 @@ class _PinChangeStepsState extends ConsumerState<PinChangeSteps> {
       _busy = false;
       _step = _Step.right;
     });
-    _onward = Timer(PinChangeSteps.sayRight, () {
+    _onward = Timer(StepTick.sayRight, () {
       if (mounted) _go(_Step.choose);
     });
   }
@@ -304,9 +300,9 @@ class _PinChangeStepsState extends ConsumerState<PinChangeSteps> {
             errorKey: const ValueKey('pin-change-error'),
           ),
           ...switch (_step) {
-            _Step.right => [_tick(look)],
+            _Step.right => [StepTick(tone: widget.tone)],
             _Step.done => [
-              _tick(look),
+              StepTick(tone: widget.tone),
               const SizedBox(height: 20),
               SettingsButton(
                 key: const ValueKey('pin-change-leave'),
@@ -325,23 +321,6 @@ class _PinChangeStepsState extends ConsumerState<PinChangeSteps> {
       ),
     );
   }
-
-  Widget _tick(SettingsLook look) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 24),
-    child: ExcludeSemantics(
-      child: Center(
-        child: Container(
-          width: 84,
-          height: 84,
-          decoration: ShapeDecoration(
-            color: widget.tone.lowerCard,
-            shape: settingsShape(40),
-          ),
-          child: Icon(HugeIconsStroke.tick02, size: 42, color: look.good),
-        ),
-      ),
-    ),
-  );
 
   Widget _pad(SettingsLook look) => PinPad(
     controller: _pin,

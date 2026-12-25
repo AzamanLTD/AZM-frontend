@@ -15,7 +15,6 @@ const _spinnersToDo = <String>{
   'lib/marketplace/shop/shop_shelf_wall_screen.dart',
   'lib/safety/safety_sheets.dart',
   'lib/screens/account_deactivation_screen.dart',
-  'lib/screens/change_password_screen.dart',
   'lib/screens/storefront_order_history_screen.dart',
   'lib/screens/storefront_screen.dart',
   'lib/screens/friends/friends_hub_screen.dart',

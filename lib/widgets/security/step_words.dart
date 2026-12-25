@@ -2,7 +2,9 @@
 // last try did not work. The same on every page that goes step by step.
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/screens/settings/settings_kit.dart' show settingsShape;
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -77,4 +79,37 @@ class StepWords extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The mark under "it is correct" and "it is changed". The words above say it;
+/// this is only the picture.
+class StepTick extends StatelessWidget {
+  const StepTick({super.key, required this.tone});
+
+  /// How long "it is correct" stays before the next step.
+  static const Duration sayRight = Duration(milliseconds: 900);
+
+  final AzTwoTone tone;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 24),
+    child: ExcludeSemantics(
+      child: Center(
+        child: Container(
+          width: 84,
+          height: 84,
+          decoration: ShapeDecoration(
+            color: tone.lowerCard,
+            shape: settingsShape(40),
+          ),
+          child: Icon(
+            HugeIconsStroke.tick02,
+            size: 42,
+            color: SettingsLook.of(tone).good,
+          ),
+        ),
+      ),
+    ),
+  );
 }

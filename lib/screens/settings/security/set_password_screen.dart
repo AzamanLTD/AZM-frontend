@@ -16,7 +16,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_message.dart';
@@ -30,6 +29,7 @@ import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/security/password_box.dart';
 import 'package:azaman/widgets/security/provider_proof.dart';
 
 /// Opens the page this account can use: change the password, or set a first
@@ -244,39 +244,12 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
     TextEditingController controller,
     String label, {
     bool eye = false,
-  }) => TextField(
+  }) => PasswordBox(
+    look: look,
     controller: controller,
+    label: label,
+    hidden: _hidden,
     enabled: !_busy,
-    obscureText: _hidden,
-    autocorrect: false,
-    enableSuggestions: false,
-    autofillHints: const [AutofillHints.newPassword],
-    style: TextStyle(color: look.ink, fontSize: 16),
-    decoration: InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(color: look.quietInk),
-      floatingLabelStyle: TextStyle(color: look.ink),
-      filled: true,
-      fillColor: look.iconTint,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide(color: look.ink, width: 1.6),
-      ),
-      suffixIcon: eye
-          ? IconButton(
-              tooltip: _hidden ? 'Show passwords' : 'Hide passwords',
-              onPressed: () => setState(() => _hidden = !_hidden),
-              icon: Icon(
-                _hidden ? HugeIconsStroke.viewOffSlash : HugeIconsStroke.view,
-                color: look.quietInk,
-                size: 20,
-              ),
-            )
-          : null,
-    ),
+    onEye: eye ? () => setState(() => _hidden = !_hidden) : null,
   );
 }

@@ -12,6 +12,7 @@ import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/security/pin_change_steps.dart';
+import 'package:azaman/widgets/security/step_words.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 import '../../support/chat_server_fake.dart';
@@ -111,7 +112,7 @@ void main() {
     expect(find.text('PIN is correct'), findsOneWidget);
     expect(find.byType(TextField), findsNothing, reason: 'it only says so');
 
-    await tester.pump(PinChangeSteps.sayRight);
+    await tester.pump(StepTick.sayRight);
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Choose a new PIN'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
@@ -155,7 +156,7 @@ void main() {
       'the step they belong to', (tester) async {
     await show(tester);
     await typePin(tester, 'current', '1739');
-    await tester.pump(PinChangeSteps.sayRight);
+    await tester.pump(StepTick.sayRight);
     await tester.pump(const Duration(milliseconds: 350));
     await typePin(tester, 'choose', '1739');
     expect(find.textContaining('the PIN you have now'), findsOneWidget);

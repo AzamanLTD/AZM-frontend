@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:azaman/widgets/security/pin_change_steps.dart';
+import 'package:azaman/widgets/security/step_words.dart';
 
 /// The boxes of one step of a PIN change: 'current', 'choose' or 'again'.
 Finder pinStep(String step) => find.byKey(ValueKey('pin-change-$step'));
@@ -27,7 +27,7 @@ Future<void> changePin(
   String next = '5824',
 }) async {
   await typePin(tester, 'current', current);
-  await tester.pump(PinChangeSteps.sayRight);
+  await tester.pump(StepTick.sayRight);
   await tester.pump(const Duration(milliseconds: 350));
   await typeNewPin(tester, next);
 }

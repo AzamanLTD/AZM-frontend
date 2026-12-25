@@ -84,6 +84,13 @@ DemoReply? moneyHandler(DemoCall call) {
     );
   }
 
+  // The made-up account has no password to compare with: any is taken.
+  if ((path == '/security/password/verify' ||
+          path == '/security/change-password') &&
+      call.method == 'POST') {
+    return const DemoReply.ok({'success': true});
+  }
+
   // Like the real route it refuses to overwrite a PIN that exists without the
   // current one.
   if (path == '/security/pin/set' && call.method == 'POST') {

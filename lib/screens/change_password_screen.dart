@@ -1,39 +1,46 @@
 // =============================================================================
-// AZAMAN — CHANGE PASSWORD  (Phase F)
+// AZAMAN — CHANGE THE PASSWORD, ONE STEP AT A TIME
 //
-// Wired against the new backend endpoint added in this PR:
+//   current   the password of today, and nothing else. The server checks it
+//   right     it says so, then goes on by itself
+//   choose    the new password, and the same again
+//   done      said only once the server has stored it
 //
-//   POST /api/security/change-password
-//   body: { currentPassword: string, newPassword: string }
-//   auth: Bearer token (protect middleware)
+//   POST /security/password/verify   { currentPassword }
+//   POST /security/change-password   { currentPassword, newPassword }
 //
-// Returns 200 { success, message } on success. Common error codes:
-//   400 — validation (password too short, mismatch, same as current,
-//          SSO-only account)
-//   401 — current password wrong
-//   404 — user not found (stale token)
-//
-// UX is a single screen with three obscured-text fields, a strength hint,
-// and a primary "Update Password" button that resolves into a clean
-// success snackbar + auto-pop on success. Errors render inline above the
-// form so they aren't dismissed mid-correction.
+// The check is for the person. What guards the password is the change itself:
+// it carries the current one and the server proves it again. The change ends
+// every sign-in of the account and gives this phone a new one, which is kept.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInput;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/settings/security/security_facts.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/security/password_box.dart';
+import 'package:azaman/widgets/security/step_slider.dart';
+import 'package:azaman/widgets/security/step_words.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+enum _Step { current, right, choose, done }
 
 class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
+
+  static const int shortest = 8;
 
   @override
   ConsumerState<ChangePasswordScreen> createState() =>
@@ -41,290 +48,275 @@ class ChangePasswordScreen extends ConsumerStatefulWidget {
 }
 
 class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
-  final _currentCtrl = TextEditingController();
-  final _newCtrl = TextEditingController();
-  final _confirmCtrl = TextEditingController();
+  final _current = TextEditingController();
+  final _new = TextEditingController();
+  final _again = TextEditingController();
 
-  bool _obscureCurrent = true;
-  bool _obscureNew = true;
-  bool _obscureConfirm = true;
-  bool _loading = false;
+  _Step _step = _Step.current;
+  bool _hidden = true;
+  bool _busy = false;
   String? _error;
+  Timer? _onward;
 
   @override
   void dispose() {
-    _currentCtrl.dispose();
-    _newCtrl.dispose();
-    _confirmCtrl.dispose();
+    _onward?.cancel();
+    _current.dispose();
+    _new.dispose();
+    _again.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    final current = _currentCtrl.text;
-    final next = _newCtrl.text;
-    final confirm = _confirmCtrl.text;
-
-    if (current.isEmpty || next.isEmpty || confirm.isEmpty) {
-      setState(() => _error = 'Please fill in all fields.');
-      return;
-    }
-    if (next.length < 8) {
-      setState(
-        () => _error = 'New password must be at least 8 characters long.',
-      );
-      return;
-    }
-    if (next != confirm) {
-      setState(() => _error = 'New passwords do not match.');
-      return;
-    }
-    if (next == current) {
-      setState(
-        () => _error =
-            'New password must be different from your current password.',
-      );
-      return;
-    }
-
+  void _go(_Step step, {String? error}) {
+    if (error != null) AzamanHaptics.warn();
     setState(() {
-      _loading = true;
-      _error = null;
+      _busy = false;
+      if (step != _step) _hidden = true;
+      _step = step;
+      _error = error;
     });
+  }
 
+  void _wait() => setState(() {
+    _busy = true;
+    _error = null;
+  });
+
+  Future<void> _check() async {
+    if (_busy || _step != _Step.current) return;
+    if (_current.text.isEmpty) {
+      return _go(_Step.current, error: 'Enter your current password.');
+    }
+    _wait();
     try {
-      final response = await apiClient.post('/security/change-password', {
-        'currentPassword': current,
+      await ref.read(securityApiClientProvider).post(
+        '/security/password/verify',
+        {'currentPassword': _current.text},
+      );
+    } catch (e) {
+      if (!mounted) return;
+      // A server from before this check existed. Nothing is claimed about the
+      // password: it is proved when the new one is saved.
+      if (e is ApiException &&
+          e.statusCode == 404 &&
+          e.code != 'USER_NOT_FOUND') {
+        return _go(_Step.choose);
+      }
+      return _refused(e, _Step.current);
+    }
+    if (!mounted) return;
+    AzamanHaptics.confirm();
+    _go(_Step.right);
+    _onward = Timer(StepTick.sayRight, () {
+      if (mounted) _go(_Step.choose);
+    });
+  }
+
+  Future<void> _save() async {
+    if (_busy || _step != _Step.choose) return;
+    final next = _new.text;
+    final wrong = next.length < ChangePasswordScreen.shortest
+        ? 'Use at least ${ChangePasswordScreen.shortest} characters.'
+        : next == _current.text
+        ? 'That is the password you have now. Choose another one.'
+        : next != _again.text
+        ? 'Those two are not the same.'
+        : null;
+    if (wrong != null) return _go(_Step.choose, error: wrong);
+    _wait();
+    final api = ref.read(securityApiClientProvider);
+    try {
+      final res = await api.post('/security/change-password', {
+        'currentPassword': _current.text,
         'newPassword': next,
       });
-
-      final data = jsonDecode(response.body);
-
-      if (data is Map<String, dynamic> && data['success'] == true) {
-        if (!mounted) return;
-        AzamanHaptics.commit();
-        final colors = ref.read(themeProvider).colors;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              data['message']?.toString() ?? 'Password updated successfully.',
-            ),
-            backgroundColor: colors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        Navigator.pop(context);
-      } else {
-        setState(
-          () => _error = (data is Map<String, dynamic>)
-              ? (data['message']?.toString() ?? 'Could not update password.')
-              : 'Could not update password.',
-        );
-      }
-    } on ApiException catch (e) {
-      // Surface the backend message verbatim — it carries the right
-      // copy for "current password wrong", "must be 8+", "SSO-only", etc.
-      setState(() => _error = e.message);
+      await _keepSignIn(api, res.body);
     } catch (e) {
-      setState(() => _error = 'Network error. Please try again.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) _refused(e, _Step.choose);
+      return;
+    }
+    if (!mounted) return;
+    // The phone's password keeper offers to store the new one.
+    TextInput.finishAutofillContext();
+    AzamanHaptics.confirm();
+    for (final box in [_current, _new, _again]) {
+      box.clear();
+    }
+    _go(_Step.done);
+    ref
+      ..invalidate(signInMethodsProvider)
+      ..invalidate(signedInDevicesProvider);
+  }
+
+  /// The password is stored by now. A phone that cannot keep the new sign-in
+  /// has to sign in again, which is no reason to say it was not saved.
+  Future<void> _keepSignIn(ApiClient api, String answer) async {
+    try {
+      final body = jsonDecode(answer);
+      if (body is! Map) return;
+      await api.keepSession(
+        accessToken: (body['accessToken'] ?? body['token'])?.toString(),
+        refreshToken: body['refreshToken']?.toString(),
+      );
+    } catch (e) {
+      debugPrint('[Password] The new sign-in was not kept: $e');
     }
   }
+
+  /// A refusal leads to the step that can put it right.
+  void _refused(Object e, _Step at) {
+    final code = e is ApiException ? e.code : null;
+    switch (code) {
+      case 'PASSWORD_INCORRECT':
+        _current.clear();
+        _go(
+          _Step.current,
+          error: at == _Step.current
+              ? 'That is not your current password.'
+              : 'That is not your current password. Nothing was changed.',
+        );
+      case 'PASSWORD_NOT_SET':
+        // The page that opened this one shows the right page instead.
+        _go(_Step.current, error: plainError(e));
+        ref.invalidate(signInMethodsProvider);
+      default:
+        _go(at, error: plainError(e));
+    }
+  }
+
+  (String, String) get _words => switch (_step) {
+    _Step.current => (
+      'Enter your current password',
+      'We check it first. Then you choose a new one.',
+    ),
+    _Step.right => ('Password is correct', ''),
+    _Step.choose => (
+      'Choose a new password',
+      'At least ${ChangePasswordScreen.shortest} characters.',
+    ),
+    _Step.done => (
+      'Your password is changed',
+      'Your other devices are signed out.',
+    ),
+  };
 
   @override
   Widget build(BuildContext context) => AzLeaveGuard(
-    fields: [_currentCtrl, _newCtrl, _confirmCtrl],
-    sending: _loading,
-    child: _page(context),
+    // The password of today is not work that can be lost.
+    fields: [_new, _again],
+    sending: _busy && _step == _Step.choose,
+    finished: _step == _Step.done,
+    child: SettingsPage(
+      title: 'Password',
+      scrollKey: const ValueKey('change-password-scroll'),
+      lower: (context, tone, look) {
+        final (title, words) = _words;
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: StepSlider(
+              step: _step.index,
+              child: AutofillGroup(
+                onDisposeAction: AutofillContextAction.cancel,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    StepWords(
+                      tone: tone,
+                      title: title,
+                      words: words,
+                      error: _error,
+                      errorKey: const ValueKey('change-password-error'),
+                    ),
+                    ...switch (_step) {
+                      _Step.current => _askCurrent(tone, look),
+                      _Step.right => [StepTick(tone: tone)],
+                      _Step.choose => _askNew(tone, look),
+                      _Step.done => [
+                        StepTick(tone: tone),
+                        const SizedBox(height: 20),
+                        SettingsButton(
+                          key: const ValueKey('change-password-leave'),
+                          look: look,
+                          solid: true,
+                          label: 'Done',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                      ],
+                    },
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
   );
 
-  Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+  List<Widget> _askCurrent(AzTwoTone tone, SettingsLook look) => [
+    PasswordBox(
+      key: const ValueKey('change-password-current'),
+      look: look,
+      fill: tone.lowerCard,
+      controller: _current,
+      label: 'Current password',
+      isNew: false,
+      hidden: _hidden,
+      enabled: !_busy,
+      onEye: () => setState(() => _hidden = !_hidden),
+      onDone: _check,
+    ),
+    const SizedBox(height: 16),
+    SettingsButton(
+      key: const ValueKey('change-password-check'),
+      look: look,
+      solid: true,
+      label: 'Continue',
+      busy: _busy,
+      onTap: _check,
+    ),
+    const SizedBox(height: 8),
+    SettingsButton(
+      key: const ValueKey('change-password-forgot'),
+      look: look,
+      label: 'Forgot password?',
+      fill: Colors.transparent,
+      ink: look.groundInk,
+      onTap: _busy ? null : () => context.push(AzRoutes.resetPassword),
+    ),
+  ];
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          'Change Password',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-        children: [
-          // Header lockup
-          Container(
-            width: 56,
-            height: 56,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colors.accentSurface,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              HugeIconsStroke.lockKey,
-              color: colors.accent,
-              size: 28,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Choose a new password',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Use at least 8 characters. We recommend mixing letters, '
-            'numbers, and symbols.',
-            style: TextStyle(
-              color: colors.textTertiary,
-              fontSize: 13,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          if (_error != null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: colors.danger.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: colors.danger.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Text(
-                _error!,
-                style: TextStyle(color: colors.danger, fontSize: 13),
-              ),
-            ),
-
-          _passwordField(
-            colors,
-            label: 'Current password',
-            controller: _currentCtrl,
-            obscure: _obscureCurrent,
-            onToggle: () => setState(() => _obscureCurrent = !_obscureCurrent),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: _loading
-                  ? null
-                  : () => context.push(AzRoutes.resetPassword),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                foregroundColor: colors.textSecondary,
-              ),
-              child: const Text('Forgot your current password?'),
-            ),
-          ),
-          const SizedBox(height: 14),
-          _passwordField(
-            colors,
-            label: 'New password',
-            controller: _newCtrl,
-            obscure: _obscureNew,
-            onToggle: () => setState(() => _obscureNew = !_obscureNew),
-          ),
-          const SizedBox(height: 14),
-          _passwordField(
-            colors,
-            label: 'Confirm new password',
-            controller: _confirmCtrl,
-            obscure: _obscureConfirm,
-            onToggle: () => setState(() => _obscureConfirm = !_obscureConfirm),
-          ),
-          const SizedBox(height: 24),
-
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              onPressed: _loading ? null : _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colors.accent,
-                foregroundColor: colors.isDark ? Colors.black : Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
-              ),
-              child: _loading
-                  ? SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
-                    )
-                  : Text(
-                      'Update Password',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _passwordField(
-    AzamanColors colors, {
-    required String label,
-    required TextEditingController controller,
-    required bool obscure,
-    required VoidCallback onToggle,
-  }) {
-    return TextField(
-      controller: controller,
-      obscureText: obscure,
-      style: TextStyle(color: colors.textPrimary),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
-        prefixIcon: Icon(HugeIconsStroke.lockKey, color: colors.textTertiary),
-        suffixIcon: IconButton(
-          icon: Icon(
-            obscure ? HugeIconsStroke.viewOff : HugeIconsStroke.view,
-            color: colors.textTertiary,
-            size: 20,
-          ),
-          onPressed: onToggle,
-        ),
-        filled: true,
-        fillColor: colors.card,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
-        ),
-      ),
-    );
-  }
+  List<Widget> _askNew(AzTwoTone tone, SettingsLook look) => [
+    PasswordBox(
+      key: const ValueKey('change-password-new'),
+      look: look,
+      fill: tone.lowerCard,
+      controller: _new,
+      label: 'New password',
+      hidden: _hidden,
+      enabled: !_busy,
+      onEye: () => setState(() => _hidden = !_hidden),
+    ),
+    const SizedBox(height: 10),
+    PasswordBox(
+      key: const ValueKey('change-password-again'),
+      look: look,
+      fill: tone.lowerCard,
+      controller: _again,
+      label: 'The same password again',
+      hidden: _hidden,
+      enabled: !_busy,
+      onDone: _save,
+    ),
+    const SizedBox(height: 16),
+    SettingsButton(
+      key: const ValueKey('change-password-save'),
+      look: look,
+      solid: true,
+      label: 'Save',
+      busy: _busy,
+      onTap: _save,
+    ),
+  ];
 }

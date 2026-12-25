@@ -1,8 +1,9 @@
 // The settings pages as they are drawn, light and dark, on the Night card.
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
 import 'package:azaman/screens/settings/chats_screen.dart';
@@ -18,6 +19,7 @@ import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/widgets/security/money_unlock_page.dart';
 import 'package:azaman/widgets/security/pin_change_steps.dart';
+import 'package:azaman/widgets/security/step_words.dart';
 
 import '../../support/pin_steps.dart';
 import 'settings_golden_support.dart';
@@ -29,6 +31,11 @@ void main() {
     'security': (const SecuritySettingsScreen(), 1240, 'Recent activity'),
     'two_step': (const TwoStepScreen(), 520, 'Google Authenticator'),
     'pin': (const AzamanPinScreen(), 1000, 'Enter your current PIN'),
+    'password': (
+      const ChangePasswordScreen(),
+      700,
+      'Enter your current password',
+    ),
     'unlock': (
       MoneyUnlockPage(onProved: () {}, onClose: () {}),
       860,
@@ -94,9 +101,28 @@ void main() {
 
       await typePin(tester, 'current', '1739');
       await shot('right', 'PIN is correct');
-      await tester.pump(PinChangeSteps.sayRight);
+      await tester.pump(StepTick.sayRight);
       await tester.pumpAndSettle();
       await shot('choose', 'Choose a new PIN');
+    });
+
+    testWidgets('choosing a new password $mode', (tester) async {
+      await pumpSettingsGolden(
+        tester,
+        const ChangePasswordScreen(),
+        dark: dark,
+        height: 700,
+      );
+      await tester.enterText(find.byType(TextField), 'the old one');
+      await tester.tap(find.byKey(const ValueKey('change-password-check')));
+      await tester.pump();
+      await tester.pump(StepTick.sayRight);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a new password').hitTestable(), findsOneWidget);
+      await expectLater(
+        find.byKey(settingsGoldenRoot),
+        matchesGoldenFile('password_choose_$mode.png'),
+      );
     });
 
     testWidgets('forgot PIN $mode', (tester) async {
