@@ -87,7 +87,11 @@ class _JobStepsState extends ConsumerState<JobSteps> {
     final job = words.job(role)!;
     final gained = job.rights.difference(_before);
     if (reachesFar(gained) &&
-        !await proveBeforeGiving(context, name: _who, job: job.label)) {
+        !await proveBeforeGiving(
+          context,
+          name: _who,
+          job: '${article(job.label)} ${job.label}',
+        )) {
       return;
     }
     if (!mounted) return;

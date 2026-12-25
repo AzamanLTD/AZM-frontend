@@ -805,6 +805,11 @@ class _BusinessDashboardScreenState
       if (!serviceDesk)
         ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
       (
+        'People',
+        HugeIconsStroke.userGroup,
+        () => context.push(AzRoutes.businessPeople(profile.id)),
+      ),
+      (
         'Payments to check',
         HugeIconsStroke.invoice01,
         () => context.push(AzRoutes.paymentsToCheck(profile.id)),

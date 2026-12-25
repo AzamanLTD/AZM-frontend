@@ -43,6 +43,7 @@ import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
 import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
@@ -620,6 +621,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // and deactivate() can fire for temporary removals that later re-insert the
   // State — deregistering there could drop listeners that are never reregistered.
   late final SocketService _shellSocketService;
+  StreamSubscription<void>? _workAccess;
 
   /// Checks a session that start-up opened without the server.
   late final SessionReconfirm _sessionReconfirm = SessionReconfirm(
@@ -850,6 +852,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // Deregister the shell's socket callbacks via the cached service — no
     // ref.read here (riverpod asserts once the element is disposed), and no
     // deactivate() deregistration (deactivation can be temporary).
+    _workAccess?.cancel();
     _shellSocketService.removeNewTradeRequestListener();
     _shellSocketService.removeBizNotificationListener();
     _shellSocketService.removeBizNotificationsUpdatedListener();
@@ -940,6 +943,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         title: data['title']?.toString() ?? 'New Message',
         body: data['body']?.toString() ?? '',
       );
+    });
+    // Rights given or taken while the app is open count at once: the jobs and
+    // every page of the job on screen are read again.
+    _workAccess ??= socketService.workAccessChanges.listen((_) {
+      if (!mounted) return;
+      ref.invalidate(myWorkplacesProvider);
+      refreshWorkerData(ref);
     });
     socketService.onNewTradeRequest((data) {
       if (!mounted) return;

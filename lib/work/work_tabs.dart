@@ -203,6 +203,31 @@ class _PaymentsTile extends ConsumerWidget {
   }
 }
 
+/// The way to the people of this business, for those who may see them.
+class _PeopleTile extends ConsumerWidget {
+  const _PeopleTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('employees.view')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-people'),
+      icon: HugeIconsStroke.userGroup,
+      title: 'People',
+      body: 'Who works here and what they can do',
+      onTap: () => context.push(AzRoutes.businessPeople(access.business.id)),
+    );
+  }
+}
+
 String _dayLabel(DateTime t) {
   final now = DateTime.now();
   final d = DateTime(t.year, t.month, t.day);
@@ -867,6 +892,7 @@ class WorkTeamTab extends ConsumerWidget {
           tileKey: const ValueKey('work-open-swaps'),
           onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
+        _PeopleTile(colors: colors, tone: tone),
         if (people.isNotEmpty && !people.first.canChat)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
@@ -1447,6 +1473,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
               : '${team.length} on duty now',
           onTap: openTeam,
         ),
+        _PeopleTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[
           _RowTile(

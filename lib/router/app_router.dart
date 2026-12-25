@@ -131,6 +131,7 @@ import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
+import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
@@ -1111,6 +1112,18 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           state.pathParameters['id']!,
         ),
       ),
+    ),
+    // Looking is work. Removing somebody, and giving a right over money or
+    // people, asks for the person's own proof on the page.
+    GoRoute(
+      path: '/business-people',
+      name: AzRouteNames.businessPeople,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          PeopleScreen(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
       path: '/business-market/dashboard',
