@@ -30,6 +30,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
+import 'package:azaman/screens/group_chat/group_people_picker.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -38,6 +39,9 @@ import 'package:azaman/widgets/susu/susu_wheel.dart';
 import 'package:azaman/widgets/susu/verification_chip.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 
 class GroupProfileScreen extends ConsumerWidget {
   final String groupId;
@@ -68,6 +72,17 @@ class GroupProfileScreen extends ConsumerWidget {
           ),
         ),
         actions: [
+          if (_isAdmin(groupAsync.valueOrNull, me?.id))
+            IconButton(
+              key: const ValueKey('group-edit'),
+              tooltip: 'Edit group',
+              icon: Icon(
+                HugeIconsStroke.pencilEdit01,
+                color: colors.textPrimary,
+                size: 20,
+              ),
+              onPressed: () => _edit(context, ref, groupAsync.valueOrNull!),
+            ),
           IconButton(
             key: const ValueKey('group-report'),
             tooltip: 'Report group',
@@ -100,11 +115,8 @@ class GroupProfileScreen extends ConsumerWidget {
                 return const Center(child: Text('Group not found'));
               }
               final init = initAsync.valueOrNull;
-              final myMember = group.members
-                  .where((m) => m.userId.toString() == me?.id.toString())
-                  .toList();
-              final iAmAdmin =
-                  myMember.isNotEmpty && myMember.first.role == 'ADMIN';
+              final members = group.activeMembers;
+              final iAmAdmin = _isAdmin(group, me?.id);
               final hasSusu = init?.susuGroupId != null;
               final isConfiguring = init?.isConfiguring == true;
 
@@ -136,7 +148,7 @@ class GroupProfileScreen extends ConsumerWidget {
                     else if (iAmAdmin)
                       _InitiateCta(
                         colors: colors,
-                        memberCount: group.members.length,
+                        memberCount: members.length,
                         onTap: () => _openInitiateSheet(context, ref, group),
                       ),
                   ],
@@ -145,7 +157,7 @@ class GroupProfileScreen extends ConsumerWidget {
                   Row(
                     children: [
                       Text(
-                        'MEMBERS · ${group.members.length}',
+                        'MEMBERS · ${members.length}',
                         style: TextStyle(
                           color: colors.textTertiary,
                           fontSize: 10,
@@ -156,7 +168,7 @@ class GroupProfileScreen extends ConsumerWidget {
                       const Spacer(),
                       if (iAmAdmin && !hasSusu)
                         TextButton.icon(
-                          onPressed: () => _addMember(context, ref),
+                          onPressed: () => _addMember(context, ref, group),
                           icon: Icon(
                             Icons.person_add_outlined,
                             size: 15,
@@ -176,11 +188,26 @@ class GroupProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 8),
                   ..._buildRoster(
                     context,
+                    ref,
                     group,
                     init,
                     colors,
                     me?.id.toString(),
+                    iAmAdmin,
                   ),
+                  if (members.any((m) => '${m.userId}' == me?.id)) ...[
+                    const SizedBox(height: 14),
+                    TextButton.icon(
+                      key: const ValueKey('group-leave'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.danger,
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      onPressed: () => _leave(context, ref, group),
+                      icon: const Icon(HugeIconsStroke.logout01, size: 18),
+                      label: const Text('Leave group'),
+                    ),
+                  ],
                 ],
               );
             },
@@ -190,12 +217,20 @@ class GroupProfileScreen extends ConsumerWidget {
     );
   }
 
+  static bool _isAdmin(GroupSummary? group, String? myId) =>
+      group != null &&
+      group.activeMembers.any(
+        (m) => '${m.userId}' == myId && m.role == 'ADMIN',
+      );
+
   List<Widget> _buildRoster(
     BuildContext context,
+    WidgetRef ref,
     GroupSummary group,
     SusuInitiationStatus? init,
     AzamanColors colors,
     String? myId,
+    bool iAmAdmin,
   ) {
     // Index initiation member projections by userId for the chips.
     final initByUser = {
@@ -204,7 +239,7 @@ class GroupProfileScreen extends ConsumerWidget {
     };
     final showChips = init?.isConfiguring == true;
 
-    return group.members.map((gm) {
+    return group.activeMembers.map((gm) {
       final proj = initByUser[gm.userId];
       final isMe = myId != null && gm.userId.toString() == myId;
       return Container(
@@ -217,19 +252,10 @@ class GroupProfileScreen extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: colors.accent.withValues(alpha: 0.15),
-              child: Text(
-                (gm.username ?? '?').isNotEmpty
-                    ? gm.username![0].toUpperCase()
-                    : '?',
-                style: TextStyle(
-                  color: colors.accent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+            ChatAvatar(
+              imageUrl: gm.profilePictureUrl,
+              name: gm.username ?? '',
+              size: 36,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -241,7 +267,9 @@ class GroupProfileScreen extends ConsumerWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          '@${gm.username ?? 'member'}',
+                          (gm.username ?? '').isEmpty
+                              ? 'Member'
+                              : '@${gm.username}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.textPrimary,
@@ -296,7 +324,7 @@ class GroupProfileScreen extends ConsumerWidget {
               if (int.tryParse('${gm.userId}') case final int memberId)
                 IconButton(
                   key: ValueKey('member-more-$memberId'),
-                  tooltip: 'Report or block',
+                  tooltip: iAmAdmin ? 'More' : 'Report or block',
                   icon: Icon(
                     HugeIconsStroke.moreVertical,
                     size: 18,
@@ -307,6 +335,9 @@ class GroupProfileScreen extends ConsumerWidget {
                     target: ReportTarget(ReportTargetType.user, '$memberId'),
                     reportWhat: gm.username ?? 'this member',
                     person: SafetyPerson(id: memberId, name: gm.username ?? ''),
+                    extras: iAmAdmin
+                        ? _adminChoices(context, ref, group, gm)
+                        : const [],
                   ),
                 ),
           ],
@@ -343,63 +374,262 @@ class GroupProfileScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => InitiateSusuSheet(
         groupId: group.id,
-        memberCount: group.members.length,
+        memberCount: group.activeMembers.length,
       ),
     );
   }
 
-  Future<void> _addMember(BuildContext context, WidgetRef ref) async {
-    final colors = ref.read(themeProvider).colors;
-    final controller = TextEditingController();
-    final phone = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Add member',
-          style: TextStyle(color: colors.textPrimary, fontSize: 16),
+  /// What an admin can do with [m]. The person who made the group keeps their
+  /// place; the server holds to all of this.
+  List<SafetyMenuExtra> _adminChoices(
+    BuildContext context,
+    WidgetRef ref,
+    GroupSummary group,
+    GroupMember m,
+  ) {
+    if (m.userId == group.createdById && m.role == 'ADMIN') return const [];
+    final name = (m.username ?? '').isEmpty ? 'this member' : m.username!;
+    final actions = ref.read(groupActionsProvider);
+    final isAdmin = m.role == 'ADMIN';
+    return [
+      SafetyMenuExtra(
+        id: 'admin',
+        icon: HugeIconsStroke.userSettings01,
+        label: isAdmin ? 'Remove as group admin' : 'Make group admin',
+        onChosen: () => _run(
+          context,
+          () => actions.setAdmin(groupId, m.userId, !isAdmin),
+          done: isAdmin
+              ? '$name is no longer a group admin'
+              : '$name is now a group admin',
         ),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.phone,
-          style: TextStyle(color: colors.textPrimary),
-          decoration: InputDecoration(
-            hintText: 'Phone (+233…) or Azaman friend',
-            hintStyle: TextStyle(color: colors.textTertiary),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: colors.textSecondary),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Add'),
-          ),
-        ],
       ),
-    );
-    controller.dispose();
-    if (phone == null || phone.isEmpty) return;
-    try {
-      await ref.read(groupActionsProvider).addMember(groupId, phone: phone);
-      ref.invalidate(groupDetailProvider(groupId));
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Member added')));
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      SafetyMenuExtra(
+        id: 'remove',
+        icon: HugeIconsStroke.userRemove01,
+        label: 'Remove $name from the group',
+        danger: true,
+        onChosen: () async {
+          final ok = await AzamanConfirmSheet.show(
+            context,
+            title: 'Remove $name?',
+            message:
+                'They will not be able to read or write in this group. '
+                'The group sees that they were removed.',
+            confirmLabel: 'Remove',
+            destructive: true,
+            icon: HugeIconsStroke.userRemove01,
+          );
+          if (ok != true || !context.mounted) return;
+          await _run(
+            context,
+            () => actions.removeMember(groupId, m.userId),
+            done: '$name was removed',
+          );
+        },
+      ),
+    ];
+  }
+
+  /// Runs [action] and says [done] once the server confirmed it, or what went
+  /// wrong. True when it was confirmed.
+  Future<bool> _run(
+    BuildContext context,
+    Future<void> Function() action, {
+    String? done,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(text)));
       }
     }
+
+    try {
+      await action();
+      if (done != null) say(done);
+      return true;
+    } catch (e) {
+      say(plainError(e));
+      return false;
+    }
+  }
+
+  Future<void> _leave(
+    BuildContext context,
+    WidgetRef ref,
+    GroupSummary group,
+  ) async {
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Leave ${group.name}?',
+      message:
+          'You will not get its messages any more. The group sees that you '
+          'left, and only a group admin can add you again.',
+      confirmLabel: 'Leave',
+      destructive: true,
+      icon: HugeIconsStroke.logout01,
+    );
+    if (ok != true || !context.mounted) return;
+    final left = await _run(
+      context,
+      () => ref.read(groupActionsProvider).leave(groupId),
+      done: 'You left ${group.name}',
+    );
+    if (left && context.mounted) Navigator.of(context).pop(true);
+  }
+
+  Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref,
+    GroupSummary group,
+  ) async {
+    final actions = ref.read(groupActionsProvider);
+    final hasPicture = (group.avatarUrl ?? '').isNotEmpty;
+    final choice = await AzamanSheet.showWhisper<String>(
+      context,
+      builder: (sheet) {
+        final colors = ref.read(themeProvider).colors;
+        Widget row(String id, IconData icon, String label) => ListTile(
+          key: ValueKey('group-edit-$id'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Icon(icon, color: colors.textPrimary, size: 22),
+          title: Text(
+            label,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          onTap: () => Navigator.pop(sheet, id),
+        );
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              row('name', HugeIconsStroke.pencilEdit01, 'Change name'),
+              row(
+                'picture',
+                HugeIconsStroke.camera01,
+                hasPicture ? 'Change picture' : 'Add a picture',
+              ),
+              if (hasPicture)
+                row('no-picture', HugeIconsStroke.delete02, 'Remove picture'),
+            ],
+          ),
+        );
+      },
+    );
+    if (!context.mounted) return;
+    switch (choice) {
+      case 'name':
+        final name = await showDialog<String>(
+          context: context,
+          builder: (_) => _NameDialog(name: group.name),
+        );
+        if (name == null || name.isEmpty || name == group.name) return;
+        if (!context.mounted) return;
+        await _run(context, () => actions.update(groupId, name: name));
+      case 'picture':
+        await _run(context, () async {
+          final url = await ref.read(groupPicturePickerProvider)();
+          if (url != null) await actions.update(groupId, avatarUrl: url);
+        });
+      case 'no-picture':
+        await _run(context, () => actions.update(groupId, avatarUrl: ''));
+    }
+  }
+
+  Future<void> _addMember(
+    BuildContext context,
+    WidgetRef ref,
+    GroupSummary group,
+  ) async {
+    final pick = await showGroupPeoplePicker(
+      context,
+      exclude: {for (final m in group.activeMembers) m.userId},
+      allowPhone: true,
+    );
+    if (pick == null || !context.mounted) return;
+    final actions = ref.read(groupActionsProvider);
+    if (pick.phone case final phone?) {
+      await _run(
+        context,
+        () => actions.addMember(groupId, phone: phone),
+        done: 'Member added',
+      );
+      return;
+    }
+    // One at a time, so what is said is what the server confirmed.
+    final added = <String>[];
+    final problems = <String>[];
+    for (final person in pick.people) {
+      try {
+        await actions.addMember(groupId, userId: person.userId);
+        added.add(person.name);
+      } catch (e) {
+        problems.add('${person.name}: ${plainError(e)}');
+      }
+    }
+    if (!context.mounted || (added.isEmpty && problems.isEmpty)) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          [
+            if (added.isNotEmpty) 'Added ${added.join(', ')}',
+            if (problems.isNotEmpty) 'Not added: ${problems.join(' ')}',
+          ].join('. '),
+        ),
+      ),
+    );
+  }
+}
+
+class _NameDialog extends ConsumerStatefulWidget {
+  final String name;
+  const _NameDialog({required this.name});
+
+  @override
+  ConsumerState<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends ConsumerState<_NameDialog> {
+  late final _field = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    return AlertDialog(
+      backgroundColor: colors.surface,
+      title: Text(
+        'Group name',
+        style: TextStyle(color: colors.textPrimary, fontSize: 16),
+      ),
+      content: TextField(
+        key: const ValueKey('group-name-field'),
+        controller: _field,
+        autofocus: true,
+        maxLength: 80,
+        style: TextStyle(color: colors.textPrimary),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _field.text.trim()),
+          child: Text('Save', style: TextStyle(color: colors.textPrimary)),
+        ),
+      ],
+    );
   }
 }
 
@@ -412,42 +642,30 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bubbles = group.members.take(5).toList();
+    final bubbles = group.activeMembers.take(5).toList();
     return Column(
       children: [
-        // Avatar bubble cluster
-        SizedBox(
-          height: 56,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              for (int i = 0; i < bubbles.length; i++)
-                Transform.translate(
-                  offset: Offset((i - (bubbles.length - 1) / 2) * 30, 0),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.accent.withValues(alpha: 0.18),
-                      border: Border.all(color: colors.surface, width: 2),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      (bubbles[i].username ?? '?').isNotEmpty
-                          ? bubbles[i].username![0].toUpperCase()
-                          : '?',
-                      style: TextStyle(
-                        color: colors.accent,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
+        // The group's own picture, or else the people in it.
+        if ((group.avatarUrl ?? '').isNotEmpty)
+          ChatAvatar(imageUrl: group.avatarUrl, name: group.name, size: 84)
+        else
+          SizedBox(
+            height: 56,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                for (int i = 0; i < bubbles.length; i++)
+                  Transform.translate(
+                    offset: Offset((i - (bubbles.length - 1) / 2) * 34, 0),
+                    child: ChatAvatar(
+                      imageUrl: bubbles[i].profilePictureUrl,
+                      name: bubbles[i].username ?? '',
+                      size: 48,
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
         const SizedBox(height: 12),
         Text(
           group.name,

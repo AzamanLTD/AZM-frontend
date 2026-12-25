@@ -24,6 +24,8 @@
 // the exact same table a warm push uses.
 // =============================================================================
 
+import 'package:azaman/router/route_registry.dart';
+
 /// The product's one and only deep-link scheme.
 const String kAzamanDeepLinkScheme = 'azaman';
 
@@ -42,5 +44,12 @@ String? azamanDeepLinkToLocation(Uri uri) {
     return uri.query.isEmpty ? '/' : '/?${uri.query}';
   }
   if (!path.startsWith('/')) path = '/$path';
+  // A reset link carries its secret after the #, where no server sees it.
+  // The router adds the last / to a link that is only a host.
+  if (uri.hasFragment &&
+      (path == AzRoutes.resetPassword ||
+          path == '${AzRoutes.resetPassword}/')) {
+    return '${AzRoutes.resetPassword}#${uri.fragment}';
+  }
   return uri.query.isEmpty ? path : '$path?${uri.query}';
 }

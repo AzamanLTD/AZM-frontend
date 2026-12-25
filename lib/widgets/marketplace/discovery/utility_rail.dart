@@ -11,6 +11,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 enum UtilityFilter { nearMe, openNow, topRated, saved }
 
@@ -69,23 +70,26 @@ class UtilityRail extends ConsumerWidget {
         itemBuilder: (_, i) {
           final f = filters[i];
           final selected = f == active;
-          return ScaleTap(
-            onTap: () {
-              AzamanHaptics.toggle();
-              onChanged(selected ? null : f);
-            },
-            child: Container(
-              key: ValueKey('marketplace_utility_${f.name}'),
-              padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? colors.accent : colors.softSurface,
-                borderRadius: BorderRadius.circular(AzRadius.pill),
-              ),
-              child: Text(
-                f.label,
-                style: AzText.label.copyWith(
-                  color: selected ? colors.background : colors.textPrimary,
+          return AzChoice(
+            selected: selected,
+            child: ScaleTap(
+              onTap: () {
+                AzamanHaptics.toggle();
+                onChanged(selected ? null : f);
+              },
+              child: Container(
+                key: ValueKey('marketplace_utility_${f.name}'),
+                padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? colors.accent : colors.softSurface,
+                  borderRadius: BorderRadius.circular(AzRadius.pill),
+                ),
+                child: Text(
+                  f.label,
+                  style: AzText.label.copyWith(
+                    color: selected ? colors.background : colors.textPrimary,
+                  ),
                 ),
               ),
             ),

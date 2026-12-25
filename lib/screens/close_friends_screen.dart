@@ -143,6 +143,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
           style: TextStyle(color: colors.textPrimary),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -318,6 +319,7 @@ class _FriendTile extends StatelessWidget {
         ),
       ),
       trailing: IconButton(
+        tooltip: 'Remove $name',
         icon: Icon(HugeIconsSolid.cancel01, color: colors.danger, size: 22),
         onPressed: onRemove,
       ),

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
@@ -55,17 +56,56 @@ class GroupMember {
   );
 }
 
+/// The newest message of a group, as its row in the chat list tells it.
+class GroupLatest {
+  final String id;
+  final String type; // TEXT | IMAGE | AUDIO | STICKER | SUSU_EVENT | ...
+  final String content;
+  final DateTime? createdAt;
+  final String? senderUsername;
+  final bool fromMe;
+
+  const GroupLatest({
+    required this.id,
+    required this.type,
+    required this.content,
+    this.createdAt,
+    this.senderUsername,
+    this.fromMe = false,
+  });
+
+  static GroupLatest? parse(Object? raw, {String? myUserId}) {
+    if (raw is! Map) return null;
+    final sender = raw['senderId']?.toString();
+    return GroupLatest(
+      id: raw['id']?.toString() ?? '',
+      type: raw['messageType']?.toString().toUpperCase() ?? 'TEXT',
+      content: raw['content']?.toString() ?? '',
+      createdAt: DateTime.tryParse(raw['createdAt']?.toString() ?? ''),
+      senderUsername: raw['senderUsername']?.toString(),
+      fromMe: raw['isFromMe'] == true || (sender != null && sender == myUserId),
+    );
+  }
+}
+
 class GroupSummary {
   final String id;
   final String name;
   final String? description;
   final String? avatarUrl;
+
+  /// Who made the group. Null when the server did not say.
+  final int? createdById;
   final String status;
   final String? susuGroupId;
   final String?
   susuStatus; // CONFIGURING | ACTIVE | COMPLETED | ... (null if no susu)
   final DateTime? initiationDeadline;
   final List<GroupMember> members;
+
+  /// The names of people who left or were removed, by id. Only the detail
+  /// carries them; they are for the notes in the chat.
+  final Map<int, String> formerNames;
   final DateTime updatedAt;
 
   /// This member's own chat-list choices (false when the server has not
@@ -73,45 +113,82 @@ class GroupSummary {
   final bool muted;
   final bool archived;
 
+  /// The newest message. Null when nobody has written, or when the server
+  /// did not say (an older one).
+  final GroupLatest? latest;
+
+  /// Messages this member has not read. Null when the server did not say.
+  final int? unread;
+
   GroupSummary({
     required this.id,
     required this.name,
     this.description,
     this.avatarUrl,
+    this.createdById,
     required this.status,
     this.susuGroupId,
     this.susuStatus,
     this.initiationDeadline,
     required this.members,
+    this.formerNames = const {},
     required this.updatedAt,
     this.muted = false,
     this.archived = false,
+    this.latest,
+    this.unread,
   });
 
-  GroupSummary copyWith({bool? muted, bool? archived}) => GroupSummary(
+  GroupSummary copyWith({
+    bool? muted,
+    bool? archived,
+    GroupLatest? latest,
+    int? unread,
+  }) => GroupSummary(
     id: id,
     name: name,
     description: description,
     avatarUrl: avatarUrl,
+    createdById: createdById,
     status: status,
     susuGroupId: susuGroupId,
     susuStatus: susuStatus,
     initiationDeadline: initiationDeadline,
     members: members,
+    formerNames: formerNames,
     updatedAt: updatedAt,
     muted: muted ?? this.muted,
     archived: archived ?? this.archived,
+    latest: latest ?? this.latest,
+    unread: unread ?? this.unread,
   );
+
+  /// The name of someone who is or was in the group. Null when unknown.
+  String? nameOf(int userId) {
+    for (final m in members) {
+      if (m.userId == userId && (m.username ?? '').isNotEmpty) {
+        return m.username;
+      }
+    }
+    return formerNames[userId];
+  }
 
   bool get isSusuEnabled => susuGroupId != null;
   bool get isSusuConfiguring => susuStatus == 'CONFIGURING';
   bool get isSusuActive => susuStatus == 'ACTIVE';
+
+  /// The people in the group now. An older server also lists those who left.
+  List<GroupMember> get activeMembers => [
+    for (final m in members)
+      if (m.removedAt == null) m,
+  ];
 
   factory GroupSummary.fromJson(Map<String, dynamic> j) => GroupSummary(
     id: j['id']?.toString() ?? '',
     name: j['name']?.toString() ?? 'Group',
     description: j['description']?.toString(),
     avatarUrl: j['avatarUrl']?.toString(),
+    createdById: (j['createdById'] as num?)?.toInt(),
     status: j['status']?.toString() ?? 'ACTIVE',
     susuGroupId: j['susuGroupId']?.toString(),
     susuStatus: j['susuGroup']?['status']?.toString(),
@@ -121,11 +198,18 @@ class GroupSummary {
     members: (j['members'] as List<dynamic>? ?? const [])
         .map((m) => GroupMember.fromJson(m))
         .toList(),
+    formerNames: {
+      for (final m in j['formerMembers'] as List<dynamic>? ?? const [])
+        if (m['userId'] is num && m['user']?['username'] != null)
+          (m['userId'] as num).toInt(): m['user']['username'].toString(),
+    },
     updatedAt: j['updatedAt'] != null
         ? DateTime.tryParse(j['updatedAt'].toString()) ?? DateTime.now()
         : DateTime.now(),
     muted: j['muted'] == true,
     archived: j['archived'] == true,
+    latest: GroupLatest.parse(j['latestMessage']),
+    unread: (j['unreadCount'] as num?)?.toInt(),
   );
 }
 
@@ -196,24 +280,103 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
   Future<void> catchUp() async {
     if (state.isLoading) return;
     final generation = _generation;
+    final change = _changes;
     try {
       final next = await _fetch();
-      if (generation == _generation) state = AsyncValue.data(next);
+      if (generation != _generation) return;
+      state = AsyncValue.data(next);
+      // Something happened while the answer was on its way, which it may not
+      // know of: ask once more.
+      if (change != _changes) unawaited(catchUp());
     } catch (_) {
       // Unknown: what is shown is still the last list the server gave.
     }
   }
+
+  /// Counts the live events that changed the list.
+  int _changes = 0;
 
   void Function()? _offConnect;
 
   void _followConnection() {
     _offConnect?.call();
     _offConnect = null;
-    final off = SocketService.instance.rawSocket?.on(
-      'connect',
-      (_) => catchUp(),
-    );
-    if (off != null) _offConnect = () => (off as dynamic)();
+    final socket = SocketService.instance.rawSocket;
+    if (socket == null) return;
+    final offs = [
+      socket.on('connect', (_) => catchUp()),
+      socket.on('group_activity', _onActivity),
+      socket.on('group_changed', _onChanged),
+    ];
+    _offConnect = () {
+      for (final off in offs) {
+        (off as dynamic)();
+      }
+    };
+  }
+
+  /// A message was written in one of this member's groups.
+  void _onActivity(dynamic data) {
+    final groups = state.valueOrNull;
+    if (data is! Map || groups == null) return;
+    final id = data['groupId']?.toString();
+    final latest = GroupLatest.parse(data['latestMessage'], myUserId: _ownerId);
+    if (id == null || latest == null) return;
+    _changes++;
+    final i = groups.indexWhere((g) => g.id == id);
+    if (i < 0) {
+      unawaited(catchUp());
+      return;
+    }
+    final group = groups[i];
+    final held = group.latest;
+    if (held != null && held.id == latest.id) return;
+    final heldAt = held?.createdAt;
+    final at = latest.createdAt;
+    final older = heldAt != null && at != null && at.isBefore(heldAt);
+    final read =
+        latest.fromMe ||
+        OpenConversations.isInFront(OpenConversations.group(id));
+    final unread = group.unread;
+    state = AsyncValue.data([
+      ...groups.take(i),
+      group.copyWith(
+        latest: older ? null : latest,
+        unread: read || unread == null ? null : unread + 1,
+      ),
+      ...groups.skip(i + 1),
+    ]);
+  }
+
+  /// A group's name, picture or people changed, or this member is out of it.
+  void _onChanged(dynamic data) {
+    if (data is! Map) return;
+    final id = data['groupId']?.toString();
+    if (id == null) return;
+    _changes++;
+    ref.invalidate(groupDetailProvider(id));
+    final groups = state.valueOrNull;
+    if (data['member'] == false && groups != null) {
+      state = AsyncValue.data([
+        for (final g in groups)
+          if (g.id != id) g,
+      ]);
+      return;
+    }
+    unawaited(catchUp());
+  }
+
+  /// This member has the newest message of [groupId] in front of them.
+  void seen(String groupId) {
+    final groups = state.valueOrNull;
+    if (groups == null ||
+        !groups.any((g) => g.id == groupId && (g.unread ?? 0) > 0)) {
+      return;
+    }
+    _changes++;
+    state = AsyncValue.data([
+      for (final g in groups) g.id == groupId ? g.copyWith(unread: 0) : g,
+    ]);
   }
 
   Future<GroupSummary> create({
@@ -315,7 +478,52 @@ class GroupActions {
     if (res.statusCode != 201) {
       throw Exception(_msg(res.body));
     }
+    // An older server also answers "added" when it found nobody.
+    final body = jsonDecode(res.body);
+    if (body is Map && body.containsKey('member') && body['member'] == null) {
+      throw Exception('Nobody on Azaman can be found with that number.');
+    }
+    _changed(groupId);
+  }
+
+  /// Changes the name or the picture. An empty [avatarUrl] takes the picture
+  /// away.
+  Future<void> update(String groupId, {String? name, String? avatarUrl}) async {
+    await apiClient.patch(
+      '/group-chats/$groupId',
+      body: {'name': ?name, 'avatarUrl': ?avatarUrl},
+    );
+    _changed(groupId);
+  }
+
+  Future<void> removeMember(String groupId, int userId) async {
+    await apiClient.delete('/group-chats/$groupId/members/$userId');
+    _changed(groupId);
+  }
+
+  Future<void> setAdmin(String groupId, int userId, bool admin) async {
+    await apiClient.put('/group-chats/$groupId/members/$userId/role', {
+      'role': admin ? 'ADMIN' : 'MEMBER',
+    });
+    _changed(groupId);
+  }
+
+  Future<void> leave(String groupId) async {
+    try {
+      await apiClient.post('/group-chats/$groupId/leave', const {});
+    } on ApiException catch (e) {
+      // A server from before there was a way to leave.
+      if (e.statusCode == 404) {
+        throw Exception("You can't leave a group yet. Try again later.");
+      }
+      rethrow;
+    }
+    unawaited(ref.read(groupListProvider.notifier).catchUp());
+  }
+
+  void _changed(String groupId) {
     ref.invalidate(groupDetailProvider(groupId));
+    unawaited(ref.read(groupListProvider.notifier).catchUp());
   }
 
   String _msg(String body) {

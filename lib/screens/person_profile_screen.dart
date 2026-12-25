@@ -160,6 +160,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                   Align(
                     alignment: Alignment.topLeft,
                     child: IconButton(
+                      tooltip: 'Back',
                       icon: Icon(Icons.arrow_back_rounded, color: colors.textPrimary),
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),

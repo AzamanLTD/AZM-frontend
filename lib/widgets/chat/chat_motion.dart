@@ -237,8 +237,16 @@ class ChatTicks extends ConsumerWidget {
       MessageStatus.delivered => _ticks(2, meta),
       MessageStatus.read => _ticks(2, tone.outgoingInk, read: true),
       MessageStatus.failed => GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onRetry,
-        child: Icon(Icons.error_outline_rounded, size: 14, color: danger),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: Icon(Icons.error_outline_rounded, size: 16, color: danger),
+          ),
+        ),
       ),
     };
     final duration = switch (tier) {
@@ -248,6 +256,8 @@ class ChatTicks extends ConsumerWidget {
     };
     return Semantics(
       label: chatStatusLabel(status),
+      button: status == MessageStatus.failed && onRetry != null,
+      onTap: status == MessageStatus.failed ? onRetry : null,
       excludeSemantics: true,
       child: AnimatedSwitcher(
         duration: duration,

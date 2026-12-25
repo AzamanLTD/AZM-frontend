@@ -103,6 +103,18 @@ Map<String, dynamic> _userJson({String id = 'user-1'}) => {
 };
 
 void main() {
+  test('the email in an id token is read to be shown, or left out', () {
+    String token(String claims) =>
+        'h.${base64Url.encode(utf8.encode(claims)).replaceAll('=', '')}.s';
+    expect(
+      emailInIdToken(token('{"email":"person@example.com"}')),
+      'person@example.com',
+    );
+    expect(emailInIdToken(token('{"sub":"1"}')), isNull);
+    expect(emailInIdToken('firebase-test'), isNull);
+    expect(emailInIdToken('a.%%%.c'), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
@@ -394,6 +406,33 @@ void main() {
           });
         },
       );
+    }
+
+    for (final (left, words) in [
+      (null, null),
+      (7, 'You used a backup code. 7 left.'),
+      (2, 'Only 2 left: make new ones in Settings'),
+      (0, 'None left: make new ones in Settings'),
+    ]) {
+      test('the person is told about a used backup code: $left', () async {
+        final svc = SsoService(
+          gateway: _FakeGateway(),
+          client: _Recorder(200, {
+            'success': true,
+            'token': 'jwt',
+            'user': _userJson(),
+            'message': 'Signed in.',
+            'backupCodesLeft': ?left,
+          }).client(),
+          hydrateSession: (ref, user) async => AuthStatus.authenticated,
+        );
+        final result = await svc.signInWithGoogle(_refOf(container()));
+        expect(result.backupCodesLeft, left);
+        expect(
+          result.fullMessage,
+          words == null ? 'Signed in.' : contains(words),
+        );
+      });
     }
 
     for (final malformed in <Map<String, dynamic>>[
