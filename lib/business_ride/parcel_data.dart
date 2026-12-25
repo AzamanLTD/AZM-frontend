@@ -21,7 +21,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/business_kit/business_api.dart'
+    hide readTime;
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, readTime;
 import 'package:azaman/services/api_client.dart';
 
