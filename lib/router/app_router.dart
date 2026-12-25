@@ -67,6 +67,7 @@ import 'package:azaman/screens/bills/bills_request_screen.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
+import 'package:azaman/screens/auth/reset_password_screen.dart';
 import 'package:azaman/screens/force_update_screen.dart';
 // The canonical app shell: MainWrapper is the router-owned '/home' page —
 // it must be importable here like every other route destination.
@@ -156,6 +157,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/disputes/dispute_page.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
+import 'package:azaman/services/password_reset.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/home/activity_actions.dart'
@@ -235,9 +237,17 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       PendingDeepLink.hold(state.uri);
       return '/';
     }
+    // A reset link: its secret goes to the screen in memory and out of the
+    // address, which is kept for restoring the app. No secret in it: the
+    // screen offers to send a new link.
+    if (path == AzRoutes.resetPassword && state.uri.hasFragment) {
+      passwordResetSecret.value = passwordResetSecretIn(state.uri);
+      return AzRoutes.resetPassword;
+    }
     // Public routes always pass
     if (path == '/' ||
         path == '/login' ||
+        path == AzRoutes.resetPassword ||
         path == AzRoutes.welcome ||
         path == AzRoutes.intro ||
         path == '/force-update' ||
@@ -317,6 +327,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       path: AzRoutes.login,
       name: AzRouteNames.login,
       builder: (context, state) => const LoginScreen(),
+    ),
+    GoRoute(
+      path: AzRoutes.resetPassword,
+      name: AzRouteNames.resetPassword,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const ResetPasswordScreen(),
+      ),
     ),
     GoRoute(
       path: AzRoutes.welcome,

@@ -224,6 +224,7 @@ jobs:
             echo "| SHA-256 | \`$SHA256\` |"
             echo "| dedicated CI identity | \`$STABLE\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 tool/ci/report_signer_registration.py --sha1 "$SHA1" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$STABLE" != "true" ]; then
             {
               echo ""
@@ -479,6 +480,7 @@ jobs:
             echo "| SHA-256 | \`$APK_SHA256\` |"
             echo "| APK and AAB signer match | yes |"
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 tool/ci/report_signer_registration.py --sha1 "$APK_SHA1" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.key.outputs.real }}" != "true" ]; then
             {
               echo ""
