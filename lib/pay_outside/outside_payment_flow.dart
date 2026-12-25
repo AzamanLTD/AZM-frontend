@@ -20,14 +20,15 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/pay_outside/check_receipt_page.dart';
 import 'package:azaman/pay_outside/how_to_pay_page.dart';
+import 'package:azaman/pay_outside/money_back_page.dart';
 import 'package:azaman/pay_outside/outside_payment.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart';
 import 'package:azaman/pay_outside/show_proof_page.dart';
 import 'package:azaman/pay_outside/waiting_page.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -289,6 +290,39 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
     _show(payment);
   }
 
+  /// The customer has the money the shop gave back. It ends what the shop
+  /// owes, so the person proves who they are.
+  Future<void> _gotBack(OutsidePayment payment) async {
+    if (!await askBeforePaying(context) || !mounted) return;
+    await _aboutBack(payment, _api.gotBack);
+  }
+
+  /// Says whether the money came back. When that fails the page shows what the
+  /// server has now: the shop changed something first, or no answer came.
+  Future<void> _aboutBack(
+    OutsidePayment payment,
+    Future<OutsidePayment> Function(OutsidePayment payment) say,
+  ) async {
+    try {
+      final now = await say(payment);
+      if (mounted) _show(now);
+    } catch (e) {
+      await _load();
+      // Without an answer it may have been saved all the same.
+      final refused = e is ApiException && e.statusCode < 500;
+      if (!refused && _payment?.version != payment.version) return;
+      if (e is ApiException && e.code == 'STALE_RECORD') {
+        throw ApiException(
+          message:
+              '${payment.bill.shopName} changed this meanwhile. Look at it, '
+              'then answer again.',
+          statusCode: 409,
+        );
+      }
+      rethrow;
+    }
+  }
+
   // ── Help ──────────────────────────────────────────────────────────────────
 
   void _message(OutsidePayment payment) => unawaited(
@@ -347,6 +381,23 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
         title: 'How to pay',
         accent: widget.accent,
         builder: _fault == null ? _loadingSheet : _faultSheet,
+      );
+    }
+    if (payment.back case final back? when !payment.canSend) {
+      return MoneyBackPage(
+        key: const ValueKey('pay-back'),
+        bill: payment.bill,
+        back: back,
+        onArrived: payment.next.contains('REFUND_RECEIVED')
+            ? () => _gotBack(payment)
+            : null,
+        onMissing: payment.next.contains('REFUND_MISSING')
+            ? () => _aboutBack(payment, _api.notBack)
+            : null,
+        onMessage: () => _message(payment),
+        onAskAzaman: payment.next.contains('ASK_AZAMAN')
+            ? () => _askAzaman(payment)
+            : null,
       );
     }
     if (payment.answer case final answer?) {

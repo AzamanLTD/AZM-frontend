@@ -864,7 +864,15 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
   ) {
     final shop = inv.businessName ?? 'the business';
     final state = door.payment?.state;
+    final back = door.payment?.back;
     final answer = switch (state) {
+      _ when back != null => (
+        back.state == 'RECEIVED' ? 'Money given back' : 'Money back',
+        back.state == 'RECEIVED'
+            ? 'You have what $shop gave back.'
+            : '$shop has to give money back to you.',
+        'See your money back',
+      ),
       BillState.waiting => (
         'Waiting for the shop',
         '$shop is checking its account for your payment.',

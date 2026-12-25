@@ -16,9 +16,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_payments/shop_payments_api.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:azaman/screens/worker/worker_hub_screen.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -170,6 +172,33 @@ class _RowTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The way to what customers paid this shop directly, for those the server
+/// lets answer it.
+class _PaymentsTile extends ConsumerWidget {
+  const _PaymentsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shop = ref.watch(staffAccessProvider).asData?.value?.business.id;
+    final counts = shop == null
+        ? null
+        : ref.watch(shopPaymentCountsProvider(shop)).valueOrNull;
+    if (counts == null) return const SizedBox.shrink();
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-payments-to-check'),
+      icon: HugeIconsStroke.invoice01,
+      title: counts.all == 0 ? 'Payments to check' : counts.title,
+      body: counts.words,
+      onTap: () => context.push(AzRoutes.paymentsToCheck(shop!)),
     );
   }
 }
@@ -769,6 +798,7 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           ),
+        _PaymentsTile(colors: colors, tone: tone),
         if (!hasTask && !hasExtras)
           _Plain(
             colors: colors,
@@ -1417,6 +1447,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
               : '${team.length} on duty now',
           onTap: openTeam,
         ),
+        _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[
           _RowTile(
             colors: colors,

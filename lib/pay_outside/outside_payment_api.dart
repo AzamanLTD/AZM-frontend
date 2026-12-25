@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/config.dart';
+import 'package:azaman/pay_outside/money_back.dart';
 import 'package:azaman/pay_outside/outside_payment.dart';
 import 'package:azaman/pay_outside/payment_message.dart';
 import 'package:azaman/services/api_client.dart';
@@ -47,6 +48,10 @@ enum BillState {
   waiting('WAITING'),
   problem('PROBLEM'),
   paid('PAID'),
+
+  /// All of it goes back, or went back.
+  refund('REFUND'),
+  refunded('REFUNDED'),
   closed('CLOSED');
 
   const BillState(this.wire);
@@ -72,6 +77,7 @@ class OutsidePayment {
     this.problem,
     this.rest,
     this.changesAt,
+    this.back,
   });
 
   factory OutsidePayment.fromJson(BillJson json) {
@@ -107,13 +113,17 @@ class OutsidePayment {
         (json['nudge'] as BillJson?)?['from'],
         (json['askAzaman'] as BillJson?)?['from'],
       ]),
+      back: MoneyBack.of(json['refund'] as BillJson?),
       bill: OutsideBill(
         shopName: shop['name'] as String,
         shopLogoUrl: shop['logoUrl'] as String?,
         shopAccent: shop['accentColor'] as String?,
         // What is still owed, which after a payment that was too small is
         // only the rest. A paid bill shows what it was.
-        amount: (state == BillState.paid ? amount : due ?? amount),
+        amount: switch (state) {
+          BillState.paid || BillState.refund || BillState.refunded => amount,
+          _ => due ?? amount,
+        },
         reference: json['reference'] as String,
         isTest: json['test'] == true,
         accounts: [
@@ -161,6 +171,9 @@ class OutsidePayment {
   /// When a reminder or help from Azaman opens up, if that is still to come.
   final DateTime? changesAt;
 
+  /// What the shop gives back of it, all or a part.
+  final MoneyBack? back;
+
   bool get canSend => next.contains('SEND_PROOF');
 
   /// A shop that answered, or is about to.
@@ -169,7 +182,10 @@ class OutsidePayment {
       BillState.waiting => OutsideState.waiting,
       BillState.problem => OutsideState.problem,
       BillState.paid => OutsideState.confirmed,
-      BillState.toPay || BillState.closed => null,
+      BillState.toPay ||
+      BillState.closed ||
+      BillState.refund ||
+      BillState.refunded => null,
     };
     return state == null
         ? null
@@ -264,6 +280,21 @@ class OutsidePaymentApi {
   Future<OutsidePayment> remind(OutsidePayment payment) => _payment(
     () => _client.post('${_path(payment.kind, payment.id)}/nudge', const {}),
   );
+
+  /// The customer has the money the shop sent back.
+  Future<OutsidePayment> gotBack(OutsidePayment payment) =>
+      _aboutBack(payment, 'received');
+
+  /// The shop says it sent it, and it did not arrive.
+  Future<OutsidePayment> notBack(OutsidePayment payment) =>
+      _aboutBack(payment, 'missing');
+
+  Future<OutsidePayment> _aboutBack(OutsidePayment payment, String what) =>
+      _payment(
+        () => _client.post('${_path(payment.kind, payment.id)}/refund/$what', {
+          'version': payment.version,
+        }),
+      );
 
   /// [revision] is the account the customer was shown when they paid. With
   /// [oldAccount] the shop has changed it since, and is told so.

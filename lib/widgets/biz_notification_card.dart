@@ -157,6 +157,8 @@ class BizNotificationCard extends ConsumerWidget {
         return (HugeIconsStroke.shield01, colors.warning);
       case 'TRANSIT_BOOKING_NEW':
         return (HugeIconsStroke.bus01, colors.warning);
+      case 'PAYMENT_TO_CHECK':
+        return (HugeIconsStroke.moneyReceive01, colors.warning);
       case 'INVOICE_PAID':
         return (HugeIconsStroke.invoice01, colors.success);
       default:

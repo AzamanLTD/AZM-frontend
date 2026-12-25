@@ -15,6 +15,9 @@
 // somewhere the payload never named.
 // =============================================================================
 
+import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
+import 'package:azaman/router/route_registry.dart';
+
 /// The dispatch outcome for a notification tap.
 enum NotificationActionResolution {
   /// The payload resolves to a canonical route — navigate to [route].
@@ -135,6 +138,22 @@ abstract final class NotificationActionDispatcher {
     return fromRoute == 'requests' || fromRoute == 'chat' ? null : fromRoute;
   }
 
+  /// The page of the payment that [about] names by `kind` and `billId`, for
+  /// the shop. Null when it names none.
+  static String? paymentToCheck(Map<String, dynamic>? about) =>
+      switch (_bill(about)) {
+        (final kind, final id) => AzRoutes.paymentToCheck(kind.wire, id),
+        null => null,
+      };
+
+  static (BillKind, String)? _bill(Map<String, dynamic>? about) {
+    final kind = BillKind.of(_text(about?['kind']));
+    final id = _text(about?['billId']);
+    return kind == null || id == null || !_idPattern.hasMatch(id)
+        ? null
+        : (kind, id);
+  }
+
   static NotificationAction _conversation(
     String actionName,
     String idField,
@@ -151,6 +170,24 @@ abstract final class NotificationActionDispatcher {
 
   static NotificationAction _resolve(Map<String, dynamic>? payload) {
     if (payload == null) return const NotificationAction.informational();
+
+    // A payment made to a shop directly opens for the people who answer it.
+    // Its `route` is for apps that do not know this page.
+    if (payload['type'] == 'OUTSIDE_PAYMENT') {
+      if (payload['side'] == 'BUSINESS') {
+        return NotificationAction.navigable(
+          paymentToCheck(payload) ?? '/business/notifications',
+        );
+      }
+      // And for the customer: the shop answered, or gives money back.
+      if (payload['side'] == 'PAYER') {
+        if (_bill(payload) case (final kind, final id)) {
+          return NotificationAction.navigable(
+            AzRoutes.payOutside(kind.wire, id),
+          );
+        }
+      }
+    }
 
     final action = _actionOf(payload);
 
@@ -547,7 +584,10 @@ abstract final class NotificationActionDispatcher {
     '/notification-preferences',
     '/notifications',
     '/orders/:id/tracking',
+    '/pay-outside/:id/:id',
     '/payment-requests',
+    '/payments-to-check',
+    '/payments-to-check/:id/:id',
     '/profile',
     '/profile/edit',
     '/proof-of-residency',

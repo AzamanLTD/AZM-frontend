@@ -729,6 +729,41 @@ class AzPaperValue extends StatelessWidget {
   }
 }
 
+/// One fact on the paper: what it is, and under it what it says.
+class AzPaperFact extends StatelessWidget {
+  const AzPaperFact({
+    super.key,
+    required this.look,
+    required this.label,
+    required this.value,
+  });
+
+  final AzPaperLook look;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AzText.bodyS.copyWith(color: look.tone.soft)),
+          const SizedBox(height: 1),
+          Text(
+            value,
+            style: AzText.bodyL.copyWith(
+              color: look.tone.ink,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// One fact on the paper with a button that copies it.
 class AzPaperCopyLine extends StatefulWidget {
   const AzPaperCopyLine({

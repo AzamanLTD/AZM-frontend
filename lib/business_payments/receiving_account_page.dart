@@ -221,7 +221,7 @@ class _ReceivingAccountPageState extends ConsumerState<ReceivingAccountPage> {
                   large: true,
                   look: look,
                 ),
-                _Line(
+                AzPaperFact(
                   look: look,
                   label: 'Name on the account',
                   value: shown.name ?? 'Not checked yet',
@@ -305,35 +305,6 @@ class _ReceivingAccountPageState extends ConsumerState<ReceivingAccountPage> {
               ),
             ],
           ),
-  );
-}
-
-class _Line extends StatelessWidget {
-  const _Line({required this.look, required this.label, required this.value});
-
-  final AzPaperLook look;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: AzText.bodyS.copyWith(color: look.tone.soft)),
-          const SizedBox(height: 1),
-          Text(
-            value,
-            style: AzText.bodyL.copyWith(
-              color: look.tone.ink,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    ),
   );
 }
 

@@ -17,6 +17,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/business_payments/shop_payment.dart';
+import 'package:azaman/business_payments/shop_payments_api.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:http/http.dart' as http;
@@ -306,6 +308,7 @@ Future<void> _pumpDashboard(
   _OwnerClient? client,
   String category = 'RETAIL',
   List<BusinessProduct> products = const [],
+  List<Override> more = const [],
 }) async {
   final service = _FakeDashboardService(stats ?? _dashboardStats(), (
     products: products,
@@ -316,6 +319,7 @@ Future<void> _pumpDashboard(
     ProviderScope(
       overrides: [
         fxRateProvider.overrideWith((ref) async => snapshot),
+        ...more,
         if (client != null) ...[
           apiClientProvider.overrideWithValue(client),
           activeWorkplaceProvider.overrideWith((ref) => 'other-job'),
@@ -358,6 +362,28 @@ void main() {
     expect(find.text(total), findsOneWidget);
     await _openReport(tester);
     expect(find.text(total), findsNothing);
+  });
+  testWidgets('payments that wait stand on the dashboard, and none do not', (
+    tester,
+  ) async {
+    const line = ValueKey('dashboard-payments-to-check');
+    for (final waiting in [2, 0]) {
+      await _pumpDashboard(
+        tester,
+        snapshot: _freshSnapshot(),
+        more: [
+          shopPaymentCountsProvider.overrideWith(
+            (ref, shop) async =>
+                ShopPaymentCounts(waiting: waiting, refundsOwed: 0),
+          ),
+        ],
+      );
+      await tester.pump();
+      expect(find.byKey(line), waiting == 0 ? findsNothing : findsOneWidget);
+      if (waiting != 0)
+        expect(find.text('2 payments to check'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
   testWidgets(
     'an order outage keeps catalogue controls and never says no orders',
