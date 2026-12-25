@@ -38,8 +38,8 @@ import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/picture_cache.dart';
-import 'package:azaman/widgets/security/app_lock_page.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// An auth session whose logout finishes when the test says so.
@@ -318,7 +318,8 @@ void main() {
     // read where it is made.
     Future<void> shows(bool enabled) async {
       SharedPreferences.setMockInitialValues({
-        'biometric_lock_enabled': enabled,
+        'az_money_biometrics': enabled,
+        'biometric_lock_enabled': !enabled,
       });
       final p = (await tester.runAsync(loadedProvider))!;
       await tester.pumpWidget(
@@ -334,6 +335,10 @@ void main() {
         find.byKey(const ValueKey('fingerprint-switch'), skipOffstage: false),
       );
       expect(row.value, enabled);
+      final every = tester.widget<SettingsSwitchRow>(
+        find.byKey(const ValueKey('every-payment-switch'), skipOffstage: false),
+      );
+      expect(every.value, !enabled);
     }
 
     await shows(true);

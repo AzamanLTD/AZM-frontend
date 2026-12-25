@@ -110,6 +110,8 @@ class _PaymentDetailState extends State<_PaymentDetail>
         _quote != quote) {
       return;
     }
+    if (!await askBeforePaying(context, reason: 'Answer this quote')) return;
+    if (!mounted || _loading || _deciding || _quote != quote) return;
     setState(() => _deciding = true);
     try {
       await widget.api.decideQuote(widget.id, quote, accept: accept);

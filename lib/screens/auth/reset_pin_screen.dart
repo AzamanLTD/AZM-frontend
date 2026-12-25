@@ -2,10 +2,8 @@
 // AZAMAN — A NEW PIN FROM THE LINK
 //
 // The page a PIN link from an email opens (azaman.tech/reset-pin#…). Open to
-// everyone, signed in or not: the link is the proof. It signs nobody in.
-//
-// When the app itself is locked, the lock in front of it takes the link and does
-// this there (app_lock_page.dart), and this page leaves.
+// everyone, signed in or not: the link is the proof. It signs nobody in, and it
+// does not unlock money.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -16,7 +14,6 @@ import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
-import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -34,9 +31,6 @@ class _ResetPinScreenState extends ConsumerState<ResetPinScreen> {
   String? _secret;
   bool _done = false;
 
-  /// The lock took the link that opened this page.
-  bool _behindLock = false;
-
   @override
   void initState() {
     super.initState();
@@ -53,10 +47,6 @@ class _ResetPinScreenState extends ConsumerState<ResetPinScreen> {
   void _take() {
     final secret = pinResetSecret.value;
     if (secret == null) return;
-    if (ref.read(appLockProvider).covers) {
-      _behindLock = true;
-      return;
-    }
     _secret = secret;
     _done = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -71,16 +61,6 @@ class _ResetPinScreenState extends ConsumerState<ResetPinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(appLockProvider, (_, lock) {
-      if (!_behindLock || lock.covers) return;
-      _behindLock = false;
-      // Opened another way, with the link still waiting: go on with it here.
-      if (pinResetSecret.value != null) {
-        _take();
-      } else {
-        _leave();
-      }
-    });
     return AzTwoToneFrame(
       title: _done ? 'New PIN' : 'Azaman PIN',
       plainChips: true,

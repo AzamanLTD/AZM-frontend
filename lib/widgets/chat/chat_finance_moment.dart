@@ -33,11 +33,11 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 
 enum ChatFinanceKind { request, split, receipt, bill }
 
@@ -344,9 +344,10 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     final total = data.people.length;
     final isSplit = data.kind == ChatFinanceKind.split;
     // Money moves only from a card the server can settle, and only while it
-    // is open. A locked wallet answers with the lock feedback, not silence.
+    // is open. While money is locked a tap opens the unlock page; the amount is
+    // then on the card, and the next tap is about an amount they have seen.
     VoidCallback? guarded(VoidCallback? f) =>
-        f == null ? null : (masked ? () => blockedMoneyAccessFeedback(ref) : f);
+        f == null ? null : (masked ? () => askForMoney(context) : f);
     final canAct = data.open && data.kind == ChatFinanceKind.request && !isMe;
     final actions = <ChatDocAction>[
       if (canAct && onDecline != null)
@@ -388,9 +389,8 @@ class ChatFinanceMomentCard extends ConsumerWidget {
                     busy: busy,
                     onPay: onPayShare == null
                         ? null
-                        : (p) => (masked
-                              ? blockedMoneyAccessFeedback(ref)
-                              : onPayShare!(p)),
+                        : (p) =>
+                              (masked ? askForMoney(context) : onPayShare!(p)),
                   ),
                   const SizedBox(height: 12),
                   _Progress(

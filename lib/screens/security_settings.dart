@@ -2,8 +2,8 @@
 // SECURITY
 //
 // The upper tone says how well the account is kept and what is still missing.
-// Below: how the person signs in, what locks on this phone, and where else the
-// account is open. Two-step sign-in and the Azaman PIN have pages of their own.
+// Below: how the person signs in, what opens their money on this phone, and
+// where else the account is open. Two-step sign-in and the Azaman PIN have pages of their own.
 //
 // Nothing here moves before it is true: a value that is not known reads "—", a
 // list that did not load says so, and a device is gone once the server says it
@@ -26,12 +26,13 @@ import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/app_lock.dart';
+import 'package:azaman/services/money_open_time.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
-import 'package:azaman/widgets/security/app_lock_page.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 export 'package:azaman/screens/settings/data_copy_screen.dart'
@@ -43,8 +44,7 @@ class SecuritySettingsScreen extends ConsumerStatefulWidget {
   const SecuritySettingsScreen({super.key, this.openAt});
 
   /// The part to bring into view, for a search result or an old link:
-  /// [SettingsDestination.devices], [SettingsDestination.appLock] or
-  /// [SettingsDestination.biometrics].
+  /// [SettingsDestination.devices], or one of the choices about money.
   final SettingsDestination? openAt;
 
   @override
@@ -54,12 +54,13 @@ class SecuritySettingsScreen extends ConsumerStatefulWidget {
 
 class _SecuritySettingsScreenState
     extends ConsumerState<SecuritySettingsScreen> {
-  final _phoneKey = GlobalKey();
+  final _moneyKey = GlobalKey();
   final _devicesKey = GlobalKey();
   bool _broughtIntoView = false;
 
-  bool _lockSaving = false;
-  String? _lockProblem;
+  String? _openTimeProblem;
+  bool _everySaving = false;
+  String? _everyProblem;
   bool _fingerSaving = false;
   String? _fingerProblem;
 
@@ -71,8 +72,9 @@ class _SecuritySettingsScreenState
   void _bringIntoView() {
     final key = switch (widget.openAt) {
       SettingsDestination.devices => _devicesKey,
-      SettingsDestination.appLock ||
-      SettingsDestination.biometrics => _phoneKey,
+      SettingsDestination.biometrics ||
+      SettingsDestination.moneyLock ||
+      SettingsDestination.everyPayment => _moneyKey,
       _ => null,
     };
     if (key == null || _broughtIntoView) return;
@@ -90,7 +92,7 @@ class _SecuritySettingsScreenState
       ..invalidate(unlockCapabilitiesProvider)
       ..invalidate(backupCodesLeftProvider)
       ..invalidate(signedInDevicesProvider)
-      ..invalidate(fingerprintChoiceProvider);
+      ..invalidate(phoneLockChoiceProvider);
     try {
       await Future.wait<Object?>([
         ref.read(signInMethodsProvider.future),
@@ -103,48 +105,61 @@ class _SecuritySettingsScreenState
     }
   }
 
-  // ── On this phone ──────────────────────────────────────────────────────────
+  // ── Opening your money ──────────────────────────────────────────────────────────
 
-  Future<void> _setLock(bool on) async {
-    setState(() {
-      _lockSaving = true;
-      _lockProblem = null;
-    });
-    // Both ways need proof: a lock nobody here can open must not go on, and
-    // someone holding an open phone must not be able to take it off.
-    final proved = await askIfItIsYou(
-      context,
-      title: on ? 'Lock Azaman' : 'Stop locking Azaman',
-      reason: on ? 'Lock Azaman on this phone' : 'Stop locking Azaman',
-    );
-    var kept = false;
-    if (proved) kept = await ref.read(appLockProvider).setOn(on);
-    if (!mounted) return;
-    setState(() {
-      _lockSaving = false;
-      if (proved && !kept) {
-        _lockProblem =
-            'Not saved. It is still ${on ? 'off' : 'on'}: this phone did not '
-            'keep the change.';
-      }
-    });
-  }
-
-  Future<void> _pickWait() async {
-    final lock = ref.read(appLockProvider);
+  Future<void> _pickOpenTime() async {
+    final now = ref.read(moneyOpenTimeProvider);
     final picked = await AzamanSheet.showWhisper<Duration>(
       context,
-      builder: (sheet) => _WaitChoices(chosen: lock.wait),
+      builder: (sheet) => _OpenTimeChoices(chosen: now),
     );
-    if (picked == null || picked == lock.wait) return;
-    final kept = await lock.setWait(picked);
+    if (picked == null || picked == now || !mounted) return;
+    // Longer is weaker, so somebody holding an open phone cannot choose it.
+    if (picked > now &&
+        !await askIfItIsYou(
+          context,
+          title: 'Show it is you',
+          reason: 'Keep your money unlocked for longer',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final kept = await ref.read(moneyOpenTimeProvider.notifier).choose(picked);
     if (!mounted) return;
     setState(
-      () => _lockProblem = kept
+      () => _openTimeProblem = kept
           ? null
-          : 'Not saved. It still locks after '
-                '${appLockWaitWords(lock.wait).toLowerCase()}.',
+          : 'Not saved: this phone did not keep the change.',
     );
+  }
+
+  Future<void> _setEveryPayment(bool on) async {
+    setState(() {
+      _everySaving = true;
+      _everyProblem = null;
+    });
+    // Off is weaker, so it needs proof. On never does.
+    final sure =
+        on ||
+        await askIfItIsYou(
+          context,
+          title: 'Show it is you',
+          reason: 'Stop asking at every payment',
+        );
+    var kept = true;
+    if (sure) {
+      try {
+        await ref.read(phoneLockProvider).askEveryPayment(on);
+      } catch (_) {
+        kept = false;
+      }
+    }
+    if (!mounted) return;
+    ref.invalidate(phoneLockChoiceProvider);
+    setState(() {
+      _everySaving = false;
+      if (!kept) _everyProblem = 'Not saved. It is still ${on ? 'off' : 'on'}.';
+    });
   }
 
   Future<void> _setFinger(bool on) async {
@@ -157,8 +172,8 @@ class _SecuritySettingsScreenState
     try {
       final proved = await phone.ask(
         on
-            ? 'Use your fingerprint or face in Azaman'
-            : 'Stop using your fingerprint or face in Azaman',
+            ? 'Use your fingerprint or face for your money'
+            : 'Stop using your fingerprint or face for your money',
       );
       if (proved) {
         await phone.allow(on);
@@ -171,7 +186,7 @@ class _SecuritySettingsScreenState
       problem = 'Not saved. It is still ${on ? 'off' : 'on'}.';
     }
     if (!mounted) return;
-    ref.invalidate(fingerprintChoiceProvider);
+    ref.invalidate(phoneLockChoiceProvider);
     setState(() {
       _fingerSaving = false;
       _fingerProblem = problem;
@@ -322,10 +337,10 @@ class _SecuritySettingsScreenState
           SettingsGroupTitle('Signing in', look: look),
           SettingsCard(tone: tone, children: _signingIn(look)),
           KeyedSubtree(
-            key: _phoneKey,
-            child: SettingsGroupTitle('On this phone', look: look),
+            key: _moneyKey,
+            child: SettingsGroupTitle('Opening your money', look: look),
           ),
-          SettingsCard(tone: tone, children: _onThisPhone(tone, look)),
+          SettingsCard(tone: tone, children: _openingMoney(tone, look)),
           UnfinishedPayments(tone: tone),
           KeyedSubtree(
             key: _devicesKey,
@@ -419,53 +434,49 @@ class _SecuritySettingsScreenState
     ];
   }
 
-  List<Widget> _onThisPhone(AzTwoTone tone, SettingsLook look) {
-    final lock = ref.watch(appLockProvider);
-    final finger = ref.watch(fingerprintChoiceProvider).valueOrNull;
+  List<Widget> _openingMoney(AzTwoTone tone, SettingsLook look) {
+    final phone = ref.watch(phoneLockChoiceProvider).valueOrNull;
     final caps = ref.watch(unlockCapabilitiesProvider);
     return [
-      SettingsSwitchRow(
-        key: const ValueKey('app-lock-switch'),
-        look: look,
-        tone: tone,
-        icon: SettingsDestination.appLock.icon,
-        title: SettingsDestination.appLock.title,
-        subtitle: SettingsDestination.appLock.subtitle,
-        value: lock.on,
-        saving: _lockSaving,
-        problem: _lockProblem,
-        onChanged: _setLock,
-      ),
-      if (lock.on)
-        SettingsRow(
-          key: const ValueKey('app-lock-wait'),
-          look: look,
-          icon: HugeIconsStroke.clock01,
-          title: 'Lock after',
-          value: appLockWaitWords(lock.wait),
-          onTap: _pickWait,
-        ),
       SettingsSwitchRow(
         key: const ValueKey('fingerprint-switch'),
         look: look,
         tone: tone,
         icon: SettingsDestination.biometrics.icon,
         title: SettingsDestination.biometrics.title,
-        subtitle: finger != null && !finger.possible
+        subtitle: phone != null && !phone.possible
             ? 'Add a fingerprint or face in your phone’s settings first'
             : SettingsDestination.biometrics.subtitle,
-        value: finger?.allowed,
+        value: phone == null ? null : phone.possible && phone.allowed,
         saving: _fingerSaving,
         problem: _fingerProblem,
-        // One that was on before can still be turned off.
-        onChanged: finger != null && (finger.possible || finger.allowed)
-            ? _setFinger
-            : null,
+        onChanged: phone?.possible ?? false ? _setFinger : null,
       ),
       _row(
         look,
         SettingsDestination.pin,
         value: _word(caps, (c) => c.pinConfigured ? 'Set' : 'Not set'),
+      ),
+      SettingsRow(
+        key: const ValueKey('money-open-time'),
+        look: look,
+        icon: SettingsDestination.moneyLock.icon,
+        title: SettingsDestination.moneyLock.title,
+        subtitle: _openTimeProblem ?? SettingsDestination.moneyLock.subtitle,
+        value: moneyOpenTimeWords(ref.watch(moneyOpenTimeProvider)),
+        onTap: _pickOpenTime,
+      ),
+      SettingsSwitchRow(
+        key: const ValueKey('every-payment-switch'),
+        look: look,
+        tone: tone,
+        icon: SettingsDestination.everyPayment.icon,
+        title: SettingsDestination.everyPayment.title,
+        subtitle: SettingsDestination.everyPayment.subtitle,
+        value: phone?.everyPayment,
+        saving: _everySaving,
+        problem: _everyProblem,
+        onChanged: _setEveryPayment,
       ),
     ];
   }
@@ -701,8 +712,8 @@ class _ProtectionsBar extends StatelessWidget {
   }
 }
 
-class _WaitChoices extends ConsumerWidget {
-  const _WaitChoices({required this.chosen});
+class _OpenTimeChoices extends ConsumerWidget {
+  const _OpenTimeChoices({required this.chosen});
 
   final Duration chosen;
 
@@ -713,20 +724,20 @@ class _WaitChoices extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final wait in kAppLockWaits)
+          for (final time in kMoneyOpenTimes)
             Material(
               type: MaterialType.transparency,
               child: Semantics(
                 inMutuallyExclusiveGroup: true,
-                checked: wait == chosen,
+                checked: time == chosen,
                 child: ListTile(
                   minTileHeight: 52,
-                  onTap: () => Navigator.pop(context, wait),
+                  onTap: () => Navigator.pop(context, time),
                   title: Text(
-                    appLockWaitWords(wait),
+                    moneyOpenTimeWords(time),
                     style: TextStyle(color: text),
                   ),
-                  trailing: wait == chosen
+                  trailing: time == chosen
                       ? Icon(HugeIconsStroke.tick02, color: text)
                       : null,
                 ),

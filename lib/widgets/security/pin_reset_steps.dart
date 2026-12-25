@@ -8,8 +8,8 @@
 //   choose, again  the new PIN, twice
 //   authenticator  only when the server asks for it
 //
-// One place on the page that slides between them. Used by the lock in front of
-// the app and by the page a PIN link opens. Never a text.
+// One place on the page that slides between them. Used by the unlock page and
+// by the page a PIN link opens. Never a text.
 // =============================================================================
 
 import 'dart:async';
@@ -303,7 +303,7 @@ class _PinResetStepsState extends ConsumerState<PinResetSteps> {
       _ways?.any == false
           ? 'Azaman cannot send emails yet. '
                 '${widget.emailOnly ? 'Sign in with Google or Apple, then use '
-                          '“Forgot PIN?” on the lock. Or write' : 'Write'} to '
+                          '“Forgot PIN?” where your money unlocks. Or write' : 'Write'} to '
                 '$kSupportEmail and we will help you.'
           : 'Show it is you, then choose a new one.',
     ),

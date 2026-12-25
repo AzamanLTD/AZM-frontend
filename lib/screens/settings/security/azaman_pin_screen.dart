@@ -15,8 +15,8 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
-import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
@@ -25,7 +25,7 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 /// What the screen knows about this account's unlock methods.
 enum _UnlockCapsPhase { loading, known, unknown }
 
-/// The Azaman PIN, and which proof shows hidden balances.
+/// The Azaman PIN, and what this account can open its money with.
 class AzamanPinScreen extends ConsumerStatefulWidget {
   const AzamanPinScreen({super.key});
 
@@ -41,8 +41,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
   bool _obscurePin = true;
   bool _obscurePinConfirm = true;
   bool _loadingPin = false;
-  bool _authenticatorOn = false;
-  bool _biometricAvailable = false;
 
   /// The app-unlock capability read. Three states, because "we asked and could
   /// not find out" is not the same answer as "this account has nothing set up":
@@ -58,7 +56,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
   void initState() {
     super.initState();
     _loadUnlockCapabilities();
-    unawaited(_lookAtPhone());
   }
 
   @override
@@ -67,11 +64,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     _pinCurrentController.dispose();
     _pinConfirmController.dispose();
     super.dispose();
-  }
-
-  Future<void> _lookAtPhone() async {
-    final available = await BiometricService().isAvailable;
-    if (mounted) setState(() => _biometricAvailable = available);
   }
 
   /// Ask the server what this account can actually use to unlock money.
@@ -102,7 +94,6 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         // current PIN here. A failed read never reaches this branch, it becomes
         // "unknown", so nothing is cleared on a guess.
         _pinSet = caps.pinConfigured;
-        _authenticatorOn = caps.authenticatorConfigured;
       });
     } catch (_) {
       if (!mounted || generation != _unlockCapsGeneration) return;
@@ -111,6 +102,16 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         _unlockCapsPhase = _UnlockCapsPhase.unknown;
       });
     }
+  }
+
+  Future<bool> _phoneAgrees() async {
+    final phone = ref.read(phoneLockProvider);
+    try {
+      if (!await phone.ready) return true;
+    } catch (_) {
+      return true; // no answer is no lock
+    }
+    return phone.ask('Create your Azaman PIN', passcode: true);
   }
 
   Future<void> _savePin() async {
@@ -178,6 +179,23 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     }
 
     setState(() => _loadingPin = true);
+
+    // The server asks nothing for a first PIN, and a PIN opens money. On a
+    // phone with a lock of its own the person answers that first.
+    if (!_pinSet && !await _phoneAgrees()) {
+      if (!mounted) return;
+      setState(() => _loadingPin = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Your phone did not confirm it was you, so your PIN was not saved.',
+          ),
+          backgroundColor: ref.read(themeProvider).colors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
 
     try {
       final apiClient = ref.read(securityApiClientProvider);
@@ -306,14 +324,12 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
           ],
         ),
         SettingsNote(
-          'Four digits for showing your balances and opening Azaman when '
-          'your finger or face will not do.',
+          'Four digits that open your money when your finger or face will not '
+          'do. Azaman never asks for them to open the app or to sign in.',
           look: look,
         ),
-        SettingsGroupTitle('What can show your balances', look: look),
+        SettingsGroupTitle('What can open your money', look: look),
         _methods(tone, look),
-        SettingsGroupTitle('Ask me for this first', look: look),
-        SettingsCard(tone: tone, children: _preferences(look)),
       ],
     ),
   );
@@ -535,68 +551,5 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
         ),
       ],
     );
-  }
-
-  /// The ways this account can really use, in the order the unlock tries them.
-  List<Widget> _preferences(SettingsLook look) {
-    final chosen = ref.watch(moneyUnlockPreferenceProvider);
-    final userId = ref.read(currentUserProvider).value?.id;
-    Widget choice(AppUnlockMethod method, String title, String subtitle) {
-      final selected = chosen == method;
-      return Semantics(
-        inMutuallyExclusiveGroup: true,
-        checked: selected,
-        child: SettingsRow(
-          look: look,
-          icon: switch (method) {
-            AppUnlockMethod.deviceAuth => SettingsDestination.biometrics.icon,
-            AppUnlockMethod.totp => SettingsDestination.twoStep.icon,
-            _ => SettingsDestination.pin.icon,
-          },
-          title: title,
-          subtitle: subtitle,
-          trailing: SizedBox.square(
-            dimension: 24,
-            child: selected
-                ? Icon(HugeIconsStroke.tick02, size: 22, color: look.ink)
-                : null,
-          ),
-          onTap: () async {
-            await ref
-                .read(moneyUnlockPreferenceProvider.notifier)
-                .remember(userId, method);
-            if (mounted) AzamanHaptics.commit();
-          },
-        ),
-      );
-    }
-
-    final rows = [
-      if (_biometricAvailable)
-        choice(
-          AppUnlockMethod.deviceAuth,
-          'Your phone’s lock',
-          'Face, fingerprint or the phone’s passcode',
-        ),
-      if (_pinSet)
-        choice(AppUnlockMethod.pin, 'Azaman PIN', 'The four digits above'),
-      if (_authenticatorOn)
-        choice(
-          AppUnlockMethod.totp,
-          'Authenticator app',
-          'A code from your authenticator',
-        ),
-    ];
-    if (rows.isNotEmpty) return rows;
-    return [
-      SettingsRow(
-        look: look,
-        icon: SettingsDestination.moneyLock.icon,
-        title: 'Nothing to choose from yet',
-        subtitle:
-            'Set a PIN above, or add a fingerprint or face in your phone’s '
-            'settings.',
-      ),
-    ];
   }
 }

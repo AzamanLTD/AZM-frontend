@@ -63,7 +63,13 @@ enum NeedsYouVerb {
   confirmBoarding,
   reportBoarding,
   confirmCheckIn,
-  reportCheckIn,
+  reportCheckIn;
+
+  /// Refuses to pay somebody, or lets money that is held go or stay.
+  bool get aboutMoney => switch (this) {
+    open || acceptFriend || declineFriend => false,
+    _ => true,
+  };
 }
 
 @immutable

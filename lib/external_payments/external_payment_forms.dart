@@ -207,6 +207,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       ),
     );
     if (!mounted || confirmed != true || _busy) return;
+    if (!await _proved() || !mounted || _busy) return;
     setState(() => _busy = true);
     try {
       await widget.api.removeMethod();
@@ -220,6 +221,24 @@ class _PaymentFormState extends State<_PaymentForm> {
       }
     }
   }
+
+  /// Where this person is paid always asks afresh. The rest ask when money is
+  /// locked, and every time for who chose that.
+  Future<bool> _proved() => widget.mode == 'METHOD'
+      ? askIfItIsYou(
+          context,
+          title: 'Show it is you',
+          reason: 'Change where you are paid',
+        )
+      : askBeforePaying(
+          context,
+          reason: switch (widget.mode) {
+            'PROOF' => 'Say you have paid',
+            'CONFIRM' => 'Say the money arrived',
+            'DISPUTE' => 'Report this payment',
+            _ => 'Save this payment record',
+          },
+        );
 
   Future<void> _submit() async {
     if (_busy || _picking || !_form.currentState!.validate()) return;
@@ -242,6 +261,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       );
       return;
     }
+    if (!await _proved() || !mounted || _busy) return;
     setState(() {
       _busy = true;
       _error = null;

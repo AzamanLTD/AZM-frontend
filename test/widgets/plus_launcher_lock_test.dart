@@ -1,6 +1,7 @@
-// The Home trigger is the unlock affordance while money is locked. The tap
-// that unlocks must NOT also open the actions menu, and the menu itself must
-// remain the untouched five-action launcher.
+// The Home trigger is the unlock affordance while money is locked. The tap opens
+// the unlock page; once the person has shown it is them the lock opens into the
+// Azaman mark, and the actions they came for open by themselves. An unlock from
+// anywhere else changes the face and opens nothing.
 
 import 'dart:math' as math;
 
@@ -10,46 +11,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
-import 'package:azaman/services/app_unlock_gateway.dart';
-import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/home/launcher_lock_face.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 
-/// No backend-configured challenge in this suite: the trigger's own contract is
-/// device authentication, and the gateway is injected so the flow never reaches
-/// the network inside a widget test.
-class _NoCapabilityGateway implements AppUnlockGateway {
-  @override
-  Future<AppUnlockCapabilities> capabilities() async =>
-      AppUnlockCapabilities.none;
-
-  @override
-  Future<void> verifyPin(String pin) async =>
-      throw const AppUnlockRefusal('PIN_NOT_CONFIGURED');
-
-  @override
-  Future<void> verifyTotp(String token) async =>
-      throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
-}
-
-class _FakeCoordinator implements MoneyUnlockCoordinator {
-  _FakeCoordinator(this.result);
-
-  MoneyUnlockResult result;
-  int calls = 0;
-
-  @override
-  Future<bool> get isAvailable async => true;
-
-  @override
-  Future<MoneyUnlockResult> authenticate() async {
-    calls++;
-    return result;
-  }
-}
+import '../support/unlock_test_support.dart';
 
 /// A tier fixed by the test, so the suite never depends on the first-launch
 /// benchmark that resolves on a real install.
@@ -70,15 +39,15 @@ Widget _host({
   VoidCallback? onAssist,
   required PlusLauncherController controller,
   required MoneyAccessController access,
-  required MoneyUnlockCoordinator coordinator,
+  required FakePhone phone,
   AzTier tier = AzTier.full,
 }) {
   return ProviderScope(
     overrides: [
       azTierControllerProvider.overrideWith(() => _FixedTier(tier)),
       moneyAccessProvider.overrideWith((ref) => access),
-      moneyUnlockCoordinatorProvider.overrideWithValue(coordinator),
-      appUnlockGatewayProvider.overrideWithValue(_NoCapabilityGateway()),
+      phoneLockProvider.overrideWithValue(phone),
+      appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
     ],
     child: MaterialApp(
       home: Scaffold(
@@ -101,12 +70,25 @@ Future<void> _settleUnlockChoreography(WidgetTester tester) async {
   await tester.pumpAndSettle(const Duration(milliseconds: 50));
 }
 
+/// Taps the locked trigger and goes through the unlock page, which the phone
+/// answers, up to the frame it has left.
+Future<void> _unlockFromTrigger(WidgetTester tester, {int taps = 1}) async {
+  for (var i = 0; i < taps; i++) {
+    await tester.tap(
+      find.byKey(const ValueKey('plus-launcher-trigger')),
+      warnIfMissed: false,
+    );
+  }
+  await tester.pump();
+  for (var i = 0; i < 60 && unlockPage().evaluate().isNotEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(unlockPage(), findsNothing);
+  await tester.pump(); // the answer reaches the launcher
+  await tester.pump(); // and its movement starts
+}
+
 void main() {
-  // The unlock flow hydrates the member's saved method before it reads it, and
-  // hydration reads SharedPreferences. Without a mock store the channel never
-  // answers in a widget test, so every unlock would wait out the flow's bounded
-  // fallback and shift the choreography by that delay. A real (empty) store is
-  // what these contracts should run against.
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
@@ -116,139 +98,125 @@ void main() {
   ) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
     var opens = 0;
     await tester.pumpWidget(
       _host(
         controller: controller,
         access: access,
-        coordinator: coordinator,
+        phone: phone,
         onAssist: () => opens++,
       ),
     );
     await tester.longPress(find.byKey(const ValueKey('plus-launcher-trigger')));
     await tester.pump();
     expect(opens, 1);
-    expect(coordinator.calls, 0);
+    expect(phone.asked, 0);
     expect(controller.isOpen, isFalse);
     expect(access.canViewMoney, isFalse);
   });
 
-  testWidgets('a locked tap authenticates and does not open the menu', (
+  testWidgets('a locked tap opens the unlock page, then the actions open', (
     tester,
   ) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
 
     await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
+      _host(controller: controller, access: access, phone: phone),
     );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await _unlockFromTrigger(tester);
 
-    expect(coordinator.calls, 1);
+    expect(phone.asked, 1);
     expect(access.canViewMoney, isTrue);
+    expect(controller.isOpen, isFalse, reason: 'the lock opens first');
+
+    await _settleUnlockChoreography(tester);
     expect(
       controller.isOpen,
-      isFalse,
-      reason: 'the unlocking tap must not also open the actions menu',
+      isTrue,
+      reason: 'the person came for the actions: no second tap',
     );
   });
 
-  testWidgets('the next tap opens the existing menu and does not re-prompt', (
+  testWidgets('money unlocked anywhere else opens no menu', (tester) async {
+    final access = MoneyAccessController();
+    final controller = PlusLauncherController();
+    await tester.pumpWidget(
+      _host(controller: controller, access: access, phone: FakePhone()),
+    );
+    access.finishUnlock(access.beginUnlock());
+    await _settleUnlockChoreography(tester);
+    expect(controller.isOpen, isFalse);
+  });
+
+  testWidgets('closed again, the next tap opens it and does not re-prompt', (
     tester,
   ) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
 
     await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
+      _host(controller: controller, access: access, phone: phone),
     );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    // The unlock choreography (badge opens, mark fills, holds, releases) owns
-    // the trigger while it runs, and a tap inside it is ignored by design. The
-    // member watches the brand mark settle before asking for the menu; the test
-    // settles it too. pumpAndSettle, not one long pump: a single jump starts
-    // the closing travel at the end of the frame instead of finishing it.
+    await _unlockFromTrigger(tester);
     await _settleUnlockChoreography(tester);
 
+    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(controller.isOpen, isFalse);
     await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(coordinator.calls, 1, reason: 'one challenge, not one per tap');
+    expect(phone.asked, 1, reason: 'one challenge, not one per tap');
     expect(controller.isOpen, isTrue);
   });
 
-  testWidgets('a failed verification leaves the app locked and the menu shut', (
+  testWidgets('closing the page leaves money locked and the menu shut', (
     tester,
   ) async {
-    final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.failed),
-    );
 
-    await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
-    );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    // Refused by the phone, and a phone with nothing to ask with.
+    for (final phone in [FakePhone(), FakePhone(finger: false)]) {
+      final access = MoneyAccessController();
+      await tester.pumpWidget(
+        _host(controller: controller, access: access, phone: phone),
+      );
+      await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
+      await tester.pumpAndSettle();
+      expect(unlockPage(), findsOneWidget, reason: 'the pad is still there');
+      expect(access.canViewMoney, isFalse);
+      await tester.tap(find.byKey(const ValueKey('unlock-close')));
+      await _settleUnlockChoreography(tester);
 
-    expect(access.state, MoneyAccessState.locked);
-    expect(controller.isOpen, isFalse);
-  });
+      expect(unlockPage(), findsNothing);
+      expect(access.state, MoneyAccessState.locked);
+      expect(controller.isOpen, isFalse);
 
-  testWidgets('an unavailable method does not unlock or pretend to', (
-    tester,
-  ) async {
-    final access = MoneyAccessController();
-    final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unavailable),
-    );
-
-    await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
-    );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(access.state, MoneyAccessState.locked);
-    expect(controller.isOpen, isFalse);
+      // An unlock somewhere else later is not taken for this one.
+      access.finishUnlock(access.beginUnlock());
+      await _settleUnlockChoreography(tester);
+      expect(controller.isOpen, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('rapid taps create exactly one challenge', (tester) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
 
     await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
+      _host(controller: controller, access: access, phone: phone),
     );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await _unlockFromTrigger(tester, taps: 3);
 
-    expect(coordinator.calls, 1);
+    expect(phone.asked, 1);
+    await _settleUnlockChoreography(tester);
   });
 
   testWidgets('the trigger keeps its 54px circular hit surface', (
@@ -256,12 +224,10 @@ void main() {
   ) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
 
     await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
+      _host(controller: controller, access: access, phone: phone),
     );
     final size = tester.getSize(
       find.byKey(const ValueKey('plus-launcher-trigger')),
@@ -278,16 +244,10 @@ void main() {
       (tester) async {
         final access = MoneyAccessController();
         final controller = PlusLauncherController();
-        final coordinator = _FakeCoordinator(
-          const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-        );
+        final phone = FakePhone(answer: true);
 
         await tester.pumpWidget(
-          _host(
-            controller: controller,
-            access: access,
-            coordinator: coordinator,
-          ),
+          _host(controller: controller, access: access, phone: phone),
         );
 
         expect(
@@ -301,8 +261,7 @@ void main() {
           reason: 'the lock REPLACES the logo on the main face, no badge on it',
         );
 
-        await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-        await tester.pump();
+        await _unlockFromTrigger(tester);
         await tester.pump(const Duration(milliseconds: 500));
 
         expect(access.canViewMoney, isTrue);
@@ -312,11 +271,7 @@ void main() {
           findsOneWidget,
           reason: 'and the Azaman logo took its place',
         );
-        expect(
-          controller.isOpen,
-          isFalse,
-          reason: 'the morph resolves to the mark, it does not open the menu',
-        );
+        await _settleUnlockChoreography(tester);
       },
     );
 
@@ -325,14 +280,12 @@ void main() {
     ) async {
       final access = MoneyAccessController();
       final controller = PlusLauncherController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+      final phone = FakePhone(answer: true);
 
       await tester.pumpWidget(
-        _host(controller: controller, access: access, coordinator: coordinator),
+        _host(controller: controller, access: access, phone: phone),
       );
-      await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
+      access.finishUnlock(access.beginUnlock());
       await tester.pump();
 
       // The three beats are distinct, in this order: the badge opens, and only
@@ -404,12 +357,10 @@ void main() {
       final access = MoneyAccessController();
       access.finishUnlock(access.beginUnlock());
       final controller = PlusLauncherController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+      final phone = FakePhone(answer: true);
 
       await tester.pumpWidget(
-        _host(controller: controller, access: access, coordinator: coordinator),
+        _host(controller: controller, access: access, phone: phone),
       );
       await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
       await tester.pump();
@@ -441,7 +392,7 @@ void main() {
         reason: 'the menu opens only once the final segment has filled',
       );
       expect(
-        coordinator.calls,
+        phone.asked,
         0,
         reason: 'an unlocked tap must never re-prompt for authentication',
       );
@@ -450,16 +401,16 @@ void main() {
     testWidgets('a failed verification keeps the closed lock', (tester) async {
       final access = MoneyAccessController();
       final controller = PlusLauncherController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.failed),
-      );
+      final phone = FakePhone();
 
       await tester.pumpWidget(
-        _host(controller: controller, access: access, coordinator: coordinator),
+        _host(controller: controller, access: access, phone: phone),
       );
       await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('unlock-close')));
+      await tester.pumpAndSettle();
 
       expect(access.canViewMoney, isFalse);
       expect(
@@ -474,28 +425,21 @@ void main() {
     ) async {
       final access = MoneyAccessController();
       final controller = PlusLauncherController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+      final phone = FakePhone(answer: true);
 
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
-          child: _host(
-            controller: controller,
-            access: access,
-            coordinator: coordinator,
-          ),
+          child: _host(controller: controller, access: access, phone: phone),
         ),
       );
 
       await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
 
       expect(access.canViewMoney, isTrue);
       expect(badge(), findsNothing);
-      expect(controller.isOpen, isFalse);
+      expect(controller.isOpen, isTrue);
     });
   });
 
@@ -504,33 +448,27 @@ void main() {
   ) async {
     final access = MoneyAccessController();
     final controller = PlusLauncherController();
-    final coordinator = _FakeCoordinator(
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-    );
+    final phone = FakePhone(answer: true);
 
     await tester.pumpWidget(
-      _host(controller: controller, access: access, coordinator: coordinator),
+      _host(controller: controller, access: access, phone: phone),
     );
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    // One frame into the choreography: the badge is still opening.
+    await _unlockFromTrigger(tester);
+    // Into the choreography: the badge is still opening.
     await tester.pump(const Duration(milliseconds: 60));
 
     await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 60));
     expect(
       controller.isOpen,
       isFalse,
       reason: 'the choreography must finish before the menu can open',
     );
 
-    // Once it settles, the member's next tap opens the menu.
+    // Once it settles the menu is open, and that tap has not closed it again.
     await _settleUnlockChoreography(tester);
-    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
     expect(controller.isOpen, isTrue);
-    expect(coordinator.calls, 1, reason: 'still one challenge');
+    expect(phone.asked, 1, reason: 'still one challenge');
   });
 
   group('the lock is the launcher main face', () {
@@ -549,13 +487,11 @@ void main() {
       AzTier tier = AzTier.full,
       bool disableAnimations = false,
     }) async {
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+      final phone = FakePhone(answer: true);
       Widget host = _host(
         controller: controller,
         access: access,
-        coordinator: coordinator,
+        phone: phone,
         tier: tier,
       );
       if (disableAnimations) {
@@ -710,14 +646,12 @@ void main() {
       tester,
     ) async {
       final access = MoneyAccessController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+      final phone = FakePhone(answer: true);
       await tester.pumpWidget(
         _host(
           controller: PlusLauncherController(),
           access: access,
-          coordinator: coordinator,
+          phone: phone,
         ),
       );
       final size = tester.getSize(
@@ -725,9 +659,8 @@ void main() {
       );
       expect(size.shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(lockFace());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(coordinator.calls, 1);
+      await tester.pumpAndSettle();
+      expect(phone.asked, 1);
       expect(access.canViewMoney, isTrue);
       await tester.pumpAndSettle(const Duration(milliseconds: 50));
       await tester.pump(const Duration(seconds: 1));

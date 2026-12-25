@@ -32,6 +32,7 @@ import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/screens/group_chat/group_people_picker.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/susu/initiate_susu_sheet.dart';
@@ -1034,7 +1035,7 @@ class _ActiveSusuPreview extends ConsumerWidget {
           ? null
           : () => pushWithVerticalTransition(
               context,
-              SusuDashboardScreen(susuId: susuGroupId),
+              MoneyRouteGuard(child: SusuDashboardScreen(susuId: susuGroupId)),
             ),
       child: Container(
         width: double.infinity,

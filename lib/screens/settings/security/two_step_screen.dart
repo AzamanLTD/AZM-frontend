@@ -10,6 +10,7 @@ import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
@@ -83,6 +84,15 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
 
   void _onToggle2fa(bool value) async {
     if (value) {
+      // Its codes open money, and the server asks for no proof to turn it on.
+      if (!await askIfItIsYou(
+        context,
+        title: 'Show it is you',
+        reason: 'Turn on two-step sign-in',
+      )) {
+        return;
+      }
+      if (!mounted) return;
       // Enable: call setup endpoint to get QR code
       setState(() {
         _loading2fa = true;

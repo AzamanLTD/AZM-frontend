@@ -146,6 +146,11 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
 
   bool _filling = false;
 
+  /// The person came through this trigger to get to the actions, so they open
+  /// by themselves once the lock has opened. Money unlocked anywhere else only
+  /// changes the face.
+  bool _openAfterUnlock = false;
+
   /// True while beat three (the logo celebration) is running. A tap during it
   /// must OPEN the menu immediately: the member has just proven access, and
   /// swallowing the tap they make next is the worst possible moment to go
@@ -198,9 +203,15 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
   ///
   /// Still keeps the state change and drops every travel: the face swaps on the
   /// frame the state flips and the mark never fills.
+  ///
+  /// After an unlock that began here the filled mark is the start of the open
+  /// menu, so the actions come out of it instead of the mark letting go again.
   Future<void> _playUnlockMorph() async {
+    final opens = _openAfterUnlock;
+    _openAfterUnlock = false;
     if (_instantFace) {
       _unlockMorph.value = 1;
+      if (opens) _openIfStillHere();
       return;
     }
     _unlockMorph.duration = _morphDuration;
@@ -211,13 +222,17 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
     }
     if (!mounted || !_wasUnlocked || widget.controller.isOpen) return;
     // Lite is the simple cross-fade, no logo celebration.
-    if (_tier != AzTier.full) return;
+    if (_tier != AzTier.full) {
+      if (opens) _openIfStillHere();
+      return;
+    }
     if (_fill.isAnimating || _filling) return;
     _filling = true;
     _celebrating = true;
     try {
       await _fill.forward(from: 0);
       if (!mounted || widget.controller.isOpen) return;
+      if (opens && _wasUnlocked) return _openIfStillHere();
       await Future<void>.delayed(MotionTokens.control);
       if (!mounted || widget.controller.isOpen) return;
       await _fill.reverse();
@@ -225,6 +240,11 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
       _filling = false;
       _celebrating = false;
     }
+  }
+
+  /// Not once the person has gone on to another page.
+  void _openIfStillHere() {
+    if (ModalRoute.of(context)?.isCurrent ?? true) _openFromTrigger();
   }
 
   /// Re-lock (auto-lock or manual): the logo morphs back to the closed lock.
@@ -352,27 +372,15 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
         // reads the same way for "unlocked" as it does for "open".
         final t = open ? 1.0 : _fill.value;
         Future<void> handleTap() async {
-          // THE LOCK (owner brief §4): while money is locked this trigger
-          // is the unlock affordance. The tap verifies the member, opens
-          // the lock and resolves back to the Azaman mark — it does NOT
-          // open the actions menu. The next tap does.
+          // While money is locked this trigger opens the unlock page. When the
+          // person has shown it is them the page leaves, the lock opens into
+          // the Azaman mark, and the actions they came for open by themselves.
           final access = ref.read(moneyAccessProvider);
           if (!access.canViewMoney) {
-            if (access.isAuthenticating) return; // one challenge at a time
-            final attempt = access.beginUnlock();
-            // ONE flow decides the challenge: the member's chosen method
-            // for this account, else device auth, else whatever the
-            // backend says the account configured. A refusal is never
-            // reported as an unlock.
-            final result = await runMoneyUnlockFlow(context, ref);
-            if (!mounted) return;
-            if (result.isSuccess) {
-              access.finishUnlock(attempt);
-              AzamanHaptics.confirm();
-            } else {
-              access.cancelUnlock(attempt);
-              AzamanHaptics.selection();
-            }
+            if (access.isAuthenticating) return; // one page at a time
+            AzamanHaptics.nav();
+            _openAfterUnlock = true;
+            if (!await askForMoney(context)) _openAfterUnlock = false;
             return;
           }
           if (widget.controller.isOpen) {

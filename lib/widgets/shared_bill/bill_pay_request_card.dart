@@ -24,12 +24,12 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 
 /// Pays one pay-for-me request by id: loads it from the server, asks for the
@@ -47,10 +47,8 @@ Future<void> payBillRequestById(
   try {
     final r = await service.request(requestId);
     if (!context.mounted) return;
-    if (!ref.read(moneyAccessProvider).canViewMoney) {
-      blockedMoneyAccessFeedback(ref);
-      return;
-    }
+    // The sheet after this shows the amount before anything is paid.
+    if (!await askForMoney(context) || !context.mounted) return;
     if (r.amountGhs.isEmpty) {
       messenger.showSnackBar(
         const SnackBar(
@@ -155,6 +153,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
   }
 
   Future<void> _respond(BillPayRequest r, {required bool decline}) async {
+    if (!await askForMoney(context) || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(sharedBillServiceProvider);
     setState(() => _busy = true);
@@ -313,8 +312,11 @@ class BillPayRequestCardBody extends StatelessWidget {
           actionKey: const Key('bill-pay-pay'),
           label: 'Pay',
           primary: true,
-          onTap: busy || locked || request.amountGhs.isEmpty || !canPay
+          // Locked: the tap shows the amount, and the next one pays it.
+          onTap: busy || request.amountGhs.isEmpty || !canPay
               ? null
+              : locked
+              ? () => askForMoney(context)
               : onPay,
         ),
       ],

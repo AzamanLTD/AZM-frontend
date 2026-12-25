@@ -28,17 +28,18 @@ import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
-import 'package:azaman/widgets/security/app_lock_page.dart';
 
+import '../../support/unlock_test_support.dart';
 import '../golden_harness.dart';
 
 const settingsGoldenRoot = Key('settings-golden');
@@ -189,21 +190,10 @@ class _GoldenUnlock implements AppUnlockGateway {
         pinConfigured: true,
         authenticatorConfigured: true,
         phoneVerified: true,
+        forgotPin: PinResetWays(email: true, google: true, apple: false),
       );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A phone whose own sheet stays closed.
-class _GoldenPhone extends PhoneLock {
-  @override
-  Future<bool> get ready async => true;
-  @override
-  Future<bool> get hasFinger async => true;
-  @override
-  Future<bool> get allowed async => true;
-  @override
-  Future<bool> ask(String reason) async => false;
 }
 
 /// Draws [page] at 390 wide and [height] high.
@@ -213,6 +203,7 @@ Future<void> pumpSettingsGolden(
   required bool dark,
   required double height,
   PhoneNotices phone = PhoneNotices.allowed,
+  PhoneLock? phoneLock,
   bool online = true,
   Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
@@ -226,7 +217,6 @@ Future<void> pumpSettingsGolden(
   FlutterSecureStorage.setMockInitialValues({});
   SharedPreferences.setMockInitialValues({
     'azaman_theme': dark ? 1 : 0,
-    appLockKey('u1'): true,
     ...prefs,
   });
   final theme = ThemeProvider();
@@ -237,8 +227,6 @@ Future<void> pumpSettingsGolden(
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
   });
-  final lock = AppLock(sheetUp: () => false);
-  await lock.identity('u1', signedOut: false);
   final securityApi = _securityApi();
   tester.view
     ..physicalSize = Size(390 * 2, height * 2)
@@ -284,8 +272,7 @@ Future<void> pumpSettingsGolden(
           AccountDeletionService(securityApi),
         ),
         appUnlockGatewayProvider.overrideWithValue(_GoldenUnlock()),
-        phoneLockProvider.overrideWithValue(_GoldenPhone()),
-        appLockProvider.overrideWith((ref) => lock),
+        phoneLockProvider.overrideWithValue(phoneLock ?? FakePhone()),
         azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         ...overrides,
       ],

@@ -27,6 +27,7 @@ import 'package:azaman/pay_outside/waiting_page.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -197,7 +198,8 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
 
   // ── Steps ─────────────────────────────────────────────────────────────────
 
-  void _enter() {
+  Future<void> _enter() async {
+    if (!await askForMoney(context) || !mounted) return;
     setState(() => _open = true);
     if (_payment == null) unawaited(_load());
   }
@@ -225,6 +227,14 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
   // ── Sending ───────────────────────────────────────────────────────────────
 
   Future<void> _send(OutsideProof proof) async {
+    // Not proved sends nothing and leaves what they filled in as it is.
+    if (!await askBeforePaying(
+      context,
+      reason: 'Tell the shop you have paid',
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final payment = _payment!;
     final revision = _shownRevision ?? payment.revision!;
     try {

@@ -25,6 +25,8 @@ class PinPad extends StatelessWidget {
     this.hasError = false,
     this.onPhoneLock,
     this.phoneLockKey,
+    this.phoneLockIcon = HugeIconsStroke.fingerPrint,
+    this.phoneLockLabel = 'Use fingerprint or face',
   });
 
   static const length = 4;
@@ -43,10 +45,12 @@ class PinPad extends StatelessWidget {
   final bool hasError;
   final ValueChanged<String> onCompleted;
 
-  /// The key beside the nought asks the phone instead (finger, face,
-  /// passcode). Null leaves the place empty.
+  /// The key beside the nought asks the phone instead (finger or face). Null
+  /// leaves the place empty.
   final VoidCallback? onPhoneLock;
   final Key? phoneLockKey;
+  final IconData phoneLockIcon;
+  final String phoneLockLabel;
 
   void _type(String digit) {
     if (controller.text.length >= length) return;
@@ -140,10 +144,10 @@ class PinPad extends StatelessWidget {
             else
               _key(
                 key: phoneLockKey,
-                says: 'Use fingerprint, face or passcode',
+                says: phoneLockLabel,
                 filled: false,
                 onTap: onPhoneLock,
-                face: Icon(HugeIconsStroke.fingerPrint, size: 28, color: quiet),
+                face: Icon(phoneLockIcon, size: 28, color: quiet),
               ),
             _digit('0'),
             _key(

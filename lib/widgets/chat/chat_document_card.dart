@@ -40,11 +40,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart'
     show kAzamanMarkAspect;
 import 'package:azaman/widgets/seal/az_seal.dart';
@@ -324,9 +324,7 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
           sealConfirmed: w.sealConfirmed,
           sealAmountText: w.sealAmountText,
           animateSeal: false,
-          onReveal: w.amountMasked
-              ? () => blockedMoneyAccessFeedback(ref)
-              : null,
+          onReveal: w.amountMasked ? () => askForMoney(context) : null,
         ),
       ),
       paperChild: _Paper(

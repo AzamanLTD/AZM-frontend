@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/models/currency_catalog.dart';
@@ -52,6 +53,8 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       ).showSnackBar(const SnackBar(content: Text('Enter a positive amount.')));
       return;
     }
+    if (!await askBeforePaying(context, reason: 'Pay into this vault')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await ref.read(vaultsProvider.notifier).deposit(widget.vaultId, amt);

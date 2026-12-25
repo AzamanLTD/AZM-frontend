@@ -16,7 +16,7 @@ import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/phone_notices.dart';
-import 'package:azaman/widgets/security/app_lock_page.dart';
+import 'package:azaman/widgets/security/money_unlock_page.dart';
 
 import 'settings_golden_support.dart';
 
@@ -27,9 +27,9 @@ void main() {
     'security': (const SecuritySettingsScreen(), 1240, 'Recent activity'),
     'two_step': (const TwoStepScreen(), 520, 'Google Authenticator'),
     'pin': (const AzamanPinScreen(), 1240, 'Azaman PIN active'),
-    'lock': (
-      AppLockPage(onProved: () {}, onSignOut: () async {}),
-      620,
+    'unlock': (
+      MoneyUnlockPage(onProved: () {}, onClose: () {}),
+      860,
       'Show it is you, @efua',
     ),
     'privacy': (const PrivacyScreen(), 1080, 'My stories'),
@@ -72,6 +72,22 @@ void main() {
       await expectLater(
         find.byKey(settingsGoldenRoot),
         matchesGoldenFile('notifications_blocked_$mode.png'),
+      );
+    });
+
+    testWidgets('forgot PIN $mode', (tester) async {
+      await pumpSettingsGolden(
+        tester,
+        MoneyUnlockPage(onProved: () {}, onClose: () {}),
+        dark: dark,
+        height: 860,
+      );
+      await tester.tap(find.byKey(const ValueKey('unlock-forgot-pin')));
+      await tester.pumpAndSettle();
+      expect(find.text('Forgot your PIN?').hitTestable(), findsOneWidget);
+      await expectLater(
+        find.byKey(settingsGoldenRoot),
+        matchesGoldenFile('unlock_forgot_pin_$mode.png'),
       );
     });
   }

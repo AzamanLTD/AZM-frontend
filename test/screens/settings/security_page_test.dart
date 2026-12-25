@@ -11,18 +11,22 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/security_settings.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/security/set_password_screen.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
+import 'package:azaman/services/money_open_time.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/sso_gateway.dart';
-import 'package:azaman/widgets/security/app_lock_page.dart';
+
+import '../../support/unlock_test_support.dart';
 
 class _Server {
   Map<String, Object?>? methods = {
@@ -110,20 +114,15 @@ class _Caps implements AppUnlockGateway {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Phone extends PhoneLock {
-  _Phone({this.says = true});
-  bool says;
-  bool allowedNow = false;
+class _Auth extends AuthProvider {
   @override
-  Future<bool> get ready async => true;
-  @override
-  Future<bool> get hasFinger async => true;
-  @override
-  Future<bool> get allowed async => allowedNow;
-  @override
-  Future<void> allow(bool value) async => allowedNow = value;
-  @override
-  Future<bool> ask(String reason) async => says;
+  User? get user => User(
+    id: 'u1',
+    username: 'efua',
+    email: 'efua@example.com',
+    token: 't',
+    role: 'USER',
+  );
 }
 
 class _Google implements SsoGateway {
@@ -133,19 +132,17 @@ class _Google implements SsoGateway {
   Future<String> acquireAppleIdToken() => throw UnimplementedError();
 }
 
-Future<AppLock> _pump(
+Future<void> _pump(
   WidgetTester tester,
   _Server server, {
-  _Caps? caps,
-  _Phone? phone,
+  AppUnlockGateway? caps,
+  FakePhone? phone,
   Widget page = const SecuritySettingsScreen(),
 }) async {
   tester.view
     ..physicalSize = const Size(400, 1900)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final lock = AppLock(sheetUp: () => false);
-  await lock.identity('u1', signedOut: false);
   final api = server.api;
   await tester.pumpWidget(
     ProviderScope(
@@ -155,8 +152,8 @@ Future<AppLock> _pump(
           AccountDeletionService(api),
         ),
         appUnlockGatewayProvider.overrideWithValue(caps ?? _Caps()),
-        phoneLockProvider.overrideWithValue(phone ?? _Phone()),
-        appLockProvider.overrideWith((ref) => lock),
+        phoneLockProvider.overrideWithValue(phone ?? FakePhone(on: false)),
+        authProvider.overrideWith((ref) => _Auth()),
       ],
       child: MaterialApp(
         initialRoute: '/page',
@@ -165,7 +162,6 @@ Future<AppLock> _pump(
     ),
   );
   await _settle(tester);
-  return lock;
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -191,23 +187,25 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _Server());
-    expect(find.text('2 of 4 protections are on'), findsOneWidget);
-    expect(find.text('Lock Azaman on this phone next.'), findsOneWidget);
+    expect(find.text('2 of 3 protections are on'), findsOneWidget);
+    expect(find.text('Save your backup codes to finish.'), findsOneWidget);
     expect(_value(tester, 'Password'), 'Set');
     expect(_value(tester, 'Google'), 'Linked');
     expect(_value(tester, 'Two-step sign-in'), 'On');
     expect(find.text('Not saved'), findsOneWidget);
     expect(_value(tester, 'Azaman PIN'), 'Set');
+    expect(_value(tester, 'Money stays unlocked'), 'Locks at once');
+    expect(find.textContaining('Lock Azaman'), findsNothing);
     expect(find.text('Last seen yesterday, 6:12 pm'), findsOneWidget);
     expect(find.text('Unfinished payments'), findsNothing);
   });
 
-  testWidgets('one thing left is the one to finish', (tester) async {
-    SharedPreferences.setMockInitialValues({appLockKey('u1'): true});
-    await _pump(tester, _Server());
-    expect(find.text('3 of 4 protections are on'), findsOneWidget);
-    expect(find.text('Save your backup codes to finish.'), findsOneWidget);
-    expect(_value(tester, 'Lock after'), '1 minute');
+  testWidgets('what is missing first is the one to do next', (tester) async {
+    final server = _Server()
+      ..codes = {'authenticatorOn': false, 'left': 0, 'total': 0};
+    await _pump(tester, server, caps: FakeUnlockServer());
+    expect(find.text('1 of 3 protections are on'), findsOneWidget);
+    expect(find.text('Turn on two-step sign-in next.'), findsOneWidget);
   });
 
   testWidgets('an answer that did not come reads as not known', (tester) async {
@@ -229,7 +227,7 @@ void main() {
         ..methods = null,
     );
     expect(find.text('Backup codes'), findsNothing);
-    expect(find.text('2 of 3 protections are on'), findsOneWidget);
+    expect(find.text('All your protections are on'), findsOneWidget);
     // Assumed, not known: no value is claimed.
     expect(_value(tester, 'Password'), isNull);
   });
@@ -281,27 +279,72 @@ void main() {
     );
   });
 
-  testWidgets('the lock goes on only with proof', (tester) async {
-    final phone = _Phone(says: false)..allowedNow = true;
-    final lock = await _pump(tester, _Server(), phone: phone);
-    await tester.tap(find.byKey(const ValueKey('app-lock-switch')));
-    await _settle(tester);
-    expect(lock.on, isFalse);
-    phone.says = true;
-    await tester.tap(find.byKey(const ValueKey('app-lock-phone')));
-    await _settle(tester);
-    expect(lock.on, isTrue);
-    expect(find.byKey(const ValueKey('app-lock-wait')), findsOneWidget);
+  testWidgets('money stays unlocked for longer only with proof', (
+    tester,
+  ) async {
+    final phone = FakePhone();
+    final server = FakeUnlockServer();
+    await _pump(tester, _Server(), phone: phone, caps: server);
+    final prefs = await SharedPreferences.getInstance();
+    Future<void> pick(String words) async {
+      await tester.tap(find.byKey(const ValueKey('money-open-time')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(words).last);
+      await tester.pumpAndSettle();
+    }
+
+    // The phone says no and the page is left: nothing changes.
+    await pick('5 minutes');
+    expect(unlockPage(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_value(tester, 'Money stays unlocked'), 'Locks at once');
+    expect(prefs.getInt(moneyOpenTimeKey('u1')), isNull);
+
+    phone.answer = true;
+    await pick('5 minutes');
+    expect(_value(tester, 'Money stays unlocked'), '5 minutes');
+    expect(prefs.getInt(moneyOpenTimeKey('u1')), 300);
+
+    // Shorter is stricter, so it asks nobody.
+    final asked = phone.asked;
+    await pick('1 minute');
+    expect(_value(tester, 'Money stays unlocked'), '1 minute');
+    expect(phone.asked, asked);
+  });
+
+  testWidgets('asking at every payment goes on freely and off with proof', (
+    tester,
+  ) async {
+    final phone = FakePhone();
+    await _pump(tester, _Server(), phone: phone, caps: FakeUnlockServer());
+    final row = find.byKey(const ValueKey('every-payment-switch'));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(phone.every, isTrue);
+    expect(phone.asked, 0);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(unlockPage(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(phone.every, isTrue);
+
+    phone.answer = true;
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(phone.every, isFalse);
   });
 
   testWidgets('a fingerprint the phone refused changes nothing', (
     tester,
   ) async {
-    final phone = _Phone(says: false);
+    final phone = FakePhone(on: false);
     await _pump(tester, _Server(), phone: phone);
     await tester.tap(find.byKey(const ValueKey('fingerprint-switch')));
     await _settle(tester);
-    expect(phone.allowedNow, isFalse);
+    expect(phone.on, isFalse);
     expect(
       find.text('Your phone did not confirm it was you. It is still off.'),
       findsOneWidget,

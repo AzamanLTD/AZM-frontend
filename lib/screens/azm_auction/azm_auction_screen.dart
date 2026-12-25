@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/azm_auction_provider.dart';
@@ -105,6 +106,8 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       );
       return;
     }
+    if (!await askBeforePaying(context, reason: 'Place this bid')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await ref

@@ -19,6 +19,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'dart:convert';
 
@@ -210,7 +211,9 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
                 colors: colors,
                 onTap: () => pushWithVerticalTransition(
                   context,
-                  SharedVaultDetailScreen(vaultId: vaults[i].id),
+                  MoneyRouteGuard(
+                    child: SharedVaultDetailScreen(vaultId: vaults[i].id),
+                  ),
                 ),
               ),
             );

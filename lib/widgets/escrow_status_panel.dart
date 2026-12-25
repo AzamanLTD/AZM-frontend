@@ -10,12 +10,13 @@
 // All financial actions (fund / mark delivered / confirm release / cancel)
 // route through AzamanConfirmSheet and the AzamanBiometricGate so they match
 // the rest of the app's "confirm + authenticate" doctrine. Raising a dispute
-// opens a reason sheet.
+// opens a reason sheet, once money is unlocked.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -328,10 +329,15 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       icon: Icons.cancel_outlined,
     );
     if (ok != true || !mounted) return;
-    widget.onCancel();
+    await AzamanBiometricGate.run(
+      context,
+      () async => widget.onCancel(),
+      reason: 'Cancel this escrow',
+    );
   }
 
   Future<void> _openDisputeSheet() async {
+    if (!await askForMoney(context) || !mounted) return;
     final controller = TextEditingController();
     final colors = ref.read(themeProvider).colors;
     // NEW-B (I.10.2): free-text from the user is not bounded by a constant, so

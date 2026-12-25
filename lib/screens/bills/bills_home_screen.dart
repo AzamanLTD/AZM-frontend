@@ -29,6 +29,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/scale_tap.dart';
@@ -516,7 +517,6 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
           // ── The member's own bills ────────────────────────────────────
           MoneyLockGate(
             message: 'Your saved bills are locked',
-            hint: 'Tap the Azaman button on Home to unlock.',
             child: BillsSection(
               title: 'YOUR BILLS',
               child: hub.when(
@@ -734,7 +734,8 @@ class _OwedPanel extends StatelessWidget {
     if (!canViewMoney) {
       icon = HugeIconsSolid.lockKey;
       headline = 'Locked';
-      detail = 'Unlock on Home to see what is due on your bills.';
+      detail = 'Tap to unlock and see what is due on your bills.';
+      onTap = () => askForMoney(context);
     } else if (hub.isLoading && !hub.hasValue) {
       headline = '—';
     } else if (hub.hasError && !hub.hasValue) {
