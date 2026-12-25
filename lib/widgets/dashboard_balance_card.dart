@@ -43,6 +43,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Public constants ────────────────────────────────────────────────────────
 
@@ -431,8 +432,8 @@ class _BalanceDisplay extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: Icon(
                   isVisible
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? HugeIconsStroke.view
+                      : HugeIconsStroke.viewOff,
                   color: Colors.white.withValues(alpha: 0.50),
                   size: 13,
                 ),
@@ -594,7 +595,7 @@ class _OracleRefreshPillState extends ConsumerState<_OracleRefreshPill> {
           ),
           const SizedBox(width: 8),
           Icon(
-            Icons.refresh,
+            HugeIconsStroke.refresh,
             size: 10,
             color: Colors.white.withValues(alpha: 0.55),
           ),

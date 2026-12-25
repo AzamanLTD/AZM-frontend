@@ -11,6 +11,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 TransitTrip _trip() => TransitTrip(
   id: 'trip-1',
@@ -165,6 +166,6 @@ void main() {
     await _pump(tester, tripId: 'trip-error', container: container);
 
     expect(find.text('Retry seat availability'), findsOneWidget);
-    expect(find.byIcon(Icons.event_seat_outlined), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.seatSelector), findsOneWidget);
   });
 }

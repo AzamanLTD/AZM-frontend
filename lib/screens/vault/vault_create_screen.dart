@@ -20,6 +20,7 @@ import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VaultCreateScreen extends ConsumerStatefulWidget {
   /// Clock seam: production defaults to the real clock; golden tests
@@ -156,7 +157,11 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
         ),
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
       ),
@@ -411,7 +416,7 @@ class _DatePill extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.calendar_today_outlined, color: colors.accent, size: 16),
+            Icon(HugeIconsStroke.calendar03, color: colors.accent, size: 16),
             const SizedBox(width: 8),
             Text(
               '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
@@ -423,7 +428,7 @@ class _DatePill extends StatelessWidget {
             ),
             const Spacer(),
             Icon(
-              Icons.calendar_today_outlined,
+              HugeIconsStroke.calendar03,
               color: colors.textTertiary,
               size: 14,
             ),
@@ -498,7 +503,11 @@ class _RulesSheetState extends State<_RulesSheet> {
         children: [
           Row(
             children: [
-              Icon(Icons.gavel, color: colors.warning, size: 18),
+              Icon(
+                HugeIconsStroke.legalHammer,
+                color: colors.warning,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Rules of the Game',

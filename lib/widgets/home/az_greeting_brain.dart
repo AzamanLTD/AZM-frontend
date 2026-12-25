@@ -22,6 +22,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 enum AzGreetingTone { neutral, positive, attention }
 
@@ -138,11 +139,11 @@ abstract class AzGreetingBrain {
   static IconData glyphFor(AzGreetingTone tone) {
     switch (tone) {
       case AzGreetingTone.positive:
-        return Icons.trending_up_rounded;
+        return HugeIconsStroke.chartIncrease;
       case AzGreetingTone.attention:
-        return Icons.schedule_rounded;
+        return HugeIconsStroke.clock01;
       case AzGreetingTone.neutral:
-        return Icons.wb_sunny_outlined;
+        return HugeIconsStroke.sun03;
     }
   }
 }

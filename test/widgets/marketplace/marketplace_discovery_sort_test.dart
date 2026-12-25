@@ -17,6 +17,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Seeds results directly into the search state — no network.
 class _SeededSearchNotifier extends BusinessSearchNotifier {
@@ -147,6 +148,6 @@ void main() {
     ]);
 
     expect(find.text('4.8'), findsNothing);
-    expect(find.byIcon(Icons.star_rounded), findsNothing);
+    expect(find.byIcon(HugeIconsSolid.star), findsNothing);
   });
 }

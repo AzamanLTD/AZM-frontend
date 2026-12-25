@@ -38,6 +38,7 @@ import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
@@ -386,7 +387,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
         actions: [
           IconButton(
             tooltip: 'Turn the light on or off',
-            icon: const Icon(Icons.bolt_outlined, color: Colors.white70),
+            icon: const Icon(HugeIconsStroke.flash, color: Colors.white70),
             onPressed: () => _controller.toggleTorch(),
           ),
         ],

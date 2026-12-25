@@ -63,6 +63,7 @@ import 'package:azaman/widgets/currency_wheel_toggle.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:hugeicons_pro/hugeicons.dart';
 
 export 'package:azaman/widgets/card_transfer/compact_card_pair.dart'
     show DirectionalMoneyFlow, DirectionalMoneyFlowState;
@@ -399,7 +400,7 @@ class _TransferHeader extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.close, size: 18, color: colors.textPrimary),
+                child: Icon(HugeIconsStroke.cancel01, size: 18, color: colors.textPrimary),
               ),
             ),
           ),
@@ -750,7 +751,7 @@ class _RouteRow extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AzSpace.sm),
-          child: Icon(Icons.arrow_forward, size: 14, color: colors.accent),
+          child: Icon(HugeIconsStroke.arrowRight02, size: 14, color: colors.accent),
         ),
         Flexible(
           child: Text(
@@ -920,7 +921,7 @@ class _ReviewStage extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.info_outline, size: 16, color: colors.warning),
+                    Icon(HugeIconsStroke.informationCircle, size: 16, color: colors.warning),
                     const SizedBox(width: AzSpace.sm),
                     Expanded(
                       child: Text(
@@ -996,7 +997,7 @@ class _ReviewStage extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.lock_outline,
+                    HugeIconsStroke.lockKey,
                     size: 16,
                     color: colors.textTertiary,
                   ),

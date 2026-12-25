@@ -152,7 +152,7 @@ class MixFeedSurface extends ConsumerWidget {
   Widget _stalledPanel(WidgetRef ref, {required bool compact}) {
     Widget notice = const AzamanEmptyState(
       key: ValueKey('mix_stalled_notice'),
-      icon: Icons.hourglass_disabled_outlined,
+      icon: HugeIconsStroke.hourglassOff,
       title: 'Couldn\'t load more right now',
       subtitle:
           'This list stopped moving. Try again, or refresh the whole feed.',
@@ -207,7 +207,7 @@ class MixFeedSurface extends ConsumerWidget {
       child: SingleChildScrollView(
         child: AzamanEmptyState(
           key: ValueKey('mix_disabled'),
-          icon: Icons.travel_explore_outlined,
+          icon: HugeIconsStroke.globalSearch,
           title: 'Marketplace Mix isn\'t available yet',
           subtitle:
               'Cross-store browsing is still being switched on. Please check back soon.',
@@ -228,7 +228,7 @@ class MixFeedSurface extends ConsumerWidget {
             children: [
               AzamanEmptyState(
                 key: const ValueKey('mix_invalid_request'),
-                icon: Icons.filter_alt_off_outlined,
+                icon: HugeIconsStroke.filterRemove,
                 title: 'That filter isn\'t supported',
                 subtitle:
                     state.error ?? 'Please change the filters and try again.',
@@ -257,7 +257,7 @@ class MixFeedSurface extends ConsumerWidget {
             children: [
               AzamanEmptyState(
                 key: const ValueKey('mix_empty'),
-                icon: category?.icon ?? Icons.inventory_2_outlined,
+                icon: category?.icon ?? HugeIconsStroke.package,
                 title: category == null
                     ? 'Nothing here yet'
                     : 'Nothing in ${category.label} yet',

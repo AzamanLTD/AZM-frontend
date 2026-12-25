@@ -31,6 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 enum _Source { fiat, wallet }
 
@@ -239,10 +240,10 @@ class _WithdrawalProgressSheetState
     final colors = ref.watch(themeProvider).colors;
 
     final (icon, iconColor) = switch (_stage) {
-      _Stage.completed => (Icons.check_circle_rounded, colors.success),
-      _Stage.failed => (Icons.replay_rounded, colors.warning),
-      _Stage.review => (Icons.schedule_rounded, colors.warning),
-      _ => (Icons.downloading_rounded, colors.accent),
+      _Stage.completed => (HugeIconsSolid.checkmarkCircle02, colors.success),
+      _Stage.failed => (HugeIconsStroke.replay, colors.warning),
+      _Stage.review => (HugeIconsStroke.clock01, colors.warning),
+      _ => (HugeIconsStroke.download04, colors.accent),
     };
 
     final done =

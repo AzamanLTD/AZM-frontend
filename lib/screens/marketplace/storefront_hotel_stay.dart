@@ -43,6 +43,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The hotel's rooms, as the booking flow reads them.
 final storefrontHotelRoomsProvider = FutureProvider.autoDispose
@@ -207,7 +208,7 @@ class StorefrontHotelStay extends ConsumerWidget {
           ],
         ),
         error: (_, __) => _message(
-          icon: Icons.cloud_off_rounded,
+          icon: HugeIconsStroke.wifiOff01,
           title: 'Couldn\'t load the rooms',
           body: 'Check your connection and try again.',
           action: TextButton(
@@ -218,7 +219,7 @@ class StorefrontHotelStay extends ConsumerWidget {
         ),
         data: (list) => list.isEmpty
             ? _message(
-                icon: Icons.bed_outlined,
+                icon: HugeIconsStroke.bed,
                 title: 'No rooms listed yet',
                 body: 'This stay hasn\'t put its rooms on Azaman yet.',
               )
@@ -306,7 +307,7 @@ class StorefrontHotelStay extends ConsumerWidget {
               foregroundColor: Colors.white,
               shape: const StadiumBorder(),
             ),
-            icon: const Icon(Icons.calendar_month_rounded, size: 20),
+            icon: const Icon(HugeIconsStroke.calendar03, size: 20),
             label: AzFitText(
               'Choose dates & room',
               largeLines: 1,

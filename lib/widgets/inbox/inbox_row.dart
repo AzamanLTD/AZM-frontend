@@ -116,7 +116,7 @@ class InboxRow extends ConsumerWidget {
                             Padding(
                               padding: const EdgeInsets.only(right: AzSpace.xs),
                               child: Icon(
-                                Icons.push_pin_rounded,
+                                HugeIconsStroke.pin,
                                 size: 12,
                                 color: tone.secondaryInk,
                               ),
@@ -138,7 +138,7 @@ class InboxRow extends ConsumerWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    Icons.people_alt_rounded,
+                                    HugeIconsStroke.userMultiple,
                                     size: 13,
                                     color: tone.secondaryInk,
                                   ),
@@ -204,7 +204,7 @@ class InboxRow extends ConsumerWidget {
                             Padding(
                               padding: const EdgeInsets.only(left: AzSpace.xs),
                               child: Icon(
-                                Icons.notifications_off_outlined,
+                                HugeIconsStroke.notificationOff01,
                                 size: 14,
                                 color: tone.secondaryInk,
                               ),
@@ -333,11 +333,11 @@ class _SignalGlyph extends StatelessWidget {
       // Money in keeps its green only where it reads; on the light
       // lower tone it takes the ink like every other glyph.
       InboxSignal.moneyIn => (
-        Icons.south_west_rounded,
+        HugeIconsStroke.arrowDownLeft01,
         dark ? tone.lower.success : tone.unreadInk,
       ),
-      InboxSignal.moneyOut => (Icons.north_east_rounded, tone.secondaryInk),
-      InboxSignal.request => (Icons.request_quote_outlined, tone.unreadInk),
+      InboxSignal.moneyOut => (HugeIconsStroke.arrowUpRight01, tone.secondaryInk),
+      InboxSignal.request => (HugeIconsStroke.invoice03, tone.unreadInk),
       InboxSignal.susuActive => (HugeIconsSolid.coins01, tone.unreadInk),
       InboxSignal.susuConfiguring => (
         HugeIconsSolid.coins01,

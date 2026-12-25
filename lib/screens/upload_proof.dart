@@ -12,6 +12,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 class UploadProofScreen extends ConsumerStatefulWidget {
@@ -155,7 +156,7 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
                     child: _imageFile == null
                         ? Center(
                             child: Icon(
-                              Icons.camera_alt_outlined,
+                              HugeIconsStroke.camera01,
                               color: colors.accent,
                               size: 40,
                             ),
@@ -230,7 +231,7 @@ class _UploadProofScreenState extends ConsumerState<UploadProofScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.refresh, color: colors.textPrimary, size: 14),
+            Icon(HugeIconsStroke.refresh, color: colors.textPrimary, size: 14),
             Text(
               " Change",
               style: TextStyle(color: colors.textPrimary, fontSize: 12),
@@ -290,7 +291,7 @@ class _ReleaseTimerDialogState extends ConsumerState<_ReleaseTimerDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.hourglass_empty, color: colors.accent, size: 50),
+          Icon(HugeIconsStroke.hourglass, color: colors.accent, size: 50),
           const SizedBox(height: 20),
           Text(
             "Awaiting Vendor Release",

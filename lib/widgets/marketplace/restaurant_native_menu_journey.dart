@@ -19,6 +19,7 @@ import 'package:azaman/marketplace/menu/menu_chapter_jump.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Modifier selections for one restaurant dish build (TASK-013 audit
 /// hardening: make the ID/name boundary explicit).
@@ -392,7 +393,7 @@ class _RestaurantNativeMenuJourneyState
               )
             else
               Icon(
-                Icons.restaurant_menu_rounded,
+                HugeIconsStroke.menuRestaurant,
                 size: 58,
                 color: widget.colors.accent,
               ),
@@ -569,7 +570,7 @@ class _RestaurantNativeMenuJourneyState
                           height: 48,
                           color: widget.colors.softSurface,
                           child: Icon(
-                            Icons.restaurant_rounded,
+                            HugeIconsStroke.restaurant01,
                             color: widget.colors.textTertiary,
                             size: 20,
                           ),
@@ -646,7 +647,7 @@ class _RestaurantNativeMenuJourneyState
                   ),
                 ),
                 const Icon(
-                  Icons.chevron_right_rounded,
+                  HugeIconsStroke.arrowRight01,
                   color: Color(0xFFB8A88A),
                   size: 18,
                 ),
@@ -695,7 +696,7 @@ class _RestaurantNativeMenuJourneyState
             height: 112,
             color: widget.colors.softSurface,
             child: Icon(
-              Icons.restaurant_menu_rounded,
+              HugeIconsStroke.menuRestaurant,
               size: 42,
               color: widget.colors.textTertiary,
             ),
@@ -721,7 +722,7 @@ class _RestaurantNativeMenuJourneyState
                     IconButton(
                       tooltip: 'Close',
                       onPressed: _committing ? null : _closeDetail,
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const Icon(HugeIconsStroke.cancel01),
                     ),
                   ],
                 ),
@@ -742,7 +743,7 @@ class _RestaurantNativeMenuJourneyState
                     child: Row(
                       children: [
                         Icon(
-                          Icons.table_restaurant_outlined,
+                          HugeIconsStroke.restaurantTable,
                           size: 15,
                           color: widget.colors.textTertiary,
                         ),
@@ -810,8 +811,8 @@ class _RestaurantNativeMenuJourneyState
                         : null,
                     icon: Icon(
                       canAdd && !priceUnavailable
-                          ? Icons.add_shopping_cart_rounded
-                          : Icons.info_outline_rounded,
+                          ? HugeIconsStroke.shoppingCartAdd01
+                          : HugeIconsStroke.informationCircle,
                     ),
                     label: Text(
                       _addLabel(product, canAdd, unit, _unitGhs(dish, product)),
@@ -978,7 +979,7 @@ class _RestaurantNativeMenuJourneyState
                   ),
                 ),
                 Icon(
-                  Icons.tune_rounded,
+                  HugeIconsStroke.slidersHorizontal,
                   size: 18,
                   color: widget.colors.textTertiary,
                 ),
@@ -1004,7 +1005,7 @@ class _RestaurantNativeMenuJourneyState
         child: complete
             ? Center(
                 child: Icon(
-                  Icons.check_rounded,
+                  HugeIconsStroke.tick02,
                   size: 17,
                   color: widget.colors.accent,
                 ),
@@ -1103,7 +1104,7 @@ class _RestaurantNativeMenuJourneyState
           IconButton(
             tooltip: 'One fewer',
             onPressed: _quantity > 1 ? () => setState(() => _quantity--) : null,
-            icon: const Icon(Icons.remove_rounded, size: 18),
+            icon: const Icon(HugeIconsStroke.minusSign, size: 18),
           ),
           SizedBox(
             width: 22,
@@ -1121,7 +1122,7 @@ class _RestaurantNativeMenuJourneyState
             onPressed: _quantity < 20
                 ? () => setState(() => _quantity++)
                 : null,
-            icon: const Icon(Icons.add_rounded, size: 18),
+            icon: const Icon(HugeIconsStroke.add01, size: 18),
           ),
         ],
       ),
@@ -1184,7 +1185,7 @@ class _RestaurantNativeMenuJourneyState
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.restaurant_menu_rounded,
+            HugeIconsStroke.menuRestaurant,
             size: 18,
             color: Color(0xFF2D2416),
           ),
@@ -1237,7 +1238,7 @@ class _RestaurantNativeMenuJourneyState
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _navButton(
-          Icons.chevron_left_rounded,
+          HugeIconsStroke.arrowLeft01,
           'Previous page',
           _page > 0,
           () => _bookKey.currentState?.turnBackward(),
@@ -1257,7 +1258,7 @@ class _RestaurantNativeMenuJourneyState
         ),
         const SizedBox(width: 18),
         _navButton(
-          Icons.chevron_right_rounded,
+          HugeIconsStroke.arrowRight01,
           'Next page',
           _page < _pages.length,
           () => _bookKey.currentState?.turnForward(),
@@ -1485,7 +1486,7 @@ class RestaurantBuildSheetState extends State<RestaurantBuildSheet> {
                   tooltip: 'Close build sheet',
                   onPressed: () => Navigator.pop(context),
                   icon: Icon(
-                    Icons.close_rounded,
+                    HugeIconsStroke.cancel01,
                     color: widget.colors.textSecondary,
                     size: 20,
                   ),

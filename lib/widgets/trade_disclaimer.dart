@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class TradeDisclaimer extends ConsumerWidget {
   final bool compact;
@@ -26,7 +27,7 @@ class TradeDisclaimer extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            Icons.info_outline,
+            HugeIconsStroke.informationCircle,
             color: colors.warning,
             size: compact ? 14 : 16,
           ),

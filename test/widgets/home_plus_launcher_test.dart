@@ -18,6 +18,7 @@ import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// A fresh controller per pump — the shell owns the controller so it can
 /// toggle the launcher from the nav band; the tests own one each.
@@ -191,7 +192,7 @@ void main() {
       reason: 'no action rows mount while the launcher is closed',
     );
     expect(
-      find.byIcon(Icons.add),
+      find.byIcon(HugeIconsStroke.add01),
       findsNothing,
       reason:
           'the + trigger is PremiumBottomNav.trailing now — the '

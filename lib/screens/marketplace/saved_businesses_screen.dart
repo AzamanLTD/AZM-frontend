@@ -20,6 +20,7 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SavedBusinessesScreen extends ConsumerStatefulWidget {
   const SavedBusinessesScreen({super.key});
@@ -94,7 +95,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
           ? const SkeletonList(itemHeight: 90, count: 6)
           : saved.isEmpty
           ? const AzamanEmptyState(
-              icon: Icons.bookmark_outline,
+              icon: HugeIconsStroke.bookmark01,
               title: 'No saved businesses',
               subtitle:
                   'Tap the bookmark icon on any business to save it here.',
@@ -132,7 +133,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Icon(
-                          Icons.delete_outline_rounded,
+                          HugeIconsStroke.delete02,
                           color: colors.danger,
                         ),
                       ),
@@ -177,7 +178,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
                                       ),
                                       padding: const EdgeInsets.all(16),
                                       child: Icon(
-                                        Icons.storefront_outlined,
+                                        HugeIconsStroke.store01,
                                         size: 28,
                                         color: colors.accent,
                                       ),
@@ -204,7 +205,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
                               ),
                               const Spacer(),
                               Icon(
-                                Icons.bookmark_rounded,
+                                HugeIconsSolid.bookmark01,
                                 size: 14,
                                 color: colors.accent,
                               ),
