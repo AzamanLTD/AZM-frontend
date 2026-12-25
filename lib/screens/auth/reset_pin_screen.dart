@@ -15,8 +15,8 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/pin_reset.dart';
-import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/security/pin_reset_steps.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -67,21 +67,8 @@ class _ResetPinScreenState extends ConsumerState<ResetPinScreen> {
       showBack: true,
       onBack: () => context.canPop() ? context.pop() : _leave(),
       doodles: DoodlePage.settings,
-      upper: (context, tone) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 26),
-        child: ExcludeSemantics(
-          child: Center(
-            child: AzLogoMark(
-              size: const Size(72, 70),
-              outlineColor: tone.upper.textPrimary,
-              fillColor: tone.upper.textPrimary,
-              fill1: 1,
-              fill2: 1,
-              fill3: 1,
-            ),
-          ),
-        ),
-      ),
+      underTitle: const EntryCardDeck(choosing: false),
+      upper: (context, tone) => const SizedBox(height: 18),
       lower: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Center(

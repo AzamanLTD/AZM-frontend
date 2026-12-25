@@ -173,6 +173,7 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.floatingAction,
     this.scrollKey,
     this.pinUpper = false,
+    this.underTitle,
     this.doodles,
     this.headerBackdrop,
     this.plainChips = false,
@@ -211,6 +212,11 @@ class AzTwoToneFrame extends ConsumerWidget {
 
   /// Keep short form instructions with the title above the scrolling fields.
   final bool pinUpper;
+
+  /// Stands under the title and stays there while the page scrolls, such as
+  /// the deck of cards on the pages before Home. Keep it small: with the
+  /// keyboard up it shares what is left with the field.
+  final Widget? underTitle;
 
   /// The page's list, given the tone. Painted on the lower tone.
   final Widget Function(BuildContext context, AzTwoTone tone) lower;
@@ -372,12 +378,18 @@ class AzTwoToneFrame extends ConsumerWidget {
                               bottom: false,
                               child: _onUpper(
                                 tone,
-                                _Header(
-                                  title: title,
-                                  titleKey: titleKey,
-                                  actions: actions,
-                                  showBack: canBack,
-                                  onBack: onBack,
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _Header(
+                                      title: title,
+                                      titleKey: titleKey,
+                                      actions: actions,
+                                      showBack: canBack,
+                                      onBack: onBack,
+                                    ),
+                                    ?underTitle,
+                                  ],
                                 ),
                               ),
                             ),
