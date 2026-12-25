@@ -416,7 +416,11 @@ class _UpcomingCycleCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 16),
+            Icon(
+              HugeIconsStroke.checkmarkCircle02,
+              color: colors.success,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -539,10 +543,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
                   final memo = Uri.encodeComponent('susu:${susu.id}');
                   context.push('/deposit?amount=$amount&memo=$memo');
                 },
-                icon: const Icon(
-                  HugeIconsStroke.wallet01,
-                  size: 16,
-                ),
+                icon: const Icon(HugeIconsStroke.wallet01, size: 16),
                 label: Text(
                   'Fund ${money(shortfall)} to cover cycle',
                   style: const TextStyle(
