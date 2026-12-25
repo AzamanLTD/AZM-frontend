@@ -50,6 +50,10 @@ import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/marketplace/discovery/category_rooms.dart';
+import 'package:azaman/marketplace/browse/browse_card.dart';
+import 'package:azaman/marketplace/browse/browse_feed.dart';
+import 'package:azaman/marketplace/browse/browse_providers.dart';
+import 'package:azaman/marketplace/browse/tilted_carousel.dart';
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
@@ -154,9 +158,41 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// to by the small parts that fold, never by the page: the page is large,
   /// and rebuilding it on every scroll step is what made it stutter.
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
-  double get _scrollReach => _entranceVertical == null
-      ? StoryRailCollapse.travelPx
-      : kEntranceHeroHeight;
+  double get _scrollReach =>
+      _entranceVertical == null ? StoryRailCollapse.travelPx : _heroHeight;
+
+  /// The banner's height. Real pictures need more room than a drawing.
+  double get _heroHeight =>
+      _banner.isEmpty ? kEntranceHeroHeight : kTiltedCarouselHeight;
+
+  /// What turns in the Shop and Eat banner; empty keeps the drawn one.
+  List<BrowseCard> _banner = const [];
+
+  // ── THE PICTURE FEED (Shop and Eat) ──────────────────────────────────────
+  // Where the server has a feed, the items side of the page is that feed and
+  // the page opens on it. Where it has none, nothing here changes anything:
+  // the page opens on its places, and its items side is the older one.
+
+  /// The places side was chosen, or is being read by a reader that needs it.
+  bool _placesChosen = false;
+
+  String? get _browseCategory =>
+      browseCategories.contains(_entranceVertical?.wire)
+      ? _entranceVertical!.wire
+      : null;
+
+  BrowsePhase _browsePhase = BrowsePhase.none;
+
+  /// The picture feed is what the lower area shows now.
+  bool get _browsing =>
+      _browsePhase == BrowsePhase.ready &&
+      !_placesChosen &&
+      !_mixActive &&
+      !_nearYouActive &&
+      _viewMode == _ViewMode.list;
+
+  BrowseNotifier get _browse =>
+      ref.read(browseFeedProvider(_browseCategory!).notifier);
 
   /// Everything that moves the story row: the scroll and the explicit pin.
   late final Listenable _storyMotion = Listenable.merge([
@@ -331,6 +367,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!_showHub) _fireSearch();
+      // The last banner shows at once while a fresh one is asked for.
+      if (_browseCategory case final category? when _banner.isNotEmpty) {
+        ref.invalidate(browseCarouselProvider(category));
+      }
       // Prefetch the signed-in user's own business profile so the
       // Register/Your-Business FAB shows the correct state immediately
       // instead of waiting on whatever triggered it before (opening the
@@ -437,7 +477,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   void _onScroll() {
     if (_showHub) return;
-    if (_viewMode == _ViewMode.list &&
+    if (!_browsing &&
+        _viewMode == _ViewMode.list &&
         _scrollCtrl.position.pixels >=
             _scrollCtrl.position.maxScrollExtent - 320) {
       if (_nearYouActive) {
@@ -479,6 +520,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       _fireNearby();
       return;
     }
+    if (_browsePhase == BrowsePhase.ready) _browse.search(_query);
     ref
         .read(businessSearchProvider.notifier)
         .search(_query, category: _selectedCategory);
@@ -657,6 +699,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       ]);
       return;
     }
+    if (_browsing) {
+      ref.invalidate(browseCarouselProvider(_browseCategory!));
+      return _browse.refresh();
+    }
     return ref
         .read(businessSearchProvider.notifier)
         .search(_query, category: _selectedCategory);
@@ -689,6 +735,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// Items side of Places | Items: the items feed limited to this entrance's
   /// vertical. From the Mix shuffle it narrows to the vertical in place.
   void _showItems() {
+    if (_browsePhase == BrowsePhase.ready) {
+      if (_mixActive) _toggleMixMode();
+      _choosePlaces(false);
+      return;
+    }
     if (_mixActive && _mixScoped) return;
     if (_entranceVertical == PortholeVertical.stay &&
         ref.read(businessSearchProvider).query.isNotEmpty) {
@@ -714,6 +765,23 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // While Near you rides along, it narrows with the feed.
     if (_nearYouActive) _fireNearby();
   }
+
+  /// Places or things, where the things are the picture feed.
+  void _choosePlaces(bool places) {
+    if (_placesChosen == places) return;
+    AzamanHaptics.toggle();
+    setState(() => _placesChosen = places);
+    if (!places) _browse.search(_query);
+    // The two sides are two lists: the other one starts at its top.
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+  }
+
+  void _openBrowseItem(BrowseCard card) => context.push(
+    Uri(
+      pathSegments: ['', 'business', card.bizId],
+      queryParameters: {'product': card.id},
+    ).toString(),
+  );
 
   /// The Mix pill: the items feed across every vertical. Pressing it while
   /// it is on leaves Mix; from the vertical's Items it widens to every
@@ -865,6 +933,24 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     final typing = _keyboardOpen || MediaQuery.viewInsetsOf(context).bottom > 0;
     final panelColors = homePanelColors(theme);
     final vertical = _entranceVertical;
+    if (_browseCategory case final category?) {
+      _browsePhase = ref.watch(
+        browseFeedProvider(category).select((s) => s.phase),
+      );
+      ref.listen(browseFeedProvider(category).select((s) => s.phase), (
+        _,
+        phase,
+      ) {
+        if (phase != BrowsePhase.ready) return;
+        ref.read(browseKnownProvider).add(category);
+        // Somebody already reading the places is left where they are.
+        if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+          setState(() => _placesChosen = true);
+        }
+      });
+      _banner =
+          ref.watch(browseCarouselProvider(category)).valueOrNull ?? const [];
+    }
     topRouteObserver.labelMarketRoute(ModalRoute.of(context), vertical?.label);
     final panelFill = vertical == null
         ? panelColors.background
@@ -1000,7 +1086,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                       : const SizedBox.shrink(),
                                   if (vertical != null && !typing)
                                     RepaintBoundary(
-                                      child: _categoryActions(vertical),
+                                      child: _categoryActions(
+                                        vertical,
+                                        panelColors,
+                                      ),
                                     ),
                                   if (vertical == null)
                                     RepaintBoundary(
@@ -1362,19 +1451,29 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  double get _fold =>
-      (_scrollOffset.value / kEntranceHeroHeight).clamp(0.0, 1.0);
-  double _verticalOpacity(double normal) =>
-      _showEntranceHero() && !_keyboardOpen ? _fold : normal;
+  double get _fold => (_scrollOffset.value / _heroHeight).clamp(0.0, 1.0);
 
-  Widget _categoryActions(PortholeVertical v) {
+  /// The drawn banner says the name itself; over pictures the title does.
+  double _verticalOpacity(double normal) =>
+      _banner.isEmpty && _showEntranceHero() && !_keyboardOpen ? _fold : normal;
+
+  Widget _categoryActions(PortholeVertical v, AzamanColors colors) {
     final words = placesItemsWords(v);
     Widget pill(bool items) {
       final selected = items
-          ? _tripsOpen || (_mixActive && _mixScoped)
-          : !_mixActive && !_tripsOpen;
+          ? _browsing || _tripsOpen || (_mixActive && _mixScoped)
+          : !_browsing && !_mixActive && !_tripsOpen;
       final label = items ? words.items : words.places;
-      final ink = selected ? Colors.white : const Color(0xff24262d);
+      // The chosen side is the one that stands out: dark on the light tone,
+      // light on the dark one.
+      final dark = colors.isDark;
+      final ink = selected != dark ? Colors.white : const Color(0xff24262d);
+      final fill = switch ((selected, dark)) {
+        (true, false) => const Color(0xff24262d),
+        (true, true) => Color.lerp(categoryTone(v), Colors.white, .28),
+        (false, false) => Color.lerp(categoryTone(v), Colors.white, .28),
+        (false, true) => const Color(0x1fffffff),
+      };
       void activate() {
         if (items) {
           if (v == PortholeVertical.ride) {
@@ -1386,6 +1485,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           setState(() => _tripsOpen = false);
         } else if (_mixActive) {
           _toggleMixMode();
+        } else if (_browsing) {
+          _choosePlaces(true);
         }
       }
 
@@ -1404,9 +1505,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xff24262d)
-                    : Color.lerp(categoryTone(v), Colors.white, .28),
+                color: fill,
                 borderRadius: BorderRadius.circular(30),
               ),
               child: FittedBox(
@@ -1594,7 +1693,32 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   bool _showEntranceHero() =>
       _entranceVertical != null && _viewMode == _ViewMode.list;
 
-  Widget _entranceHero(AzamanColors colors) => VerticalEntranceHero(
+  Widget _entranceHero(AzamanColors colors) {
+    if (_browseCategory == null) return _drawnHero(colors);
+    // The pictures come a moment after the page: the banner opens for them
+    // instead of jumping.
+    final time = Duration(milliseconds: AzMotion.of(context).travel ? 260 : 1);
+    return AnimatedSize(
+      duration: time,
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: time,
+        child: _banner.isEmpty
+            ? _drawnHero(colors)
+            : TiltedCarousel(
+                cards: _banner,
+                tier: azTierOf(context, ref),
+                buyWord: _entranceVertical == PortholeVertical.eat
+                    ? 'Order'
+                    : 'Buy',
+                onOpen: _openBrowseItem,
+              ),
+      ),
+    );
+  }
+
+  Widget _drawnHero(AzamanColors colors) => VerticalEntranceHero(
     categoryHome: true,
     vertical: _entranceVertical!,
     onExplore: switch (_entranceVertical) {
@@ -1635,9 +1759,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         event.metrics.axis == Axis.vertical &&
         event.scrollDelta != null) {
       _scrollOffset.value =
-          (_scrollOffset.value.clamp(0.0, kEntranceHeroHeight) +
-                  event.scrollDelta!)
-              .clamp(0.0, kEntranceHeroHeight);
+          (_scrollOffset.value.clamp(0.0, _heroHeight) + event.scrollDelta!)
+              .clamp(0.0, _heroHeight);
     }
     return false;
   }
@@ -2319,6 +2442,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // proximity feed, an entirely separate provider from the search list.
     if (_nearYouActive) return _nearYouList(colors);
 
+    if (_browsing) return _pictureFeed(colors);
+    // Where a feed is expected the page waits for it, so it does not show one
+    // list and swap it for another. Anywhere else the places never wait.
+    if (_browsePhase == BrowsePhase.asking &&
+        !_placesChosen &&
+        ref.read(browseKnownProvider).contains(_browseCategory)) {
+      return _listShimmer(colors);
+    }
+
     final state = ref.watch(businessSearchProvider);
 
     if (state.isLoading) return _listShimmer(colors);
@@ -2466,6 +2598,37 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         );
         return _arrive(tile, i, tier);
       },
+    );
+  }
+
+  /// The things of every shop in this category. A search also shows the
+  /// shops it fits, so a person who types a shop's name still finds it.
+  Widget _pictureFeed(AzamanColors colors) {
+    final searching = ref.watch(
+      marketplaceSearchProvider.select((s) => s.text.trim().isNotEmpty),
+    );
+    return BrowseFeed(
+      category: _browseCategory!,
+      colors: colors,
+      controller: _scrollCtrl,
+      bottomPadding: navBandClearance(context) + kNavBandGap,
+      onOpen: _openBrowseItem,
+      onOpenShop: (bizId) =>
+          context.push('/business/${Uri.encodeComponent(bizId)}'),
+      shops: [
+        if (searching)
+          for (final b in ref.watch(businessSearchProvider).results.take(8))
+            (bizId: b.bizId, name: b.businessName, logoUrl: b.logoUrl),
+      ],
+      // The drawn banner carries this button; the pictures leave it here.
+      leading: _banner.isNotEmpty && _entranceVertical == PortholeVertical.shop
+          ? BrowseChip(
+              label: 'My sizes',
+              colors: colors,
+              icon: HugeIconsStroke.ruler,
+              onTap: () => showShopFitNotes(context),
+            )
+          : null,
     );
   }
 

@@ -24,6 +24,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/receipt/az_receipt_data.dart';
 import 'package:azaman/widgets/receipt/az_receipt_share.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class ShopOrderScreen extends ConsumerStatefulWidget {
   const ShopOrderScreen({super.key, required this.orderId});
@@ -188,6 +189,10 @@ class _Upper extends StatelessWidget {
             ].join(' · '),
             style: AzText.bodyS.copyWith(color: soft),
           ),
+          if (order.isTesting) ...[
+            const SizedBox(height: 6),
+            TestingTag(ink: ink),
+          ],
           const SizedBox(height: 4),
           Text(
             shopStageWord(order.stage),

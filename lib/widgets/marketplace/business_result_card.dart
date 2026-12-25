@@ -54,6 +54,8 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Published geometry (pinned by tests) ────────────────────────────────────
 
@@ -214,7 +216,7 @@ class BusinessResultCard extends ConsumerWidget {
     final hasActiveStory = business.storyState?.hasActiveStory == true;
     return ProfileJoystickActions(
       menu: ProfileJoystickAction(
-        icon: Icons.menu_book_rounded,
+        icon: HugeIconsStroke.menuRestaurant,
         label: BusinessCategories.catalogLabel(business.category),
         onRelease: hasCatalog
             ? () {
@@ -224,7 +226,7 @@ class BusinessResultCard extends ConsumerWidget {
         unavailableLabel: 'No catalog yet',
       ),
       story: ProfileJoystickAction(
-        icon: Icons.play_circle_outline_rounded,
+        icon: HugeIconsStroke.playCircle,
         label: 'Story',
         onRelease: hasActiveStory
             ? () => openJoystickStory(context, ref, business)
@@ -232,12 +234,12 @@ class BusinessResultCard extends ConsumerWidget {
         unavailableLabel: 'No active story',
       ),
       bookmark: ProfileJoystickAction(
-        icon: saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+        icon: saved ? HugeIconsSolid.bookmark01 : HugeIconsStroke.bookmark01,
         label: saved ? 'Saved' : 'Save',
         onRelease: () => toggleBusinessSaved(context, ref, business),
       ),
       showLess: ProfileJoystickAction(
-        icon: Icons.visibility_off_outlined,
+        icon: HugeIconsStroke.viewOff,
         label: 'Show less',
         // The release only OPENS the mandatory confirmation; the real
         // service call happens after an explicit confirm.
@@ -385,7 +387,9 @@ String _bodySemanticsLabel(BusinessProfile business, BusinessCategory cat) {
   final offerings = business.additionalOfferedCategories
       .map((w) => BusinessCategories.fromWire(w).label)
       .toList(growable: false);
-  final base = 'Open ${business.businessName}, ${cat.label}';
+  final base =
+      'Open ${business.businessName}, ${cat.label}'
+      '${business.isTesting ? ', testing business' : ''}';
   if (offerings.isEmpty) return base;
   return '$base, also offers ${offerings.join(', ')}';
 }
@@ -452,12 +456,16 @@ class _Body extends StatelessWidget {
                           colors: colors,
                         ),
                       ],
+                      if (business.isTesting) ...[
+                        const SizedBox(width: 6),
+                        TestingTag(ink: colors.textPrimary),
+                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: 4),
                 Icon(
-                  Icons.chevron_right_rounded,
+                  HugeIconsStroke.arrowRight01,
                   size: 20,
                   color: colors.textTertiary,
                 ),
@@ -765,7 +773,7 @@ class _ProfileAvatar extends ConsumerWidget {
                       padding: const EdgeInsets.all(2), // moat ring
                       alignment: Alignment.center,
                       child: Icon(
-                        Icons.bookmark_rounded,
+                        HugeIconsSolid.bookmark01,
                         size: 11,
                         color: colors.accent,
                       ),
@@ -1057,7 +1065,7 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                   if (_activeStories != null && _activeStories!.isNotEmpty)
                     _PanelRow(
                       key: const ValueKey('business-action-watch-story'),
-                      icon: Icons.play_circle_outline_rounded,
+                      icon: HugeIconsStroke.playCircle,
                       label: 'Watch story',
                       colors: colors,
                       onTap: _watchStory,
@@ -1065,8 +1073,8 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                   _PanelRow(
                     key: const ValueKey('business-action-follow'),
                     icon: _isFollowing
-                        ? Icons.person_remove_rounded
-                        : Icons.person_add_alt_rounded,
+                        ? HugeIconsStroke.userRemove01
+                        : HugeIconsStroke.userAdd01,
                     label: _isFollowing ? 'Unfollow' : 'Follow',
                     busy: _followBusy || !_followLoaded,
                     active: _isFollowing,
@@ -1076,8 +1084,8 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                   _PanelRow(
                     key: const ValueKey('business-action-bookmark'),
                     icon: saved
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
+                        ? HugeIconsSolid.bookmark01
+                        : HugeIconsStroke.bookmark01,
                     label: saved ? 'Remove bookmark' : 'Bookmark',
                     active: saved,
                     colors: colors,
@@ -1085,7 +1093,7 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                   ),
                   _PanelRow(
                     key: const ValueKey('business-action-review'),
-                    icon: Icons.reviews_outlined,
+                    icon: HugeIconsStroke.starSquare,
                     label: 'Rate & review',
                     colors: colors,
                     onTap: _review,
@@ -1093,7 +1101,7 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                   if (_showLessApplied != null)
                     _PanelRow(
                       key: const ValueKey('business-action-show-less'),
-                      icon: Icons.visibility_off_outlined,
+                      icon: HugeIconsStroke.viewOff,
                       label: _showLessApplied!
                           ? 'Undo "show less like this"'
                           : 'Show less like this',

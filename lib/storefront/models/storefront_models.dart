@@ -526,6 +526,9 @@ class StorefrontBusinessInfo {
   final String? phoneNumber;
   final bool escrowProtectionAvailable;
 
+  /// One of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   StorefrontBusinessInfo({
     this.bizId,
     required this.name,
@@ -535,6 +538,7 @@ class StorefrontBusinessInfo {
     this.averageRating,
     this.phoneNumber,
     this.escrowProtectionAvailable = false,
+    this.isTesting = false,
   });
 
   factory StorefrontBusinessInfo.fromJson(Map<String, dynamic> json) {
@@ -549,6 +553,7 @@ class StorefrontBusinessInfo {
           : null,
       phoneNumber: json['phoneNumber'],
       escrowProtectionAvailable: json['escrowProtectionAvailable'] == true,
+      isTesting: json['isTesting'] == true,
     );
   }
 }

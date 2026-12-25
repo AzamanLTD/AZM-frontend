@@ -20,6 +20,7 @@ import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared parse helpers
@@ -144,7 +145,7 @@ class BusinessCategories {
   static const all = BusinessCategory(
     wire: '',
     label: 'All',
-    icon: Icons.grid_view_outlined,
+    icon: HugeIconsStroke.gridView,
   );
 
   /// V2 (2026-08-15): Simplified to 4 categories only.
@@ -155,7 +156,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'LOGISTICS',
       label: 'Transit',
-      icon: Icons.directions_bus,
+      icon: HugeIconsStroke.bus01,
       color: Color(0xFF4F8EF7),
       isPrimary: true,
       subtitle: 'Book seats on scheduled trips',
@@ -163,7 +164,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'FOOD_BEVERAGE',
       label: 'Restaurants',
-      icon: Icons.restaurant_outlined,
+      icon: HugeIconsStroke.restaurant01,
       color: Color(0xFFF59E0B),
       isPrimary: true,
       subtitle: 'Reserve tables & order meals',
@@ -171,7 +172,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'HOSPITALITY',
       label: 'Hotels',
-      icon: Icons.hotel_outlined,
+      icon: HugeIconsStroke.hotel01,
       color: Color(0xFFA78BFA),
       isPrimary: true,
       subtitle: 'Book rooms & check availability',
@@ -179,7 +180,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'RETAIL',
       label: 'Retail',
-      icon: Icons.shopping_bag_outlined,
+      icon: HugeIconsStroke.shoppingBag01,
       color: Color(0xFF00D97E),
       isPrimary: true,
     ),
@@ -187,7 +188,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'OTHER',
       label: 'Other',
-      icon: Icons.category_outlined,
+      icon: HugeIconsStroke.dashboardSquare01,
       color: Color(0xFF7B7B9A),
     ),
   ];
@@ -224,18 +225,18 @@ class BusinessCategories {
   // the generic OTHER glyph so a future backend enum addition can never
   // blank a row.
   static const Map<String, IconData> offeringIcons = {
-    'FREELANCE_SERVICES': Icons.design_services_outlined,
-    'RETAIL': Icons.shopping_bag_outlined,
-    'FOOD_BEVERAGE': Icons.restaurant_outlined,
-    'TECHNOLOGY': Icons.laptop_mac_outlined,
-    'REAL_ESTATE': Icons.home_work_outlined,
-    'EDUCATION': Icons.school_outlined,
-    'HEALTH_WELLNESS': Icons.spa_outlined,
-    'ENTERTAINMENT': Icons.theater_comedy_outlined,
-    'LOGISTICS': Icons.directions_bus_outlined,
-    'FINANCIAL_SERVICES': Icons.account_balance_outlined,
-    'OTHER': Icons.category_outlined,
-    'HOSPITALITY': Icons.hotel_outlined,
+    'FREELANCE_SERVICES': HugeIconsStroke.ruler,
+    'RETAIL': HugeIconsStroke.shoppingBag01,
+    'FOOD_BEVERAGE': HugeIconsStroke.restaurant01,
+    'TECHNOLOGY': HugeIconsStroke.laptop,
+    'REAL_ESTATE': HugeIconsStroke.building03,
+    'EDUCATION': HugeIconsStroke.mortarboard01,
+    'HEALTH_WELLNESS': HugeIconsStroke.leaf01,
+    'ENTERTAINMENT': HugeIconsStroke.maskTheater01,
+    'LOGISTICS': HugeIconsStroke.bus01,
+    'FINANCIAL_SERVICES': HugeIconsStroke.bank,
+    'OTHER': HugeIconsStroke.dashboardSquare01,
+    'HOSPITALITY': HugeIconsStroke.hotel01,
   };
 
   static const Map<String, Color> offeringTints = {
@@ -256,7 +257,7 @@ class BusinessCategories {
   /// The offering glyph for a canonical wire value (OTHER fallback for
   /// unknown future enum additions — never a blank row).
   static IconData offeringIconFor(String wire) =>
-      offeringIcons[wire] ?? Icons.category_outlined;
+      offeringIcons[wire] ?? HugeIconsStroke.dashboardSquare01;
 
   /// The offering tint for a canonical wire value (neutral fallback).
   static Color offeringTintFor(String wire) =>
@@ -714,6 +715,11 @@ class BusinessProfile {
   /// rhythm instead of guessing.
   final bool? featured;
 
+  /// One of Azaman's own testing businesses (the server's mark): it carries a
+  /// "Testing" tag wherever it is shown and takes no real money. False when
+  /// the server doesn't say.
+  final bool isTesting;
+
   /// Whether the restaurant lets a customer open their own table bill by
   /// scanning the code on the table (the owner switches it on). False when
   /// the server doesn't say.
@@ -787,6 +793,7 @@ class BusinessProfile {
     this.brandAccentColor,
     this.storyState,
     this.featured,
+    this.isTesting = false,
     this.selfServiceDineIn = false,
     this.acceptsReservations = false,
     this.cardFacts,
@@ -845,6 +852,7 @@ class BusinessProfile {
         brandAccentColor: brandAccentColor,
         storyState: storyState,
         featured: featured,
+        isTesting: isTesting,
         selfServiceDineIn: selfServiceDineIn,
         acceptsReservations: acceptsReservations,
         cardFacts: cardFacts,
@@ -933,6 +941,7 @@ class BusinessProfile {
       brandNeutralColor: json['brandNeutralColor']?.toString(),
       brandAccentColor: json['brandAccentColor']?.toString(),
       featured: json['featured'] is bool ? json['featured'] as bool : null,
+      isTesting: json['isTesting'] == true,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
       acceptsReservations: json['acceptsReservations'] == true,
       cardFacts: json['cardFacts'] is Map<String, dynamic>
@@ -1173,6 +1182,9 @@ class BusinessLocation {
   final String? businessLogoUrl;
   final bool? businessVerified;
 
+  /// The branch belongs to one of Azaman's own testing businesses.
+  final bool businessTesting;
+
   /// What a map pin shows. All null on servers that do not send them yet.
   final String? coverPhotoUrl;
 
@@ -1204,6 +1216,7 @@ class BusinessLocation {
     this.businessName,
     this.businessLogoUrl,
     this.businessVerified,
+    this.businessTesting = false,
     this.coverPhotoUrl,
     this.openStateWire,
     this.hasPresence = false,
@@ -1233,6 +1246,7 @@ class BusinessLocation {
       businessName: _embeddedString(json, 'businessName'),
       businessLogoUrl: _embeddedString(json, 'logoUrl'),
       businessVerified: _embeddedBool(json, 'isVerified'),
+      businessTesting: _embeddedBool(json, 'isTesting') == true,
       coverPhotoUrl: _embeddedString(json, 'coverPhotoUrl'),
       openStateWire: json['openState']?.toString(),
       hasPresence: json['hasPresence'] == true,
@@ -1464,6 +1478,9 @@ class BusinessInvoice {
   final List<InvoiceTaxLine> taxLines;
   // Nested includes
   final String? businessName;
+
+  /// The bill is from one of Azaman's own testing businesses.
+  final bool isTesting;
   final String? businessBizId;
   final String? businessLogoUrl;
   final String? locationLabel;
@@ -1510,6 +1527,7 @@ class BusinessInvoice {
     this.paidAt,
     this.voidedAt,
     this.businessName,
+    this.isTesting = false,
     this.businessBizId,
     this.businessLogoUrl = "",
     this.locationLabel,
@@ -1569,6 +1587,7 @@ class BusinessInvoice {
       lineItems: lines,
       taxLines: taxes,
       businessName: biz['businessName']?.toString(),
+      isTesting: biz['isTesting'] == true,
       businessBizId: biz['bizId']?.toString(),
       businessLogoUrl: biz['logoUrl']?.toString(),
       locationLabel: loc['label']?.toString(),
@@ -1821,6 +1840,9 @@ class BusinessOrder {
   /// 'UNPAID_TIMEOUT' or 'NOT_ACCEPTED_TIMEOUT' on an auto-cancelled order.
   final String? cancelReason;
 
+  /// The order is at one of Azaman's own testing businesses.
+  final bool isTesting;
+
   const BusinessOrder({
     required this.id,
     required this.businessProfileId,
@@ -1843,6 +1865,7 @@ class BusinessOrder {
     this.cancelledAt,
     this.expiresAt,
     this.cancelReason,
+    this.isTesting = false,
   }) : _jsonAmount = null,
        _fromJson = false;
 
@@ -1869,6 +1892,7 @@ class BusinessOrder {
     this.cancelledAt,
     this.expiresAt,
     this.cancelReason,
+    this.isTesting = false,
   }) : _jsonAmount = jsonAmount,
        _fromJson = true;
 
@@ -1896,6 +1920,7 @@ class BusinessOrder {
       createdAt: _toDateOr0(json['createdAt']),
       expiresAt: _toDate(json['expiresAt']),
       cancelReason: json['cancelReason']?.toString().trim().toUpperCase(),
+      isTesting: json['isTesting'] == true,
     );
   }
 }

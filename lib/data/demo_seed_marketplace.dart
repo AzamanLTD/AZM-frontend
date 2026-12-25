@@ -775,6 +775,77 @@ class DemoMarketplaceSeed {
     };
   }
 
+  /// GET /discovery/feed, /carousel, /subcategories and /saved.
+  static Map<String, dynamic>? browse(String path, Map<String, String> query) {
+    final all =
+        discoveryItems(
+              category: query['category'],
+              q: query['q'],
+              limit: 50,
+            )['items']
+            as List;
+    final rows = [
+      for (final row in all.cast<Map<String, dynamic>>())
+        if (query['subcategory'] == null ||
+            row['section']['taxonomy'] == query['subcategory'])
+          row,
+    ];
+    Map<String, dynamic> card(Map<String, dynamic> row) => {
+      'id': row['id'],
+      'bizId': row['bizId'],
+      'businessName': row['businessName'],
+      'businessLogoUrl': row['businessLogoUrl'],
+      'businessCategory': row['businessCategory'],
+      'item': {'name': row['item']['name']},
+      'pricing': row['pricing'],
+      'pictures': [
+        for (final url in row['item']['images'] as List)
+          {'url': url, 'width': null, 'height': null, 'color': null},
+      ],
+      'state': {
+        'code': row['availability']['isAvailable'] == false
+            ? 'SOLD_OUT'
+            : 'CAN_BUY',
+        'canBuy': row['availability']['isAvailable'] != false,
+      },
+      'saved': false,
+      'reason': null,
+    };
+    switch (path) {
+      case '/discovery/feed':
+        return {
+          'success': true,
+          'items': [for (final row in rows) card(row)],
+          'nextCursor': null,
+        };
+      case '/discovery/carousel':
+        return {
+          'success': true,
+          'items': [
+            for (final row in rows)
+              if ((row['item']['images'] as List).isNotEmpty) card(row),
+          ].take(5).toList(),
+        };
+      case '/discovery/saved':
+        return {'success': true, 'items': const [], 'nextCursor': null};
+      case '/discovery/subcategories':
+        final here = {for (final row in rows) row['section']['taxonomy']};
+        return {
+          'success': true,
+          'categories': [
+            {
+              'category': query['category'],
+              'subcategories': [
+                for (final t in MixTaxonomy.canonical)
+                  if (here.contains(t.id)) {'id': t.id, 'label': t.label},
+              ],
+            },
+          ],
+        };
+    }
+    return null;
+  }
+
   /// Real haversine, rounded the way the production endpoint rounds it
   /// (0.1 km precision).
   static double _haversineKm(

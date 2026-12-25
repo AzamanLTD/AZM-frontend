@@ -20,7 +20,9 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+
 import '../storefront/providers/storefront_provider.dart';
+
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
@@ -32,6 +34,8 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The order's amount in its own currency (GH₵ for a cedi order, the USDC
 /// line otherwise), or a dash when it cannot be read: never a made-up 0.
@@ -88,7 +92,7 @@ class _StorefrontOrderHistoryScreenState
         title: const Text('My Orders'),
         actions: [
           PopupMenuButton<String?>(
-            icon: const Icon(Icons.filter_list),
+            icon: const Icon(HugeIconsStroke.filterHorizontal),
             onSelected: (value) => setState(() => _statusFilter = value),
             itemBuilder: (ctx) => [
               const PopupMenuItem(value: null, child: Text('All Orders')),
@@ -484,8 +488,9 @@ class _OrderCard extends ConsumerWidget {
                         Flexible(child: note('Not paid yet · ')),
                         ExpiryCountdown(
                           expiresAt: readExpiresAt(order),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: outline),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(color: outline),
                         ),
                       ],
                     ),
@@ -597,6 +602,10 @@ class _OrderCard extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if (business?['isTesting'] == true) ...[
+                          const SizedBox(height: 4),
+                          TestingTag(ink: ink),
+                        ],
                         if (createdAt != null)
                           Text(
                             _formatDate(DateTime.tryParse(createdAt)),
@@ -856,7 +865,7 @@ class _OrderDetailSheet extends StatelessWidget {
           if (status == 'COMPLETED' || status == 'FULFILLED')
             FilledButton.icon(
               onPressed: onReorder,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(HugeIconsStroke.refresh),
               label: const Text('Reorder'),
             ),
         ],
