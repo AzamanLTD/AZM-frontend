@@ -31,12 +31,15 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/widgets/security/app_lock_page.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// An auth session whose logout finishes when the test says so.
@@ -49,6 +52,13 @@ class _SlowLogoutAuth extends AuthProvider {
     logouts++;
     return gate.future;
   }
+}
+
+/// The sensor needs a real phone; the stored choice does not.
+class _PhoneWithFinger extends PhoneLock {
+  const _PhoneWithFinger();
+  @override
+  Future<bool> get hasFinger async => true;
 }
 
 void main() {
@@ -110,6 +120,8 @@ void main() {
     'Your account',
     'Security',
     'Privacy',
+    'Notifications',
+    'Chats',
     'Appearance and motion',
     'Storage and data',
     'Help and about',
@@ -301,17 +313,32 @@ void main() {
     expect(find.byType(ProfileScreen), findsOneWidget);
   });
 
-  testWidgets('the Two-Factor chip reads the REAL biometric store', (
-    tester,
-  ) async {
-    // Enabled → the chip says so.
-    SharedPreferences.setMockInitialValues({'biometric_lock_enabled': true});
-    final p = (await tester.runAsync(loadedProvider))!;
-    await tester.pumpWidget(harness(p, user: testUser()));
-    await tester.pump(const Duration(milliseconds: 300));
+  testWidgets('Security reads the REAL biometric store', (tester) async {
+    // The first page now says how many devices are signed in, so the choice is
+    // read where it is made.
+    Future<void> shows(bool enabled) async {
+      SharedPreferences.setMockInitialValues({
+        'biometric_lock_enabled': enabled,
+      });
+      final p = (await tester.runAsync(loadedProvider))!;
+      await tester.pumpWidget(
+        harness(
+          p,
+          user: testUser(),
+          home: const SecuritySettingsScreen(),
+          more: [phoneLockProvider.overrideWithValue(const _PhoneWithFinger())],
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final row = tester.widget<SettingsSwitchRow>(
+        find.byKey(const ValueKey('fingerprint-switch'), skipOffstage: false),
+      );
+      expect(row.value, enabled);
+    }
 
-    await reveal(tester, find.text('Security'));
-    expect(find.text('Biometrics on'), findsOneWidget);
+    await shows(true);
+    await tester.pumpWidget(const SizedBox());
+    await shows(false);
   });
 
   testWidgets('the security chip never claims 2FA status', (tester) async {
