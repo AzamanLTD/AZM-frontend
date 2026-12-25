@@ -655,6 +655,19 @@ class ApiClient {
     String endpoint, {
     Map<String, String>? headers,
     bool requireAuth = true,
+  }) => _delete(endpoint, headers: headers, requireAuth: requireAuth);
+
+  /// A delete that proves who asks, or says what to delete, in its body.
+  Future<http.Response> deleteWith(
+    String endpoint,
+    Map<String, dynamic> body,
+  ) => _delete(endpoint, body: body);
+
+  Future<http.Response> _delete(
+    String endpoint, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+    bool requireAuth = true,
   }) async {
     if (AppConfig.demoMode) {
       final m = await DemoServer.delete(endpoint);
@@ -674,6 +687,7 @@ class ApiClient {
           .delete(
             Uri.parse('$baseUrl$endpoint'),
             headers: Map.of(requestHeaders),
+            body: body == null ? null : jsonEncode(body),
           )
           .timeout(AppConfig.requestTimeout);
       return _handleResponse(response);

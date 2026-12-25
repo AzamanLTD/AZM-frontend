@@ -10,9 +10,10 @@ Future<({String provider, String idToken})?> askProviderProof(
   BuildContext context,
   SignInMethods methods, {
   SsoGateway? gateway,
+  String title = 'Confirm it is you',
 }) async {
   final provider = methods.google && methods.apple
-      ? await _pickProvider(context)
+      ? await _pickProvider(context, title)
       : methods.apple
       ? SsoProvider.apple
       : SsoProvider.google;
@@ -24,11 +25,11 @@ Future<({String provider, String idToken})?> askProviderProof(
   return (provider: provider.wire, idToken: idToken);
 }
 
-Future<SsoProvider?> _pickProvider(BuildContext context) =>
+Future<SsoProvider?> _pickProvider(BuildContext context, String title) =>
     showDialog<SsoProvider>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Confirm it is you'),
+        title: Text(title),
         children: [
           SimpleDialogOption(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
