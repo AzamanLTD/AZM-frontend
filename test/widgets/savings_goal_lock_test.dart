@@ -6,17 +6,20 @@
 // wallet. All of that has to obey the same lock:
 //
 //   • while locked, no figure reaches text, semantics or a screenshot;
-//   • while locked, Fund and Withdraw refuse with the same honest feedback the
-//     rest of the app uses — they never open an amount pad;
+//   • while locked, Fund and Withdraw open the unlock page, and no amount pad
+//     until it is proved;
 //   • unlocked, the figures come back and the pad opens.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/savings_goal_sheet.dart';
 
 import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
 final _goal = <String, dynamic>{
   'id': 'goal-1',
@@ -33,7 +36,11 @@ Future<void> _open(WidgetTester tester, {required bool unlocked}) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [if (unlocked) unlockedMoneyAccess()],
+      overrides: [
+        if (unlocked) unlockedMoneyAccess(),
+        phoneLockProvider.overrideWithValue(FakePhone()),
+        appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
+      ],
       child: MaterialApp(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: Builder(
@@ -85,7 +92,7 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('locked: Fund refuses and never opens an amount pad', (
+  testWidgets('locked: Fund asks, and opens an amount pad only once proved', (
     tester,
   ) async {
     await _open(tester, unlocked: false);
@@ -95,17 +102,28 @@ void main() {
     await tester.pumpAndSettle();
 
     // The pad's own heading, and its submit control, must not appear.
+    expect(unlockPage(), findsOneWidget);
+    expect(find.textContaining('GHS'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('unlock-close')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('GHS'), findsNothing);
     expect(find.text('Rent 2027'), findsOneWidget);
+
+    await tester.tap(find.text('Fund'));
+    await tester.pumpAndSettle();
+    await typeUnlockPin(tester, '2468');
+    expect(unlockPage(), findsNothing);
+    expect(find.textContaining('GHS'), findsWidgets);
   });
 
-  testWidgets('locked: Withdraw refuses too', (tester) async {
+  testWidgets('locked: Withdraw asks too', (tester) async {
     await _open(tester, unlocked: false);
 
     await tester.tap(find.text('Withdraw'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
+    expect(unlockPage(), findsOneWidget);
     expect(find.textContaining('GHS'), findsNothing);
   });
 

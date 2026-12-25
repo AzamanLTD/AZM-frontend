@@ -14,6 +14,8 @@ import 'package:azaman/pay_outside/picture_text.dart';
 import 'package:azaman/pay_outside/show_proof_page.dart';
 import 'package:azaman/pay_outside/waiting_page.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/receipt_request.dart';
 import 'package:azaman/widgets/paper/az_paper_page.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +24,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
 Map<String, dynamic> _json(
   String state, {
@@ -160,6 +165,7 @@ Future<void> _pump(
   _Api api, {
   Widget Function(OutsidePaymentDoor)? bill,
   VoidCallback? onPaid,
+  FakePhone? lockedPhone,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -167,7 +173,14 @@ Future<void> _pump(
   SharedPreferences.setMockInitialValues({});
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [outsidePaymentApiProvider.overrideWithValue(api)],
+      overrides: [
+        if (lockedPhone == null) unlockedMoneyAccess(),
+        if (lockedPhone != null) ...[
+          phoneLockProvider.overrideWithValue(lockedPhone),
+          appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
+        ],
+        outsidePaymentApiProvider.overrideWithValue(api),
+      ],
       child: MaterialApp(
         home: OutsidePaymentFlow(
           kind: BillKind.invoice,
@@ -236,6 +249,61 @@ void main() {
       tester.widget<AzPaperStage>(find.byType(AzPaperStage)).faces,
       hasLength(1),
     );
+  });
+
+  testWidgets(
+    'with money locked, how to pay waits for the person to prove it',
+    (tester) async {
+      final phone = FakePhone();
+      await _pump(
+        tester,
+        _Api(_payment(_json('TO_PAY'))),
+        lockedPhone: phone,
+        bill: (door) => TextButton(
+          key: const ValueKey('open'),
+          onPressed: door.open,
+          child: const Text('Your bill'),
+        ),
+      );
+      // Looking at the bill's own page asks nothing.
+      expect(phone.asked, 0);
+      await _press(tester, 'open');
+      expect(unlockPage(), findsOneWidget);
+      expect(find.byType(HowToPayPage), findsNothing);
+      await _press(tester, 'unlock-close');
+      expect(find.byType(HowToPayPage), findsNothing);
+      expect(find.text('Your bill').hitTestable(), findsOneWidget);
+
+      phone.answer = true;
+      await _press(tester, 'open');
+      await _settle(tester);
+      expect(find.byType(HowToPayPage), findsOneWidget);
+    },
+  );
+
+  testWidgets('money that locked again on the way sends nothing unproved', (
+    tester,
+  ) async {
+    final phone = FakePhone(answer: true);
+    final api = _Api(_payment(_json('TO_PAY')))
+      ..answers.add(_payment(_json('WAITING', version: 1)));
+    await _pump(tester, api, lockedPhone: phone);
+    phone.answer = false;
+    await _press(tester, 'pay-i-have-paid');
+    await _press(tester, 'proof-pick');
+    await _press(tester, 'receipt-send');
+    expect(unlockPage(), findsOneWidget);
+    await _press(tester, 'unlock-close');
+    expect(api.sent, isEmpty);
+    // What they filled in is still there, and it is not called sent.
+    expect(find.byType(CheckReceiptPage), findsOneWidget);
+    expect(find.byType(WaitingPage), findsNothing);
+
+    phone.answer = true;
+    await _press(tester, 'receipt-send');
+    await _settle(tester);
+    expect(api.sent, hasLength(1));
+    expect(find.byType(WaitingPage), findsOneWidget);
   });
 
   testWidgets('back goes one step at a time and keeps what was there', (

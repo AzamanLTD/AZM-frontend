@@ -220,13 +220,13 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                 subtitle: Text(
                   state.unlockPin == null
                       ? 'On: your money is locked and has no PIN. The unlock '
-                            'sheet asks you to create one.'
+                            'page asks you to create one.'
                       : 'Off: the demo member already has the PIN 1234.',
                 ),
                 value: state.unlockPin == null,
                 onChanged: (v) {
                   state.unlockPin = v ? null : kDemoUnlockPin;
-                  // Lock again, so the next money tap meets the sheet.
+                  // Lock again, so the next money tap meets the page.
                   ref.read(moneyAccessProvider).lock();
                 },
               ),
@@ -281,8 +281,7 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                     ActionChip(
                       key: ValueKey('demo-ff-$m'),
                       label: Text(m == 60 ? '+1 hour' : '+$m min'),
-                      onPressed: () =>
-                          state.clockSkew += Duration(minutes: m),
+                      onPressed: () => state.clockSkew += Duration(minutes: m),
                     ),
                   ActionChip(
                     key: const ValueKey('demo-ff-reset'),

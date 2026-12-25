@@ -67,8 +67,11 @@ import 'package:azaman/screens/wallet/convert_screen.dart';
 import 'package:azaman/screens/marketplace/saved_businesses_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/client_telemetry.dart';
+import 'package:azaman/services/phone_lock.dart';
+import 'package:azaman/widgets/home/money_lock_lifecycle_guard.dart';
 
 import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
 bool _fontsLoaded = false;
 
@@ -108,6 +111,7 @@ Future<void> _pumpRealApp(
   WidgetTester tester, {
   bool withAssistant = false,
   ClientTelemetry? telemetry,
+  FakePhone? lockedPhone,
 }) async {
   AuthGuard.isAuthenticated = false;
   AppConfig.enableDemoMode();
@@ -131,7 +135,8 @@ Future<void> _pumpRealApp(
       // These journeys push money destinations (Send, Convert) and assert the
       // member STAYS on them; the money gate has its own suites, so start
       // these from an unlocked session rather than proxying the gate's state.
-      unlockedMoneyAccess(),
+      if (lockedPhone == null) unlockedMoneyAccess(),
+      phoneLockProvider.overrideWithValue(lockedPhone ?? FakePhone()),
       if (telemetry != null)
         clientTelemetryProvider.overrideWithValue(telemetry),
     ],
@@ -151,7 +156,14 @@ Future<void> _pumpRealApp(
                   child: child!,
                 ),
               )
-            : null,
+            : lockedPhone == null
+            ? null
+            : (_, child) => Stack(
+                children: [
+                  child!,
+                  const MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                ],
+              ),
       ),
     ),
   );
@@ -168,12 +180,14 @@ Future<void> _bootDemoShell(
   WidgetTester tester, {
   bool withAssistant = false,
   ClientTelemetry? telemetry,
+  FakePhone? lockedPhone,
 }) async {
   AppConfig.enableDemoMode();
   await _pumpRealApp(
     tester,
     withAssistant: withAssistant,
     telemetry: telemetry,
+    lockedPhone: lockedPhone,
   );
   // First frame: the real splash.
   await tester.pump();
@@ -248,6 +262,52 @@ void main() {
   // edition's redirect of those addresses is covered in test/launch.
   setUp(() => LaunchEdition.active = false);
   tearDown(() => LaunchEdition.active = LaunchEdition.buildDefault);
+
+  testWidgets('opening the app asks nothing; the launcher asks', (
+    tester,
+  ) async {
+    final phone = FakePhone();
+    await _bootDemoShell(tester, lockedPhone: phone);
+    await tester.pump(const Duration(seconds: 3));
+    expect(phone.asked, 0);
+    expect(unlockPage(), findsNothing);
+
+    // Leaving and coming back asks nothing either.
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+    }
+    await tester.pump(const Duration(seconds: 3));
+    expect(phone.asked, 0);
+    expect(unlockPage(), findsNothing);
+
+    // Browsing is the open half.
+    router.push('/settings');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(phone.asked, 0);
+    router.pop();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(SettingsScreen), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(unlockPage(), findsOneWidget);
+    expect(phone.asked, 1);
+    // The person cancelled the phone's check: the pad is there.
+    expect(unlockPin(), findsOneWidget);
+  });
 
   testWidgets('launch hides assistance and holding plus does not open it', (
     tester,

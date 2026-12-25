@@ -34,6 +34,9 @@ import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
+
+import '../support/unlock_test_support.dart';
 
 /// Accepts anything, so a wrongly sent write would look like success.
 class _Wire {
@@ -116,14 +119,18 @@ const AppUnlockCapabilities _withPin = AppUnlockCapabilities(
   phoneVerified: false,
 );
 
-Widget _host(_Wire wire, AppUnlockGateway caps) => ProviderScope(
-  overrides: [
-    securityApiClientProvider.overrideWithValue(ApiClient(client: wire.client)),
-    appUnlockGatewayProvider.overrideWithValue(caps),
-    authProvider.overrideWith((ref) => AuthProvider()),
-  ],
-  child: const MaterialApp(home: AzamanPinScreen()),
-);
+Widget _host(_Wire wire, AppUnlockGateway caps, {FakePhone? phone}) =>
+    ProviderScope(
+      overrides: [
+        phoneLockProvider.overrideWithValue(phone ?? FakePhone(answer: true)),
+        securityApiClientProvider.overrideWithValue(
+          ApiClient(client: wire.client),
+        ),
+        appUnlockGatewayProvider.overrideWithValue(caps),
+        authProvider.overrideWith((ref) => AuthProvider()),
+      ],
+      child: const MaterialApp(home: AzamanPinScreen()),
+    );
 
 void _sizeForEverything(WidgetTester tester) {
   tester.view.physicalSize = const Size(1200, 4200);
@@ -355,6 +362,24 @@ void main() {
       0,
       reason: 'a second verification path can disagree with the write',
     );
+  });
+
+  // Whoever holds an open phone must not be able to make the PIN that opens
+  // its owner's money. With no PIN yet, only the phone can say who it is.
+  testWidgets('a first PIN waits for the phone to say it is them', (
+    tester,
+  ) async {
+    _sizeForEverything(tester);
+    final wire = _Wire();
+    final phone = FakePhone();
+    await tester.pumpWidget(_host(wire, _Caps([_noPin]), phone: phone));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '4321');
+    await tester.enterText(find.byType(TextField).at(1), '4321');
+    await _tapSave(tester);
+    expect(phone.passcodes, [true]);
+    expect(wire.countOf('/security/pin/set'), 0);
+    expect(find.textContaining('your PIN was not saved'), findsOneWidget);
   });
 
   testWidgets('loading is its own state, not an empty account', (tester) async {

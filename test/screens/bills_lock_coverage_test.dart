@@ -146,9 +146,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
-          home: const MoneyRouteGuard(
-            child: BillsPayScreen(accountId: 'a1'),
-          ),
+          home: const MoneyRouteGuard(child: BillsPayScreen(accountId: 'a1')),
         ),
       ),
     );

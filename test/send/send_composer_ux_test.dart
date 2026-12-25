@@ -45,6 +45,9 @@ import 'package:azaman/widgets/home/activity_actions.dart';
 import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 
+import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
+
 const _storageChannel = MethodChannel(
   'plugins.it_nomads.com/flutter_secure_storage',
 );
@@ -133,6 +136,7 @@ void _mockLocalAuth({
 
 Widget _wrap(ThemeProvider tp, Widget screen, User authUser) => ProviderScope(
   overrides: [
+    unlockedMoneyAccess(),
     authProvider.overrideWith((ref) => _FixedAuth(authUser)),
     friendProvider.overrideWith((ref) => _FakeFriends(ref)),
     themeProvider.overrideWith((ref) => tp),
@@ -346,22 +350,17 @@ void main() {
       );
       expect(find.byKey(const ValueKey('send-sending-banner')), findsNothing);
       expect(find.byKey(const ValueKey('send-success-icon')), findsNothing);
-      expect(
-        find.text('Authentication failed. Action cancelled.'),
-        findsOneWidget,
-      );
+      // The PIN pad was under the prompt. Leaving it sends nothing.
+      expect(unlockPin(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('unlock-close')));
+      await tester.pumpAndSettle();
+      expect(commits, 0);
+      expect(find.byKey(const ValueKey('send-success-icon')), findsNothing);
       expect(
         find.byType(SlideToConfirm),
         findsOneWidget,
         reason: 'the slider is still present and re-armed after cancel',
       );
-
-      // The cancel snackbar sits over the bottom slider; dismiss it so the
-      // retry gesture reaches the re-armed thumb.
-      tester
-          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
-          .hideCurrentSnackBar();
-      await tester.pumpAndSettle();
 
       // The slider re-armed: a second deliberate slide with a PASSING prompt
       // goes through — exactly once.
@@ -624,6 +623,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            unlockedMoneyAccess(),
             authProvider.overrideWith((ref) => _FixedAuth(_user())),
             friendProvider.overrideWith((ref) => _FakeFriends(ref)),
             themeProvider.overrideWith((ref) => tp),
@@ -960,7 +960,9 @@ void main() {
       // The success leads with the entered GHS figure as its hero, then
       // names the recipient (2026-11-27 success layout).
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('send-success-amount'))).data,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('send-success-amount')))
+            .data,
         'GH₵ 5.00',
         reason: 'the GHS entry leads the success message',
       );
@@ -1058,6 +1060,7 @@ void main() {
       final tp = ThemeProvider();
       final container = ProviderContainer(
         overrides: [
+          unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => _FixedAuth(_user())),
           friendProvider.overrideWith((ref) => _FakeFriends(ref)),
           themeProvider.overrideWith((ref) => tp),
@@ -1276,6 +1279,7 @@ void main() {
       await _mockSecureStorage();
       final container = ProviderContainer(
         overrides: [
+          unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => _FixedAuth(_user())),
           friendProvider.overrideWith((ref) => _FakeFriends(ref)),
           themeProvider.overrideWith((ref) => ThemeProvider()),

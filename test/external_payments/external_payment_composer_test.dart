@@ -6,6 +6,7 @@ import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'external_payments_api_test.dart' show paymentRecord, response;
 import 'external_payments_screen_test.dart' show key, note, tap;
+
+import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
 const momo = {
   'channel': 'MOMO',
@@ -78,6 +82,10 @@ Future<void> open(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        unlockedMoneyAccess(),
+        phoneLockProvider.overrideWithValue(FakePhone(answer: true)),
+      ],
       child: MaterialApp(
         home: ExternalPaymentsScreen(
           initialKind: kind,

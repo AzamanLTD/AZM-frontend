@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 import 'external_payments_api_test.dart' show paymentRecord, response;
 
 Future<void> tap(WidgetTester tester, String label) async {
@@ -43,6 +46,10 @@ Future<void> note(WidgetTester tester, String text) async {
 Future<void> launch(WidgetTester tester, MockClient client, {String? kind}) =>
     tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          unlockedMoneyAccess(),
+          phoneLockProvider.overrideWithValue(FakePhone(answer: true)),
+        ],
         child: MaterialApp(
           home: ExternalPaymentsScreen(
             friendshipId: 'friend-1',

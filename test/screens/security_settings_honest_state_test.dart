@@ -23,7 +23,10 @@ import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/az_toggle.dart';
+
+import '../support/unlock_test_support.dart';
 
 /// Records what the screen sent and answers from a small table.
 class _Wire {
@@ -116,17 +119,19 @@ class _ServerCaps implements AppUnlockGateway {
   Future<void> verifyTotp(String token) async {}
 }
 
-Widget _host(_Wire wire, {Widget page = const TwoStepScreen()}) =>
-    ProviderScope(
-      overrides: [
-        securityApiClientProvider.overrideWithValue(
-          ApiClient(client: wire.client),
-        ),
-        appUnlockGatewayProvider.overrideWithValue(_ServerCaps()),
-        authProvider.overrideWith((ref) => AuthProvider()),
-      ],
-      child: MaterialApp(home: page),
-    );
+Widget _host(
+  _Wire wire, {
+  Widget page = const TwoStepScreen(),
+  FakePhone? phone,
+}) => ProviderScope(
+  overrides: [
+    phoneLockProvider.overrideWithValue(phone ?? FakePhone(answer: true)),
+    securityApiClientProvider.overrideWithValue(ApiClient(client: wire.client)),
+    appUnlockGatewayProvider.overrideWithValue(_ServerCaps()),
+    authProvider.overrideWith((ref) => AuthProvider()),
+  ],
+  child: MaterialApp(home: page),
+);
 
 Finder _authenticatorSwitch() => find.descendant(
   of: find
@@ -180,8 +185,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
     expect(
       wire.paths.any((p) => p.endsWith('/security/2fa/setup')),
@@ -205,14 +209,34 @@ void main() {
     );
   });
 
+  // Its codes open money too, so an open phone in the wrong hands must not be
+  // enough to add one.
+  testWidgets('turning it on asks who it is, even while money is unlocked', (
+    tester,
+  ) async {
+    final wire = _Wire();
+    final phone = FakePhone();
+    _sizeForEverything(tester);
+    await tester.pumpWidget(_host(wire, phone: phone));
+    await tester.pump(const Duration(milliseconds: 100));
+    await _tapAuthenticatorSwitch(tester);
+    await tester.pumpAndSettle();
+    expect(phone.asked, 1);
+    expect(unlockPage(), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('unlock-close')));
+    await tester.pumpAndSettle();
+    expect(wire.paths.any((p) => p.endsWith('/security/2fa/setup')), isFalse);
+    expect(_switchValue(tester, 'Google Authenticator'), isFalse);
+  });
+
   testWidgets('turning it on shows the backup codes once', (tester) async {
     final wire = _Wire(backupCodes: ['K7M2Q-9XR4T', 'B8N3P-6WS5V']);
     _sizeForEverything(tester);
     await tester.pumpWidget(_host(wire));
     await tester.pump(const Duration(milliseconds: 100));
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     expect(find.text('K7M2Q-9XR4T'), findsNothing);
 
     await tester.enterText(find.byType(TextField).first, '123456');
@@ -238,8 +262,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, '123456');
     await tester.tap(find.text('Verify & Enable'));
@@ -262,8 +285,7 @@ void main() {
 
     // Enable first, through the real path.
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '123456');
     await tester.tap(find.text('Verify & Enable'));
     await tester.pump();
@@ -272,8 +294,7 @@ void main() {
 
     // Now try to turn it off; the server refuses.
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '000000');
     await tester.tap(find.text('Turn off'));
     await tester.pump();

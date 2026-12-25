@@ -28,6 +28,8 @@ const _mustBeGated = <String, String>{
   '/worker/payroll': 'wage amounts',
   '/worker/ewa': 'earned wage access',
   '/business-market/dine-in/:tabId': 'a running tab is money owed',
+  '/pay-outside/:kind/:id': 'a bill, where to pay it and the proof',
+  '/dispute/:disputeId': 'the disputed amount and its evidence',
   '/savings': 'savings totals and goals',
   '/receive': 'address and QR',
   '/deposit': 'funding',
