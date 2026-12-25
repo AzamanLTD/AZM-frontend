@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/screens/saved_wallets_screen.dart';
 import 'package:azaman/widgets/momo_network.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class _Route {
   _Route(this.status, this.body);
@@ -228,7 +229,7 @@ void main() {
     expect(find.text('TEL'), findsOneWidget);
 
     // The generic success-green phone mark is gone from the MoMo tiles.
-    expect(find.byIcon(Icons.smartphone_outlined), findsNothing);
+    expect(find.byIcon(HugeIconsStroke.smartPhone01), findsNothing);
 
     // De-dup + allow-list: exactly the two MoMo tiles render on this tab.
     expect(find.text('My MoMo'), findsOneWidget);
@@ -239,7 +240,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byIcon(Icons.currency_bitcoin), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.bitcoin01), findsOneWidget);
     handle.dispose();
   });
 }

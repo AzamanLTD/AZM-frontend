@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/visual/az_tier.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Resolves the tier for [context] without requiring a [ProviderScope].
 AzTier azRenderTierNow(BuildContext context) {
@@ -275,7 +276,7 @@ class _AzRenderTurntableState extends State<AzRenderTurntable>
                   bottom: 4,
                   child: _StepButton(
                     key: const ValueKey('az-turntable-prev'),
-                    icon: Icons.chevron_left_rounded,
+                    icon: HugeIconsStroke.arrowLeft01,
                     label: 'Turn left',
                     color: widget.accent,
                     onTap: _frame > 0 ? () => _go(_frame - 1) : null,
@@ -286,7 +287,7 @@ class _AzRenderTurntableState extends State<AzRenderTurntable>
                   bottom: 4,
                   child: _StepButton(
                     key: const ValueKey('az-turntable-next'),
-                    icon: Icons.chevron_right_rounded,
+                    icon: HugeIconsStroke.arrowRight01,
                     label: 'Turn right',
                     color: widget.accent,
                     onTap: _frame < n - 1 ? () => _go(_frame + 1) : null,

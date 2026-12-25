@@ -41,7 +41,7 @@ class WorkerHubScreen extends ConsumerWidget {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -59,7 +59,11 @@ class WorkerHubScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.work_off, size: 48, color: colors.textTertiary),
+                  Icon(
+                    HugeIconsStroke.briefcase01,
+                    size: 48,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     'You are not an active employee',
@@ -175,7 +179,7 @@ class _SalaryCountdownCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              Icon(Icons.calendar_today, size: 14, color: colors.accent),
+              Icon(HugeIconsStroke.calendar03, size: 14, color: colors.accent),
               const SizedBox(width: 6),
               Text(
                 '${salary.daysUntilPayday} days until payday',
@@ -219,7 +223,11 @@ class _NextShiftCard extends StatelessWidget {
               color: colors.accent.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.schedule, color: colors.accent, size: 22),
+            child: Icon(
+              HugeIconsStroke.clock01,
+              color: colors.accent,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -282,7 +290,7 @@ class _ActiveShiftCard extends StatelessWidget {
               color: colors.success.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.play_arrow, color: colors.success, size: 22),
+            child: Icon(HugeIconsStroke.play, color: colors.success, size: 22),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -348,7 +356,11 @@ class _EwaCard extends StatelessWidget {
               color: colors.accentSecondary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.bolt, color: colors.accentSecondary, size: 22),
+            child: Icon(
+              HugeIconsStroke.flash,
+              color: colors.accentSecondary,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -398,12 +410,16 @@ class _QuickActionsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = [
-      ('My Shifts', Icons.calendar_month, '/worker/shifts'),
-      ('Payroll', Icons.payments, '/worker/payroll'),
-      ('Team', Icons.groups, '/worker/team'),
-      ('Time Off', Icons.beach_access, '/worker/time-off'),
-      ('Feedback', Icons.rate_review, '/worker/feedback'),
-      ('Open Swaps', Icons.swap_horiz, '/worker/swaps'),
+      ('My Shifts', HugeIconsStroke.calendar03, '/worker/shifts'),
+      ('Payroll', HugeIconsStroke.money01, '/worker/payroll'),
+      ('Team', HugeIconsStroke.userGroup, '/worker/team'),
+      ('Time Off', HugeIconsStroke.umbrella, '/worker/time-off'),
+      ('Feedback', HugeIconsStroke.messageEdit01, '/worker/feedback'),
+      (
+        'Open Swaps',
+        HugeIconsStroke.arrowDataTransferHorizontal,
+        '/worker/swaps',
+      ),
     ];
 
     return GridView.builder(
@@ -502,7 +518,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-crew-trips'),
                 colors: colors,
-                icon: Icons.directions_bus_rounded,
+                icon: HugeIconsStroke.bus01,
                 title: 'Today\'s trips',
                 body:
                     'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
@@ -512,7 +528,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-front-desk'),
                 colors: colors,
-                icon: Icons.room_service_outlined,
+                icon: HugeIconsStroke.hotelBell,
                 title: 'Front desk',
                 body: 'Arrivals and departures, check-in by ID, room moves',
                 onTap: () => Navigator.of(context).push(
@@ -525,7 +541,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-my-rooms'),
                 colors: colors,
-                icon: Icons.bed_outlined,
+                icon: HugeIconsStroke.bed,
                 title: 'My rooms',
                 body: 'Your rooms today, tasks to take, and room problems',
                 onTap: () => Navigator.of(context).push(
@@ -554,7 +570,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-checkin'),
                 colors: colors,
-                icon: Icons.qr_code_scanner_rounded,
+                icon: HugeIconsStroke.qrCodeScan,
                 title: 'Check in / Board',
                 body: 'Scan a guest or passenger code, or find them by AZM-ID',
                 onTap: () => context.push('/marketplace/business/checkin'),
@@ -563,7 +579,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-product-photos'),
                 colors: colors,
-                icon: Icons.add_a_photo_rounded,
+                icon: HugeIconsStroke.cameraAdd01,
                 title: 'Product photos',
                 body:
                     'Take a product\'s picture, cut out the background and upload it',
@@ -577,7 +593,7 @@ class WorkToolsSection extends ConsumerWidget {
               _WorkTile(
                 tileKey: const ValueKey('work-store-orders'),
                 colors: colors,
-                icon: Icons.inventory_2_outlined,
+                icon: HugeIconsStroke.package,
                 title: 'Store orders',
                 body: access.canWorkOrders
                     ? 'Pack orders and hand them over with the customer’s code'
@@ -667,7 +683,7 @@ class _WorkTile extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
+            Icon(HugeIconsStroke.arrowRight01, color: colors.textTertiary),
           ],
         ),
       ),
@@ -800,7 +816,9 @@ class _FeedbackCard extends StatelessWidget {
                     children: List.generate(
                       5,
                       (i) => Icon(
-                        i < f.rating ? Icons.star : Icons.star_border,
+                        i < f.rating
+                            ? HugeIconsSolid.star
+                            : HugeIconsStroke.star,
                         size: 14,
                         color: Colors.amber,
                       ),

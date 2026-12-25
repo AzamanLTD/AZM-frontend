@@ -376,7 +376,7 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       height: box.height,
       errorWidget: (_, __, ___) => _ErrorTile(
         colors: widget.colors,
-        icon: Icons.image_outlined,
+        icon: HugeIconsStroke.image01,
         label: 'Image unavailable',
       ),
       placeholder: (_, url) =>
@@ -439,7 +439,7 @@ class _VideoBubble extends StatelessWidget {
               height: 160,
               color: colors.card,
               child: const Icon(
-                Icons.movie_outlined,
+                HugeIconsStroke.film01,
                 size: 40,
                 color: Colors.white24,
               ),
@@ -451,7 +451,7 @@ class _VideoBubble extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: const Icon(
-                Icons.play_circle_outline,
+                HugeIconsStroke.playCircle,
                 color: Colors.white,
                 size: 28,
               ),
@@ -677,8 +677,8 @@ class _AudioBubbleState extends State<_AudioBubble>
                       )
                     : Icon(
                         _playing
-                            ? Icons.pause_circle_outline
-                            : Icons.play_circle_outline,
+                            ? HugeIconsStroke.pauseCircle
+                            : HugeIconsStroke.playCircle,
                         color: accent,
                         size: 22,
                       ),
@@ -907,7 +907,7 @@ class _DocumentBubble extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.download_outlined, color: colors.textTertiary, size: 18),
+            Icon(HugeIconsStroke.download04, color: colors.textTertiary, size: 18),
           ],
         ),
       ),
@@ -915,17 +915,17 @@ class _DocumentBubble extends StatelessWidget {
   }
 
   IconData _iconForMime(String? mime) {
-    if (mime == null) return Icons.insert_drive_file_outlined;
-    if (mime.contains('pdf')) return Icons.picture_as_pdf_outlined;
+    if (mime == null) return HugeIconsStroke.file01;
+    if (mime.contains('pdf')) return HugeIconsStroke.pdf01;
     if (mime.contains('word') || mime.contains('msword')) {
-      return Icons.note_outlined;
+      return HugeIconsStroke.note01;
     }
     if (mime.contains('excel') || mime.contains('spreadsheet')) {
-      return Icons.grid_on_outlined;
+      return HugeIconsStroke.grid;
     }
-    if (mime.contains('presentation')) return Icons.movie_outlined;
-    if (mime.startsWith('text')) return Icons.note_outlined;
-    return Icons.insert_drive_file_outlined;
+    if (mime.contains('presentation')) return HugeIconsStroke.film01;
+    if (mime.startsWith('text')) return HugeIconsStroke.note01;
+    return HugeIconsStroke.file01;
   }
 }
 
@@ -974,7 +974,7 @@ class _LinkBubble extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.link, color: colors.accent, size: 18),
+              Icon(HugeIconsStroke.link01, color: colors.accent, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

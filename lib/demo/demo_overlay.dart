@@ -30,6 +30,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/router/app_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Wraps the app's [ProviderScope] so "Reset demo data" can start every
 /// provider again from nothing. Outside demo mode it is a plain pass-through.
@@ -313,15 +314,15 @@ class DeveloperOptionsSheet extends ConsumerWidget {
               const Divider(),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.travel_explore),
+                leading: const Icon(HugeIconsStroke.globalSearch),
                 title: const Text('Jump to a screen'),
                 subtitle: Text('${demoCatalog.length} screens'),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(HugeIconsStroke.arrowRight01),
                 onTap: () => _openJump(context),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.restart_alt),
+                leading: const Icon(HugeIconsStroke.refresh),
                 title: const Text('Reset demo data'),
                 subtitle: const Text(
                   'A fresh session: balances, orders, bookings and sign-ups '
@@ -439,7 +440,7 @@ class _DemoJumpSheetState extends State<DemoJumpSheet> {
                 autofocus: false,
                 decoration: InputDecoration(
                   hintText: 'Search ${demoCatalog.length} screens',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(HugeIconsStroke.search01),
                   isDense: true,
                 ),
                 onChanged: (v) => setState(() => _query = v),

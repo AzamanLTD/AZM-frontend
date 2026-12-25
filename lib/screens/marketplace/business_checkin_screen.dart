@@ -32,6 +32,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/az_choice.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
   const BusinessCheckInScreen({super.key});
@@ -104,7 +105,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
             IconButton(
               key: const ValueKey('boarding-rules'),
               tooltip: 'Boarding rules',
-              icon: const Icon(Icons.tune_rounded),
+              icon: const Icon(HugeIconsStroke.slidersHorizontal),
               onPressed: () => _openBoardingRules(colors),
             ),
         ],
@@ -389,7 +390,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
             decoration: InputDecoration(
               labelText: 'AZM-ID',
               hintText: 'e.g. AZM-000004242',
-              prefixIcon: const Icon(Icons.badge),
+              prefixIcon: const Icon(HugeIconsStroke.identityCard),
               border: const OutlineInputBorder(),
               enabledBorder: OutlineInputBorder(
                 borderSide: BorderSide(color: colors.divider),
@@ -405,7 +406,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: _doSearch,
-              icon: const Icon(Icons.search),
+              icon: const Icon(HugeIconsStroke.search01),
               label: const Text('Search'),
             ),
           ),
@@ -469,7 +470,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
                   Card(
                     color: colors.surface,
                     child: ListTile(
-                      leading: const Icon(Icons.event_available),
+                      leading: const Icon(HugeIconsStroke.calendarCheckIn01),
                       title: Text(
                         res.reservationRef,
                         style: TextStyle(
@@ -630,7 +631,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.check,
+                HugeIconsStroke.tick02,
                 color: colors.isDark ? Colors.black : Colors.white,
                 size: 48,
               ),
@@ -852,7 +853,7 @@ class _PassengerHeader extends StatelessWidget {
                   if (card.idVerified) ...[
                     const SizedBox(width: 8),
                     Icon(
-                      Icons.verified_user_rounded,
+                      HugeIconsStroke.securityCheck,
                       size: 14,
                       color: colors.success,
                     ),
@@ -913,7 +914,7 @@ class _TripBoardingCard extends StatelessWidget {
       action = FilledButton.icon(
         key: ValueKey('board-by-id-${b.id}'),
         onPressed: busy ? null : onBoard,
-        icon: const Icon(Icons.badge_outlined, size: 18),
+        icon: const Icon(HugeIconsStroke.identityCard, size: 18),
         label: const Text('Board after ID check'),
       );
     } else if (!allowIdCheck) {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VideoPlayerWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -27,7 +28,7 @@ class VideoPlayerWidget extends StatelessWidget {
             if (videoUrl != null && videoUrl.isNotEmpty)
               const Center(
                 child: Icon(
-                  Icons.play_circle_fill,
+                  HugeIconsStroke.playCircle,
                   size: 64,
                   color: Colors.white70,
                 ),
@@ -37,7 +38,7 @@ class VideoPlayerWidget extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.video_library,
+                    HugeIconsStroke.video02,
                     size: 40,
                     color: Theme.of(
                       context,

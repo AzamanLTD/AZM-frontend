@@ -25,6 +25,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CheckInQrScreen extends ConsumerStatefulWidget {
   final String reservationId;
@@ -99,7 +100,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.error_outline, size: 64, color: colors.danger),
+                Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
                 const SizedBox(height: 16),
                 Text(
                   'Could not generate QR',
@@ -116,7 +117,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
                   onPressed: () => ref.invalidate(
                     checkInTokenProvider(widget.reservationId),
                   ),
-                  icon: const Icon(Icons.refresh),
+                  icon: const Icon(HugeIconsStroke.refresh),
                   label: const Text('Try Again'),
                 ),
               ],
@@ -202,7 +203,7 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.timer, size: 16, color: colors.textSecondary),
+                Icon(HugeIconsStroke.timer02, size: 16, color: colors.textSecondary),
                 const SizedBox(width: 4),
                 Text(
                   'Valid until ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(token.expiresAt.toLocal()))}',

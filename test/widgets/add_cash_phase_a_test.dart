@@ -30,6 +30,7 @@ import 'package:azaman/router/transitions.dart';
 import 'package:azaman/screens/deposit_screen.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/odometer_number.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class _FakeSavedMomo extends SavedMomoNotifier {
   _FakeSavedMomo(this.accounts);
@@ -244,12 +245,12 @@ void main() {
         matching: find.byType(ListTile),
       );
       expect(
-        find.descendant(of: amaRow, matching: find.byIcon(Icons.check)),
+        find.descendant(of: amaRow, matching: find.byIcon(HugeIconsStroke.tick02)),
         findsOneWidget,
         reason: 'the check must change on the very frame the row is tapped',
       );
       // Exactly one check total — Kwame's row is deselected.
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.tick02), findsOneWidget);
 
       // After the tiny acknowledgement delay the sheet closes.
       await tester.pumpAndSettle();
@@ -265,7 +266,7 @@ void main() {
         matching: find.byType(ListTile),
       );
       expect(
-        find.descendant(of: amaRow2, matching: find.byIcon(Icons.check)),
+        find.descendant(of: amaRow2, matching: find.byIcon(HugeIconsStroke.tick02)),
         findsOneWidget,
       );
     });

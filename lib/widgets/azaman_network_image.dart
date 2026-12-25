@@ -8,6 +8,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Drop-in replacement for CachedNetworkImage that ALWAYS constrains decode
 /// resolution to the actual display size. This is the single biggest image
@@ -205,7 +206,7 @@ class AzamanNetworkImage extends ConsumerWidget {
     height: height ?? h,
     color: colors.softSurface,
     child: Icon(
-      Icons.image_outlined,
+      HugeIconsStroke.image01,
       size: (w * 0.35).clamp(16.0, 48.0),
       color: colors.textTertiary,
     ),

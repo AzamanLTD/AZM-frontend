@@ -4,6 +4,7 @@ import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/liquid/liquid_placement.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 AzamanColors get _colors => ThemeProvider.getColors(AzamanTheme.light);
 
@@ -40,7 +41,7 @@ void main() {
       ),
     );
 
-    expect(find.byIcon(Icons.add), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.add01), findsOneWidget);
     expect(find.bySemanticsLabel('Attachments'), findsOneWidget);
   });
 

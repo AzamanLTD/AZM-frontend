@@ -13,6 +13,7 @@ import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/pouch/az_pouch.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class PouchPreviewScreen extends ConsumerWidget {
   const PouchPreviewScreen({super.key});
@@ -31,7 +32,7 @@ class PouchPreviewScreen extends ConsumerWidget {
         centerTitle: false,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(

@@ -22,6 +22,7 @@ import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
@@ -195,7 +196,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                   children: [
                     IconButton(
                       icon: const Icon(
-                        Icons.close,
+                        HugeIconsStroke.cancel01,
                         color: Colors.white,
                         size: 26,
                       ),
@@ -217,7 +218,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                       icon: _isSaving
                           ? const AzTurning(color: Colors.white)
                           : const Icon(
-                              Icons.download_rounded,
+                              HugeIconsStroke.download04,
                               color: Colors.white,
                               size: 24,
                             ),
@@ -225,7 +226,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                     ),
                     IconButton(
                       icon: const Icon(
-                        Icons.share_rounded,
+                        HugeIconsStroke.share01,
                         color: Colors.white,
                         size: 24,
                       ),
@@ -300,7 +301,7 @@ class _ImageViewer extends StatelessWidget {
       placeholder: (_, __) => const AzLoadingRows(ink: Colors.white54),
       errorWidget: (_, __, ___) => const Center(
         child: Icon(
-          Icons.broken_image_rounded,
+          HugeIconsStroke.imageNotFound01,
           color: Colors.white38,
           size: 48,
         ),
@@ -426,7 +427,7 @@ class _VideoViewerState extends State<_VideoViewer> {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                _isPlaying ? HugeIconsStroke.pause : HugeIconsStroke.play,
                 color: Colors.white,
                 size: 36,
               ),

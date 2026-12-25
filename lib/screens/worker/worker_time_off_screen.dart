@@ -10,6 +10,7 @@ import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class WorkerTimeOffScreen extends ConsumerStatefulWidget {
   const WorkerTimeOffScreen({super.key});
@@ -351,7 +352,7 @@ class _TimeOffTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.beach_access, color: colors.accent, size: 20),
+          Icon(HugeIconsStroke.umbrella, color: colors.accent, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

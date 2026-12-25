@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ReviewCarouselWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -126,8 +127,8 @@ class _ReviewCard extends StatelessWidget {
                 5,
                 (index) => Icon(
                   index < review.rating
-                      ? Icons.star_rounded
-                      : Icons.star_outline_rounded,
+                      ? HugeIconsSolid.star
+                      : HugeIconsStroke.star,
                   size: 15,
                   color: scheme.primary,
                 ),
@@ -177,7 +178,7 @@ class _EmptyReviews extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            Icons.rate_review_outlined,
+            HugeIconsStroke.messageEdit01,
             color: Theme.of(context).colorScheme.primary,
           ),
           const SizedBox(width: 10),

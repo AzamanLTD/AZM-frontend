@@ -17,6 +17,7 @@ import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
   const StarredMessagesScreen({super.key});
@@ -109,7 +110,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
                     child: Column(
                       children: [
                         Icon(
-                          Icons.star_border_rounded,
+                          HugeIconsStroke.star,
                           size: 64,
                           color: Theme.of(context).disabledColor,
                         ),
@@ -175,7 +176,7 @@ class _StarredItem extends StatelessWidget {
             ),
           ),
           Icon(
-            Icons.star_rounded,
+            HugeIconsSolid.star,
             size: 16,
             color: Theme.of(context).colorScheme.primary,
           ),
@@ -187,7 +188,7 @@ class _StarredItem extends StatelessWidget {
           if (isMedia && content.isEmpty)
             const Row(
               children: [
-                Icon(Icons.image, size: 16),
+                Icon(HugeIconsStroke.image01, size: 16),
                 SizedBox(width: 4),
                 Text('Photo'),
               ],

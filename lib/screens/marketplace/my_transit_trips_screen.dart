@@ -317,7 +317,7 @@ class _TripCard extends StatelessWidget {
                     minimumSize: const Size(48, 48),
                   ),
                   onPressed: onBoardingQr,
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  icon: const Icon(HugeIconsStroke.qrCode, size: 18),
                   label: const Text('Boarding QR'),
                 ),
             ],

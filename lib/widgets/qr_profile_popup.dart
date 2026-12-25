@@ -18,6 +18,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Payload builder shared by the thumbnail and the popup so both always
 /// encode the same contract string for a given username.
@@ -136,7 +137,7 @@ class QrProfilePopup extends StatelessWidget {
           width: double.infinity,
           child: OutlinedButton.icon(
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close, size: 18, color: fg.withValues(alpha: 0.7)),
+            icon: Icon(HugeIconsStroke.cancel01, size: 18, color: fg.withValues(alpha: 0.7)),
             label: Text(
               'Close',
               style: TextStyle(color: fg.withValues(alpha: 0.8)),

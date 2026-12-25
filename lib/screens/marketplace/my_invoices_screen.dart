@@ -22,6 +22,7 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MyInvoicesScreen extends ConsumerStatefulWidget {
   const MyInvoicesScreen({super.key});
@@ -139,7 +140,7 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
           ? const SkeletonList(itemHeight: 72, count: 5)
           : invoices.isEmpty
           ? const AzamanEmptyState(
-              icon: Icons.receipt_outlined,
+              icon: HugeIconsStroke.invoice01,
               title: 'No invoices here',
               subtitle: 'Invoices from businesses will appear here.',
             )
@@ -220,7 +221,7 @@ class _InvoiceCard extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
-                Icons.receipt_outlined,
+                HugeIconsStroke.invoice01,
                 color: colors.accent,
                 size: 20,
               ),

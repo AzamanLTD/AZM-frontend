@@ -34,6 +34,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
@@ -260,7 +261,7 @@ void main() {
         findsNothing,
         reason: 'verified lives on the business surfaces, never the list',
       );
-      expect(find.byIcon(Icons.verified_outlined), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.checkmarkBadge01), findsNothing);
     });
 
     testWidgets('the marketing description does NOT render as the list '

@@ -24,6 +24,7 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BillsAddAccountScreen extends ConsumerStatefulWidget {
   const BillsAddAccountScreen({super.key, this.categoryId});
@@ -547,7 +548,7 @@ class _ChoiceRow extends StatelessWidget {
             ),
           ),
           if (selected)
-            Icon(Icons.check_rounded, size: 18, color: colors.success),
+            Icon(HugeIconsStroke.tick02, size: 18, color: colors.success),
         ],
       ),
     );

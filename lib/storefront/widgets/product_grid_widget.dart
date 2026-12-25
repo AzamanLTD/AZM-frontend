@@ -10,6 +10,7 @@ import '../core/storefront_tracking_scope.dart';
 import '../models/storefront_models.dart';
 import '../providers/storefront_provider.dart';
 import '../services/storefront_tracking_service.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// A product collection on a published storefront (`product_grid`).
 ///
@@ -147,13 +148,13 @@ class ProductGridWidget extends StatelessWidget {
       return picksOf(props).isEmpty
           ? _Said(
               look: look,
-              icon: Icons.inventory_2_outlined,
+              icon: HugeIconsStroke.package,
               title: 'No products available yet',
               body: 'Check back soon for new items.',
             )
           : _Said(
               look: look,
-              icon: Icons.inventory_2_outlined,
+              icon: HugeIconsStroke.package,
               title: 'These picks are not available right now',
             );
     }
@@ -538,6 +539,6 @@ class _NoPhoto extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     color: look.photo,
     alignment: Alignment.center,
-    child: Icon(Icons.image_outlined, size: 34, color: look.accent),
+    child: Icon(HugeIconsStroke.image01, size: 34, color: look.accent),
   );
 }

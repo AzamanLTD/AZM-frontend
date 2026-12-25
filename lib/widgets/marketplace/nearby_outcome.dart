@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:azaman/widgets/azaman_empty_state.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class NearbyOutcome extends StatelessWidget {
   /// Non-null means the last nearby request FAILED. Null means the request
@@ -34,7 +35,7 @@ class NearbyOutcome extends StatelessWidget {
           const SizedBox(height: 60),
           AzamanEmptyState(
             key: const Key('nearby-outcome-failure'),
-            icon: Icons.wifi_off_outlined,
+            icon: HugeIconsStroke.wifiDisconnected01,
             title: 'Couldn\'t load nearby businesses',
             subtitle: 'Check your connection and try again.',
             actionLabel: 'Retry',
@@ -48,7 +49,7 @@ class NearbyOutcome extends StatelessWidget {
         SizedBox(height: 60),
         AzamanEmptyState(
           key: Key('nearby-outcome-empty'),
-          icon: Icons.location_off_outlined,
+          icon: HugeIconsStroke.locationOffline01,
           title: 'No businesses nearby',
           subtitle: 'Try expanding your search area.',
         ),

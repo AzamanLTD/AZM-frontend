@@ -5,6 +5,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class WorkerPayrollScreen extends ConsumerWidget {
   const WorkerPayrollScreen({super.key});
@@ -39,7 +40,7 @@ class WorkerPayrollScreen extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.payments_outlined,
+                    HugeIconsStroke.money01,
                     size: 48,
                     color: colors.textTertiary,
                   ),

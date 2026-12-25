@@ -229,7 +229,7 @@ class ChatTicks extends ConsumerWidget {
     final meta = tone.outgoingMeta;
     final Widget glyph = switch (status) {
       MessageStatus.waiting || MessageStatus.sending => Icon(
-        Icons.access_time_rounded,
+        HugeIconsStroke.clock01,
         size: 12,
         color: meta.withValues(alpha: 0.6),
       ),
@@ -244,7 +244,7 @@ class ChatTicks extends ConsumerWidget {
           height: 44,
           child: Align(
             alignment: Alignment.bottomRight,
-            child: Icon(Icons.error_outline_rounded, size: 16, color: danger),
+            child: Icon(HugeIconsStroke.alertCircle, size: 16, color: danger),
           ),
         ),
       ),

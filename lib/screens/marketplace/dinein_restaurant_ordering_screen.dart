@@ -15,6 +15,7 @@ import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class DineInRestaurantOrderingScreen extends ConsumerStatefulWidget {
   final DineInTab tab;
@@ -138,7 +139,7 @@ class _DineInRestaurantOrderingScreenState
           title: const Text('Order at the restaurant'),
           leading: IconButton(
             tooltip: 'Back',
-            icon: const Icon(Icons.arrow_back_rounded),
+            icon: const Icon(HugeIconsStroke.arrowLeft01),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
@@ -187,7 +188,7 @@ class _DineInRestaurantOrderingScreenState
         ),
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back_rounded, color: colors.textSecondary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textSecondary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -200,7 +201,7 @@ class _DineInRestaurantOrderingScreenState
             child: Row(
               children: [
                 Icon(
-                  Icons.table_restaurant_outlined,
+                  HugeIconsStroke.restaurantTable,
                   size: 18,
                   color: colors.accent,
                 ),

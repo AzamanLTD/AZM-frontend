@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 class ChatPlusMenu extends StatefulWidget {
@@ -70,7 +71,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
     if (widget.onImageTap != null) {
       items.add(
         _MenuItem(
-          icon: Icons.image_outlined,
+          icon: HugeIconsStroke.image01,
           label: 'Image',
           onTap: widget.onImageTap!,
         ),
@@ -79,7 +80,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
     if (widget.onDocumentTap != null) {
       items.add(
         _MenuItem(
-          icon: Icons.folder_outlined,
+          icon: HugeIconsStroke.folder01,
           label: 'Document',
           onTap: widget.onDocumentTap!,
         ),
@@ -88,7 +89,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
     if (widget.onStickerTap != null) {
       items.add(
         _MenuItem(
-          icon: Icons.emoji_emotions_outlined,
+          icon: HugeIconsStroke.smile,
           label: 'Sticker',
           onTap: widget.onStickerTap!,
         ),
@@ -97,7 +98,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
     if (widget.onTransferTap != null) {
       items.add(
         _MenuItem(
-          icon: Icons.compare_arrows_rounded,
+          icon: HugeIconsStroke.arrowDataTransferHorizontal,
           label: 'Transfer',
           onTap: widget.onTransferTap!,
         ),
@@ -106,7 +107,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
     if (widget.onEscrowTap != null) {
       items.add(
         _MenuItem(
-          icon: Icons.receipt_long_rounded,
+          icon: HugeIconsStroke.invoice01,
           label: 'Ticket (Escrow)',
           onTap: widget.onEscrowTap!,
         ),
@@ -219,7 +220,7 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
               color: colors.surface,
               border: Border.all(color: colors.accent, width: 1.5),
             ),
-            child: Icon(Icons.add, color: colors.accent, size: 20),
+            child: Icon(HugeIconsStroke.add01, color: colors.accent, size: 20),
           ),
         ),
       ),
