@@ -110,7 +110,7 @@ class _Bar {
                     left: const SizedBox(),
                     right: const SizedBox(),
                     launcher: actions ? launcher : null,
-                    holdFor: actions ? 'send or request' : null,
+                    holdFor: actions ? 'send' : null,
                     onHoldWithoutActions: assistant ? () => assisted++ : null,
                   ),
                 ),
@@ -402,7 +402,7 @@ void main() {
     ) async {
       final bar = _Bar();
       await bar.pump(tester);
-      expect(find.text('Hold to send or request'), findsOneWidget);
+      expect(find.text('Hold to send'), findsOneWidget);
       for (var i = 0; i < 2; i++) {
         await holdLauncher(tester);
         bar.launcher.close();
@@ -438,7 +438,7 @@ void main() {
         find.byKey(const ValueKey('nav-item-0')),
       );
       expect(node.label, 'Home');
-      expect(node.hint, contains('Hold to send or request'));
+      expect(node.hint, contains('Hold to send'));
       final open = CustomSemanticsAction.getIdentifier(
         const CustomSemanticsAction(label: 'Open actions'),
       );

@@ -84,7 +84,7 @@ class NavBubble extends ConsumerStatefulWidget {
   /// Null where there are no actions to open.
   final PlusLauncherController? launcher;
 
-  /// What holding is for, in words: "send or request". Null = no line.
+  /// What holding is for, in words: "send". Null = no line.
   final String? holdFor;
 
   /// What a hold does when there are no actions (the assistant).

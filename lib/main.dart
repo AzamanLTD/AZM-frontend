@@ -1027,13 +1027,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     );
   }
 
-  /// The first two actions in words: "send or request".
+  /// The first action in a word: "send". One word keeps the line clear of the
+  /// Recent pill on a narrow phone.
   static String? _holdFor(List<PlusLauncherAction> actions) {
-    final words = [
-      for (final a in actions.where((a) => a.prominent).take(2))
-        a.label.toLowerCase(),
-    ];
-    return words.isEmpty ? null : words.join(' or ');
+    for (final a in actions) {
+      if (a.prominent) return a.label.toLowerCase();
+    }
+    return null;
   }
 
   Widget _shell(
