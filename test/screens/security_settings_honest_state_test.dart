@@ -26,7 +26,15 @@ import 'package:azaman/services/money_unlock_flow.dart';
 class _Wire {
   /// The disable route defaults to a REFUSAL, which is what this suite is
   /// about; a 200 here would mean the server accepted the code.
-  _Wire({this.setupStatus = 201, this.verifyStatus = 200, this.status = 400});
+  _Wire({
+    this.setupStatus = 201,
+    this.verifyStatus = 200,
+    this.status = 400,
+    this.backupCodes,
+  });
+
+  /// The codes the verify answer carries, on a server that makes them.
+  final List<String>? backupCodes;
 
   final int setupStatus;
   final int verifyStatus;
@@ -62,7 +70,10 @@ class _Wire {
       );
     }
     if (path.endsWith('/security/2fa/verify')) {
-      return http.Response(jsonEncode({'success': true}), verifyStatus);
+      return http.Response(
+        jsonEncode({'success': true, 'backupCodes': ?backupCodes}),
+        verifyStatus,
+      );
     }
     if (path.endsWith('/security/2fa/disable')) {
       return http.Response(
@@ -195,6 +206,30 @@ void main() {
       isFalse,
       reason: 'nothing may verify on the member behalf',
     );
+  });
+
+  testWidgets('turning it on shows the backup codes once', (tester) async {
+    final wire = _Wire(backupCodes: ['K7M2Q-9XR4T', 'B8N3P-6WS5V']);
+    _sizeForEverything(tester);
+    await tester.pumpWidget(_host(wire));
+    await tester.pump(const Duration(milliseconds: 100));
+    await _tapAuthenticatorSwitch(tester);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('K7M2Q-9XR4T'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, '123456');
+    await tester.tap(find.text('Verify & Enable'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(wire.bodies.last, {'token': '123456', 'withBackupCodes': true});
+    expect(find.text('K7M2Q-9XR4T'), findsOneWidget);
+    expect(find.text('B8N3P-6WS5V'), findsOneWidget);
+    await tester.tap(find.text('I have kept them'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('K7M2Q-9XR4T'), findsNothing);
+    expect(_switchValue(tester, 'Google Authenticator'), isTrue);
   });
 
   testWidgets('the switch moves only after the server confirms a code', (
