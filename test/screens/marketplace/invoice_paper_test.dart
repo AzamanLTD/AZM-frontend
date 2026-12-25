@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
@@ -61,6 +62,38 @@ Map<String, dynamic> _json(String status) => {
   ],
 };
 
+/// What the server says about paying this bill to the shop.
+class _Payments extends OutsidePaymentApi {
+  _Payments(this.state);
+  final String state;
+
+  @override
+  Future<OutsidePayment> read(BillKind kind, String id) async =>
+      OutsidePayment.fromJson({
+        'kind': kind.wire,
+        'id': id,
+        'reference': 'INV-261224-A3F2',
+        'business': {'id': 'bp-1', 'name': 'Setso Kente'},
+        'amount': '1437.50',
+        'due': '1437.50',
+        'state': state,
+        'version': 0,
+        'details': state != 'TO_PAY'
+            ? null
+            : {
+                'channel': 'MOMO',
+                'provider': 'MTN MoMo',
+                'accountName': 'SETSO KENTE',
+                'accountNumber': '0245550142',
+                'revision': 'r1',
+              },
+        'next': [if (state == 'TO_PAY') 'SEND_PROOF'],
+        'attempts': [
+          if (state != 'TO_PAY') {'sentAt': '2026-12-24T11:00:00Z'},
+        ],
+      });
+}
+
 class _Invoices extends BusinessService {
   _Invoices(this.status);
   String status;
@@ -80,6 +113,7 @@ Future<void> _pump(
   double text = 1,
   bool still = false,
   Brightness brightness = Brightness.light,
+  String? payment,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -87,7 +121,11 @@ Future<void> _pump(
   SharedPreferences.setMockInitialValues({});
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [launchEditionServerProvider.overrideWith((ref) => true)],
+      overrides: [
+        launchEditionServerProvider.overrideWith((ref) => true),
+        if (payment != null)
+          outsidePaymentApiProvider.overrideWithValue(_Payments(payment)),
+      ],
       child: MaterialApp(
         theme: ThemeData(brightness: brightness),
         builder: (context, child) => MediaQuery(
@@ -157,6 +195,41 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(copied, 'INV-261224-A3F2');
     expect(find.text('Copied'), findsOneWidget);
+  });
+
+  testWidgets('the slip slides on to how the shop is paid, and back', (
+    tester,
+  ) async {
+    await _pump(tester, _Invoices('SENT'), payment: 'TO_PAY');
+    final slider = find.byType(SlideToConfirm);
+    await tester.ensureVisible(slider);
+    await tester.pump();
+    await tester.dragFrom(
+      tester.getTopLeft(slider) + const Offset(28, 30),
+      const Offset(320, 0),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('024 555 0142').hitTestable(), findsOneWidget);
+    // It is the same page: the bill is kept under it.
+    expect(find.byType(InvoiceDetailScreen), findsOneWidget);
+    expect(_slip, findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('024 555 0142'), findsNothing);
+    expect(slider, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('while the shop is checking, the slip says so', (tester) async {
+    await _pump(tester, _Invoices('SENT'), payment: 'WAITING');
+    expect(find.text('Waiting for the shop'), findsOneWidget);
+    expect(find.byType(SlideToConfirm), findsNothing);
+    expect(_paidStamp, findsNothing);
   });
 
   testWidgets('it turns paid only when the server says so', (tester) async {
