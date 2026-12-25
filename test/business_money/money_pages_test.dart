@@ -228,7 +228,13 @@ void main() {
     await open(tester, server);
     expect(server.asked.first.$2['month'], '2026-12');
     expect(_words(tester, 'money-title'), 'December');
-    expect(find.text('Left so far'), findsOneWidget);
+    expect(find.text('Net recorded so far'), findsOneWidget);
+    expect(find.text('Recorded takings'), findsOneWidget);
+    expect(find.text('Recorded expenses'), findsOneWidget);
+    expect(
+      _words(tester, 'money-whose'),
+      'What is written down here. Azaman does not hold this money.',
+    );
     expect(_words(tester, 'money-left'), 'GH₵ 550.00');
     expect(
       _words(tester, 'money-beside'),
@@ -237,7 +243,7 @@ void main() {
     expect(find.text('Taxi to the market'), findsOneWidget);
     await tapKey(tester, 'money-before');
     expect(_words(tester, 'money-title'), 'November');
-    expect(find.text('Left'), findsOneWidget);
+    expect(find.text('Net recorded'), findsOneWidget);
     expect(server.asked.last.$2['month'], '2026-11');
     expect(_words(tester, 'money-beside'), 'GH₵ 450.00 more than October');
   });

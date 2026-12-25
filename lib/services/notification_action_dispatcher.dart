@@ -401,6 +401,18 @@ abstract final class NotificationActionDispatcher {
               : '/business-market/invoices/$invoiceId',
         );
 
+      // A till asks whether this is them, or their receipt came or changed.
+      case 'OPEN_TILL_BASKET':
+        final basketId = _text(payload['basketId']);
+        return basketId == null
+            ? const NotificationAction.unsupportedAction()
+            : NotificationAction.navigable(AzRoutes.tillBasket(basketId));
+      case 'OPEN_TILL_RECEIPT':
+        final soldId = _text(payload['orderId']);
+        return soldId == null
+            ? NotificationAction.navigable(AzRoutes.ordersBookingsTab('bills'))
+            : NotificationAction.navigable(AzRoutes.tillReceipt(soldId));
+
       // A bill shared at a table.
       case 'OPEN_SHARED_BILL':
         final tabId = _text(payload['tabId']);
@@ -621,10 +633,16 @@ abstract final class NotificationActionDispatcher {
     '/notifications',
     '/orders/:id/tracking',
     '/pay-outside/:id/:id',
+    '/shopping-code',
+    '/till-basket/:id',
+    '/till-receipt/:id',
     '/payment-requests',
     '/business-people',
     '/business-shifts',
     '/business-sales',
+    '/business-money',
+    '/business-stock',
+    '/business-invoices',
     '/business-chats',
     '/business-vehicles',
     '/business-trips',

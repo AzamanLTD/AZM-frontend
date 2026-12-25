@@ -1,0 +1,494 @@
+// lib/business_stock/stock_data.dart
+// =============================================================================
+// WHAT IS ON THE SHELF AND WHAT IS ON ITS WAY, for whoever looks after it.
+//
+//   GET    /business-os/retail/low-stock                       running low
+//   GET    /business-os/retail/suppliers                       who we buy from
+//   POST   /business-os/retail/suppliers                       a new one
+//   PATCH, DELETE /business-os/retail/suppliers/:id            put right, gone
+//   GET    /business-os/retail/purchase-orders                 the orders
+//   POST   /business-os/retail/purchase-orders                 order goods
+//   PATCH  /business-os/retail/purchase-orders/:id             came, or not
+//   GET    /business-os/retail/stock-counts                    the counts
+//   POST   /business-os/retail/stock-counts                    start one
+//   PATCH  /business-os/retail/stock-counts/:id/items/:item    one counted
+//   POST   /business-os/retail/stock-counts/:id/reconcile      put in place
+//
+// Costs are cedis, as the digits the server sent. What came goes on the shelf
+// once, on the server. A count is sent with the figure the person was shown,
+// so something sold while they counted is never lost.
+// =============================================================================
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/services/api_client.dart';
+
+@immutable
+class Supplier {
+  const Supplier({
+    required this.id,
+    required this.name,
+    this.person,
+    this.phone,
+    this.email,
+    this.place,
+    this.notes,
+    this.hidden = false,
+  });
+
+  final String id;
+  final String name;
+
+  /// Who to ask for.
+  final String? person;
+  final String? phone;
+  final String? email;
+  final String? place;
+  final String? notes;
+
+  /// Kept because of old orders, not offered any more.
+  final bool hidden;
+
+  static Supplier? read(Json j) {
+    final id = readText(j['id']);
+    if (id == null) return null;
+    return Supplier(
+      id: id,
+      name: readText(j['name']) ?? '—',
+      person: readText(j['contactName']),
+      phone: readText(j['phone']),
+      email: readText(j['email']),
+      place: readText(j['address']),
+      notes: readText(j['notes']),
+      hidden: j['isActive'] == false,
+    );
+  }
+}
+
+/// One thing on an order.
+@immutable
+class OrderLine {
+  const OrderLine({
+    required this.id,
+    required this.name,
+    required this.count,
+    this.goodId,
+    this.inPack,
+    this.came,
+    this.cost,
+    this.picture,
+    this.sizes,
+  });
+
+  final String id;
+  final String? goodId;
+  final String name;
+
+  /// How many were ordered: packs when [inPack] is set.
+  final int count;
+
+  /// How many are in one pack.
+  final int? inPack;
+
+  /// How many came, counted like [count]. Null when nobody said.
+  final int? came;
+
+  /// What one of [count] costs.
+  final String? cost;
+  final String? picture;
+
+  /// The sizes to share out what came, for a good counted by size.
+  final List<String>? sizes;
+
+  int units(int of) => of * (inPack ?? 1);
+
+  static OrderLine? read(Json j) {
+    final id = readText(j['id']), count = readInt(j['quantity']);
+    if (id == null || count == null) return null;
+    return OrderLine(
+      id: id,
+      goodId: readText(j['productId']),
+      name: readText(j['productName']) ?? '—',
+      count: count,
+      inPack: readInt(j['unitsPerPack']),
+      came: readInt(j['receivedQty']),
+      cost: readCedis(j['unitCostGhs']),
+      picture: readText(j['photoUrl']),
+      sizes: j['sizes'] is List ? readTexts(j['sizes']) : null,
+    );
+  }
+}
+
+enum OrderState { onTheWay, came, cancelled }
+
+@immutable
+class GoodsOrder {
+  const GoodsOrder({
+    required this.id,
+    required this.number,
+    required this.state,
+    required this.lines,
+    this.supplier,
+    this.total,
+    this.made,
+    this.expected,
+    this.cameAt,
+    this.notes,
+  });
+
+  final String id;
+  final String number;
+  final OrderState state;
+  final List<OrderLine> lines;
+  final Supplier? supplier;
+
+  /// Null for an order that was not made in cedis.
+  final String? total;
+  final DateTime? made;
+
+  /// A day, not a moment.
+  final DateTime? expected;
+  final DateTime? cameAt;
+  final String? notes;
+
+  bool get open => state == OrderState.onTheWay;
+  String get from => supplier?.name ?? 'Supplier';
+
+  /// What the goods that came cost: null when a line has no price.
+  String? costOf(Map<String, int> came) {
+    var all = 0;
+    for (final line in lines) {
+      final n = came[line.id] ?? line.count;
+      final one = pesewasOf(line.cost);
+      if (n > 0 && one == null) return null;
+      all += n * (one ?? 0);
+    }
+    return fromPesewas(all);
+  }
+
+  static GoodsOrder? read(Json j) {
+    final id = readText(j['id']);
+    if (id == null) return null;
+    return GoodsOrder(
+      id: id,
+      number: readText(j['poNumber']) ?? '—',
+      state: switch (j['status']) {
+        'RECEIVED' => OrderState.came,
+        'CANCELLED' => OrderState.cancelled,
+        _ => OrderState.onTheWay,
+      },
+      lines: [...readList(j['items'], OrderLine.read).nonNulls],
+      supplier: Supplier.read(readMap(j['supplier'])),
+      total: readCedis(j['totalCostGhs']),
+      made: readTime(j['createdAt']),
+      expected: DateTime.tryParse('${j['expectedDate']}')?.toUtc(),
+      cameAt: readTime(j['receivedDate']),
+      notes: readText(j['notes']),
+    );
+  }
+}
+
+/// One thing somebody wants to order.
+@immutable
+class Wanted {
+  const Wanted({
+    required this.goodId,
+    required this.name,
+    required this.count,
+    required this.cost,
+    this.inPack,
+    this.picture,
+  });
+
+  final String goodId;
+  final String name;
+  final int count;
+  final int? inPack;
+  final String cost;
+  final String? picture;
+
+  int get pesewas => count * (pesewasOf(cost) ?? 0);
+
+  Json get sent => {
+    'productId': goodId,
+    'productName': name,
+    'quantity': count,
+    'unitsPerPack': ?inPack,
+    'unitCostGhs': cost,
+  };
+}
+
+/// How a counted line stands against the shelf now.
+enum LineState { same, moved, gone }
+
+@immutable
+class CountLine {
+  const CountLine({
+    required this.id,
+    required this.name,
+    required this.had,
+    this.now,
+    this.counted,
+    this.picture,
+    this.aside,
+    this.state = LineState.same,
+  });
+
+  final String id;
+  final String name;
+
+  /// The figure it was counted against.
+  final int had;
+
+  /// What Azaman has at this moment.
+  final int? now;
+  final int? counted;
+  final String? picture;
+
+  /// Set aside for orders waiting to be handed over, already off [now].
+  final int? aside;
+  final LineState state;
+
+  /// A count that still holds.
+  bool get done => counted != null && state == LineState.same;
+
+  /// Sold or received since: it has to be counted again.
+  bool get again => counted != null && state == LineState.moved;
+
+  int get off => counted == null ? 0 : counted! - had;
+
+  static CountLine? read(Json j) {
+    final id = readText(j['id']);
+    if (id == null) return null;
+    return CountLine(
+      id: id,
+      name: readText(j['name']) ?? '—',
+      had: readInt(j['systemQty']) ?? 0,
+      now: readInt(j['currentQty']),
+      counted: readInt(j['countedQty']),
+      picture: readText(j['photoUrl']),
+      aside: readInt(j['reservedQty']),
+      state: switch (j['stockState']) {
+        'CHANGED' => LineState.moved,
+        'MISSING' || 'NOT_TRACKED' => LineState.gone,
+        _ => LineState.same,
+      },
+    );
+  }
+}
+
+@immutable
+class StockCount {
+  const StockCount({
+    required this.id,
+    required this.number,
+    required this.open,
+    required this.lines,
+    this.started,
+    this.gone = const [],
+  });
+
+  final String id;
+  final String number;
+  final bool open;
+
+  /// Lines counted before their good left the shop: their counts go too.
+  final List<String> gone;
+
+  /// Without what is no longer sold or no longer counted.
+  final List<CountLine> lines;
+  final DateTime? started;
+
+  int get counted => lines.where((l) => l.done).length;
+
+  static StockCount? read(Json j) {
+    final id = readText(j['id']);
+    if (id == null) return null;
+    final all = [...readList(j['items'], CountLine.read).nonNulls];
+    return StockCount(
+      id: id,
+      number: readText(j['countNumber']) ?? '—',
+      open: j['status'] != 'RECONCILED',
+      lines: [
+        for (final l in all)
+          if (l.state != LineState.gone) l,
+      ],
+      gone: [
+        for (final l in all)
+          if (l.state == LineState.gone && l.counted != null) l.id,
+      ],
+      started: readTime(j['createdAt']),
+    );
+  }
+}
+
+typedef LowGood = ({String id, String name, int left, String? picture});
+
+class StockApi extends BusinessApi {
+  StockApi(super.client, super.businessId);
+
+  static const _retail = '/business-os/retail';
+  static const _suppliers = '$_retail/suppliers';
+  static const _orders = '$_retail/purchase-orders';
+  static const _counts = '$_retail/stock-counts';
+
+  static T _sure<T>(T? read) =>
+      read ?? (throw const FormatException('The server did not confirm this.'));
+
+  static List<Object?> _rows(Json body, String name) => body[name] is List
+      ? body[name] as List
+      : throw const FormatException('The stock could not be read.');
+
+  Future<List<LowGood>> low() async => readList(
+    _rows(await read('$_retail/low-stock'), 'items'),
+    (j) => (
+      id: readText(j['id']) ?? '',
+      name: readText(j['name']) ?? '—',
+      left: readInt(j['stockQty']) ?? 0,
+      picture: readTexts(j['imageUrls']).firstOrNull,
+    ),
+  )..sort((a, b) => a.left.compareTo(b.left));
+
+  Future<List<Supplier>> suppliers() async => [
+    ...readList(
+      _rows(await read(_suppliers), 'suppliers'),
+      Supplier.read,
+    ).nonNulls,
+  ];
+
+  Future<Supplier> addSupplier(String name, {String? phone}) async => _sure(
+    Supplier.read(
+      readMap(
+        (await post(_suppliers, {'name': name, 'phone': ?phone}))['supplier'],
+      ),
+    ),
+  );
+
+  Future<Supplier> putRight(String id, Json what) async => _sure(
+    Supplier.read(
+      readMap((await patch('$_suppliers/${inPath(id)}', what))['supplier']),
+    ),
+  );
+
+  Future<void> removeSupplier(String id) => remove('$_suppliers/${inPath(id)}');
+
+  Future<List<GoodsOrder>> orders() async => [
+    ...readList(
+      _rows(await read(_orders), 'purchaseOrders'),
+      GoodsOrder.read,
+    ).nonNulls,
+  ];
+
+  Future<GoodsOrder> order(
+    String supplierId,
+    List<Wanted> what, {
+    DateTime? expected,
+  }) async => _sure(
+    GoodsOrder.read(
+      readMap(
+        (await post(_orders, {
+          'supplierId': supplierId,
+          'items': [for (final w in what) w.sent],
+          // Noon, so it is the same day everywhere near Ghana.
+          if (expected != null)
+            'expectedDate': DateTime.utc(
+              expected.year,
+              expected.month,
+              expected.day,
+              12,
+            ).toIso8601String(),
+        }))['purchaseOrder'],
+      ),
+    ),
+  );
+
+  Future<GoodsOrder> _close(String id, Json body) async => _sure(
+    GoodsOrder.read(
+      readMap((await patch('$_orders/${inPath(id)}', body))['purchaseOrder']),
+    ),
+  );
+
+  /// [came] by line, for those that came short; [sizes] by line.
+  Future<GoodsOrder> receive(
+    String id, {
+    Map<String, int> came = const {},
+    Map<String, Map<String, int>> sizes = const {},
+  }) => _close(id, {
+    'status': 'RECEIVED',
+    if (came.isNotEmpty) 'came': came,
+    if (sizes.isNotEmpty) 'sizes': sizes,
+  });
+
+  Future<GoodsOrder> cancel(String id) => _close(id, {'status': 'CANCELLED'});
+
+  Future<List<StockCount>> counts() async => [
+    ...readList(
+      _rows(await read(_counts), 'stockCounts'),
+      StockCount.read,
+    ).nonNulls,
+  ];
+
+  Future<StockCount> startCount() async =>
+      _sure(StockCount.read(readMap((await post(_counts))['stockCount'])));
+
+  /// [shown] is the figure the person saw while they counted.
+  Future<void> count(
+    String countId,
+    String lineId,
+    int counted, {
+    required int shown,
+  }) async {
+    final item = readMap(
+      (await patch('$_counts/${inPath(countId)}/items/${inPath(lineId)}', {
+        'countedQty': counted,
+        'systemQty': shown,
+      }))['item'],
+    );
+    if (readInt(item['countedQty']) != counted) _sure(null);
+  }
+
+  /// All of it at once. The counts of what is [gone] are taken back first.
+  Future<void> putInPlace(
+    String countId, {
+    List<String> gone = const [],
+  }) async {
+    final at = '$_counts/${inPath(countId)}';
+    for (final line in gone) {
+      await patch('$at/items/${inPath(line)}', const {'countedQty': null});
+    }
+    final body = await post('$at/reconcile');
+    if (readMap(body['stockCount'])['status'] != 'RECONCILED') _sure(null);
+  }
+}
+
+final stockApiProvider = Provider.autoDispose.family<StockApi, String>(
+  (ref, id) => StockApi(ref.watch(apiClientProvider), id),
+);
+
+final lowGoodsProvider = FutureProvider.autoDispose
+    .family<List<LowGood>, String>(
+      (ref, id) => ref.watch(stockApiProvider(id)).low(),
+    );
+
+final suppliersProvider = FutureProvider.autoDispose
+    .family<List<Supplier>, String>(
+      (ref, id) => ref.watch(stockApiProvider(id)).suppliers(),
+    );
+
+final goodsOrdersProvider = FutureProvider.autoDispose
+    .family<List<GoodsOrder>, String>(
+      (ref, id) => ref.watch(stockApiProvider(id)).orders(),
+    );
+
+final stockCountsProvider = FutureProvider.autoDispose
+    .family<List<StockCount>, String>(
+      (ref, id) => ref.watch(stockApiProvider(id)).counts(),
+    );
+
+/// Everything here that a delivery, an order or a count can change.
+void readStockAgain(WidgetRef ref, String businessId) => ref
+  ..invalidate(lowGoodsProvider(businessId))
+  ..invalidate(goodsOrdersProvider(businessId))
+  ..invalidate(stockCountsProvider(businessId));

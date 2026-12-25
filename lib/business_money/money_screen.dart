@@ -2,9 +2,9 @@
 // =============================================================================
 // MONEY: one month, and whether it was a good one.
 //
-// What is left stands first, with the month before beside it, up to the same
-// day while this one still runs. Two bars on one scale show what came in and
-// what went out. Below is what the money went to and every single thing, and
+// What was written down here, never money Azaman holds: the page says so. The
+// takings less the expenses stand first, with the month before beside them, up
+// to the same day while this one still runs. Two bars on one scale show both. Below is what the money went to and every single thing, and
 // the one thing to do here: write down an expense.
 // =============================================================================
 
@@ -218,7 +218,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          m?.running ?? atEnd ? 'Left so far' : 'Left',
+          m?.running ?? atEnd ? 'Net recorded so far' : 'Net recorded',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: look.upperQuietInk,
@@ -256,7 +256,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
         _FlowBar(
           tone: tone,
           look: look,
-          name: 'Came in',
+          name: 'Recorded takings',
           amount: m?.now.came,
           part: most == 0 ? 0 : math.max(0, came ?? 0) / most,
         ),
@@ -264,10 +264,21 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
         _FlowBar(
           tone: tone,
           look: look,
-          name: 'Went out',
+          name: 'Recorded expenses',
           amount: m?.now.went,
           part: most == 0 ? 0 : math.max(0, went ?? 0) / most,
           quiet: true,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'What is written down here. Azaman does not hold this money.',
+          key: const ValueKey('money-whose'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: look.upperQuietInk,
+            fontSize: 12.5,
+            height: 1.35,
+          ),
         ),
       ],
     );

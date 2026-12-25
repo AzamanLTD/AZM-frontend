@@ -51,6 +51,7 @@ class PendingDeepLink {
     '/user/',
     '/t/',
     '/table/',
+    '/r/',
   ];
 
   static bool isDeepLinkable(String path) =>

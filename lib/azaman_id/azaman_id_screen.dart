@@ -43,6 +43,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/till_phone/till_bills.dart';
 
 /// Hands text (a link) to the system share sheet. Tests replace it.
 typedef AzamanIdShare = Future<void> Function(String text);
@@ -622,6 +623,11 @@ class _Lower extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          // This page's code only names them; the one for a till is another.
+          ShowMyCode(
+            ink: c.textPrimary,
+            padding: const EdgeInsets.only(top: 12),
           ),
           if (discoverable != null) ...[
             const SizedBox(height: 12),

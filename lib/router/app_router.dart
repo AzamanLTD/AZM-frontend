@@ -133,7 +133,9 @@ import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
 import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/business_people/shifts_screen.dart';
+import 'package:azaman/business_invoices/invoices_screen.dart';
 import 'package:azaman/business_money/money_screen.dart';
+import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
 import 'package:azaman/business_ride/fleet_screen.dart';
@@ -157,6 +159,7 @@ import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/marketplace/share/shared_departure.dart';
 import 'package:azaman/screens/shared_link_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
+import 'package:azaman/till_phone/till_phone_page.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_shell_screen.dart';
@@ -705,6 +708,34 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         builder: (_, state) =>
             SharedTableScreen(token: state.pathParameters['token']!),
       ),
+    // A receipt's own link, printed or sent. Anybody who holds it may read it.
+    GoRoute(
+      path: '/r/:token',
+      builder: (_, state) =>
+          TillPhonePage.link(state.pathParameters['token']!),
+    ),
+
+    // ── At a till, on the customer's own phone ────────────────────────────
+    GoRoute(
+      path: '/shopping-code',
+      name: AzRouteNames.shoppingCode,
+      builder: (_, _) => const TillPhonePage(),
+    ),
+    // Open without the lock: they stand at the till, and it shows only what
+    // the cashier is ringing up in front of them.
+    GoRoute(
+      path: '/till-basket/:basketId',
+      name: AzRouteNames.tillBasket,
+      builder: (_, state) =>
+          TillPhonePage.basket(state.pathParameters['basketId']!),
+    ),
+    GoRoute(
+      path: '/till-receipt/:orderId',
+      name: AzRouteNames.tillReceipt,
+      builder: (_, state) => MoneyRouteGuard(
+        child: TillPhonePage.receipt(state.pathParameters['orderId']!),
+      ),
+    ),
 
     // ── Receive (full-page fiat / crypto receiver) ───────────────────────
     GoRoute(
@@ -1167,6 +1198,28 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           MoneyScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-stock',
+      name: AzRouteNames.businessStock,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          StockScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-invoices',
+      name: AzRouteNames.businessInvoices,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => InvoicesScreen(
+        businessId: state.uri.queryParameters['business']!,
+        invoiceId: state.uri.queryParameters['invoice'],
+      ),
     ),
     GoRoute(
       path: '/business-chats',

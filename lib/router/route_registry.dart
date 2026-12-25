@@ -104,12 +104,17 @@ abstract final class AzRouteNames {
   static const businessMarketInvoices = 'business-market-invoices';
   static const invoiceDetail = 'invoice-detail';
   static const payOutside = 'pay-outside';
+  static const shoppingCode = 'shopping-code';
+  static const tillBasket = 'till-basket';
+  static const tillReceipt = 'till-receipt';
   static const paymentsToCheck = 'payments-to-check';
   static const paymentToCheck = 'payment-to-check';
   static const businessPeople = 'business-people';
   static const businessShifts = 'business-shifts';
   static const businessSales = 'business-sales';
   static const businessMoney = 'business-money';
+  static const businessStock = 'business-stock';
+  static const businessInvoices = 'business-invoices';
   static const businessChats = 'business-chats';
   static const businessVehicles = 'business-vehicles';
   static const businessTrips = 'business-trips';
@@ -341,6 +346,15 @@ abstract final class AzRoutes {
   static String businessMoney(String business) =>
       '/business-money?business=${_encode(business)}';
 
+  /// What runs low in a shop, what is on its way, and counting the shelves.
+  static String businessStock(String business) =>
+      '/business-stock?business=${_encode(business)}';
+
+  /// What people owe a business, with one invoice opened on top.
+  static String businessInvoices(String business, {String? invoice}) =>
+      '/business-invoices?business=${_encode(business)}'
+      '${invoice == null ? '' : '&invoice=${_encode(invoice)}'}';
+
   /// What customers wrote to a business, with one chat opened on top.
   static String businessChats(String business, {String? customer}) =>
       '/business-chats?business=${_encode(business)}'
@@ -414,6 +428,13 @@ abstract final class AzRoutes {
       : '/storefront/$businessProfileId?name=${_encode(name)}';
   static const storefrontDiscovery = '/discover/storefronts';
   static const storefrontOrderHistory = '/my-orders';
+
+  /// At a till: the code to show, the basket while it is rung up, and a
+  /// receipt this person keeps.
+  static const shoppingCode = '/shopping-code';
+  static String tillBasket(String id) => '/till-basket/${_encode(id)}';
+  static String tillReceipt(String orderId) =>
+      '/till-receipt/${_encode(orderId)}';
 
   /// Orders & bookings: store orders, trips, reservations, bills.
   static const ordersBookings = '/bookings';
