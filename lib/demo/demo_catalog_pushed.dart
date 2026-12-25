@@ -38,6 +38,8 @@ import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_fuel_screen.dart';
@@ -544,6 +546,22 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     hint:
         'In demo this shows the demo stations; the real app says not open yet.',
     depth: DemoDepth.live,
+  ),
+  _p(
+    'fuel-pump-note',
+    'A note for the pump attendant',
+    DemoGroups.fuel,
+    'pump_note_page.dart',
+    (_) => PumpNotePage(
+      businessId: 'biz-fuel-001',
+      title: 'Star Fuel',
+      station: BusinessLocation.fromJson(const {
+        'id': 'station-1',
+        'label': 'Harbour Road',
+        'city': 'Tema',
+      }),
+    ),
+    depth: DemoDepth.shell,
   ),
   _p(
     'fuel-stations',

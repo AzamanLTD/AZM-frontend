@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
-import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
@@ -35,7 +34,6 @@ class PumpNotePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    topRouteObserver.labelMarketRoute(ModalRoute.of(context), 'Fuel');
     final provider = storefrontExperienceProvider(businessId);
     final trying = design;
     Widget note(StorePresentation? look) => FuelPumpJourney(
