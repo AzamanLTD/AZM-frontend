@@ -18,7 +18,6 @@ const _toDo = <String>{
   'lib/screens/marketplace/receipt_screen.dart',
   'lib/screens/marketplace/saved_businesses_screen.dart',
   'lib/screens/notification_preferences_screen.dart',
-  'lib/screens/security_settings.dart',
   'lib/widgets/marketplace/product_options_sheet.dart',
   'lib/widgets/premium_message_bubble.dart',
   'lib/widgets/stories/viewer/story_group_page.dart',
