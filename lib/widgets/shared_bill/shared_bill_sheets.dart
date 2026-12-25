@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 Future<T?> _sheet<T>(
   BuildContext context,
@@ -28,9 +29,6 @@ Future<T?> _sheet<T>(
     useSafeArea: true,
     backgroundColor: homePanelFill(colors.isDark),
     elevation: 0,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-    ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: builder(ctx, colors),
@@ -610,9 +608,7 @@ class _AskFriendSheetState extends State<AskFriendSheet> {
                     if (snap.connectionState != ConnectionState.done) {
                       return const Padding(
                         padding: EdgeInsets.all(24),
-                        child: Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        child: AzLoadingRows(rows: 3),
                       );
                     }
                     final all = snap.data ?? const <BillFriend>[];

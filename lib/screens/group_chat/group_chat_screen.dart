@@ -34,6 +34,7 @@ import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -111,9 +112,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
           .notices
           .listen((notice) {
             if (!mounted) return;
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(notice)));
+            ScaffoldMessenger.of(context).showSnackBar(azMessage(notice));
           });
     });
   }

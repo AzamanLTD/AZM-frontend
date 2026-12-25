@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_page_transitions.dart';
+import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/az_sheet.dart';
 
 // ============================================================
 // AZAMAN THEME ENGINE — V5
@@ -551,10 +553,57 @@ class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
         unselectedItemColor: c.textTertiary,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: c.card,
-        contentTextStyle: TextStyle(color: c.textPrimary),
+        // The page's ink turned round, so the bar stands out on both tones
+        // and under every card colour (lib/widgets/az_message.dart).
+        backgroundColor: c.isDark
+            ? const Color(0xFFF2F4F7)
+            : const Color(0xFF171B22),
+        contentTextStyle: TextStyle(
+          color: c.isDark ? const Color(0xFF171B22) : Colors.white,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        actionTextColor: c.isDark
+            ? const Color(0xFF1746C9)
+            : const Color(0xFF9CC2FF),
         behavior: SnackBarBehavior.floating,
+        elevation: 4,
       ),
+      // Whatever still opens a plain sheet or a question box gets the same
+      // surface, corners and dimming as AzamanSheet.
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        modalBarrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.sheetTop),
+        clipBehavior: Clip.antiAlias,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.brXxl),
+        titleTextStyle: TextStyle(
+          color: c.textPrimary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          height: 1.3,
+        ),
+        contentTextStyle: TextStyle(
+          color: c.textSecondary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          height: 1.4,
+        ),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent),
       switchTheme: SwitchThemeData(
         // Accent-driven (not success-green): a switch means "on/off" for the
         // user, and the teal/amber accent is the brand's 'live/active' signal.

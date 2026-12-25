@@ -32,6 +32,7 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The quick reactions, in the order they are offered.
 const List<String> kChatQuickReactions = [
@@ -279,12 +280,7 @@ Future<bool> showChatMessageMenu(
       safety: safety,
       onEdit: onEdit,
       onDelete: onDelete,
-      onCopied: () => messenger?.showSnackBar(
-        const SnackBar(
-          content: Text('Copied'),
-          duration: Duration(milliseconds: 1200),
-        ),
-      ),
+      onCopied: () => messenger?.showSnackBar(azMessage('Copied')),
     ),
     transitionBuilder: (context, anim, _, child) => child,
   );

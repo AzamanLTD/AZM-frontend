@@ -42,6 +42,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Hands text (a link) to the system share sheet. Tests replace it.
 typedef AzamanIdShare = Future<void> Function(String text);
@@ -569,9 +570,9 @@ class _Lower extends ConsumerWidget {
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: number));
                             AzamanHaptics.selection();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Number copied')),
-                            );
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(azMessage('Number copied'));
                           },
                         ),
                 ),
@@ -1105,7 +1106,7 @@ class AzamanIdShareSheet extends ConsumerWidget {
       AzamanHaptics.selection();
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).maybePop();
-      messenger.showSnackBar(SnackBar(content: Text(done)));
+      messenger.showSnackBar(azMessage(done));
     }
 
     return Padding(

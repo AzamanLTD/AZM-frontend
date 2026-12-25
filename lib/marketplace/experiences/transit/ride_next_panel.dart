@@ -22,6 +22,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/ride_service.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The next departure with seats for a route. A new route is a new question,
 /// so an answer to an earlier one can never show under it.
@@ -77,12 +78,10 @@ class _RideNextPanelState extends ConsumerState<RideNextPanel> {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failed
-              ? 'Could not open the operator. Try again.'
-              : 'This operator has no public contact page.',
-        ),
+      azMessage(
+        failed
+            ? 'Could not open the operator. Try again.'
+            : 'This operator has no public contact page.',
       ),
     );
   }

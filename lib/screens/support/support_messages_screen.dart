@@ -18,6 +18,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SupportMessagesScreen extends ConsumerStatefulWidget {
   const SupportMessagesScreen({super.key});
@@ -131,12 +132,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
           ? SupportNote(text: _problem!, onRetry: _load)
           : Padding(
               padding: const EdgeInsets.all(32),
-              child: Center(
-                child: CircularProgressIndicator(
-                  color: tone.lowerInk,
-                  strokeWidth: 2,
-                ),
-              ),
+              child: Center(child: AzTurning(size: 28, color: tone.lowerInk)),
             );
     }
     return Padding(

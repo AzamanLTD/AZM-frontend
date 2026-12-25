@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The one address people write to for help.
 const kSupportEmail = 'support@azaman.me';
@@ -57,5 +58,5 @@ Future<void> copySupportAddress(BuildContext context, String said) async {
   await Clipboard.setData(const ClipboardData(text: kSupportEmail));
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(said)));
+    ..showSnackBar(azMessage(said));
 }

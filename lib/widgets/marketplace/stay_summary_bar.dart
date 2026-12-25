@@ -26,6 +26,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class StaySummaryBar extends StatelessWidget {
   final HotelRoom? room;
@@ -217,14 +218,7 @@ class StaySummaryBar extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
                 ),
                 child: isBooking
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
+                    ? const AzTurning(size: 18, color: Colors.white)
                     : Text(
                         needsDates
                             ? 'Choose dates'

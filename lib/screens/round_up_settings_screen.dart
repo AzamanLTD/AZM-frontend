@@ -18,6 +18,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/round_up_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class RoundUpSettingsScreen extends ConsumerStatefulWidget {
   const RoundUpSettingsScreen({super.key});
@@ -102,7 +103,7 @@ class _RoundUpSettingsScreenState extends ConsumerState<RoundUpSettingsScreen> {
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AzLoadingRows()
           : SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.all(16),

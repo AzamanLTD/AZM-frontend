@@ -24,6 +24,8 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 enum _Invite { loading, failed, noName, ready }
 
@@ -83,9 +85,7 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
     await Clipboard.setData(ClipboardData(text: _link));
     AzamanHaptics.nav();
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Link copied')));
+    ScaffoldMessenger.of(context).showSnackBar(azMessage('Link copied'));
   }
 
   @override
@@ -114,10 +114,10 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
       _Invite.loading => SizedBox(
         height: 252,
         child: Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
+          child: AzTurning(
+            size: 28,
             color: tone.upper.textPrimary,
-            semanticsLabel: 'Loading your invite link',
+            label: 'Loading your invite link',
           ),
         ),
       ),

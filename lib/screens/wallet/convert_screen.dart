@@ -17,6 +17,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// ============================================================================
 /// CONVERT — an honest shell, not a fake converter.
@@ -788,7 +789,7 @@ class _ToPanel extends StatelessWidget {
         key: Key('convert_estimate_loading'),
         height: 24,
         width: 24,
-        child: CircularProgressIndicator(strokeWidth: 2.4),
+        child: AzTurning(size: 28),
       );
     }
 

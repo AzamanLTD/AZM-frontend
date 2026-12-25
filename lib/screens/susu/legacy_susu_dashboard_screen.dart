@@ -19,6 +19,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class LegacySusuDashboardScreen extends ConsumerWidget {
   final String susuGroupId;
@@ -51,8 +52,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
         ),
       ),
       body: susuAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
         data: (susu) {
           if (susu == null) return const Center(child: Text('Susu not found'));

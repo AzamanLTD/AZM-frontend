@@ -19,6 +19,9 @@ import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -49,7 +52,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
     if (amt == null || amt <= 0) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a positive amount.')));
+      ).showSnackBar(azMessage('Enter a positive amount.'));
       return;
     }
     setState(() => _busy = true);
@@ -63,9 +66,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // The deposit keeps its safety key until it is answered, so an open
       // outcome is retried with the same key, never repeated.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault deposit'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault deposit')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -73,35 +76,16 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
   }
 
   Future<void> _confirmBreak(Vault v, AzamanColors colors) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: colors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Break vault early?',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        content: Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Break vault early?',
+      message:
           'You will pay a ${(v.earlyBreakPenaltyPct * 100).toStringAsFixed(1)}% penalty on '
           '${v.currentAmountUsdc.toStringAsFixed(2)} USDC${_estimateSuffix(v.currentAmountUsdc)}. '
           'The remainder returns to your wallet. AZM already earned stays.',
-          style: TextStyle(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Break Vault', style: TextStyle(color: colors.danger)),
-          ),
-        ],
-      ),
+      confirmLabel: 'Break vault',
+      cancelLabel: 'Cancel',
+      destructive: true,
     );
     if (ok != true) return;
     setState(() => _busy = true);
@@ -114,9 +98,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       // server's answer, and no answer is not a failure (the same key
       // retries the break).
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(moneyRefusalText(e, action: 'vault break'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(moneyRefusalText(e, action: 'vault break')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -166,8 +150,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
         ),
       ),
       body: vaultAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (e, _) => Center(child: Text(plainError(e))),
         data: (v) {
           if (v == null) return const Center(child: Text('Vault not found'));
@@ -248,9 +231,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
               depositsAsync.when(
                 loading: () => Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: CircularProgressIndicator(color: colors.accent),
-                  ),
+                  child: AzLoadingRows(rows: 3),
                 ),
                 error: (e, _) => Text(plainError(e)),
                 data: (list) => list.isEmpty
@@ -560,14 +541,7 @@ class _DepositCard extends StatelessWidget {
               elevation: 0,
             ),
             child: busy
-                ? const SizedBox(
-                    height: 14,
-                    width: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.black,
-                    ),
-                  )
+                ? const AzTurning(size: 14, color: Colors.black)
                 : const Text(
                     'Deposit',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),

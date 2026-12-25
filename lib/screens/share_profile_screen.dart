@@ -20,6 +20,7 @@ import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
@@ -144,17 +145,9 @@ class ShareProfileScreen extends ConsumerWidget {
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: username));
                     HapticFeedback.mediumImpact();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Username copied: @$username',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(azMessage('Username copied: @$username'));
                   },
                   icon: Icon(
                     Icons.copy_outlined,
@@ -196,15 +189,7 @@ class ShareProfileScreen extends ConsumerWidget {
                     );
                     HapticFeedback.mediumImpact();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Share text copied to clipboard!',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
+                      azMessage('Share text copied to clipboard!'),
                     );
                   },
                   icon: const Icon(Icons.share_outlined, size: 18),

@@ -17,6 +17,7 @@ import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class TicketDashboardScreen extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -230,7 +231,7 @@ class _List extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows(rows: 3);
     }
     if (error != null && tickets.isEmpty) {
       return Center(

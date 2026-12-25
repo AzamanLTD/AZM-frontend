@@ -22,6 +22,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/image_lightbox.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class SupportConversationScreen extends ConsumerStatefulWidget {
   const SupportConversationScreen({super.key, required this.id});
@@ -222,7 +223,7 @@ class _SupportConversationScreenState
   Widget _opening(AzTwoTone tone) => Center(
     child: _loadProblem != null
         ? SupportNote(text: _loadProblem!, onRetry: _load)
-        : CircularProgressIndicator(color: tone.lowerInk, strokeWidth: 2),
+        : AzTurning(size: 28, color: tone.lowerInk),
   );
 
   Widget _open(SupportThread thread, AzTwoTone tone) {
@@ -330,13 +331,7 @@ class _SupportConversationScreenState
           ),
           onPressed: _sending || _draft.text.trim().isEmpty ? null : _send,
           icon: _sending
-              ? SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(
-                    color: tone.lowerInk,
-                    strokeWidth: 2,
-                  ),
-                )
+              ? AzTurning(color: tone.lowerInk, label: 'Sending')
               : const Icon(HugeIconsStroke.sent),
         ),
       ],

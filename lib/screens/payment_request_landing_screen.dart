@@ -12,6 +12,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Public, share-link landing for a standalone payment request.
 ///
@@ -191,7 +192,7 @@ class _PaymentRequestLandingScreenState
               Expanded(
                 child: Center(
                   child: _loading
-                      ? const CircularProgressIndicator()
+                      ? const AzTurning(size: 28)
                       : _error != null
                       ? _UnavailableRequest(message: _error!, onRetry: _load)
                       : request == null

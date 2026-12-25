@@ -28,6 +28,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/business_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 enum _Sort { topRated, mostPopular, newest }
@@ -567,11 +568,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                 return const Center(
                   child: Padding(
                     padding: EdgeInsets.all(16),
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                    child: AzTurning(size: 22),
                   ),
                 );
               }

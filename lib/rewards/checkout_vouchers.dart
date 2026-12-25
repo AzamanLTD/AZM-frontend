@@ -36,6 +36,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The smallest tap target.
 const double _kTarget = 48;
@@ -474,11 +475,7 @@ class _CheckoutVouchersSectionState
               key: ValueKey('checkout-voucher-remove-${v.id}'),
               onPressed: _busy ? null : () => _remove(v),
               child: busyHere
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const AzTurning(size: 18)
                   : const Text('Remove'),
             ),
           )
@@ -615,11 +612,7 @@ class _CheckoutVouchersSectionState
                   ? () => _apply(v)
                   : null,
               child: _busy && _busyId == v.id
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const AzTurning(size: 18)
                   : const Text('Apply voucher'),
             ),
           ),
