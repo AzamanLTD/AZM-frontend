@@ -89,11 +89,13 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
           style: TextStyle(color: colors.textPrimary, fontSize: 16),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           IconButton(
+            tooltip: 'Refresh',
             icon: Icon(
               HugeIconsSolid.arrowReloadHorizontal,
               color: colors.accent,

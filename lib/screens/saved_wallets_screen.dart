@@ -47,6 +47,7 @@ import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
   const SavedWalletsScreen({super.key});
@@ -269,6 +270,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -282,6 +284,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         ),
         actions: [
           IconButton(
+            tooltip: 'Add an account',
             icon: Icon(Icons.add, color: colors.accent, size: 24),
             onPressed: () => _showAddSheet(colors),
           ),
@@ -512,6 +515,7 @@ class _WalletTile extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Remove ${label.isEmpty ? provider : label}',
             icon: Icon(Icons.delete_outline, color: colors.danger, size: 18),
             onPressed: onDelete,
           ),
@@ -850,6 +854,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
                   icon: Icon(Icons.close, color: colors.textTertiary, size: 20),
                   padding: EdgeInsets.zero,
@@ -929,25 +934,30 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
     bool selected,
     VoidCallback onTap,
   ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? colors.accent.withValues(alpha: 0.15) : colors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? colors.accent : colors.divider,
-            width: selected ? 1.4 : 1,
+    return AzChoice(
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.accent.withValues(alpha: 0.15)
+                : colors.card,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? colors.accent : colors.divider,
+              width: selected ? 1.4 : 1,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? colors.accent : colors.textSecondary,
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? colors.accent : colors.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
       ),
@@ -973,46 +983,49 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           return Expanded(
             child: Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _momoNetwork = m['id'] as String);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? c.withValues(alpha: 0.13)
-                        : colors.softSurface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selected ? c : colors.divider,
-                      width: selected ? 1.8 : 1.0,
+              child: AzChoice(
+                selected: selected,
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _momoNetwork = m['id'] as String);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? c.withValues(alpha: 0.13)
+                          : colors.softSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected ? c : colors.divider,
+                        width: selected ? 1.8 : 1.0,
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: c,
-                          shape: BoxShape.circle,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        m['name'] as String,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: selected ? c : colors.textSecondary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
+                        const SizedBox(height: 5),
+                        Text(
+                          m['name'] as String,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: selected ? c : colors.textSecondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -57,6 +57,7 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
   const FriendsHubScreen({super.key, this.showRequests = false});
@@ -299,7 +300,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                           ),
                         ),
                       const Spacer(),
-                      GestureDetector(
+                      AzIconTap(
+                        label: 'Close',
                         onTap: () => Navigator.pop(sheetContext),
                         child: Container(
                           width: 36,

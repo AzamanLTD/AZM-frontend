@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/parallax_header_delegate.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 /// Extracted from business_profile_screen.dart to reduce its size.
 /// Full-screen catalog view with parallax hero + pinned category bar.
@@ -141,27 +142,32 @@ class _CatalogStorefrontScreenState extends State<CatalogStorefrontScreen> {
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
                     itemBuilder: (context, i) {
                       final active = i == _activeIndex;
-                      return GestureDetector(
-                        onTap: () => _scrollToSection(i),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? colors.accent : colors.softSurface,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            _categoryNames[i],
-                            style: TextStyle(
+                      return AzChoice(
+                        selected: active,
+                        child: GestureDetector(
+                          onTap: () => _scrollToSection(i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOut,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
                               color: active
-                                  ? Colors.white
-                                  : colors.textSecondary,
-                              fontWeight: active
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              fontSize: 13,
+                                  ? colors.accent
+                                  : colors.softSurface,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              _categoryNames[i],
+                              style: TextStyle(
+                                color: active
+                                    ? Colors.white
+                                    : colors.textSecondary,
+                                fontWeight: active
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ),
