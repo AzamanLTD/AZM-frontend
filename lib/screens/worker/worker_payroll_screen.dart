@@ -4,6 +4,7 @@ import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WorkerPayrollScreen extends ConsumerWidget {
   const WorkerPayrollScreen({super.key});
@@ -24,8 +25,7 @@ class WorkerPayrollScreen extends ConsumerWidget {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: payrollAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: TextButton(
             onPressed: () => ref.invalidate(myPayrollProvider),

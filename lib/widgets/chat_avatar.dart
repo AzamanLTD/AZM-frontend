@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 class ChatAvatar extends StatelessWidget {
@@ -184,39 +184,76 @@ class ChatAvatar extends StatelessWidget {
   }
 }
 
-class _OnlineDot extends StatelessWidget {
+/// The presence dot. It breathes [_breaths] times when the person is seen
+/// online, then rests: a dot that never stopped kept the whole conversation
+/// being drawn sixty times a second for as long as it was open.
+class _OnlineDot extends StatefulWidget {
   final double size;
   final bool isOnline;
   const _OnlineDot({required this.size, required this.isOnline});
 
   @override
-  Widget build(BuildContext context) {
-    final color = isOnline ? const Color(0xFF02C076) : Colors.grey;
-    return Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              width: 2,
-            ),
-          ),
-        )
-        .animate(onComplete: (c) => isOnline ? c.repeat() : c.stop())
-        .then()
-        .scale(
-          begin: const Offset(1.0, 1.0),
-          end: const Offset(1.3, 1.3),
-          duration: 1200.ms,
-          curve: Curves.easeInOut,
-        )
-        .scale(
-          begin: const Offset(1.3, 1.3),
-          end: const Offset(1.0, 1.0),
-          duration: 1200.ms,
-          curve: Curves.easeInOut,
-        );
+  State<_OnlineDot> createState() => _OnlineDotState();
+}
+
+class _OnlineDotState extends State<_OnlineDot>
+    with SingleTickerProviderStateMixin {
+  static const int _breaths = 3;
+
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+  late final Animation<double> _scale = _breath.drive(
+    Tween<double>(
+      begin: 1,
+      end: 1.3,
+    ).chain(CurveTween(curve: Curves.easeInOut)),
+  );
+  bool _breathed = false;
+
+  void _sync() {
+    if (!widget.isOnline || !AzMotion.of(context).travel) {
+      _breath.value = 0;
+      _breathed = false;
+    } else if (!_breathed) {
+      _breathed = true;
+      _breath.repeat(reverse: true, count: _breaths * 2);
+    }
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_OnlineDot old) {
+    super.didUpdateWidget(old);
+    if (old.isOnline != widget.isOnline) _sync();
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScaleTransition(
+    scale: _scale,
+    child: Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: widget.isOnline ? const Color(0xFF02C076) : Colors.grey,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          width: 2,
+        ),
+      ),
+    ),
+  );
 }

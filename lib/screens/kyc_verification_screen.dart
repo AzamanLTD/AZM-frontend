@@ -7,6 +7,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/kyc/kyc_repository.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Identity verification, driven only by what the server says.
 ///
@@ -276,7 +277,7 @@ class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> w
       case _Load.loading:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: CircularProgressIndicator(color: colors.accent)),
+          child: AzLoadingRows(rows: 3),
         );
       case _Load.failed:
         return Column(
@@ -712,11 +713,7 @@ class _PrimaryButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         child: busy
-            ? SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(color: on, strokeWidth: 2),
-              )
+            ? AzTurning(color: on)
             : Text(
                 label,
                 textAlign: TextAlign.center,

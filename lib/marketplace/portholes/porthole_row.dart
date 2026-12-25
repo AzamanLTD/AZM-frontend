@@ -33,6 +33,7 @@ import 'package:azaman/marketplace/portholes/porthole_scene.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 const double kPortholeSize = 56;
 const Duration kPortholeHold = Duration(milliseconds: 450);
@@ -380,7 +381,9 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
         final hitWidth = math.max(kPortholeSize, 48.0);
 
         return PortholeGlassScope(
-          tier: tier,
+          // Pictures have no glass over them, so no light to move: the sensor
+          // stays off.
+          tier: widget.illustrated && tier == AzTier.full ? AzTier.lite : tier,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -564,11 +567,10 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
       child: disc,
     );
 
-    final label = Text(
+    final label = AzFitText(
       v.label,
       maxLines: 2,
       textAlign: TextAlign.center,
-      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: widget.ink,
         fontSize: 11.5,

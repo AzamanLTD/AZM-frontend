@@ -20,6 +20,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class StorefrontDiscoveryScreen extends ConsumerStatefulWidget {
   const StorefrontDiscoveryScreen({super.key});
@@ -157,6 +158,7 @@ class _StorefrontDiscoveryScreenState
                 ),
                 suffixIcon: _search != null
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: Icon(
                           Icons.close,
                           color: colors.textSecondary,
@@ -231,9 +233,7 @@ class _StorefrontDiscoveryScreenState
           // Results
           Expanded(
             child: asyncResults.when(
-              loading: () => Center(
-                child: CircularProgressIndicator(color: colors.accent),
-              ),
+              loading: () => AzLoadingRows(),
               error: (err, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),
@@ -314,10 +314,7 @@ class _StorefrontDiscoveryScreenState
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: CircularProgressIndicator(
-                            color: colors.accent,
-                            strokeWidth: 2,
-                          ),
+                          child: AzTurning(size: 28, color: colors.accent),
                         ),
                       );
                     }

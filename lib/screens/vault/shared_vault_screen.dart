@@ -25,6 +25,10 @@ import 'dart:convert';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
 
@@ -167,6 +171,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -192,8 +197,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: colors.card,
         onRefresh: () async => ref.refresh(sharedVaultsProvider),
         child: vaultsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
+          loading: () => AzLoadingRows(),
           error: (_, __) => _buildEmptyState(colors),
           data: (vaults) {
             if (vaults.isEmpty) return _buildEmptyState(colors);
@@ -288,9 +292,6 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (_) => _CreateSharedVaultSheet(colors: colors),
     );
   }
@@ -475,9 +476,9 @@ class _SharedVaultCard extends ConsumerWidget {
                 if (vault.members.length > 4)
                   Transform.translate(
                     offset: const Offset(-4 * 14.0, 0),
-                    child: CircleAvatar(
-                      radius: 13,
-                      backgroundColor: colors.divider,
+                    child: AzSquircle(
+                      side: 26,
+                      color: colors.divider,
                       child: Text(
                         '+${vault.members.length - 4}',
                         style: TextStyle(
@@ -587,12 +588,9 @@ class _CreateSharedVaultSheetState
 
   Future<void> _submit() async {
     if (_name.text.trim().isEmpty || _target.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please fill in name and target amount'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Please fill in name and target amount'));
       return;
     }
 
@@ -623,30 +621,21 @@ class _CreateSharedVaultSheetState
       if (res.statusCode == 200 || res.statusCode == 201) {
         Navigator.pop(context);
         ref.refresh(sharedVaultsProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Shared vault created! Invitations sent.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Shared vault created! Invitations sent.'));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              jsonDecode(res.body)['message'] ?? 'Failed to create vault',
-            ),
-            duration: const Duration(seconds: 2),
+          azMessage(
+            jsonDecode(res.body)['message'] ?? 'Failed to create vault',
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Network error. Try again.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Network error. Try again.'));
       }
     }
     if (mounted) setState(() => _submitting = false);
@@ -821,7 +810,9 @@ class _CreateSharedVaultSheetState
                       ),
                       const Spacer(),
                       if (_maturity != null)
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Clear the date',
+                          minSize: 24,
                           onTap: () => setState(() => _maturity = null),
                           child: Icon(
                             Icons.close,
@@ -854,7 +845,8 @@ class _CreateSharedVaultSheetState
                       ),
                       if (_inviteControllers.length > 1) ...[
                         const SizedBox(width: 8),
-                        GestureDetector(
+                        AzIconTap(
+                          label: 'Remove this person',
                           onTap: () {
                             entry.value.dispose();
                             setState(() => _inviteControllers.removeAt(i));
@@ -907,15 +899,8 @@ class _CreateSharedVaultSheetState
                     elevation: 0,
                   ),
                   child: _submitting
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation(
-                              colors.isDark ? Colors.black : Colors.white,
-                            ),
-                          ),
+                      ? AzTurning(
+                          color: colors.isDark ? Colors.black : Colors.white,
                         )
                       : const Text(
                           'Create & Send Invites',
@@ -983,28 +968,17 @@ class _SharedVaultDetailScreenState
       if (res.statusCode == 200) {
         Navigator.pop(context); // close deposit sheet
         ref.refresh(sharedVaultDetailProvider(widget.vaultId));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Deposited $amount USDC! 🎉'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Deposited $amount USDC! 🎉'));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(jsonDecode(res.body)['message'] ?? 'Deposit failed'),
-            duration: const Duration(seconds: 2),
-          ),
+          azMessage(jsonDecode(res.body)['message'] ?? 'Deposit failed'),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Network error'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(azMessage('Network error'));
       }
     }
   }
@@ -1020,6 +994,7 @@ class _SharedVaultDetailScreenState
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -1033,8 +1008,7 @@ class _SharedVaultDetailScreenState
         ),
       ),
       body: vaultAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        loading: () => AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Failed to load',
@@ -1351,9 +1325,6 @@ class _SharedVaultDetailScreenState
     showModalBottomSheet(
       context: context,
       backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (_) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,

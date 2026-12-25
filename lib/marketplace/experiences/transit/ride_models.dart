@@ -87,6 +87,9 @@ class RideDeparture {
   final bool bookable;
   final String? notBookableReason;
 
+  /// The operator is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   const RideDeparture({
     required this.id,
     required this.businessProfileId,
@@ -111,6 +114,7 @@ class RideDeparture {
     this.fromGhs,
     this.tierFaresGhs = const [],
     this.notBookableReason,
+    this.isTesting = false,
   });
 
   bool get isDelayed => status == 'DELAYED';
@@ -138,6 +142,7 @@ class RideDeparture {
       id: '${json['id'] ?? ''}',
       businessProfileId: '${json['businessProfileId'] ?? ''}',
       operatorName: op?['name']?.toString(),
+      isTesting: op?['isTesting'] == true,
       operatorLogoUrl: op?['logoUrl']?.toString(),
       operatorAccentHex: op?['accentColor']?.toString(),
       operatorLiveryName: op?['liveryName']?.toString().trim(),

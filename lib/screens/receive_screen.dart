@@ -27,6 +27,7 @@ import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/widgets/send/send_party.dart' show AzSquircleAvatar;
 import 'package:azaman/screens/deposit_screen.dart' show CryptoReceivePanel;
+import 'package:azaman/widgets/az_message.dart';
 
 enum _ReceiveTab { fiat, crypto }
 
@@ -64,7 +65,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     AzamanHaptics.confirm();
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('Azaman ID copied')));
+    ).showSnackBar(azMessage('Azaman ID copied'));
   }
 
   /// Asking for a set amount is the Pay screen's Request mode.
@@ -306,7 +307,11 @@ class _ReceiveHeader extends StatelessWidget {
             semanticsLabel: 'Close Receive',
           ),
           const SizedBox(width: 10),
-          Expanded(child: Center(child: center)),
+          Expanded(
+            child: Center(
+              child: FittedBox(fit: BoxFit.scaleDown, child: center),
+            ),
+          ),
           const SizedBox(width: 10),
           Tooltip(
             message: 'Payment requests',

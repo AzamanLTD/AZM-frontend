@@ -65,7 +65,9 @@ int pictureStep(num pixels) => kPictureSteps.firstWhere(
 
 /// [url] asked for at [pixelWidth] device pixels across, or [url] itself when
 /// it is not a plain Cloudinary picture. A small picture is never enlarged.
-String sizedPictureUrl(String url, num pixelWidth) {
+///
+/// [less] saves mobile data: half the width and a stronger squeeze.
+String sizedPictureUrl(String url, num pixelWidth, {bool less = false}) {
   final match = _cloudinary.firstMatch(url);
   if (match == null || !pixelWidth.isFinite || pixelWidth <= 0) return url;
   final rest = match.group(2)!;
@@ -78,14 +80,19 @@ String sizedPictureUrl(String url, num pixelWidth) {
       _alreadySized.hasMatch(first)) {
     return url;
   }
-  final width = pictureStep(pixelWidth);
-  return '${match.group(1)}c_limit,f_auto,q_auto,w_$width/$rest';
+  final width = pictureStep(less ? pixelWidth / 2 : pixelWidth);
+  final quality = less ? 'q_auto:eco' : 'q_auto';
+  return '${match.group(1)}c_limit,f_auto,$quality,w_$width/$rest';
 }
 
 /// A provider for the few places that paint a picture without a widget. It
 /// asks for, and decodes, [pixelWidth] device pixels across.
-ImageProvider sizedPictureProvider(String url, num pixelWidth) {
-  final sized = sizedPictureUrl(url, pixelWidth);
+ImageProvider sizedPictureProvider(
+  String url,
+  num pixelWidth, {
+  bool less = false,
+}) {
+  final sized = sizedPictureUrl(url, pixelWidth, less: less);
   return ResizeImage(
     CachedNetworkImageProvider(
       sized,

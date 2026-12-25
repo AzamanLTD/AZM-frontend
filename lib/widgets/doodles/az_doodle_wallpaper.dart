@@ -15,8 +15,8 @@
 //     Day, Halloween), chosen by date.
 //
 // Drawing rules: one deterministic scatter per page (it never jumps between
-// frames or rebuilds), very low ink (about 7%), painted once and cached by
-// the raster cache (static painter inside a RepaintBoundary). Off when the
+// frames or rebuilds), very low ink (about 7%), drawn once and shown as a
+// picture until its size or theme changes ([AzStill]). Off when the
 // member turns ambient effects off, or the platform asks for high contrast.
 // It never takes pointer input.
 // =============================================================================
@@ -29,10 +29,18 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
 /// Which page's pack to draw.
-enum DoodlePage { home, chat, marketplace, save, susu, bills, stay }
+///
+/// Append only: a page's place in this list seeds its scatter.
+enum DoodlePage { home, chat, marketplace, save, susu, bills, stay, settings }
+
+/// Today, for the season. A golden pins it so the picture does not change
+/// with the calendar.
+@visibleForTesting
+DateTime Function() doodleNow = DateTime.now;
 
 /// A season that mixes its own glyphs into every pack.
 enum DoodleSeason { none, christmas, independence, halloween }
@@ -186,6 +194,23 @@ List<DoodleGlyph> _doodlePack(DoodlePage page) => switch (page) {
     DoodleIcon(HugeIconsStroke.sun01),
     DoodleIcon(HugeIconsStroke.swimming),
   ],
+  // Settings: the person, their keys, their phone and some quiet.
+  DoodlePage.settings => const [
+    DoodleMark(),
+    DoodleWord('Azaman'),
+    DoodleWord('Quiet'),
+    DoodleIcon(HugeIconsStroke.userGroup),
+    DoodleIcon(HugeIconsStroke.image01),
+    DoodleIcon(HugeIconsStroke.lockKey),
+    DoodleIcon(HugeIconsStroke.bubbleChat),
+    DoodleIcon(HugeIconsStroke.settings02),
+    DoodleIcon(HugeIconsStroke.key01),
+    DoodleIcon(HugeIconsStroke.shield01),
+    DoodleIcon(HugeIconsStroke.notification01),
+    DoodleIcon(HugeIconsStroke.smartPhone01),
+    DoodleIcon(HugeIconsStroke.paintBrush01),
+    DoodleIcon(HugeIconsStroke.moon02),
+  ],
 };
 
 /// The glyphs a season mixes in.
@@ -250,12 +275,12 @@ class AzDoodleWallpaper extends StatelessWidget {
     if (!AzSensory.ambientEnabled || MediaQuery.highContrastOf(context)) {
       return const SizedBox.shrink();
     }
-    Widget paint = CustomPaint(
+    final paint = CustomPaint(
       key: ValueKey('doodles-${page.name}'),
       isComplex: true,
       painter: DoodlePainter(
         page: page,
-        season: season ?? doodleSeasonFor(DateTime.now()),
+        season: season ?? doodleSeasonFor(doodleNow()),
         color: ink.withValues(alpha: opacity),
         textDirection: Directionality.of(context),
         thinBottom: fadeBottom,
@@ -264,29 +289,8 @@ class AzDoodleWallpaper extends StatelessWidget {
       ),
       child: const SizedBox.expand(),
     );
-    if (fadeBottom > 0) {
-      paint = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final start = rect.height <= fadeBottom
-              ? 0.0
-              : (rect.height - fadeBottom) / rect.height;
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: const [
-              Color(0xFFFFFFFF),
-              Color(0xFFFFFFFF),
-              Color(0x00FFFFFF),
-            ],
-            stops: [0, start, 1],
-          ).createShader(rect);
-        },
-        child: paint,
-      );
-    }
     return IgnorePointer(
-      child: ExcludeSemantics(child: RepaintBoundary(child: paint)),
+      child: ExcludeSemantics(child: AzStill(child: paint)),
     );
   }
 }
@@ -323,22 +327,47 @@ class DoodlePainter extends CustomPainter {
   final double originY;
 
   static const double cell = 76;
-  static final Path _mark = azLogoPath();
 
   @override
   void paint(Canvas canvas, Size size) {
     // Glyphs near an edge are turned and nudged; never let them draw over
     // whatever sits above or beside the wallpaper.
     canvas.clipRect(Offset.zero & size);
+    if (thinBottom <= 0) {
+      _scatter(canvas, size);
+      return;
+    }
+    // The last [thinBottom] pixels also fade out.
+    final rect = Offset.zero & size;
+    final start = size.height <= thinBottom
+        ? 0.0
+        : (size.height - thinBottom) / size.height;
+    canvas.saveLayer(rect, Paint());
+    _scatter(canvas, size);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Color(0xFFFFFFFF),
+            Color(0xFFFFFFFF),
+            Color(0x00FFFFFF),
+          ],
+          stops: [0, start, 1],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  void _scatter(Canvas canvas, Size size) {
     final pack = doodlePack(page, cediOnly: cediOnly);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
     final firstRow = math.max(0, (originY / cell).floor() - 1);
     final lastRow = ((originY + size.height) / cell).ceil() + 1;
-    final fill = Paint()
-      ..color = color
-      ..isAntiAlias = true;
-
     for (var r = firstRow; r < lastRow; r++) {
       for (var c = 0; c < cols; c++) {
         final rng = math.Random(page.index * 1000003 + r * 7919 + c * 104729);
@@ -369,40 +398,13 @@ class DoodlePainter extends CustomPainter {
         canvas.translate(x, y);
         canvas.rotate(turn);
         if (shrink != 1.0) canvas.scale(shrink);
-        switch (glyph) {
-          case DoodleIcon(:final icon):
-            _text(
-              canvas,
-              String.fromCharCode(icon.codePoint),
-              TextStyle(
-                fontFamily: icon.fontFamily,
-                package: icon.fontPackage,
-                fontSize: 20,
-                color: color,
-              ),
-            );
-          case DoodleWord(:final word):
-            _text(
-              canvas,
-              word,
-              TextStyle(
-                fontFamily: AzText.uiFamily,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
-                color: color,
-              ),
-            );
-          case DoodleMark():
-            const s = 22.0;
-            final k = s / azLogoViewBox.height;
-            canvas.translate(
-              -azLogoViewBox.width * k / 2 - azLogoViewBox.left * k,
-              -s / 2 - azLogoViewBox.top * k,
-            );
-            canvas.scale(k);
-            canvas.drawPath(_mark, fill);
-        }
+        paintDoodleGlyph(
+          canvas,
+          glyph,
+          color,
+          textDirection,
+          laidOut: _laidOut,
+        );
         canvas.restore();
       }
     }
@@ -413,19 +415,71 @@ class DoodlePainter extends CustomPainter {
   /// pieces of text each time was most of the cost.
   final Map<String, TextPainter> _laidOut = {};
 
-  void _text(Canvas canvas, String text, TextStyle style) {
-    final tp = _laidOut['${style.fontFamily}/$text'] ??= TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: textDirection,
-    )..layout();
-    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
-  }
-
   @override
   bool shouldRepaint(DoodlePainter old) =>
       old.page != page ||
       old.season != season ||
       old.color != color ||
       old.thinBottom != thinBottom ||
-      old.originY != originY;
+      old.originY != originY ||
+      old.cediOnly != cediOnly;
+}
+
+final Path _doodleMark = azLogoPath();
+
+/// Draws one glyph centred on the canvas's origin. A painter that draws the
+/// same few glyphs many times keeps them in [laidOut].
+void paintDoodleGlyph(
+  Canvas canvas,
+  DoodleGlyph glyph,
+  Color color,
+  TextDirection textDirection, {
+  Map<String, TextPainter>? laidOut,
+}) {
+  final kept = laidOut ?? <String, TextPainter>{};
+  void text(String text, TextStyle style) {
+    final tp = kept['${style.fontFamily}/$text'] ??= TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: textDirection,
+    )..layout();
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+  }
+
+  switch (glyph) {
+    case DoodleIcon(:final icon):
+      text(
+        String.fromCharCode(icon.codePoint),
+        TextStyle(
+          fontFamily: icon.fontFamily,
+          package: icon.fontPackage,
+          fontSize: 20,
+          color: color,
+        ),
+      );
+    case DoodleWord(:final word):
+      text(
+        word,
+        TextStyle(
+          fontFamily: AzText.uiFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+          color: color,
+        ),
+      );
+    case DoodleMark():
+      const s = 22.0;
+      final k = s / azLogoViewBox.height;
+      canvas.translate(
+        -azLogoViewBox.width * k / 2 - azLogoViewBox.left * k,
+        -s / 2 - azLogoViewBox.top * k,
+      );
+      canvas.scale(k);
+      canvas.drawPath(
+        _doodleMark,
+        Paint()
+          ..color = color
+          ..isAntiAlias = true,
+      );
+  }
 }

@@ -293,6 +293,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
     );
 
     if (added) {
+      notifier.markTestingStore(widget.business.id, widget.business.isTesting);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${product.name} added to your order tray.'),
@@ -336,6 +337,10 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
                 quantity: quantity,
                 variants: selections,
                 notes: notes,
+              );
+              notifier.markTestingStore(
+                widget.business.id,
+                widget.business.isTesting,
               );
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(

@@ -17,7 +17,6 @@
 // =============================================================================
 
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
@@ -191,6 +190,9 @@ class _FlyingCardState extends State<_FlyingCard>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        // Both faces keep one size and are scaled to the
+                        // box, so their print stays a finished picture for
+                        // the whole journey.
                         FittedBox(
                           fit: BoxFit.fill,
                           child: SizedBox.fromSize(
@@ -201,14 +203,15 @@ class _FlyingCardState extends State<_FlyingCard>
                         if (home > 0)
                           Opacity(
                             opacity: home,
-                            child: BlankWalletCard(
-                              key: const ValueKey('flying-wallet-face'),
-                              variant: widget.flight.variant,
-                              radius: lerpDouble(
-                                25,
-                                BalanceCardGeometry.radius,
-                                t,
-                              )!,
+                            child: FittedBox(
+                              fit: BoxFit.fill,
+                              child: SizedBox.fromSize(
+                                size: end.size,
+                                child: BlankWalletCard(
+                                  key: const ValueKey('flying-wallet-face'),
+                                  variant: widget.flight.variant,
+                                ),
+                              ),
                             ),
                           ),
                       ],

@@ -26,6 +26,10 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/ride/ride_data.dart';
 import 'package:azaman/work/ride/ride_live_section.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 enum RideView { trip, seats, counter, vehicle }
 
@@ -111,23 +115,26 @@ class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
     final trip = ref.watch(rideTripProvider);
 
     Widget seg(RideView v, String label) => Expanded(
-      child: GestureDetector(
-        key: ValueKey('ride-view-${v.name}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _select(v),
-        child: Container(
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: view == v ? widget.tone.seed : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: view == v ? Colors.white : colors.textSecondary,
-              fontWeight: FontWeight.w800,
-              fontSize: 13.5,
+      child: AzChoice(
+        selected: view == v,
+        child: GestureDetector(
+          key: ValueKey('ride-view-${v.name}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _select(v),
+          child: Container(
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: view == v ? widget.tone.seed : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: view == v ? Colors.white : colors.textSecondary,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
             ),
           ),
         ),
@@ -158,7 +165,7 @@ class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
         trip.when(
           loading: () => const Padding(
             padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           ),
           error: (e, _) => Column(
             children: [
@@ -282,10 +289,8 @@ String _time(DateTime? t) => t == null
     ? '—'
     : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-Widget _busy() => const Padding(
-  padding: EdgeInsets.all(32),
-  child: Center(child: CircularProgressIndicator()),
-);
+Widget _busy() =>
+    const Padding(padding: EdgeInsets.all(32), child: AzLoadingRows(rows: 3));
 
 // ── 1. My trip ──────────────────────────────────────────────────────────────
 
@@ -439,10 +444,8 @@ class _TripView extends ConsumerWidget {
               onTap: () => canVehicle
                   ? onGo(RideView.vehicle)
                   : ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Assigning a vehicle needs the dispatcher right.',
-                        ),
+                      azMessage(
+                        'Assigning a vehicle needs the dispatcher right.',
                       ),
                     ),
             ),
@@ -914,34 +917,42 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
           : free
           ? colors.textPrimary as Color
           : (colors.textSecondary as Color).withValues(alpha: 0.4);
-      return GestureDetector(
-        key: ValueKey('seat-$id'),
-        onTap: free
-            ? () => setState(() {
-                mine ? _picked.remove(id) : _picked.add(id);
-                _picked.sort();
-                _key = null;
-              })
-            : null,
-        child: Container(
-          width: 52,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            color: bg,
-            shape: ContinuousRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: free && !mine
-                  ? BorderSide(color: colors.border as Color)
-                  : BorderSide.none,
+      return AzChoice(
+        selected: mine,
+        value: held
+            ? 'Held'
+            : free
+            ? 'Free'
+            : 'Taken',
+        child: GestureDetector(
+          key: ValueKey('seat-$id'),
+          onTap: free
+              ? () => setState(() {
+                  mine ? _picked.remove(id) : _picked.add(id);
+                  _picked.sort();
+                  _key = null;
+                })
+              : null,
+          child: Container(
+            width: 52,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: bg,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: free && !mine
+                    ? BorderSide(color: colors.border as Color)
+                    : BorderSide.none,
+              ),
             ),
-          ),
-          child: Text(
-            id,
-            style: TextStyle(
-              color: fg,
-              fontWeight: FontWeight.w800,
-              fontSize: 13,
+            child: Text(
+              id,
+              style: TextStyle(
+                color: fg,
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              ),
             ),
           ),
         ),
@@ -984,26 +995,15 @@ class _CounterViewState extends ConsumerState<_CounterView> {
   String? _problem;
 
   Future<void> _close() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Close the counter?'),
-        content: const Text(
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Close the counter?',
+      message:
           'No more seats can be sold at the counter for this trip. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('close-no'),
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Keep open'),
-          ),
-          TextButton(
-            key: const ValueKey('close-yes'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Close counter'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Close counter',
+      cancelLabel: 'Keep open',
+      confirmKey: const ValueKey('close-yes'),
+      cancelKey: const ValueKey('close-no'),
     );
     if (ok != true) return;
     setState(() {
@@ -1377,64 +1377,72 @@ class _VehicleViewState extends ConsumerState<_VehicleView> {
     bool selected,
   ) {
     final p = _pill(v.status);
-    return GestureDetector(
-      key: ValueKey('vehicle-${v.id}'),
-      onTap: v.status == 'ON_TRIP' ? null : () => setState(() => _pick = v.id),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: ShapeDecoration(
-          color: colors.surface as Color,
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(36),
-            side: BorderSide(
-              color: selected ? tone.seed : colors.border as Color,
-              width: selected ? 2 : 1,
+    return AzChoice(
+      selected: selected,
+      child: GestureDetector(
+        key: ValueKey('vehicle-${v.id}'),
+        onTap: v.status == 'ON_TRIP'
+            ? null
+            : () => setState(() => _pick = v.id),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: ShapeDecoration(
+            color: colors.surface as Color,
+            shape: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(36),
+              side: BorderSide(
+                color: selected ? tone.seed : colors.border as Color,
+                width: selected ? 2 : 1,
+              ),
             ),
           ),
-        ),
-        child: Row(
-          children: [
-            Icon(HugeIconsStroke.bus01, color: tone.seed),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    v.name,
-                    style: TextStyle(
-                      color: colors.textPrimary as Color,
-                      fontWeight: FontWeight.w800,
+          child: Row(
+            children: [
+              Icon(HugeIconsStroke.bus01, color: tone.seed),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      v.name,
+                      style: TextStyle(
+                        color: colors.textPrimary as Color,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '${v.plate} · ${v.seats} seats',
-                    style: TextStyle(
-                      color: colors.textSecondary as Color,
-                      fontSize: 12.5,
+                    Text(
+                      '${v.plate} · ${v.seats} seats',
+                      style: TextStyle(
+                        color: colors.textSecondary as Color,
+                        fontSize: 12.5,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              key: ValueKey('vehicle-pill-${v.id}'),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: p.bg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                p.text,
-                style: TextStyle(
-                  color: p.fg,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
+                  ],
                 ),
               ),
-            ),
-          ],
+              Container(
+                key: ValueKey('vehicle-pill-${v.id}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: p.bg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  p.text,
+                  style: TextStyle(
+                    color: p.fg,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

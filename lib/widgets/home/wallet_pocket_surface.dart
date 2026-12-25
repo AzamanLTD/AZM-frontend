@@ -29,6 +29,7 @@ import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 
 import 'package:azaman/theme/wallet_material.dart';
+import 'package:azaman/visual/az_still.dart';
 
 /// The pocket geometry: pure, unit-testable.
 ///
@@ -122,7 +123,7 @@ class WalletPocketSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
+    return AzStill(
       child: CustomPaint(
         painter: _WalletPocketPainter(
           mouthY: mouthY,

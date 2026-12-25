@@ -24,6 +24,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class AzmAuctionScreen extends ConsumerStatefulWidget {
   const AzmAuctionScreen({super.key});
@@ -98,11 +99,9 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
   Future<void> _placeBid() async {
     final amt = double.tryParse(_amount.text.trim());
     if (amt == null || amt <= 0 || _selectedAdId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pick an ad and enter a positive AZM bid.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Pick an ad and enter a positive AZM bid.'));
       return;
     }
     setState(() => _busy = true);
@@ -113,18 +112,14 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       _amount.clear();
       if (mounted) {
         HapticFeedback.heavyImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Bid locked. Settlement at midnight.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Bid locked. Settlement at midnight.'));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              moneyOutFailureText(e, action: 'bid', sameKeyRetry: false),
-            ),
-          ),
+          azMessage(moneyOutFailureText(e, action: 'bid', sameKeyRetry: false)),
         );
       }
     } finally {
@@ -137,15 +132,11 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
     try {
       await ref.read(auctionActionsProvider).withdrawBid();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Bid withdrawn.')));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage('Bid withdrawn.'));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -171,6 +162,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),

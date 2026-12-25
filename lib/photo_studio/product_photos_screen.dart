@@ -17,6 +17,9 @@ import '../models/business_models.dart';
 import '../providers/theme_provider.dart';
 import '../services/business_service.dart';
 import 'photo_studio.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 /// The rights that let someone change product pictures.
 const productPhotoRights = [
@@ -193,48 +196,28 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
   }
 
   /// True to save the waiting photo, false to take another, null for neither.
-  Future<bool?> _askAboutUnsaved(BusinessProduct product) => showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('This photo is not saved yet'),
-      content: Text(
+  Future<bool?> _askAboutUnsaved(
+    BusinessProduct product,
+  ) => AzamanConfirmSheet.show(
+    context,
+    title: 'This photo is not saved yet',
+    message:
         'The new photo for ${product.name} was uploaded but is not on the product. Save it now, or take another.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Take another'),
-        ),
-        TextButton(
-          key: const ValueKey('product-photo-save-waiting'),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Save it'),
-        ),
-      ],
-    ),
+    confirmLabel: 'Save it',
+    cancelLabel: 'Take another',
+    confirmKey: const ValueKey('product-photo-save-waiting'),
   );
 
   Future<void> _confirmLeave() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Leave before the photos are saved?'),
-        content: Text(
-          _unsaved.length == 1
-              ? '1 new photo is not on its product yet and may be lost.'
-              : '${_unsaved.length} new photos are not on their products yet and may be lost.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Stay'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Leave'),
-          ),
-        ],
-      ),
+    final leave = await AzamanConfirmSheet.show(
+      context,
+      title: 'Leave before the photos are saved?',
+      message: _unsaved.length == 1
+          ? '1 new photo is not on its product yet and may be lost.'
+          : '${_unsaved.length} new photos are not on their products yet and may be lost.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Stay',
+      destructive: true,
     );
     if (leave != true || !mounted) return;
     // Its "Try again" would do nothing once this screen is gone.
@@ -246,13 +229,12 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          // Long enough to notice and reach.
-          duration: Duration(seconds: retry == null ? 4 : 20),
+        azMessage(
+          message,
           action: retry == null
               ? null
               : SnackBarAction(label: 'Try again', onPressed: retry),
+          stay: Duration(seconds: retry == null ? 4 : 20),
         ),
       );
   }
@@ -295,13 +277,7 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
                   ],
                 )
               : products == null
-              ? Center(
-                  child: CircularProgressIndicator(
-                    color: colors.accent,
-                    strokeWidth: 2.4,
-                    semanticsLabel: 'Loading products',
-                  ),
-                )
+              ? AzLoadingRows(label: 'Loading products')
               : products.isEmpty
               ? ListView(
                   children: [
@@ -459,14 +435,7 @@ class _ProductPhotoCard extends StatelessWidget {
                       ColoredBox(
                         color: colors.surface.withValues(alpha: 0.8),
                         child: Center(
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: colors.accent,
-                            ),
-                          ),
+                          child: AzTurning(size: 22, color: colors.accent),
                         ),
                       ),
                   ],

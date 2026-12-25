@@ -40,6 +40,7 @@ import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_sheets.dart';
 import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens Work mode over the app (no router page, so the app's own bottom band
 /// does not sit under Work mode's tab band).
@@ -164,9 +165,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     if (dashAsync.isLoading && w == null) {
       return Scaffold(
         backgroundColor: tone.upper,
-        body: const Center(
-          child: CircularProgressIndicator(color: Colors.white),
-        ),
+        body: const AzLoadingRows(ink: Colors.white),
       );
     }
     if (w == null) {

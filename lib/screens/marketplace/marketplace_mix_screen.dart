@@ -41,6 +41,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class MarketplaceMixScreen extends ConsumerStatefulWidget {
   /// Initial category wire in EITHER vocabulary (a legacy marketplace link
@@ -181,40 +182,48 @@ class _MarketplaceMixScreenState extends ConsumerState<MarketplaceMixScreen> {
           final label = c?.label ?? 'All';
           final icon = c?.icon ?? Icons.apps_rounded;
           final selected = wire == selectedWire;
-          return GestureDetector(
-            key: ValueKey('mix_category_${wire ?? 'ALL'}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _selectCategory(wire),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: selected
-                    ? colors.accent.withValues(alpha: 0.12)
-                    : colors.card,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: selected ? colors.accent : colors.divider,
-                  width: selected ? 1.2 : 0.5,
+          return AzChoice(
+            selected: selected,
+            child: GestureDetector(
+              key: ValueKey('mix_category_${wire ?? 'ALL'}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _selectCategory(wire),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 14,
-                    color: selected ? colors.accent : colors.textTertiary,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? colors.accent.withValues(alpha: 0.12)
+                      : colors.card,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: selected ? colors.accent : colors.divider,
+                    width: selected ? 1.2 : 0.5,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: AzText.label.copyWith(
-                      color: selected ? colors.accent : colors.textSecondary,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 14,
+                      color: selected ? colors.accent : colors.textTertiary,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: AzText.label.copyWith(
+                        color: selected ? colors.accent : colors.textSecondary,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -243,36 +252,39 @@ class _MarketplaceMixScreenState extends ConsumerState<MarketplaceMixScreen> {
           itemBuilder: (_, i) {
             final chip = chips[i];
             final selected = state.taxonomies.contains(chip.id);
-            return GestureDetector(
-              key: ValueKey('mix_taxonomy_${chip.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                AzamanHaptics.selection();
-                ref
-                    .read(marketplaceMixProvider.notifier)
-                    .toggleTaxonomy(chip.id);
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colors.accent.withValues(alpha: 0.12)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: selected ? colors.accent : colors.divider,
-                    width: selected ? 1.0 : 0.5,
+            return AzChoice(
+              selected: selected,
+              child: GestureDetector(
+                key: ValueKey('mix_taxonomy_${chip.id}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  AzamanHaptics.selection();
+                  ref
+                      .read(marketplaceMixProvider.notifier)
+                      .toggleTaxonomy(chip.id);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
                   ),
-                ),
-                child: Text(
-                  chip.label,
-                  style: AzText.caption.copyWith(
-                    color: selected ? colors.accent : colors.textSecondary,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? colors.accent.withValues(alpha: 0.12)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: selected ? colors.accent : colors.divider,
+                      width: selected ? 1.0 : 0.5,
+                    ),
+                  ),
+                  child: Text(
+                    chip.label,
+                    style: AzText.caption.copyWith(
+                      color: selected ? colors.accent : colors.textSecondary,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),

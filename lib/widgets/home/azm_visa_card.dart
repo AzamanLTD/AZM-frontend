@@ -33,6 +33,7 @@ import 'package:azaman/widgets/premium_card_surface.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── THE SEAM ──────────────────────────────────────────────────────────────
 
@@ -526,11 +527,7 @@ class _CardPinGateSheetState extends ConsumerState<CardPinGateSheet> {
             child: FilledButton(
               onPressed: _busy ? null : () => _submit(),
               child: _busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const AzTurning(size: 18)
                   : Text(
                       confirmingPin
                           ? 'Confirm PIN'
@@ -552,9 +549,6 @@ Future<bool> showCardPinGate(BuildContext context) async {
   final result = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     isScrollControlled: true,
     builder: (sheetContext) => CardPinGateSheet(
       onVerified: () => Navigator.of(sheetContext).pop(true),

@@ -24,6 +24,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Screen ──────────────────────────────────────────────────────────────────
 
@@ -78,9 +80,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -109,7 +109,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
           ? Center(
               child: AzRiveLoader(
                 accent: colors.accent,
-                fallback: CircularProgressIndicator(color: colors.accent),
+                fallback: AzTurning(size: 28, color: colors.accent),
               ),
             )
           : _passData == null
@@ -212,9 +212,7 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       await Share.shareXFiles([XFile(file.path)], text: 'Add to Apple Wallet');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(plainError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -226,9 +224,9 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
       // In production: launch URL to Google Wallet save link
       // For now, show the save URL
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Opening Google Wallet...')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Opening Google Wallet...'));
       }
     }
   }

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// The palette for a Bills surface.
 ///
@@ -346,14 +347,7 @@ class BillsPrimaryButton extends StatelessWidget {
           ),
         ),
         child: busy
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.textSecondary,
-                ),
-              )
+            ? AzTurning(size: 18, color: colors.textSecondary)
             : Text(
                 label,
                 style: AzText.button.copyWith(

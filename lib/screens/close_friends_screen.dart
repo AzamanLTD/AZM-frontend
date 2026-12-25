@@ -21,6 +21,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -143,6 +144,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
           style: TextStyle(color: colors.textPrimary),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -183,9 +185,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
             child: _searchCtrl.text.trim().isNotEmpty
                 ? _buildSearchResults(colors)
                 : friends.when(
-                    loading: () => Center(
-                      child: CircularProgressIndicator(color: colors.accent),
-                    ),
+                    loading: () => AzLoadingRows(),
                     error: (e, _) => LoadFailedState(
                       title: "Couldn't load your close friends",
                       message: plainError(e),
@@ -249,7 +249,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
 
   Widget _buildSearchResults(AzamanColors colors) {
     if (_searching) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
+      return AzLoadingRows(rows: 3);
     }
     final error = _searchError;
     if (error != null) {
@@ -304,7 +304,7 @@ class _FriendTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
+      leading: AzAvatar(imageUrl: avatarUrl, name: name),
       title: NameWithTeamBadge(
         badge: badge,
         ink: colors.textPrimary,
@@ -318,6 +318,7 @@ class _FriendTile extends StatelessWidget {
         ),
       ),
       trailing: IconButton(
+        tooltip: 'Remove $name',
         icon: Icon(HugeIconsSolid.cancel01, color: colors.danger, size: 22),
         onPressed: onRemove,
       ),
@@ -343,7 +344,7 @@ class _SearchResultTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
+      leading: AzAvatar(imageUrl: avatarUrl, name: name),
       title: NameWithTeamBadge(
         badge: badge,
         ink: colors.textPrimary,

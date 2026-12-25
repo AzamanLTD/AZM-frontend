@@ -361,6 +361,8 @@ void main() {
       expect(find.text('Confirm account'), findsOneWidget);
       expect(find.textContaining('Kwame Mensah'), findsWidgets);
 
+      // The question is a sheet: let it come up before answering it.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Confirm'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -399,7 +401,10 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(find.text('Confirm account'), findsOneWidget);
+      // The question is a sheet: let it come up before answering it.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
 
       // Back on the resting instrument; the amount survives.

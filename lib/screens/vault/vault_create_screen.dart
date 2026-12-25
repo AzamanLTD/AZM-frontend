@@ -19,6 +19,7 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class VaultCreateScreen extends ConsumerStatefulWidget {
   /// Clock seam: production defaults to the real clock; golden tests
@@ -82,18 +83,18 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
     final name = _name.text.trim();
     final target = double.tryParse(_target.text.trim());
     if (name.isEmpty || target == null || target <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a name and a positive target.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Enter a name and a positive target.'));
       return;
     }
     Map<String, dynamic>? rule;
     if (_autoRule) {
       final amt = double.tryParse(_autoAmount.text.trim());
       if (amt == null || amt <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Auto-rule amount must be positive.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('Auto-rule amount must be positive.'));
         return;
       }
       rule = {'enabled': true, 'amountUsdc': amt, 'frequency': _autoFreq};
@@ -113,9 +114,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -156,6 +155,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.maybePop(context),
         ),

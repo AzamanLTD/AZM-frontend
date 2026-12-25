@@ -232,6 +232,35 @@ void main() {
     expect(find.byKey(const ValueKey('recent-person-chat')), findsOneWidget);
   });
 
+  testWidgets('the drift moves the bubbles without building them again', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        Consumer(
+          builder: (context, ref, _) =>
+              RecentCirclesStrip(colors: homeColors(context, ref)),
+        ),
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final bubble = find.byType(RecentCircleBubble).first;
+    final from = tester.getTopLeft(bubble);
+    var built = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is RecentCircleBubble) built++;
+    };
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnRebuildDirtyWidget = null;
+    expect(tester.getTopLeft(bubble), isNot(from));
+    expect(built, 0);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('coming up shows the due susu, with its date', (tester) async {
     await tester.pumpWidget(
       host(

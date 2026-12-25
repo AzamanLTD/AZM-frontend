@@ -25,6 +25,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VendorApplyScreen extends ConsumerStatefulWidget {
   const VendorApplyScreen({super.key});
@@ -254,7 +256,6 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
 
   Future<void> _submitApplication() async {
     setState(() => _isSubmitting = true);
-    final colors = ref.read(themeProvider).colors;
 
     try {
       // Step 1: Upload documents first
@@ -262,11 +263,9 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
       if (uploadedUrls == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text(
-                'Failed to upload documents. Please try again.',
-              ),
-              backgroundColor: colors.danger,
+            azMessage(
+              'Failed to upload documents. Please try again.',
+              kind: AzMessageKind.problem,
             ),
           );
         }
@@ -307,25 +306,25 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
         final data = jsonDecode(response.body);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(data['message'] ?? 'Application failed'),
-              backgroundColor: colors.danger,
+            azMessage(
+              data['message'] ?? 'Application failed',
+              kind: AzMessageKind.problem,
             ),
           );
         }
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message), backgroundColor: colors.danger),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(e.message, kind: AzMessageKind.problem));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Network error. Please try again.'),
-            backgroundColor: colors.danger,
+          azMessage(
+            'Network error. Please try again.',
+            kind: AzMessageKind.problem,
           ),
         );
       }
@@ -605,13 +604,8 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                 ),
               ),
               child: _isSubmitting
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.isDark ? Colors.black : Colors.white,
-                      ),
+                  ? AzTurning(
+                      color: colors.isDark ? Colors.black : Colors.white,
                     )
                   : Text(
                       _currentStep == 4 ? 'Submit Application' : 'Continue',
@@ -906,6 +900,7 @@ class _VendorApplyScreenState extends ConsumerState<VendorApplyScreen> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Remove this payment method',
                   icon: Icon(
                     Icons.cancel_outlined,
                     color: colors.danger,
