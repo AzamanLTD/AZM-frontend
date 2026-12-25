@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// The one address people write to for help.
@@ -33,4 +34,28 @@ Future<bool> writeToSupport({String? subject, String? body}) async {
     debugPrint('[Support] no mail app answered: $error');
     return false;
   }
+}
+
+/// [writeToSupport], and on a phone without a mail app the address is copied
+/// instead and the person is told so.
+Future<void> writeToSupportOrCopy(
+  BuildContext context, {
+  String? subject,
+  String? body,
+}) async {
+  if (await writeToSupport(subject: subject, body: body) || !context.mounted) {
+    return;
+  }
+  await copySupportAddress(
+    context,
+    'No mail app on this phone. Address copied.',
+  );
+}
+
+Future<void> copySupportAddress(BuildContext context, String said) async {
+  final messenger = ScaffoldMessenger.of(context);
+  await Clipboard.setData(const ClipboardData(text: kSupportEmail));
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(said)));
 }
