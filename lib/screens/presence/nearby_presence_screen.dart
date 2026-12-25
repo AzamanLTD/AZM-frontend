@@ -24,6 +24,8 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/presence/nearby_selector_sheet.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class NearbyPresenceScreen extends ConsumerStatefulWidget {
   const NearbyPresenceScreen({super.key});
@@ -53,8 +55,9 @@ class _NearbyPresenceScreenState extends ConsumerState<NearbyPresenceScreen> {
     final prefs = ref.watch(presencePreferencesProvider);
     final controller = ref.read(nearbyPresenceControllerProvider.notifier);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Nearby')),
+    return AzTwoTonePage(
+      title: 'Nearby',
+      doodles: DoodlePage.settings,
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

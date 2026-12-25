@@ -78,6 +78,8 @@ class PushNotificationService {
       );
 
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        // Asked again when the person allows it in the phone's settings.
+        _initialization = null;
         return;
       }
 

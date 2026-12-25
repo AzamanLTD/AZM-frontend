@@ -23,40 +23,29 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final auth = ref.watch(authProvider);
     final username = auth.user?.username ?? 'unknown';
     final qrData = 'azaman://user/$username';
     final number = normalizeAzamanNumber(auth.user?.azamanId);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        title: Text(
-          'Share Profile',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        centerTitle: true,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Share Profile',
+      doodles: DoodlePage.chat,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
           pushWithVerticalTransition(context, const QrScannerScreen());
         },
         backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
+        foregroundColor: AzTwoTone.inkOn(colors.accent),
         icon: const Icon(HugeIconsStroke.qrCode, size: 20),
         label: const Text(
           'Scan',
@@ -203,9 +192,7 @@ class ShareProfileScreen extends ConsumerWidget {
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
+                    foregroundColor: AzTwoTone.inkOn(colors.accent),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -229,7 +216,11 @@ class ShareProfileScreen extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(HugeIconsStroke.informationCircle, color: colors.accent, size: 18),
+                    Icon(
+                      HugeIconsStroke.informationCircle,
+                      color: colors.accent,
+                      size: 18,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(

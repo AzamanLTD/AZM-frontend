@@ -15,6 +15,9 @@ import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class MessageSearchScreen extends ConsumerStatefulWidget {
   final String? conversationId;
@@ -89,34 +92,50 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: TextField(
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    return AzTwoTonePage(
+      title: 'Search messages',
+      doodles: DoodlePage.chat,
+      upper: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: TextField(
           controller: _controller,
           autofocus: true,
+          style: TextStyle(color: tone.upper.textPrimary),
           decoration: InputDecoration(
             hintText: 'Search messages…',
-            border: InputBorder.none,
-            hintStyle: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            hintStyle: TextStyle(color: tone.upper.textSecondary),
+            prefixIcon: Icon(
+              HugeIconsStroke.search01,
+              color: tone.upper.textSecondary,
+              size: 20,
+            ),
+            suffixIcon: _controller.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: Icon(
+                      HugeIconsStroke.cancel01,
+                      color: tone.upper.textPrimary,
+                      size: 20,
+                    ),
+                    onPressed: () {
+                      _controller.clear();
+                      setState(() {
+                        _results = [];
+                        _hasSearched = false;
+                      });
+                    },
+                  ),
+            filled: true,
+            fillColor: tone.chipFill,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
             ),
           ),
           textInputAction: TextInputAction.search,
         ),
-        actions: [
-          if (_controller.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear search',
-              icon: const Icon(HugeIconsStroke.cancel01),
-              onPressed: () {
-                _controller.clear();
-                setState(() {
-                  _results = [];
-                  _hasSearched = false;
-                });
-              },
-            ),
-        ],
       ),
       body: _buildBody(),
     );

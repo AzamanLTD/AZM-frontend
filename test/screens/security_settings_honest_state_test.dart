@@ -17,10 +17,13 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/settings/security/azaman_pin_screen.dart';
+import 'package:azaman/screens/settings/security/security_facts.dart';
+import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/widgets/az_toggle.dart';
 
 /// Records what the screen sent and answers from a small table.
 class _Wire {
@@ -122,14 +125,17 @@ class _ServerCaps implements AppUnlockGateway {
   }) async {}
 }
 
-Widget _host(_Wire wire) => ProviderScope(
-  overrides: [
-    securityApiClientProvider.overrideWithValue(ApiClient(client: wire.client)),
-    appUnlockGatewayProvider.overrideWithValue(_ServerCaps()),
-    authProvider.overrideWith((ref) => AuthProvider()),
-  ],
-  child: const MaterialApp(home: SecuritySettingsScreen()),
-);
+Widget _host(_Wire wire, {Widget page = const TwoStepScreen()}) =>
+    ProviderScope(
+      overrides: [
+        securityApiClientProvider.overrideWithValue(
+          ApiClient(client: wire.client),
+        ),
+        appUnlockGatewayProvider.overrideWithValue(_ServerCaps()),
+        authProvider.overrideWith((ref) => AuthProvider()),
+      ],
+      child: MaterialApp(home: page),
+    );
 
 Finder _authenticatorSwitch() => find.descendant(
   of: find
@@ -138,15 +144,15 @@ Finder _authenticatorSwitch() => find.descendant(
         matching: find.byType(Row),
       )
       .first,
-  matching: find.byType(Switch),
+  matching: find.byType(AzToggle),
 );
 
 bool _switchValue(WidgetTester tester, String label) {
   final row = find
       .ancestor(of: find.text(label), matching: find.byType(Row))
       .first;
-  final switches = tester.widgetList<Switch>(
-    find.descendant(of: row, matching: find.byType(Switch)),
+  final switches = tester.widgetList<AzToggle>(
+    find.descendant(of: row, matching: find.byType(AzToggle)),
   );
   return switches.first.value;
 }
@@ -303,7 +309,7 @@ void main() {
   ) async {
     final wire = _Wire();
     _sizeForEverything(tester);
-    await tester.pumpWidget(_host(wire));
+    await tester.pumpWidget(_host(wire, page: const AzamanPinScreen()));
     await tester.pump(const Duration(milliseconds: 100));
 
     await tester.enterText(find.byType(TextField).first, '1234');
@@ -327,7 +333,7 @@ void main() {
     (tester) async {
       final wire = _Wire();
       _sizeForEverything(tester);
-      await tester.pumpWidget(_host(wire));
+      await tester.pumpWidget(_host(wire, page: const AzamanPinScreen()));
       await tester.pump(const Duration(milliseconds: 100));
 
       // First enrolment: two fields, and no current PIN to prove.

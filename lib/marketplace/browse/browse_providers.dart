@@ -256,6 +256,23 @@ final browseCarouselProvider = FutureProvider.family<List<BrowseCard>, String>((
   }
 });
 
+/// What goes between the pictures of the feed, without the things that already
+/// turn at the top of the page.
+final browseBannersProvider = FutureProvider.family<List<BrowseBanner>, String>(
+  (ref, category) async {
+    try {
+      final (banners, top) = await (
+        ref.watch(browseGatewayProvider).banners(category),
+        ref.watch(browseCarouselProvider(category).future),
+      ).wait;
+      final shown = {for (final c in top) c.id};
+      return [for (final b in banners) ?b.without(shown)];
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
 final browseSubcategoriesProvider = FutureProvider.autoDispose
     .family<List<BrowseSubcategory>, String>((ref, category) async {
       try {
