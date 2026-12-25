@@ -13,6 +13,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 final shopReplyEventsProvider = Provider<Stream<void>>(
   (ref) => ref.watch(socketServiceProvider).supportUpdates,
@@ -341,9 +342,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                   ),
                 ),
                 child: history == null
-                    ? (_busy
-                          ? const Center(child: CircularProgressIndicator())
-                          : const SizedBox.shrink())
+                    ? (_busy ? const AzLoadingRows() : const SizedBox.shrink())
                     : history.isEmpty
                     ? ListView(
                         padding: const EdgeInsets.all(22),

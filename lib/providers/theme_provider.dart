@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_page_transitions.dart';
+import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/az_sheet.dart';
 
 // ============================================================
 // AZAMAN THEME ENGINE — V5
@@ -188,8 +190,12 @@ class AzAccentFamily {
   };
 }
 
-class ThemeProvider with ChangeNotifier {
+class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
+  /// Set while the app follows the phone's own light or dark.
+  static const kMatchPhoneKey = 'azaman_theme_match_phone';
+
   AzamanTheme _currentTheme = AzamanTheme.light;
+  bool _matchesPhone = false;
 
   /// THE BRAND IDENTITY. The applied balance card decides the app's accent;
   /// there is no independent accent choice any more. Persisted under its own
@@ -207,6 +213,9 @@ class ThemeProvider with ChangeNotifier {
   bool _isDisposed = false;
 
   AzamanTheme get currentTheme => _currentTheme;
+
+  /// Whether [currentTheme] follows the phone instead of a choice made here.
+  bool get matchesPhone => _matchesPhone;
 
   /// The applied balance card, which is also the app's brand identity.
   BalanceCardVariant get cardVariant => _cardVariant;
@@ -236,6 +245,7 @@ class ThemeProvider with ChangeNotifier {
     _currentTheme = savedIndex == 2 || savedIndex == AzamanTheme.dark.index
         ? AzamanTheme.dark
         : AzamanTheme.light;
+    if (prefs.getBool(kMatchPhoneKey) ?? false) _followPhone();
     // Only unconfigured wallets start with Night. Keep every saved colour.
     final savedCard = prefs.getString(kBalanceCardVariantPrefKey);
     _cardVariant = savedCard == null
@@ -292,14 +302,54 @@ class ThemeProvider with ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _stopFollowing();
     super.dispose();
+  }
+
+  // ── Match phone ───────────────────────────────────────────────────────────
+
+  static AzamanTheme get _phoneTheme =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark
+      ? AzamanTheme.dark
+      : AzamanTheme.light;
+
+  void _followPhone() {
+    if (_isDisposed) return;
+    if (!_matchesPhone) WidgetsBinding.instance.addObserver(this);
+    _matchesPhone = true;
+    _currentTheme = _phoneTheme;
+  }
+
+  void _stopFollowing() {
+    if (_matchesPhone) WidgetsBinding.instance.removeObserver(this);
+    _matchesPhone = false;
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (!_matchesPhone || _currentTheme == _phoneTheme) return;
+    _currentTheme = _phoneTheme;
+    notifyListeners();
+  }
+
+  /// Follow the phone's light or dark from now on. The last theme picked by
+  /// hand stays stored, for app versions that do not know this choice.
+  Future<void> matchPhone() async {
+    if (_isDisposed) return;
+    _followPhone();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(kMatchPhoneKey, true);
   }
 
   Future<void> setTheme(AzamanTheme theme) async {
     _currentTheme = theme;
+    _stopFollowing();
     if (_isDisposed) return;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kMatchPhoneKey);
     await prefs.setInt('azaman_theme', theme.index);
     // Fire-and-forget sync to backend for cross-device persistence
     _syncToBackend(theme);
@@ -503,10 +553,57 @@ class ThemeProvider with ChangeNotifier {
         unselectedItemColor: c.textTertiary,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: c.card,
-        contentTextStyle: TextStyle(color: c.textPrimary),
+        // The page's ink turned round, so the bar stands out on both tones
+        // and under every card colour (lib/widgets/az_message.dart).
+        backgroundColor: c.isDark
+            ? const Color(0xFFF2F4F7)
+            : const Color(0xFF171B22),
+        contentTextStyle: TextStyle(
+          color: c.isDark ? const Color(0xFF171B22) : Colors.white,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        actionTextColor: c.isDark
+            ? const Color(0xFF1746C9)
+            : const Color(0xFF9CC2FF),
         behavior: SnackBarBehavior.floating,
+        elevation: 4,
       ),
+      // Whatever still opens a plain sheet or a question box gets the same
+      // surface, corners and dimming as AzamanSheet.
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        modalBarrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.sheetTop),
+        clipBehavior: Clip.antiAlias,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(
+          alpha: AzSheetGeometry.panelScrimOpacity,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: AzRadius.brXxl),
+        titleTextStyle: TextStyle(
+          color: c.textPrimary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          height: 1.3,
+        ),
+        contentTextStyle: TextStyle(
+          color: c.textSecondary,
+          fontFamily: AzText.uiFamily,
+          fontSize: 14,
+          height: 1.4,
+        ),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent),
       switchTheme: SwitchThemeData(
         // Accent-driven (not success-green): a switch means "on/off" for the
         // user, and the teal/amber accent is the brand's 'live/active' signal.

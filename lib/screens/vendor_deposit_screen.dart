@@ -8,6 +8,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class VendorDepositScreen extends ConsumerStatefulWidget {
   const VendorDepositScreen({super.key});
@@ -89,6 +91,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
         backgroundColor: colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -102,7 +105,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
         ),
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          ? AzLoadingRows()
           : AzPullToRefresh(
               onRefresh: _fetchDepositData,
               color: colors.accent,
@@ -262,6 +265,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   IconButton(
+                                    tooltip: 'Copy address',
                                     icon: Icon(
                                       Icons.copy_outlined,
                                       color: colors.accent,
@@ -277,12 +281,9 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                       ScaffoldMessenger.of(
                                         context,
                                       ).showSnackBar(
-                                        SnackBar(
-                                          content: const Text(
-                                            'Address copied to clipboard',
-                                          ),
-                                          backgroundColor: colors.success,
-                                          behavior: SnackBarBehavior.floating,
+                                        azMessage(
+                                          'Address copied to clipboard',
+                                          kind: AzMessageKind.done,
                                         ),
                                       );
                                     },

@@ -64,6 +64,20 @@ void main() {
     );
   });
 
+  testWidgets('a story keeps its full time with reduced motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final controller = start(_group(2));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(seconds: 2));
+    expect(controller.index, 0);
+    expect(controller.progress.value, lessThan(0.5));
+    controller.dispose();
+  });
+
   testWidgets('advances one item per completed progress, in order', (
     tester,
   ) async {

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class MessageSearchScreen extends ConsumerStatefulWidget {
   final String? conversationId;
@@ -104,6 +105,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
         actions: [
           if (_controller.text.isNotEmpty)
             IconButton(
+              tooltip: 'Clear search',
               icon: const Icon(Icons.close),
               onPressed: () {
                 _controller.clear();
@@ -141,7 +143,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
     }
 
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AzLoadingRows(rows: 3);
     }
 
     if (_results.isEmpty) {
@@ -192,7 +194,7 @@ class _SearchResultItem extends StatelessWidget {
     final isMedia = messageType != 'TEXT' || mediaUrl != null;
 
     return ListTile(
-      leading: AzAvatar(circular: true, name: senderName, size: 40),
+      leading: AzAvatar(name: senderName, size: 40),
       title: Row(
         children: [
           Expanded(

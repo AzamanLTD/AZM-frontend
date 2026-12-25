@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/theme/az_radius.dart';
 
 class AzamanConfirmSheet {
   const AzamanConfirmSheet._();
@@ -44,6 +45,8 @@ class AzamanConfirmSheet {
     String cancelLabel = 'Cancel',
     bool destructive = false,
     IconData? icon,
+    Key? confirmKey,
+    Key? cancelKey,
   }) {
     return AzamanSheet.showWhisper<bool>(
       context,
@@ -54,6 +57,8 @@ class AzamanConfirmSheet {
         cancelLabel: cancelLabel,
         destructive: destructive,
         icon: icon,
+        confirmKey: confirmKey,
+        cancelKey: cancelKey,
       ),
     );
   }
@@ -66,6 +71,8 @@ class _ConfirmBody extends ConsumerWidget {
   final String cancelLabel;
   final bool destructive;
   final IconData? icon;
+  final Key? confirmKey;
+  final Key? cancelKey;
 
   const _ConfirmBody({
     required this.title,
@@ -74,6 +81,8 @@ class _ConfirmBody extends ConsumerWidget {
     required this.cancelLabel,
     required this.destructive,
     required this.icon,
+    this.confirmKey,
+    this.cancelKey,
   });
 
   @override
@@ -107,19 +116,23 @@ class _ConfirmBody extends ConsumerWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: accent.withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
+                          borderRadius: AzRadius.brXl,
                         ),
                         child: Icon(icon, color: accent, size: 26),
                       ),
                     ),
                   if (icon != null) const SizedBox(height: 14),
                   Center(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
@@ -147,10 +160,13 @@ class _ConfirmBody extends ConsumerWidget {
           // Primary action — anchored.
           AzStaggeredReveal(
             delay: MotionTokens.staggerDelay(2, cap: 8),
-            child: SizedBox(
-              height: 50,
-              width: double.infinity,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: 50,
+                minWidth: double.infinity,
+              ),
               child: ElevatedButton(
+                key: confirmKey,
                 onPressed: () {
                   // Phase H review pass: use the named haptic vocabulary
                   // rather than HapticFeedback directly. `warn` for
@@ -173,6 +189,7 @@ class _ConfirmBody extends ConsumerWidget {
                 ),
                 child: Text(
                   confirmLabel,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -187,10 +204,13 @@ class _ConfirmBody extends ConsumerWidget {
           // Cancel — anchored.
           AzStaggeredReveal(
             delay: MotionTokens.staggerDelay(3, cap: 8),
-            child: SizedBox(
-              height: 48,
-              width: double.infinity,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: 48,
+                minWidth: double.infinity,
+              ),
               child: TextButton(
+                key: cancelKey,
                 onPressed: () {
                   AzamanHaptics.nav();
                   Navigator.pop(context, false);
@@ -202,6 +222,7 @@ class _ConfirmBody extends ConsumerWidget {
                 ),
                 child: Text(
                   cancelLabel,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 15,

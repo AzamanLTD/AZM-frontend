@@ -45,7 +45,9 @@ import 'package:azaman/theme/merchant_identity.dart';
 
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+
 import 'category_merchant_card.dart';
+
 import 'package:azaman/utils/az_money.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -595,6 +597,8 @@ class _BookmarkButton extends ConsumerWidget {
         child: glass
             ? AzGlassSurface(
                 tier: AzGlassTier.frosted,
+                // It scrolls with its card, so it never blurs live.
+                backdrop: false,
                 castShadow: false,
                 width: size,
                 height: size,
@@ -1058,6 +1062,8 @@ String? businessGridBadge(
   BusinessProfile business,
   BusinessGridOpenStat? open,
 ) {
+  // One of Azaman's own testing businesses: never a word of praise.
+  if (business.isTesting) return 'Testing';
   if (open != null && open.value == 'Closed') return 'Closed now';
   if (business.reviewCount >= 100 && business.averageRating >= 4.7) {
     return const {'HOSPITALITY', 'HOTEL', 'HOTELS'}.contains(business.category)
@@ -1158,6 +1164,12 @@ class BusinessBannerCard extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (business.isTesting)
+                  const Positioned(
+                    top: 16,
+                    left: 14,
+                    child: _CoverPill(label: 'Testing'),
+                  ),
                 Positioned(
                   top: 12,
                   right: 12,
@@ -1288,6 +1300,7 @@ class MarketplaceGridRowView extends StatelessWidget {
         vertical: v,
         alternate: light,
         title: b.businessName,
+        testing: b.isTesting,
         eyebrow: v == PortholeVertical.ride
             ? rideRouteLabels(b.cardFacts?.routes ?? const [])
             : b.address ?? '',

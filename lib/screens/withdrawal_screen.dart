@@ -75,6 +75,8 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/withdrawal_progress_sheet.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 // ── Mode / network enums ─────────────────────────────────────────────────────
 
@@ -958,14 +960,12 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   /// confirmation is neither a success nor a failure.
   void _showSnack(String msg, {required bool isError, bool notice = false}) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: isError
-            ? colors.danger
-            : (notice ? null : colors.success),
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        msg,
+        kind: isError
+            ? AzMessageKind.problem
+            : (notice ? AzMessageKind.plain : AzMessageKind.done),
       ),
     );
   }
@@ -1208,6 +1208,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               const Spacer(),
               if (_recentWithdrawalsExpanded)
                 IconButton(
+                  tooltip: 'Hide recent withdrawals',
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
@@ -1236,16 +1237,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         if (_recentWithdrawalsExpanded && _isLoadingHistory)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Center(
-              child: SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(
-                  color: colors.accent,
-                  strokeWidth: 2,
-                ),
-              ),
-            ),
+            child: Center(child: AzTurning(color: colors.accent)),
           ),
         if (_recentWithdrawalsExpanded &&
             _hasLoadedHistory &&
@@ -1311,14 +1303,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                         vertical: 6,
                       ),
                       child: isDownloading
-                          ? SizedBox(
-                              height: 14,
-                              width: 14,
-                              child: CircularProgressIndicator(
-                                color: colors.accent,
-                                strokeWidth: 2,
-                              ),
-                            )
+                          ? AzTurning(size: 14, color: colors.accent)
                           : Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1358,20 +1343,14 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Receipt downloaded'),
-            backgroundColor: colors.success,
-          ),
+          azMessage('Receipt downloaded', kind: AzMessageKind.done),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(plainError(e)),
-            backgroundColor: colors.danger,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     } finally {
       if (mounted) setState(() => _downloadingId = null);
@@ -1532,7 +1511,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           mood: AzMoneyMood.withdraw,
           skyPhase: widget.skyPhaseForCaptures,
           child: _isLoadingWallets
-              ? Center(child: CircularProgressIndicator(color: colors.accent))
+              ? AzLoadingRows()
               : SafeArea(
                   bottom: false,
                   child: PullDownDismissibleSurface(
@@ -1931,9 +1910,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         accountsAsync.when(
           loading: () => Padding(
             padding: const EdgeInsets.all(12),
-            child: Center(
-              child: CircularProgressIndicator(color: colors.accent),
-            ),
+            child: AzLoadingRows(rows: 1),
           ),
           error: (_, __) => Text(
             'Could not load saved accounts.',
@@ -2125,10 +2102,6 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     final result = await showModalBottomSheet<String?>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetContext) =>
           _ReferenceSheet(colors: colors, initial: _accountNameController.text),
     );
@@ -2668,14 +2641,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           ),
           onPressed: null,
           child: _isSubmitting
-              ? SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(
-                    color: colors.isDark ? Colors.black : Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
+              ? AzTurning(color: colors.isDark ? Colors.black : Colors.white)
               : Text(
                   _mode == _WithdrawMode.mobileMoney
                       ? 'Choose an account'
@@ -2733,6 +2699,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
           ),
         ],
         SlideToConfirm(
+          readersMayConfirm: true,
           key: _slideKey,
           text: _mode == _WithdrawMode.mobileMoney
               ? 'Slide to send mobile money'
@@ -3166,6 +3133,7 @@ class _WithdrawAccountSelectorSheetState
                     label: 'Close payout accounts',
                     excludeSemantics: true,
                     child: IconButton(
+                      tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         Icons.close,

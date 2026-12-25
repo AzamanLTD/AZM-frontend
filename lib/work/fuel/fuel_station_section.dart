@@ -20,6 +20,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens the phone's maps or dialler; false when nothing could open it.
 final stationLaunchProvider = Provider<Future<bool> Function(Uri)>(
@@ -174,11 +175,9 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
           Padding(
             key: const ValueKey('stations-loading'),
             padding: const EdgeInsets.all(32),
-            child: Center(
-              child: CircularProgressIndicator(
-                color: widget.tone.seed,
-                semanticsLabel: 'Loading station details',
-              ),
+            child: AzLoadingRows(
+              ink: widget.tone.seed,
+              label: 'Loading station details',
             ),
           )
         else ...[

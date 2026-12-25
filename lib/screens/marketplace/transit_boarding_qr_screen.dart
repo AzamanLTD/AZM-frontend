@@ -21,6 +21,7 @@ import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class TransitBoardingQrScreen extends ConsumerWidget {
   const TransitBoardingQrScreen({super.key, required this.bookingId});
@@ -54,7 +55,7 @@ class TransitBoardingQrScreen extends ConsumerWidget {
       ),
       body: Center(
         child: code.when(
-          loading: () => const CircularProgressIndicator(),
+          loading: () => const AzTurning(size: 28),
           error: (e, _) => Padding(
             padding: const EdgeInsets.all(32),
             child: Column(

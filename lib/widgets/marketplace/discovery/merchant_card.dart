@@ -21,6 +21,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/marketplace/discovery/trust_mark.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class MerchantCard extends ConsumerWidget {
   final BusinessProfile business;
@@ -103,7 +104,8 @@ class MerchantCard extends ConsumerWidget {
                   AzSpace.md,
                   0,
                   AzSpace.md,
-                  AzSpace.md,
+                  // The save button's own 44 gives the last row its room.
+                  0,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -137,7 +139,6 @@ class MerchantCard extends ConsumerWidget {
                               : colors.textSecondary,
                         ),
                       ),
-                    const SizedBox(height: AzSpace.sm),
                     // 4. what can I do — one primary intent from the vertical catalog
                     Row(
                       children: [
@@ -148,8 +149,10 @@ class MerchantCard extends ConsumerWidget {
                           ),
                         ),
                         // 5. save
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        AzIconTap(
+                          label: 'Save ${business.businessName}',
+                          selected: saved,
+                          alignment: Alignment.centerRight,
                           onTap: () {
                             AzamanHaptics.toggle();
                             toggleBusinessSaved(context, ref, business);

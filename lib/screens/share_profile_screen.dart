@@ -20,6 +20,8 @@ import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
@@ -66,16 +68,18 @@ class ShareProfileScreen extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Avatar circle with initial
+              // Avatar with the initial
               Container(
                 width: 80,
                 height: 80,
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.accent.withValues(alpha: 0.3),
-                    width: 2,
+                  shape: azSquircle(
+                    80,
+                    border: BorderSide(
+                      color: colors.accent.withValues(alpha: 0.3),
+                      width: 2,
+                    ),
                   ),
                 ),
                 child: Center(
@@ -144,17 +148,9 @@ class ShareProfileScreen extends ConsumerWidget {
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: username));
                     HapticFeedback.mediumImpact();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Username copied: @$username',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(azMessage('Username copied: @$username'));
                   },
                   icon: Icon(
                     Icons.copy_outlined,
@@ -196,15 +192,7 @@ class ShareProfileScreen extends ConsumerWidget {
                     );
                     HapticFeedback.mediumImpact();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Share text copied to clipboard!',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
-                        backgroundColor: colors.card,
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 2),
-                      ),
+                      azMessage('Share text copied to clipboard!'),
                     );
                   },
                   icon: const Icon(Icons.share_outlined, size: 18),

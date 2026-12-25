@@ -26,6 +26,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class AccountActivityScreen extends ConsumerStatefulWidget {
   const AccountActivityScreen({super.key});
@@ -196,6 +197,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
@@ -326,16 +328,7 @@ class _AccountActivityScreenState extends ConsumerState<AccountActivityScreen>
           // Tail loader
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.accent,
-                ),
-              ),
-            ),
+            child: Center(child: AzTurning(size: 22, color: colors.accent)),
           );
         }
         return StaggeredItem(index: i, child: _entryCard(_entries[i], colors));

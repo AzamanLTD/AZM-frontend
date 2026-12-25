@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 // =============================================================================
 // LIQUID MENU BUTTON — gooey speed-dial attachment menu
@@ -207,8 +208,10 @@ class _LiquidMenuButtonState extends State<LiquidMenuButton>
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    return GestureDetector(
+    return AzIconTap(
       key: _anchorKey,
+      label: 'More to send',
+      minSize: null,
       onTap: _toggle,
       child: Opacity(
         opacity: _isOpen ? 0.0 : 1.0,

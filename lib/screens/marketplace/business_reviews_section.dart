@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 /// Extracted from business_profile_screen.dart to reduce its size.
 /// Displays business reviews with rating distribution and individual review cards.
@@ -151,9 +152,9 @@ class BusinessReviewsSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 14,
-                backgroundColor: colors.accent.withValues(alpha: 0.1),
+              AzSquircle(
+                side: 28,
+                color: colors.accent.withValues(alpha: 0.1),
                 child: Text(
                   r.reviewerUsername.isNotEmpty
                       ? r.reviewerUsername[0].toUpperCase()

@@ -19,6 +19,8 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class WorkPickupsTab extends ConsumerStatefulWidget {
   const WorkPickupsTab({
@@ -95,27 +97,30 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
     Widget seg(String key, String label, int? n) {
       final on = _seg == key;
       return Expanded(
-        child: GestureDetector(
-          key: ValueKey('pickups-seg-$key'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _seg = key),
-          child: Container(
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? widget.tone.seed : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              n == null && key != 'done'
-                  ? '$label —'
-                  : key == 'done'
-                  ? label
-                  : '$label $n',
-              style: TextStyle(
-                color: on ? Colors.white : colors.textSecondary,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
+        child: AzChoice(
+          selected: on,
+          child: GestureDetector(
+            key: ValueKey('pickups-seg-$key'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _seg = key),
+            child: Container(
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? widget.tone.seed : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                n == null && key != 'done'
+                    ? '$label —'
+                    : key == 'done'
+                    ? label
+                    : '$label $n',
+                style: TextStyle(
+                  color: on ? Colors.white : colors.textSecondary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
@@ -157,7 +162,7 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
         if (loading)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           )
         else if (failed)
           const WorkNote(

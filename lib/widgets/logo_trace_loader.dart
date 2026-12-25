@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:path_drawing/path_drawing.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 /// Logo trace loader — traces the Azaman logo while loading,
 /// then resolves into the filled logo mark when complete.
@@ -140,8 +141,18 @@ class _LogoTraceLoaderState extends State<LogoTraceLoader>
       duration: Duration(milliseconds: (widget.fillFadeSeconds * 1000).round()),
     );
 
-    _loopController.repeat();
     _checkPhaseTransition();
+  }
+
+  /// Held still, the loader is the whole outline rather than a stray piece
+  /// of line.
+  bool _still = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = !AzMotion.of(context).travel;
+    _loopController.loopInMotion(context, when: _phase != _Phase.done);
   }
 
   @override
@@ -175,7 +186,7 @@ class _LogoTraceLoaderState extends State<LogoTraceLoader>
         (_phase == _Phase.done || _phase == _Phase.fadingFill)) {
       _doneCalled = false;
       _fillController.reset();
-      _loopController.repeat();
+      _loopController.loopInMotion(context);
       setState(() => _phase = _Phase.loop);
     }
   }
@@ -202,7 +213,9 @@ class _LogoTraceLoaderState extends State<LogoTraceLoader>
               tracePath: _tracePath,
               fillPaths: _fillPaths,
               pathLength: _pathLength,
-              phase: _phase,
+              phase: _still && _phase == _Phase.loop
+                  ? _Phase.closingOutline
+                  : _phase,
               loopProgress: _loopController.value,
               fillProgress: _fillController.value,
               strokeWidth: widget.strokeWidth,

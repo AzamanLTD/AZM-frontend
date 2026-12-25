@@ -123,6 +123,7 @@ Future<bool> addStoreProductToCart(
     );
     added = add();
   }
+  if (added) cart.markTestingStore(business.id, business.isTesting);
   if (added && context.mounted) {
     AzamanHaptics.confirm();
     if (!announce) return true;

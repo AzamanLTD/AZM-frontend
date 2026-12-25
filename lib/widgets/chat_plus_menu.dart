@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class ChatPlusMenu extends StatefulWidget {
   final VoidCallback? onImageTap;
@@ -201,8 +202,10 @@ class _ChatPlusMenuState extends State<ChatPlusMenu>
   @override
   Widget build(BuildContext context) {
     final colors = ThemeProvider.getColors(AzamanTheme.light);
-    return GestureDetector(
+    return AzIconTap(
       key: _anchorKey,
+      label: 'More to send',
+      minSize: null,
       onTap: _toggle,
       child: AnimatedBuilder(
         animation: _controller,

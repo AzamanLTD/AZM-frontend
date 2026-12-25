@@ -15,6 +15,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class VouchFormScreen extends ConsumerStatefulWidget {
   final PendingVouch vouch;
@@ -44,9 +45,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         _reason.text.trim().isEmpty ||
         !_ackPenalty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Fill out all fields and confirm the penalty clause.'),
-        ),
+        azMessage('Fill out all fields and confirm the penalty clause.'),
       );
       return;
     }
@@ -65,9 +64,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(plainError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -92,6 +89,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.maybePop(context),
         ),

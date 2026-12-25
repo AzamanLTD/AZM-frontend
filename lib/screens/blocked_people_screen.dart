@@ -15,6 +15,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class BlockedPeopleScreen extends ConsumerStatefulWidget {
   const BlockedPeopleScreen({super.key});
@@ -60,12 +61,7 @@ class _BlockedPeopleScreenState extends ConsumerState<BlockedPeopleScreen> {
       if (problem == null) {
         return Padding(
           padding: const EdgeInsets.all(AzSpace.xxxl),
-          child: Center(
-            child: CircularProgressIndicator(
-              color: tone.lowerInk,
-              strokeWidth: 2,
-            ),
-          ),
+          child: AzLoadingRows(rows: 3, ink: tone.lowerInk),
         );
       }
       return _Note(tone: tone, text: problem, onRetry: _load);
