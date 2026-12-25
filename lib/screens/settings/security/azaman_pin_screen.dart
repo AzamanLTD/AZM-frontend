@@ -5,8 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -117,22 +118,14 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
 
     if (pin.length != 4 || confirm.length != 4) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('PIN must be 4 digits'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('PIN must be 4 digits', kind: AzMessageKind.problem),
       );
       return;
     }
 
     if (pin != confirm) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('PINs do not match'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('PINs do not match', kind: AzMessageKind.problem),
       );
       return;
     }
@@ -148,13 +141,10 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     // member never proved. Nothing is written and nothing is claimed.
     if (_unlockCapsPhase != _UnlockCapsPhase.known) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Your PIN status could not be confirmed, so nothing was changed. '
-            'Try again in a moment.',
-          ),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
+        azMessage(
+          'Your PIN status could not be confirmed, so nothing was changed. '
+          'Try again in a moment.',
+          kind: AzMessageKind.problem,
         ),
       );
       unawaited(_loadUnlockCapabilities());
@@ -165,10 +155,9 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
     if (_pinSet) {
       if (currentPin.length != 4) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Enter your current PIN to change it'),
-            backgroundColor: ref.read(themeProvider).colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            'Enter your current PIN to change it',
+            kind: AzMessageKind.problem,
           ),
         );
         return;
@@ -198,11 +187,7 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
       _pinConfirmController.clear();
       _pinCurrentController.clear();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Azaman PIN set successfully'),
-          backgroundColor: ref.read(themeProvider).colors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('Azaman PIN set successfully', kind: AzMessageKind.done),
       );
     } on ApiException catch (err) {
       // A refusal is NOT a network fault. ApiClient throws for every non-2xx
@@ -211,13 +196,9 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
       _showPinRefusal(code: err.code ?? '', message: err.message);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(plainError(e)),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
     } finally {
       if (mounted) setState(() => _loadingPin = false);
     }
@@ -271,13 +252,9 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
       _pinCurrentController.clear();
       unawaited(_loadUnlockCapabilities());
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(refusal),
-        backgroundColor: ref.read(themeProvider).colors.danger,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage(refusal, kind: AzMessageKind.problem));
   }
 
   @override
@@ -476,13 +453,7 @@ class _AzamanPinScreenState extends ConsumerState<AzamanPinScreen> {
             look: look,
             icon: SettingsDestination.moneyLock.icon,
             title: 'Checking what this account can use…',
-            trailing: SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: look.quietInk,
-              ),
-            ),
+            trailing: AzTurning(size: 18, color: look.quietInk),
           ),
         ],
       );

@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -297,13 +298,10 @@ class _AppLockPageState extends ConsumerState<AppLockPage>
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Center(
-                        child: SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: look.groundInk,
-                            semanticsLabel: 'Checking how you unlock',
-                          ),
+                        child: AzTurning(
+                          size: 24,
+                          color: look.groundInk,
+                          label: 'Checking how you unlock',
                         ),
                       ),
                     ),

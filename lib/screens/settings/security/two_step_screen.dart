@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/security/security_facts.dart';
@@ -105,22 +106,17 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
           });
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to setup 2FA (${res.statusCode})'),
-              backgroundColor: ref.read(themeProvider).colors.danger,
-              behavior: SnackBarBehavior.floating,
+            azMessage(
+              'Failed to setup 2FA (${res.statusCode})',
+              kind: AzMessageKind.problem,
             ),
           );
         }
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(plainError(e)),
-            backgroundColor: ref.read(themeProvider).colors.danger,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       } finally {
         if (mounted) setState(() => _loading2fa = false);
       }
@@ -233,12 +229,10 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
 
   void _securityNotice(String message, bool isError) {
     if (!mounted) return;
-    final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? colors.danger : colors.success,
-        behavior: SnackBarBehavior.floating,
+      azMessage(
+        message,
+        kind: isError ? AzMessageKind.problem : AzMessageKind.done,
       ),
     );
   }
@@ -247,11 +241,7 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
     final code = _verificationCodeController.text.trim();
     if (code.length != 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Enter a valid 6-digit code'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('Enter a valid 6-digit code', kind: AzMessageKind.problem),
       );
       return;
     }
@@ -290,22 +280,17 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
       } else {
         final errBody = jsonDecode(res.body);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errBody['message'] ?? 'Verification failed'),
-            backgroundColor: ref.read(themeProvider).colors.danger,
-            behavior: SnackBarBehavior.floating,
+          azMessage(
+            errBody['message'] ?? 'Verification failed',
+            kind: AzMessageKind.problem,
           ),
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(plainError(e)),
-          backgroundColor: ref.read(themeProvider).colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
     } finally {
       if (mounted) setState(() => _loading2fa = false);
     }
