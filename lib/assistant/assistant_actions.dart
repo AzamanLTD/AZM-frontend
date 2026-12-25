@@ -589,6 +589,13 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'message or receipt you got. The shop confirms it.',
         [_storeBills, _orders, _chats],
       );
+    case 'payments-to-check':
+      return AssistantPage._(
+        'Payments to check',
+        'Look in your own account first, then say whether the money came. The '
+            'customer is told what you answer.',
+        [_work, _notifications],
+      );
     case 'dispute':
       return AssistantPage._(
         'Dispute',

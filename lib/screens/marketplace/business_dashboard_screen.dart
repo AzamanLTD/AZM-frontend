@@ -9,6 +9,7 @@ import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/business_payments/receiving_account.dart';
 import 'package:azaman/business_payments/receiving_account_page.dart';
+import 'package:azaman/business_payments/shop_payments_api.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 // =============================================================================
 // BUSINESS DASHBOARD SCREEN — Flutter V3 Marketplace Sprint (2026-06-21)
@@ -130,6 +131,7 @@ class _BusinessDashboardScreenState
     if (profile?.category == 'HOSPITALITY' || profile?.category == 'HOTEL') {
       ref.invalidate(ownerDeskProvider(profile!.id));
     }
+    if (profile != null) ref.invalidate(shopPaymentCountsProvider(profile.id));
     BusinessStats? stats;
     ProductPage? page;
     await Future.wait<void>([
@@ -215,6 +217,7 @@ class _BusinessDashboardScreenState
                   children: [
                     if (!profile.isKybVerified) _kybBanner(colors, profile),
                     _unpaidBanner(colors, profile),
+                    _paymentsBanner(colors, profile),
                     if (ride || shop) ...[
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -480,6 +483,42 @@ class _BusinessDashboardScreenState
             color: colors.textPrimary,
           ),
           onTap: () => _openPaymentDetails(profile),
+        ),
+      ),
+    );
+  }
+
+  /// Shown while customers wait for an answer, or for money back.
+  Widget _paymentsBanner(AzamanColors colors, BusinessProfile profile) {
+    final counts = ref.watch(shopPaymentCountsProvider(profile.id)).valueOrNull;
+    if (counts == null || counts.all == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: colors.accentSurface,
+        borderRadius: BorderRadius.circular(20),
+        child: ListTile(
+          key: const ValueKey('dashboard-payments-to-check'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          leading: Icon(HugeIconsStroke.invoice01, color: colors.accent),
+          title: Text(
+            counts.title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            counts.words,
+            style: TextStyle(color: colors.textSecondary),
+          ),
+          trailing: Icon(
+            HugeIconsStroke.arrowRight01,
+            color: colors.textPrimary,
+          ),
+          onTap: () => context.push(AzRoutes.paymentsToCheck(profile.id)),
         ),
       ),
     );
@@ -763,6 +802,11 @@ class _BusinessDashboardScreenState
         ),
       if (!serviceDesk)
         ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
+      (
+        'Payments to check',
+        HugeIconsStroke.invoice01,
+        () => context.push(AzRoutes.paymentsToCheck(profile.id)),
+      ),
       (
         'Payment details',
         HugeIconsStroke.moneyReceive01,

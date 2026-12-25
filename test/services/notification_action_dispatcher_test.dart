@@ -802,6 +802,49 @@ void main() {
     });
   });
 
+  group('a payment made to a shop directly', () {
+    // As the server sends it (services/outsidePayments/people.js).
+    const toShop = {
+      'route': '/business/notifications',
+      'type': 'OUTSIDE_PAYMENT',
+      'side': 'BUSINESS',
+      'businessId': 'biz-1',
+      'kind': 'TABLE_SHARE',
+      'billId': 'part-1',
+      'state': 'WAITING',
+    };
+
+    test('opens that payment for the shop', () {
+      expect(
+        NotificationActionDispatcher.resolve(toShop).route,
+        '/payments-to-check/table_share/part-1',
+      );
+    });
+
+    test('opens the business notifications when it names no payment', () {
+      for (final wrong in [
+        {'kind': 'LOAN'},
+        {'billId': null},
+        {'billId': '../send'},
+      ]) {
+        expect(
+          NotificationActionDispatcher.resolve({...toShop, ...wrong}).route,
+          '/business/notifications',
+          reason: '$wrong',
+        );
+      }
+    });
+
+    test('never opens the shop\'s page for the person who paid', () {
+      final payer = NotificationActionDispatcher.resolve({
+        ...toShop,
+        'side': 'PAYER',
+        'route': '/my-orders',
+      });
+      expect(payer.route, '/my-orders');
+    });
+  });
+
   group('routeForAction (a tapped push opens what the bell would)', () {
     test('a payment request opens the requests screen', () {
       expect(

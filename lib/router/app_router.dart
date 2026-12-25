@@ -129,6 +129,7 @@ import 'package:azaman/screens/marketplace/business_products_screen.dart';
 import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
+import 'package:azaman/business_payments/shop_payments_page.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
@@ -1098,6 +1099,31 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         child: OutsidePaymentFlow(
           kind: BillKind.of(state.pathParameters['kind'])!,
           id: state.pathParameters['id']!,
+        ),
+      ),
+    ),
+    // Open like the dashboard it belongs to: reading is work. Saying that money
+    // came, or that it went back, asks for the person's own proof on the page.
+    GoRoute(
+      path: '/payments-to-check',
+      name: AzRouteNames.paymentsToCheck,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          ShopPaymentsPage(shop: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/payments-to-check/:kind/:id',
+      name: AzRouteNames.paymentToCheck,
+      redirect: (_, state) => BillKind.of(state.pathParameters['kind']) == null
+          ? AzRoutes.businessNotifications
+          : null,
+      builder: (_, state) => ShopPaymentsPage.one(
+        open: (
+          BillKind.of(state.pathParameters['kind'])!,
+          state.pathParameters['id']!,
         ),
       ),
     ),
