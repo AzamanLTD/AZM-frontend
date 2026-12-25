@@ -8,6 +8,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 enum TrustLevel { verified, kybPending, none }
 
@@ -24,6 +25,8 @@ class TrustMark extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Azaman's own testing shop: the tag stands where trust would.
+    if (business.isTesting) return const TestingTag();
     final level = trustLevelOf(business);
     if (level == TrustLevel.none) return const SizedBox.shrink();
     final colors = ref.watch(themeProvider).colors;

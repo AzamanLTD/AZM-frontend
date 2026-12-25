@@ -433,6 +433,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Set up your account',
         'Follow the steps on this page to finish setting up.',
       );
+    case 'support':
+      return AssistantPage._(
+        'Write to Azaman',
+        'Say what happened and which part of Azaman it is about. Answers come '
+            'back to this page. Never share your PIN, password or one-time '
+            'code, not even with us.',
+        [_orders, _paymentRecords, _settings],
+      );
     case 'reset-password':
       return _setup(
         'Reset your password',

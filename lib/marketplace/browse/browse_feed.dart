@@ -1,0 +1,914 @@
+// =============================================================================
+// THE PICTURE FEED OF SHOP AND EAT
+//
+// Things from every shop, two columns, each picture in its own shape, in the
+// order the server chose. A tile says what it is, what it costs and who sells
+// it; tapping opens the thing itself in its shop. The heart keeps it, a long
+// press or the dots say why it is here and take it away.
+// =============================================================================
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/marketplace/browse/browse_card.dart';
+import 'package:azaman/marketplace/browse/browse_grid.dart';
+import 'package:azaman/marketplace/browse/browse_providers.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_skeleton.dart';
+import 'package:azaman/widgets/azaman_empty_state.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_message.dart';
+
+/// A shop whose own name fits what was searched for.
+typedef BrowseShop = ({String bizId, String name, String? logoUrl});
+
+class BrowseFeed extends ConsumerStatefulWidget {
+  const BrowseFeed({
+    super.key,
+    required this.category,
+    required this.colors,
+    required this.controller,
+    required this.bottomPadding,
+    required this.onOpen,
+    required this.onOpenShop,
+    this.shops = const [],
+    this.leading,
+  });
+
+  final String category;
+  final AzamanColors colors;
+  final ScrollController controller;
+  final double bottomPadding;
+  final ValueChanged<BrowseCard> onOpen;
+  final ValueChanged<String> onOpenShop;
+
+  /// Shown above the things while searching.
+  final List<BrowseShop> shops;
+
+  /// A small control of the category itself, before the kinds of thing.
+  final Widget? leading;
+
+  @override
+  ConsumerState<BrowseFeed> createState() => _BrowseFeedState();
+}
+
+class _BrowseFeedState extends ConsumerState<BrowseFeed>
+    with WidgetsBindingObserver {
+  List<BrowseCard>? _measured;
+  List<double> _ratios = const [];
+  final Map<String, BuildContext> _tiles = {};
+  Timer? _look;
+  late final BrowseSignals _signals = ref.read(browseSignalsProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ref.listenManual(browseSignalsProvider, (_, _) {});
+    _lookSoon();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _signals.flush();
+  }
+
+  @override
+  void dispose() {
+    _look?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  BrowseNotifier get _feed =>
+      ref.read(browseFeedProvider(widget.category).notifier);
+
+  /// Something is seen when most of it has stood still on the screen for a
+  /// moment, not when it flew past.
+  void _lookSoon() {
+    _look?.cancel();
+    _look = Timer(const Duration(milliseconds: 900), () {
+      if (!mounted || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+      final page = context.findRenderObject();
+      if (page is! RenderBox || !page.hasSize) return;
+      for (final MapEntry(key: id, value: tile) in _tiles.entries) {
+        if (!tile.mounted) continue;
+        final box = tile.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        final top = box.localToGlobal(Offset.zero, ancestor: page).dy;
+        final middle = top + box.size.height / 2;
+        if (middle > 0 && middle < page.size.height) _signals.seen(id);
+      }
+    });
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollEndNotification) _lookSoon();
+    if (n is ScrollUpdateNotification && n.metrics.extentAfter < 900) {
+      _feed.more();
+    }
+    return false;
+  }
+
+  void _open(BrowseCard card) {
+    _signals.opened(card.id);
+    widget.onOpen(card);
+  }
+
+  void _say(String words, {SnackBarAction? action}) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(azMessage(words, action: action));
+  }
+
+  Future<void> _save(BrowseCard card) async {
+    AzamanHaptics.selection();
+    final done = await _feed.setSaved(card, !card.saved);
+    if (mounted && !done) _say('That was not saved. Try again.');
+  }
+
+  Future<void> _hide(BrowseCard card) async {
+    final index = ref
+        .read(browseFeedProvider(widget.category))
+        .cards
+        .indexWhere((c) => c.id == card.id);
+    final done = await _feed.hide(card);
+    if (!mounted) return;
+    done
+        ? _say(
+            'You will not see it here again.',
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => _feed.unhide(card, index),
+            ),
+          )
+        : _say('That did not work. Try again.');
+  }
+
+  Future<void> _more(BrowseCard card) async {
+    AzamanHaptics.selection();
+    final act = await AzamanSheet.showWhisper<_Act>(
+      context,
+      builder: (context) => _MoreSheet(card: card),
+    );
+    if (!mounted) return;
+    switch (act) {
+      case _Act.save:
+        await _save(card);
+      case _Act.shop:
+        widget.onOpenShop(card.bizId);
+      case _Act.hide:
+        await _hide(card);
+      case null:
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(browseFeedProvider(widget.category));
+    ref.listen(
+      browseFeedProvider(widget.category).select((s) => s.cards.length),
+      (_, _) => _lookSoon(),
+    );
+    if (!identical(_measured, state.cards)) {
+      _measured = state.cards;
+      _ratios = [for (final c in state.cards) c.picture?.ratio ?? 1];
+    }
+    final caption = _Caption.heightOf(context);
+    final delegate = BrowseGridDelegate(
+      ratios: _ratios,
+      captionHeight: caption,
+    );
+    const side = EdgeInsets.symmetric(horizontal: 12);
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: CustomScrollView(
+        key: const ValueKey('browse-feed'),
+        controller: widget.controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: _Kinds(
+              category: widget.category,
+              state: state,
+              colors: widget.colors,
+              leading: widget.leading,
+              onKind: _feed.showSubcategory,
+              onSaved: _feed.showSaved,
+            ),
+          ),
+          if (state.query.isNotEmpty && widget.shops.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _Shops(
+                shops: widget.shops,
+                colors: widget.colors,
+                onOpen: widget.onOpenShop,
+              ),
+            ),
+          if (state.cards.isNotEmpty)
+            SliverPadding(
+              padding: side,
+              sliver: SliverGrid(
+                gridDelegate: delegate,
+                delegate: SliverChildBuilderDelegate(
+                  childCount: state.cards.length,
+                  (context, i) {
+                    final card = state.cards[i];
+                    return _Tile(
+                      key: ValueKey('browse-${card.id}'),
+                      card: card,
+                      colors: widget.colors,
+                      captionHeight: caption,
+                      onOpen: () => _open(card),
+                      onSave: () => _save(card),
+                      onMore: () => _more(card),
+                      onShown: (context) => _tiles[card.id] = context,
+                      onGone: () => _tiles.remove(card.id),
+                    );
+                  },
+                  findChildIndexCallback: (key) {
+                    final i = state.cards.indexWhere(
+                      (c) => ValueKey('browse-${c.id}') == key,
+                    );
+                    return i < 0 ? null : i;
+                  },
+                ),
+              ),
+            )
+          else if (state.loading)
+            SliverPadding(
+              padding: side,
+              sliver: SliverGrid(
+                key: const ValueKey('browse-loading'),
+                gridDelegate: BrowseGridDelegate(
+                  ratios: _waitingShapes,
+                  captionHeight: caption,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  childCount: _waitingShapes.length,
+                  (_, _) => _WaitingTile(captionHeight: caption),
+                ),
+              ),
+            )
+          else
+            SliverToBoxAdapter(child: _nothing(state)),
+          if (state.cards.isNotEmpty && state.next != null)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 64,
+                child: Center(
+                  child: state.failed
+                      ? TextButton(
+                          key: const ValueKey('browse-more-retry'),
+                          onPressed: _feed.more,
+                          child: const Text('Could not load more. Try again'),
+                        )
+                      : state.loading
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
+        ],
+      ),
+    );
+  }
+
+  static const _waitingShapes = [.8, 1.0, 1.1, .7, 1.0, .8];
+
+  Widget _nothing(BrowseState state) => Padding(
+    padding: const EdgeInsets.only(top: 36),
+    child: state.failed
+        ? AzamanEmptyState(
+            key: const ValueKey('browse-failed'),
+            icon: Icons.wifi_off_outlined,
+            title: 'Could not load this',
+            subtitle: 'Check your connection and try again.',
+            actionLabel: 'Try again',
+            onAction: _feed.refresh,
+          )
+        : AzamanEmptyState(
+            key: const ValueKey('browse-empty'),
+            icon: state.savedOnly
+                ? Icons.favorite_border_rounded
+                : Icons.search_off_rounded,
+            title: state.savedOnly ? 'Nothing saved yet' : 'Nothing here yet',
+            subtitle: state.savedOnly
+                ? 'Tap the heart on a picture to keep it here.'
+                : state.query.isNotEmpty
+                ? 'Nobody sells "${state.query}" here at the moment.'
+                : 'Nobody has put one up at the moment.',
+            actionLabel: state.query.isEmpty ? 'Show everything' : null,
+            onAction: state.query.isEmpty
+                ? () => _feed.showSubcategory(null)
+                : null,
+          ),
+  );
+}
+
+// ── The kinds of thing ───────────────────────────────────────────────────────
+
+class _Kinds extends ConsumerWidget {
+  const _Kinds({
+    required this.category,
+    required this.state,
+    required this.colors,
+    required this.leading,
+    required this.onKind,
+    required this.onSaved,
+  });
+
+  final String category;
+  final BrowseState state;
+  final AzamanColors colors;
+  final Widget? leading;
+  final ValueChanged<String?> onKind;
+  final VoidCallback onSaved;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kinds =
+        ref.watch(browseSubcategoriesProvider(category)).valueOrNull ??
+        const [];
+    return SingleChildScrollView(
+      key: const ValueKey('browse-kinds'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Row(
+        children: [
+          _chip('All', !state.savedOnly && state.subcategory == null, () {
+            if (state.savedOnly || state.subcategory != null) onKind(null);
+          }),
+          _chip(
+            'Saved',
+            state.savedOnly,
+            state.savedOnly ? () => onKind(null) : onSaved,
+            icon: state.savedOnly
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+          ),
+          ?leading,
+          for (final kind in kinds)
+            _chip(
+              kind.label,
+              state.subcategory == kind.id,
+              () => onKind(state.subcategory == kind.id ? null : kind.id),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, bool on, VoidCallback onTap, {IconData? icon}) =>
+      BrowseChip(
+        label: label,
+        on: on,
+        colors: colors,
+        icon: icon,
+        onTap: () {
+          AzamanHaptics.selection();
+          onTap();
+        },
+      );
+}
+
+class BrowseChip extends StatelessWidget {
+  const BrowseChip({
+    super.key,
+    required this.label,
+    required this.colors,
+    required this.onTap,
+    this.on = false,
+    this.icon,
+  });
+
+  final String label;
+  final AzamanColors colors;
+  final VoidCallback onTap;
+  final bool on;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = on ? colors.background : colors.textPrimary;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 4, 8, 4),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+            decoration: BoxDecoration(
+              color: on ? colors.textPrimary : colors.softSurface,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 17, color: ink),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: AzText.body.copyWith(
+                    color: ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Shops extends StatelessWidget {
+  const _Shops({
+    required this.shops,
+    required this.colors,
+    required this.onOpen,
+  });
+  final List<BrowseShop> shops;
+  final AzamanColors colors;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    key: const ValueKey('browse-shops'),
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+    child: Row(
+      children: [
+        for (final shop in shops)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              label: 'Open ${shop.name}',
+              excludeSemantics: true,
+              child: ScaleTap(
+                onTap: () => onOpen(shop.bizId),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      _Logo(url: shop.logoUrl, size: 36, colors: colors),
+                      const SizedBox(width: 10),
+                      Text(
+                        shop.name,
+                        style: AzText.body.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+// ── One thing ────────────────────────────────────────────────────────────────
+
+class _Tile extends StatefulWidget {
+  const _Tile({
+    super.key,
+    required this.card,
+    required this.colors,
+    required this.captionHeight,
+    required this.onOpen,
+    required this.onSave,
+    required this.onMore,
+    required this.onShown,
+    required this.onGone,
+  });
+
+  final BrowseCard card;
+  final AzamanColors colors;
+  final double captionHeight;
+  final VoidCallback onOpen;
+  final VoidCallback onSave;
+  final VoidCallback onMore;
+  final ValueChanged<BuildContext> onShown;
+  final VoidCallback onGone;
+
+  @override
+  State<_Tile> createState() => _TileState();
+}
+
+class _TileState extends State<_Tile> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onShown(context);
+  }
+
+  @override
+  void dispose() {
+    widget.onGone();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final card = widget.card;
+    final colors = widget.colors;
+    final ground = card.picture?.color ?? colors.softSurface;
+    final words = card.stateWords;
+    final price = AzMoney.ghsExact(card.amount);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            excludeSemantics: true,
+            label: [
+              card.name,
+              price ?? 'Price not known',
+              'from ${card.businessName}',
+              ?words,
+            ].join(', '),
+            onTap: widget.onOpen,
+            onLongPress: widget.onMore,
+            child: ScaleTap(
+              onTap: widget.onOpen,
+              onLongPress: widget.onMore,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(color: ground),
+                          if (card.picture case final picture?)
+                            AzamanNetworkImage(
+                              imageUrl: picture.url,
+                              placeholder: (_, _) => ColoredBox(color: ground),
+                              errorWidget: (_, _, _) => _NoPicture(colors),
+                            )
+                          else
+                            _NoPicture(colors),
+                          if (words != null)
+                            Positioned(
+                              left: 8,
+                              top: 8,
+                              child: _StateWords(words, quiet: !card.canBuy),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: widget.captionHeight,
+                    child: _Caption(card: card, price: price, colors: colors),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 0,
+          bottom: widget.captionHeight,
+          child: _RoundButton(
+            key: ValueKey('save-${card.id}'),
+            label: card.saved ? 'Saved ${card.name}' : 'Save ${card.name}',
+            on: card.saved,
+            onTap: widget.onSave,
+          ),
+        ),
+        Positioned(
+          right: -8,
+          bottom: widget.captionHeight - 46,
+          child: Semantics(
+            button: true,
+            label: 'More about ${card.name}',
+            excludeSemantics: true,
+            onTap: widget.onMore,
+            child: GestureDetector(
+              key: ValueKey('more-${card.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onMore,
+              child: SizedBox.square(
+                dimension: 44,
+                child: Icon(
+                  Icons.more_horiz_rounded,
+                  size: 20,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption({
+    required this.card,
+    required this.price,
+    required this.colors,
+  });
+  final BrowseCard card;
+  final String? price;
+  final AzamanColors colors;
+
+  static const _nameSize = 14.0;
+  static const _priceSize = 14.0;
+  static const _shopSize = 12.0;
+  static const _line = 1.3;
+
+  /// The same three lines in every tile, however long the words are.
+  static double heightOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context);
+    return 7 +
+        (scale.scale(_nameSize) +
+                scale.scale(_priceSize) +
+                scale.scale(_shopSize)) *
+            _line +
+        2 +
+        16;
+  }
+
+  Text _text(String words, TextStyle style, double size) => Text(
+    words,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: style.copyWith(fontSize: size, height: _line),
+    strutStyle: StrutStyle(
+      fontSize: size,
+      height: _line,
+      forceStrutHeight: true,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 30),
+          child: _text(
+            card.name,
+            AzText.body.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+            _nameSize,
+          ),
+        ),
+        _text(
+          price ?? '—',
+          AzText.money(colors.textPrimary).copyWith(letterSpacing: -.2),
+          _priceSize,
+        ),
+        const SizedBox(height: 2),
+        _text(
+          card.businessName,
+          AzText.bodyS.copyWith(color: colors.textSecondary),
+          _shopSize,
+        ),
+      ],
+    ),
+  );
+}
+
+class _StateWords extends StatelessWidget {
+  const _StateWords(this.words, {required this.quiet});
+  final String words;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: quiet ? const Color(0xe617181c) : Colors.white,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Text(
+      words,
+      style: AzText.label.copyWith(
+        color: quiet ? Colors.white : const Color(0xff17181c),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    super.key,
+    required this.label,
+    required this.on,
+    required this.onTap,
+  });
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    toggled: on,
+    label: label,
+    excludeSemantics: true,
+    onTap: onTap,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: Color(0xf2ffffff),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              on ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 19,
+              color: on ? const Color(0xffd6304a) : const Color(0xff17181c),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _NoPicture extends StatelessWidget {
+  const _NoPicture(this.colors);
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: colors.softSurface,
+    child: Icon(HugeIconsStroke.image01, size: 28, color: colors.textTertiary),
+  );
+}
+
+class _Logo extends StatelessWidget {
+  const _Logo({required this.url, required this.size, required this.colors});
+  final String? url;
+  final double size;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final blank = ColoredBox(
+      color: colors.softSurface,
+      child: Icon(
+        HugeIconsStroke.store01,
+        size: size * .5,
+        color: colors.textSecondary,
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * .32),
+      child: SizedBox.square(
+        dimension: size,
+        child: url == null
+            ? blank
+            : AzamanNetworkImage(
+                imageUrl: url,
+                width: size,
+                height: size,
+                placeholder: (_, _) => blank,
+                errorWidget: (_, _, _) => blank,
+              ),
+      ),
+    );
+  }
+}
+
+class _WaitingTile extends StatelessWidget {
+  const _WaitingTile({required this.captionHeight});
+  final double captionHeight;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Expanded(
+        child: AzSkeleton(
+          width: double.infinity,
+          height: double.infinity,
+          borderRadius: 20,
+        ),
+      ),
+      SizedBox(
+        height: captionHeight,
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(4, 10, 4, 0),
+          child: AzSkeleton(width: 96, height: 12),
+        ),
+      ),
+    ],
+  );
+}
+
+// ── The dots ─────────────────────────────────────────────────────────────────
+
+enum _Act { save, shop, hide }
+
+class _MoreSheet extends ConsumerWidget {
+  const _MoreSheet({required this.card});
+  final BrowseCard card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    final why = card.reasonWords;
+    Widget row(_Act act, IconData icon, String words) => ListTile(
+      key: ValueKey('browse-act-${act.name}'),
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      leading: Icon(icon, color: colors.textPrimary, size: 22),
+      title: Text(
+        words,
+        style: AzText.bodyL.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      onTap: () => Navigator.of(context).pop(act),
+    );
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  card.name,
+                  style: AzText.titleL.copyWith(color: colors.textPrimary),
+                ),
+                if (why != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Why it is here: $why',
+                    style: AzText.body.copyWith(color: colors.textSecondary),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          row(
+            _Act.save,
+            card.saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            card.saved ? 'Take out of Saved' : 'Save',
+          ),
+          row(_Act.shop, HugeIconsStroke.store01, 'Visit ${card.businessName}'),
+          row(_Act.hide, HugeIconsStroke.viewOff, 'Do not show me this'),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}

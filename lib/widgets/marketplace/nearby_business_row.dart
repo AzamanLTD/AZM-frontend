@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class NearbyBusinessRow extends ConsumerWidget {
   const NearbyBusinessRow({super.key, required this.location, this.onTap});
@@ -58,7 +59,11 @@ class NearbyBusinessRow extends ConsumerWidget {
         label:
             '$name. $categoryLabel.'
             '${distanceLabel != null ? ' $distanceLabel.' : ''}'
-            '${location.businessVerified == true ? ' Verified.' : ''}',
+            '${location.businessTesting
+                ? ' $kTestingBusinessLabel'
+                : location.businessVerified == true
+                ? ' Verified.'
+                : ''}',
         button: true,
         child: Container(
           margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
@@ -113,7 +118,10 @@ class NearbyBusinessRow extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        if (location.businessVerified == true) ...[
+                        if (location.businessTesting) ...[
+                          const SizedBox(width: 6),
+                          const ExcludeSemantics(child: TestingTag()),
+                        ] else if (location.businessVerified == true) ...[
                           const SizedBox(width: 5),
                           Icon(
                             Icons.verified_rounded,
