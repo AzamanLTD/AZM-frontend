@@ -30,6 +30,7 @@ import 'package:azaman/utils/business_hours.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 class BusinessCard extends ConsumerWidget {
@@ -120,7 +121,10 @@ class BusinessCard extends ConsumerWidget {
             child: Row(
               children: [
                 if (_isOpenNow()) _chip('Open Now', const Color(0xFF1e8449)),
-                if (business.isVerified) ...[
+                if (business.isTesting) ...[
+                  if (_isOpenNow()) const SizedBox(width: 6),
+                  const TestingTag(ink: Colors.white, fill: Color(0xCC15181C)),
+                ] else if (business.isVerified) ...[
                   if (_isOpenNow()) const SizedBox(width: 6),
                   _chip('Verified', const Color(0xFF1a6b8a)),
                 ],
@@ -314,7 +318,10 @@ class BusinessCard extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (business.isVerified) ...[
+                      if (business.isTesting) ...[
+                        const SizedBox(width: 6),
+                        TestingTag(ink: colors.textPrimary),
+                      ] else if (business.isVerified) ...[
                         const SizedBox(width: 5),
                         Icon(
                           Icons.check_circle_outline,

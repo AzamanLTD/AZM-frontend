@@ -57,6 +57,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The icon for an amenity the hotel lists, by what its words say.
 IconData stayAmenityIcon(String label) {
@@ -188,6 +189,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       MaterialPageRoute<void>(
         builder: (_) => StayRoomPage(
           hotelName: widget.business.businessName,
+          isTesting: widget.business.isTesting,
           type: type,
           onReserve: () {
             Navigator.of(context).maybePop();
@@ -729,7 +731,12 @@ class _Facts extends StatelessWidget {
                 style: AzText.display.copyWith(color: colors.textPrimary),
               ),
             ),
-            if (b.isVerified)
+            if (b.isTesting)
+              Padding(
+                padding: const EdgeInsets.only(top: 10, left: 8),
+                child: TestingTag(ink: colors.textPrimary),
+              )
+            else if (b.isVerified)
               Padding(
                 padding: const EdgeInsets.only(top: 8, left: 8),
                 child: Icon(
@@ -939,7 +946,10 @@ class _HostCard extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 [
-                  if (b.isVerified) 'Verified business',
+                  if (b.isTesting)
+                    'Testing business'
+                  else if (b.isVerified)
+                    'Verified business',
                   if (since != null) 'On Azaman since $since',
                 ].join(' · '),
                 style: AzText.bodyS.copyWith(color: colors.textSecondary),

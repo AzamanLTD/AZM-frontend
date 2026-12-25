@@ -119,6 +119,7 @@ class SavedBasketsNotifier extends StateNotifier<List<SavedBasket>> {
         businessName: cart.businessName,
         experiencePreset: cart.experiencePreset,
         items: cart.items,
+        isTesting: cart.isTesting,
       ),
       savedAt: now ?? DateTime.now(),
     );

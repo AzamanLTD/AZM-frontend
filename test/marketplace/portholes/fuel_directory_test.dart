@@ -51,7 +51,54 @@ class _Stations extends BusinessService {
   }
 }
 
+class _TestingStation extends BusinessService {
+  @override
+  Future<BusinessPage> searchBusinesses({
+    String? q,
+    String? category,
+    bool? verified,
+    String? subcategory,
+    int limit = 20,
+    String? cursor,
+  }) async => (
+    businesses: [
+      for (final name in ['Real station', 'Azaman Fuel'])
+        BusinessProfile.fromJson({
+          'id': name,
+          'bizId': name,
+          'businessName': name,
+          'category': 'FUEL',
+          'isVerified': name == 'Real station',
+          if (name == 'Azaman Fuel') 'isTesting': true,
+        }),
+    ],
+    hasMore: false,
+    nextCursor: null,
+  );
+}
+
 void main() {
+  testWidgets(
+    'Azaman’s testing station is listed with its tag, not as verified',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            businessServiceProvider.overrideWithValue(_TestingStation()),
+          ],
+          child: const MaterialApp(
+            home: FuelEntranceScreen(isDark: false, tier: AzTier.still),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(find.text('Azaman Fuel', skipOffstage: false), findsOneWidget);
+      expect(find.text('Testing', skipOffstage: false), findsOneWidget);
+      expect(find.text('VERIFIED', skipOffstage: false), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'directory verifies the business and opens active pumps even without map coordinates',
     (tester) async {

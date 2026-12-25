@@ -21,6 +21,7 @@ import 'package:azaman/utils/held_until.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/widgets/marketplace/transit/ask_operator.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// Opens the ticket for [trip]. [onBoardingQr] runs after the sheet closes.
 Future<void> showRideTicketSheet(
@@ -150,6 +151,10 @@ class RideTicketSheet extends StatelessWidget {
                   [when, trip.operatorName ?? '—'].join(' · '),
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
+                if (trip.isTesting) ...[
+                  const SizedBox(height: 6),
+                  TestingTag(ink: colors.textPrimary),
+                ],
                 const SizedBox(height: 4),
                 Text(
                   trip.bookingRef,
