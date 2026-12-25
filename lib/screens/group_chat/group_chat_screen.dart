@@ -35,6 +35,7 @@ import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -698,10 +699,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                   ),
                                   child: Row(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 13,
-                                        backgroundColor: colors.accent
-                                            .withValues(alpha: 0.15),
+                                      AzSquircle(
+                                        side: 26,
+                                        color: colors.accent.withValues(
+                                          alpha: 0.15,
+                                        ),
                                         child: Text(
                                           m.username!.characters.first
                                               .toUpperCase(),

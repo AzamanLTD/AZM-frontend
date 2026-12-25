@@ -37,6 +37,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
@@ -240,9 +241,9 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
           Container(
             width: 60,
             height: 60,
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: colors.accent.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
+              shape: azSquircle(60),
             ),
             child: Center(
               child: Text(

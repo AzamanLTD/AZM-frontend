@@ -13,6 +13,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 /// Public, share-link landing for a standalone payment request.
 ///
@@ -209,13 +210,13 @@ class _PaymentRequestLandingScreenState
                                 child: Container(
                                   width: 76,
                                   height: 76,
-                                  decoration: BoxDecoration(
+                                  decoration: ShapeDecoration(
                                     color: active
                                         ? colors.isDark
                                               ? const Color(0xFF254B39)
                                               : const Color(0xFFC9DDCF)
                                         : colors.softSurface,
-                                    shape: BoxShape.circle,
+                                    shape: azSquircle(76),
                                   ),
                                   alignment: Alignment.center,
                                   child: Icon(

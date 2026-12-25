@@ -7,6 +7,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 /// Drop-in replacement for CachedNetworkImage that ALWAYS constrains decode
 /// resolution to the actual display size. This is the single biggest image
@@ -211,9 +212,9 @@ class AzamanNetworkImage extends ConsumerWidget {
   );
 }
 
-/// A person's or a store's picture in a circle. [fallback] (initials or an
+/// A person's or a store's picture in the house squircle. [fallback] (initials or an
 /// icon) shows while it loads, when there is none, and when it cannot be
-/// fetched, so a missing picture never leaves an empty disc.
+/// fetched, so a missing picture never leaves an empty box.
 class AzamanRoundPicture extends StatelessWidget {
   const AzamanRoundPicture({
     super.key,
@@ -232,19 +233,17 @@ class AzamanRoundPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = imageUrl?.trim() ?? '';
     final empty = Center(child: fallback);
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: backgroundColor,
+    return AzSquircle(
+      side: radius * 2,
+      color: backgroundColor ?? Theme.of(context).colorScheme.primaryContainer,
       child: url.isEmpty
           ? fallback
-          : ClipOval(
-              child: AzamanNetworkImage(
-                imageUrl: url,
-                width: radius * 2,
-                height: radius * 2,
-                placeholder: (_, __) => empty,
-                errorWidget: (_, __, ___) => empty,
-              ),
+          : AzamanNetworkImage(
+              imageUrl: url,
+              width: radius * 2,
+              height: radius * 2,
+              placeholder: (_, __) => empty,
+              errorWidget: (_, __, ___) => empty,
             ),
     );
   }

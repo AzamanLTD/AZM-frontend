@@ -33,6 +33,7 @@ import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 
 enum FloorCell { serveNow, cooking, held, bill, seated, free, other }
 
@@ -196,9 +197,9 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
                             ],
                           ),
                         ),
-                        CircleAvatar(
-                          radius: 24,
-                          backgroundColor: widget.tone.seed,
+                        AzSquircle(
+                          side: 48,
+                          color: widget.tone.seed,
                           child: const Icon(
                             HugeIconsStroke.arrowRight01,
                             color: Colors.white,

@@ -304,7 +304,7 @@ class _FriendTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
+      leading: AzAvatar(imageUrl: avatarUrl, name: name),
       title: NameWithTeamBadge(
         badge: badge,
         ink: colors.textPrimary,
@@ -344,7 +344,7 @@ class _SearchResultTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: AzAvatar(circular: true, imageUrl: avatarUrl, name: name),
+      leading: AzAvatar(imageUrl: avatarUrl, name: name),
       title: NameWithTeamBadge(
         badge: badge,
         ink: colors.textPrimary,
