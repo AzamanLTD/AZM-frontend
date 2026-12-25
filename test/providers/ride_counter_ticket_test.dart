@@ -42,6 +42,29 @@ void main() {
     }
   });
 
+  test('today\'s long ticket number is read, scanned or typed', () {
+    const long = 'AZM-20261225-123456789';
+    expect(readCounterTicket('AZT1.$long.$_code'), (
+      bookingRef: long,
+      code: _code,
+    ));
+    expect(readCounterTicket('AZT1.AZM-2026-1.$_code'), isNull);
+    for (final typed in [
+      long,
+      ' azm 20261225 123456789 ',
+      '20261225-123456789',
+      '20261225123456789',
+    ]) {
+      expect(readTicketReference(typed), long, reason: typed);
+    }
+    for (final typed in [_ref, 'trn1a2b3c4d', '1a2b 3c4d']) {
+      expect(readTicketReference(typed), _ref, reason: typed);
+    }
+    for (final typed in ['', 'AZM-', '2026122512345678', 'TRN-XYZ']) {
+      expect(readTicketReference(typed), isNull, reason: typed);
+    }
+  });
+
   group('scanning', () {
     late MemoryStore store;
     late FakeCrewService svc;

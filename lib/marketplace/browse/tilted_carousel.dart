@@ -21,6 +21,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The room the banner takes, and what folds away when the page is scrolled.
 /// The drawn banner of the places side is as tall, so changing sides changes
@@ -239,6 +240,10 @@ class _Photo extends StatelessWidget {
 
   bool get _bought => card.reason == 'BOUGHT_MOST';
 
+  String? get _mark => card.isTesting
+      ? 'Testing'
+      : (_bought && !saysShop ? 'Bought most' : null);
+
   @override
   Widget build(BuildContext context) {
     final price = AzMoney.ghsExact(card.amount);
@@ -253,6 +258,7 @@ class _Photo extends StatelessWidget {
         ?price,
         'from ${card.businessName}',
         if (_bought) 'bought most',
+        if (card.isTesting) kTestingBusinessLabel,
       ].join(', '),
       onTapHint: buyWord,
       onTap: onTap,
@@ -292,11 +298,11 @@ class _Photo extends StatelessWidget {
                   errorWidget: (_, _, _) => ColoredBox(color: ground),
                 ),
                 if (words > 0) Opacity(opacity: words, child: _words(price)),
-                if (words > 0 && _bought && !saysShop)
+                if (words > 0 && _mark != null)
                   Positioned(
                     left: 7,
                     top: 7,
-                    child: Opacity(opacity: words, child: const _BoughtMost()),
+                    child: Opacity(opacity: words, child: _Mark(_mark!)),
                   ),
               ],
             ),
@@ -390,9 +396,10 @@ class _Photo extends StatelessWidget {
   );
 }
 
-/// Why this one is at the top of the page.
-class _BoughtMost extends StatelessWidget {
-  const _BoughtMost();
+/// Why this one is at the top of the page, or that it is only for trying.
+class _Mark extends StatelessWidget {
+  const _Mark(this.words);
+  final String words;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -404,7 +411,7 @@ class _BoughtMost extends StatelessWidget {
     child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: Text(
-        'Bought most',
+        words,
         style: AzText.label.copyWith(
           color: const Color(0xff17181c),
           fontSize: 11.5,

@@ -666,17 +666,12 @@ class _PaperTicketState extends ConsumerState<_PaperTicket> {
     super.dispose();
   }
 
-  /// "TRN-1A2B3C4D", typed with or without the "TRN-".
-  String get _bookingRef {
-    final t = _ref.text.trim().toUpperCase().replaceAll(' ', '');
-    return t.isEmpty || t.startsWith('TRN-') ? t : 'TRN-$t';
-  }
+  String? get _bookingRef => readTicketReference(_ref.text);
 
   String get _ticketCode => _code.text.trim().toUpperCase();
 
   bool get _ready =>
-      RegExp(r'^TRN-[0-9A-F]{8}$').hasMatch(_bookingRef) &&
-      RegExp(r'^[A-Z0-9]{6}$').hasMatch(_ticketCode);
+      _bookingRef != null && RegExp(r'^[A-Z0-9]{6}$').hasMatch(_ticketCode);
 
   bool _onTrip(String bookingRef) =>
       ref
@@ -687,8 +682,8 @@ class _PaperTicketState extends ConsumerState<_PaperTicket> {
       false;
 
   Future<void> _board() async {
-    if (_working || !_ready) return;
     final bookingRef = _bookingRef;
+    if (_working || !_ready || bookingRef == null) return;
     final code = _ticketCode;
     final crew = ref.read(rideCrewProvider.notifier);
     final service = ref.read(rideLiveServiceProvider);
@@ -760,7 +755,7 @@ class _PaperTicketState extends ConsumerState<_PaperTicket> {
             colors,
             'paper-ref',
             _ref,
-            'Ticket reference (TRN-…)',
+            'Ticket number (AZM-…)',
             onChanged: changed,
             enabled: !_working,
             caps: true,
@@ -1205,7 +1200,7 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
                 ),
                 const SizedBox(height: 14),
               ],
-              Text('Ticket reference', style: small),
+              Text('Ticket number', style: small),
               SelectableText(
                 t.bookingRef,
                 key: const ValueKey('live-ticket-ref'),
