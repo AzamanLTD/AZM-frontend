@@ -170,7 +170,7 @@ class _MyJourneysState extends ConsumerState<MyJourneys>
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colors.border),
       ),
-      child: DefaultTextStyle(
+      child: DefaultTextStyle.merge(
         style: TextStyle(color: colors.textPrimary, fontSize: 15, height: 1.4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
