@@ -26,6 +26,7 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class AzmAuctionScreen extends ConsumerStatefulWidget {
   const AzmAuctionScreen({super.key});
@@ -166,7 +167,11 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -324,7 +329,7 @@ class _Hero extends StatelessWidget {
                 Row(
                   children: [
                     const Icon(
-                      Icons.auto_awesome,
+                      HugeIconsStroke.sparkles,
                       color: Color(0xFF9D8FFF),
                       size: 18,
                     ),
@@ -382,7 +387,7 @@ class _Hero extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.group_outlined,
+                      HugeIconsStroke.userMultiple,
                       color: colors.textTertiary,
                       size: 14,
                     ),
@@ -395,11 +400,7 @@ class _Hero extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Icon(
-                      Icons.local_fire_department_outlined,
-                      color: colors.warning,
-                      size: 14,
-                    ),
+                    Icon(HugeIconsStroke.fire, color: colors.warning, size: 14),
                     const SizedBox(width: 4),
                     Text(
                       'Top 3 burn AZM, get 24h boost',
@@ -442,7 +443,11 @@ class _MyBidCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.gavel, color: colors.textTertiary, size: 16),
+            Icon(
+              HugeIconsStroke.legalHammer,
+              color: colors.textTertiary,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Text(
               'No active bid',
@@ -461,7 +466,11 @@ class _MyBidCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.check_circle_outline, color: colors.accent, size: 16),
+          Icon(
+            HugeIconsStroke.checkmarkCircle02,
+            color: colors.accent,
+            size: 16,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -603,7 +612,7 @@ class _BidForm extends StatelessWidget {
               hintText: 'Bid (AZM)',
               hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
               prefixIcon: Icon(
-                Icons.bolt_outlined,
+                HugeIconsStroke.flash,
                 color: colors.accentSecondary,
                 size: 18,
               ),
@@ -677,7 +686,7 @@ class _PromotedStrip extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.local_fire_department_outlined,
+                        HugeIconsStroke.fire,
                         color: colors.warning,
                         size: 14,
                       ),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // =============================================================================
 // AZAMAN — FORCE UPDATE SCREEN (Phase Q15-FE)
@@ -49,7 +50,7 @@ class ForceUpdateScreen extends ConsumerWidget {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    Icons.download_outlined,
+                    HugeIconsStroke.download04,
                     size: 60,
                     color: colors.accent,
                   ),
@@ -110,7 +111,7 @@ class ForceUpdateScreen extends ConsumerWidget {
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.download_outlined, size: 22),
+                          Icon(HugeIconsStroke.download04, size: 22),
                           SizedBox(width: 10),
                           Text(
                             'Update Now',

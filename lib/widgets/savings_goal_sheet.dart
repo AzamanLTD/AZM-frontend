@@ -43,6 +43,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Public entry-point. Call from the SavingsScreen goal card `onTap`.
 class SavingsGoalSheet {
@@ -296,7 +297,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
-                    Icons.savings_outlined,
+                    HugeIconsStroke.piggyBank,
                     color: colors.accent,
                     size: 22,
                   ),
@@ -321,7 +322,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                           const SizedBox(width: 8),
                           if (_isLocked)
                             Icon(
-                              Icons.lock_outline,
+                              HugeIconsStroke.lockKey,
                               size: 12,
                               color: colors.textTertiary,
                             ),
@@ -390,7 +391,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
               children: [
                 Expanded(
                   child: _ActionTile(
-                    icon: Icons.add,
+                    icon: HugeIconsStroke.add01,
                     label: 'Fund',
                     color: colors.success,
                     enabled: canFund && !_busy,
@@ -400,7 +401,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _ActionTile(
-                    icon: Icons.north_east,
+                    icon: HugeIconsStroke.arrowUpRight01,
                     label: 'Withdraw',
                     color: colors.accent,
                     enabled: canWithdraw && !_busy,
@@ -415,8 +416,8 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
             OutlinedButton.icon(
               icon: Icon(
                 isPaused
-                    ? Icons.play_circle_outline
-                    : Icons.pause_circle_outline,
+                    ? HugeIconsStroke.playCircle
+                    : HugeIconsStroke.pauseCircle,
                 color: isPaused ? colors.success : colors.warning,
                 size: 18,
               ),
@@ -457,7 +458,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.celebration_outlined,
+                      HugeIconsStroke.party,
                       color: colors.success,
                       size: 18,
                     ),

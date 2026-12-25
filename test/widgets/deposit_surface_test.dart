@@ -19,6 +19,7 @@ import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/providers/saved_momo_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class _FakeEmptySavedMomo extends SavedMomoNotifier {
   @override
@@ -197,7 +198,7 @@ void main() {
       await tester.pumpWidget(_app());
       await _openDeposit(tester);
 
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byIcon(HugeIconsStroke.cancel01));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));

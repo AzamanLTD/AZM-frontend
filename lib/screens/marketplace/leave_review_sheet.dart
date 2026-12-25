@@ -24,6 +24,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LeaveReviewSheet extends ConsumerStatefulWidget {
   final String businessId;
@@ -291,7 +292,7 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                   ),
                   child: Column(
                     children: [
-                      Icon(Icons.celebration, color: colors.accent, size: 32),
+                      Icon(HugeIconsStroke.party, color: colors.accent, size: 32),
                       const SizedBox(height: 8),
                       Text(
                         'Review submitted!',
@@ -349,7 +350,7 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                                     },
                               icon: _sharing
                                   ? const AzTurning(size: 16)
-                                  : Icon(Icons.share, color: colors.accent),
+                                  : Icon(HugeIconsStroke.share01, color: colors.accent),
                               label: Text(
                                 'Share as Story',
                                 style: TextStyle(color: colors.accent),

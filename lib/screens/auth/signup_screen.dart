@@ -14,6 +14,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
@@ -212,7 +213,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         labelText: 'Email',
                         labelStyle: TextStyle(color: colors.textTertiary),
                         prefixIcon: Icon(
-                          Icons.mail_outline,
+                          HugeIconsStroke.mail01,
                           color: colors.textTertiary,
                         ),
                         filled: true,
@@ -239,7 +240,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         labelText: 'Password',
                         labelStyle: TextStyle(color: colors.textTertiary),
                         prefixIcon: Icon(
-                          Icons.lock_outline,
+                          HugeIconsStroke.lockKey,
                           color: colors.textTertiary,
                         ),
                         filled: true,
@@ -273,7 +274,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         labelText: 'Confirm Password',
                         labelStyle: TextStyle(color: colors.textTertiary),
                         prefixIcon: Icon(
-                          Icons.lock_outline,
+                          HugeIconsStroke.lockKey,
                           color: colors.textTertiary,
                         ),
                         filled: true,
@@ -477,7 +478,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.info_outline, color: colors.accent),
+            Icon(HugeIconsStroke.informationCircle, color: colors.accent),
             const SizedBox(width: 10),
             Text(
               '$providerLabel Sign-In',

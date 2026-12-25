@@ -5,6 +5,7 @@ import '../models/storefront_models.dart';
 import '../services/storefront_tracking_service.dart';
 import '../core/storefront_tracking_scope.dart';
 import '../core/scroll_to_products_notification.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ActionButtonsWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -41,7 +42,7 @@ class ActionButtonsWidget extends StatelessWidget {
             _trackCta(context, 'order');
             ScrollToProductsNotification(action: 'order').dispatch(context);
           },
-          icon: const Icon(Icons.shopping_bag, size: 18),
+          icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
           label: const Text('Order Now'),
         ),
       );
@@ -50,7 +51,7 @@ class ActionButtonsWidget extends StatelessWidget {
       buttons.add(
         ElevatedButton.icon(
           onPressed: () => _trackCta(context, 'book'),
-          icon: const Icon(Icons.calendar_today, size: 18),
+          icon: const Icon(HugeIconsStroke.calendar03, size: 18),
           label: const Text('Book'),
         ),
       );
@@ -59,7 +60,7 @@ class ActionButtonsWidget extends StatelessWidget {
       buttons.add(
         OutlinedButton.icon(
           onPressed: () => _trackCta(context, 'follow'),
-          icon: const Icon(Icons.person_add, size: 18),
+          icon: const Icon(HugeIconsStroke.userAdd01, size: 18),
           label: const Text('Follow'),
         ),
       );
@@ -76,7 +77,7 @@ class ActionButtonsWidget extends StatelessWidget {
               );
             }
           },
-          icon: const Icon(Icons.share, size: 18),
+          icon: const Icon(HugeIconsStroke.share01, size: 18),
           label: const Text('Share'),
         ),
       );

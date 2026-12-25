@@ -351,7 +351,7 @@ class _QuoteReview extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.schedule_rounded,
+                HugeIconsStroke.clock01,
                 size: 14,
                 color: colors.textTertiary,
               ),

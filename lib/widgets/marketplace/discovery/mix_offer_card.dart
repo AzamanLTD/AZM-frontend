@@ -61,6 +61,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The diameter of the store row's logo chip.
 const double kMixStoreLogoSize = 16;
@@ -301,7 +302,7 @@ class MixOfferCard extends ConsumerWidget {
   Widget _imageFallback(colors) => Container(
     color: colors.softSurface,
     child: Icon(
-      Icons.inventory_2_outlined,
+      HugeIconsStroke.package,
       size: 26,
       color: colors.textTertiary,
     ),
@@ -311,7 +312,7 @@ class MixOfferCard extends ConsumerWidget {
     key: const ValueKey('mix_store_logo_fallback'),
     color: offer.businessAccentColor ?? colors.card,
     child: Icon(
-      Icons.storefront_outlined,
+      HugeIconsStroke.store01,
       size: 10,
       color: offer.businessAccentColor == null
           ? colors.textTertiary

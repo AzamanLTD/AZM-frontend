@@ -416,7 +416,7 @@ class _PhoneVerificationScreenState
         children: [
           Row(
             children: [
-              Icon(Icons.science_outlined, size: 16, color: colors.warning),
+              Icon(HugeIconsStroke.testTube01, size: 16, color: colors.warning),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -448,7 +448,7 @@ class _PhoneVerificationScreenState
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.error_outline, size: 16, color: colors.danger),
+        Icon(HugeIconsStroke.alertCircle, size: 16, color: colors.danger),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -464,7 +464,7 @@ class _PhoneVerificationScreenState
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.verified, size: 56, color: colors.success),
+        Icon(HugeIconsSolid.checkmarkBadge01, size: 56, color: colors.success),
         const SizedBox(height: 18),
         Text(
           'Number verified',

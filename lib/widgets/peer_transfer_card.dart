@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class CardSkinDef {
   final String id;
@@ -120,10 +121,10 @@ class PeerTransferCard extends StatelessWidget {
                       children: [
                         Icon(
                           isDeclined
-                              ? Icons.close_rounded
+                              ? HugeIconsStroke.cancel01
                               : (isRequest
-                                    ? Icons.request_page_rounded
-                                    : Icons.arrow_upward_rounded),
+                                    ? HugeIconsStroke.invoice03
+                                    : HugeIconsStroke.arrowUp02),
                           color: skin.textColor.withValues(alpha: 0.85),
                           size: 14,
                         ),

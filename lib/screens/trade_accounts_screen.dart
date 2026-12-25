@@ -31,6 +31,7 @@ import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class TradeAccountsScreen extends ConsumerStatefulWidget {
   const TradeAccountsScreen({super.key});
@@ -63,7 +64,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
         centerTitle: false,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -94,7 +95,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: colors.accent,
         foregroundColor: Colors.black,
-        icon: const Icon(Icons.add),
+        icon: const Icon(HugeIconsStroke.add01),
         label: const Text(
           'Add Account',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -202,7 +203,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
           // Delete button
           IconButton(
             tooltip: 'Remove ${account.displayLabel}',
-            icon: Icon(Icons.delete_outline, color: colors.danger, size: 20),
+            icon: Icon(
+              HugeIconsStroke.delete02,
+              color: colors.danger,
+              size: 20,
+            ),
             onPressed: () => _confirmDelete(account),
           ),
         ],
@@ -217,11 +222,7 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        Icon(
-          Icons.account_balance_wallet_outlined,
-          size: 56,
-          color: colors.textTertiary,
-        ),
+        Icon(HugeIconsStroke.wallet01, size: 56, color: colors.textTertiary),
         const SizedBox(height: 16),
         Center(
           child: Text(
@@ -252,7 +253,11 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
             ),
             child: Column(
               children: [
-                Icon(Icons.info_outline, color: colors.accent, size: 20),
+                Icon(
+                  HugeIconsStroke.informationCircle,
+                  color: colors.accent,
+                  size: 20,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   'Accounts require admin approval before\nthey can be linked to your P2P ads.',
@@ -340,29 +345,29 @@ class _TradeAccountsScreenState extends ConsumerState<TradeAccountsScreen> {
   IconData _iconForMethod(String type) {
     switch (type.toUpperCase()) {
       case 'ZELLE':
-        return Icons.bolt_outlined;
+        return HugeIconsStroke.flash;
       case 'CASHAPP':
-        return Icons.attach_money;
+        return HugeIconsStroke.dollar01;
       case 'VENMO':
-        return Icons.credit_card_outlined;
+        return HugeIconsStroke.creditCard;
       case 'PAYPAL':
-        return Icons.payment_outlined;
+        return HugeIconsStroke.creditCard;
       case 'APPLE_PAY':
         return Icons.apple;
       case 'GOOGLE_PAY':
         return Icons.g_mobiledata;
       case 'WISE':
-        return Icons.language;
+        return HugeIconsStroke.globe02;
       case 'REVOLUT':
-        return Icons.swap_horiz;
+        return HugeIconsStroke.arrowDataTransferHorizontal;
       case 'GIFT_CARD':
-        return Icons.card_giftcard_outlined;
+        return HugeIconsStroke.giftCard;
       case 'WESTERN_UNION':
-        return Icons.send_outlined;
+        return HugeIconsStroke.sent;
       case 'WIRE_TRANSFER':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       default:
-        return Icons.account_balance_wallet_outlined;
+        return HugeIconsStroke.wallet01;
     }
   }
 }
@@ -727,7 +732,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
               }),
               child: Row(
                 children: [
-                  Icon(Icons.arrow_back, size: 14, color: c.accent),
+                  Icon(HugeIconsStroke.arrowLeft01, size: 14, color: c.accent),
                   const SizedBox(width: 4),
                   Text(
                     'Change method',
@@ -812,7 +817,11 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.info_outline, size: 16, color: c.accent),
+                            Icon(
+                              HugeIconsStroke.informationCircle,
+                              size: 16,
+                              color: c.accent,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -878,7 +887,7 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                                         cacheWidth: 320,
                                       )
                                     : Icon(
-                                        Icons.image_outlined,
+                                        HugeIconsStroke.image01,
                                         color: c.accent,
                                         size: 24,
                                       ),
@@ -914,8 +923,8 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
                               ),
                               Icon(
                                 _screenshot != null
-                                    ? Icons.check_circle_outline
-                                    : Icons.upload_outlined,
+                                    ? HugeIconsStroke.checkmarkCircle02
+                                    : HugeIconsStroke.upload04,
                                 color: _screenshot != null
                                     ? c.success
                                     : c.accent,
@@ -982,29 +991,29 @@ class _AddTradeAccountSheetState extends ConsumerState<_AddTradeAccountSheet> {
   static IconData _iconForMethodStatic(String type) {
     switch (type.toUpperCase()) {
       case 'ZELLE':
-        return Icons.bolt_outlined;
+        return HugeIconsStroke.flash;
       case 'CASHAPP':
-        return Icons.attach_money;
+        return HugeIconsStroke.dollar01;
       case 'VENMO':
-        return Icons.credit_card_outlined;
+        return HugeIconsStroke.creditCard;
       case 'PAYPAL':
-        return Icons.payment_outlined;
+        return HugeIconsStroke.creditCard;
       case 'APPLE_PAY':
         return Icons.apple;
       case 'GOOGLE_PAY':
         return Icons.g_mobiledata;
       case 'WISE':
-        return Icons.language;
+        return HugeIconsStroke.globe02;
       case 'REVOLUT':
-        return Icons.swap_horiz;
+        return HugeIconsStroke.arrowDataTransferHorizontal;
       case 'GIFT_CARD':
-        return Icons.card_giftcard_outlined;
+        return HugeIconsStroke.giftCard;
       case 'WESTERN_UNION':
-        return Icons.send_outlined;
+        return HugeIconsStroke.sent;
       case 'WIRE_TRANSFER':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       default:
-        return Icons.account_balance_wallet_outlined;
+        return HugeIconsStroke.wallet01;
     }
   }
 }

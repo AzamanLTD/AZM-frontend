@@ -53,7 +53,7 @@ class LockedMoneySurface extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                HugeIconsStroke.squareLock01,
+                HugeIconsStroke.lockKey,
                 size: 22,
                 color: colors.mutedAccent,
               ),

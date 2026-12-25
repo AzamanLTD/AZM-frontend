@@ -55,6 +55,7 @@ import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/screens/marketplace/market_storefront_shell.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _screenHeight = 600.0;
 
@@ -565,7 +566,7 @@ void main() {
 
     // The vertical's full catalog experience (flip-book / catalog storefront)
     // remains reachable from the sheet action row.
-    await tester.tap(find.byIcon(Icons.menu_book_rounded));
+    await tester.tap(find.byIcon(HugeIconsStroke.menuRestaurant));
     await tester.pumpAndSettle();
     expect(catalogOpened, isTrue);
 

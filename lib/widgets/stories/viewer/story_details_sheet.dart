@@ -19,6 +19,7 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StoryDetailsSheet extends ConsumerWidget {
   const StoryDetailsSheet({
@@ -126,7 +127,7 @@ class _CapabilityBoundary extends StatelessWidget {
     child: Row(
       children: [
         Icon(
-          Icons.info_outline,
+          HugeIconsStroke.informationCircle,
           size: 16,
           color: Colors.white.withValues(alpha: 0.5),
         ),

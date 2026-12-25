@@ -20,6 +20,7 @@ import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared parse helpers
@@ -144,7 +145,7 @@ class BusinessCategories {
   static const all = BusinessCategory(
     wire: '',
     label: 'All',
-    icon: Icons.grid_view_outlined,
+    icon: HugeIconsStroke.gridView,
   );
 
   /// V2 (2026-08-15): Simplified to 4 categories only.
@@ -155,7 +156,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'LOGISTICS',
       label: 'Transit',
-      icon: Icons.directions_bus,
+      icon: HugeIconsStroke.bus01,
       color: Color(0xFF4F8EF7),
       isPrimary: true,
       subtitle: 'Book seats on scheduled trips',
@@ -163,7 +164,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'FOOD_BEVERAGE',
       label: 'Restaurants',
-      icon: Icons.restaurant_outlined,
+      icon: HugeIconsStroke.restaurant01,
       color: Color(0xFFF59E0B),
       isPrimary: true,
       subtitle: 'Reserve tables & order meals',
@@ -171,7 +172,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'HOSPITALITY',
       label: 'Hotels',
-      icon: Icons.hotel_outlined,
+      icon: HugeIconsStroke.hotel01,
       color: Color(0xFFA78BFA),
       isPrimary: true,
       subtitle: 'Book rooms & check availability',
@@ -179,7 +180,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'RETAIL',
       label: 'Retail',
-      icon: Icons.shopping_bag_outlined,
+      icon: HugeIconsStroke.shoppingBag01,
       color: Color(0xFF00D97E),
       isPrimary: true,
     ),
@@ -187,7 +188,7 @@ class BusinessCategories {
     BusinessCategory(
       wire: 'OTHER',
       label: 'Other',
-      icon: Icons.category_outlined,
+      icon: HugeIconsStroke.dashboardSquare01,
       color: Color(0xFF7B7B9A),
     ),
   ];
@@ -224,18 +225,18 @@ class BusinessCategories {
   // the generic OTHER glyph so a future backend enum addition can never
   // blank a row.
   static const Map<String, IconData> offeringIcons = {
-    'FREELANCE_SERVICES': Icons.design_services_outlined,
-    'RETAIL': Icons.shopping_bag_outlined,
-    'FOOD_BEVERAGE': Icons.restaurant_outlined,
-    'TECHNOLOGY': Icons.laptop_mac_outlined,
-    'REAL_ESTATE': Icons.home_work_outlined,
-    'EDUCATION': Icons.school_outlined,
-    'HEALTH_WELLNESS': Icons.spa_outlined,
-    'ENTERTAINMENT': Icons.theater_comedy_outlined,
-    'LOGISTICS': Icons.directions_bus_outlined,
-    'FINANCIAL_SERVICES': Icons.account_balance_outlined,
-    'OTHER': Icons.category_outlined,
-    'HOSPITALITY': Icons.hotel_outlined,
+    'FREELANCE_SERVICES': HugeIconsStroke.ruler,
+    'RETAIL': HugeIconsStroke.shoppingBag01,
+    'FOOD_BEVERAGE': HugeIconsStroke.restaurant01,
+    'TECHNOLOGY': HugeIconsStroke.laptop,
+    'REAL_ESTATE': HugeIconsStroke.building03,
+    'EDUCATION': HugeIconsStroke.mortarboard01,
+    'HEALTH_WELLNESS': HugeIconsStroke.leaf01,
+    'ENTERTAINMENT': HugeIconsStroke.maskTheater01,
+    'LOGISTICS': HugeIconsStroke.bus01,
+    'FINANCIAL_SERVICES': HugeIconsStroke.bank,
+    'OTHER': HugeIconsStroke.dashboardSquare01,
+    'HOSPITALITY': HugeIconsStroke.hotel01,
   };
 
   static const Map<String, Color> offeringTints = {
@@ -256,7 +257,7 @@ class BusinessCategories {
   /// The offering glyph for a canonical wire value (OTHER fallback for
   /// unknown future enum additions — never a blank row).
   static IconData offeringIconFor(String wire) =>
-      offeringIcons[wire] ?? Icons.category_outlined;
+      offeringIcons[wire] ?? HugeIconsStroke.dashboardSquare01;
 
   /// The offering tint for a canonical wire value (neutral fallback).
   static Color offeringTintFor(String wire) =>

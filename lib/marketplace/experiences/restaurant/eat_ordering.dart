@@ -31,6 +31,7 @@ import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The cart preset the restaurant tray uses.
 const String eatTrayPreset = 'DINING_JOURNEY';
@@ -109,7 +110,7 @@ class EatOrdering {
   void chooseOptions(
     BuildContext context,
     BusinessProduct product, {
-    IconData icon = Icons.restaurant_rounded,
+    IconData icon = HugeIconsStroke.restaurant01,
     String? unavailableReason,
     String? unavailableTag,
     String? detailStyle,

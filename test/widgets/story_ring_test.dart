@@ -36,6 +36,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -353,7 +354,7 @@ void main() {
       (tester) async {
         await _pumpRing(tester, const StoryRingCounts.empty(), isBoosted: true);
         expect(
-          find.byIcon(Icons.check),
+          find.byIcon(HugeIconsStroke.tick02),
           findsOneWidget,
           reason: '§12: boosted gets its own small badge, not ring colours',
         );

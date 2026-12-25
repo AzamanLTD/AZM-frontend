@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/follow_onboarding_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class FollowOnboardingSpotlight extends ConsumerWidget {
   const FollowOnboardingSpotlight({
@@ -72,7 +73,7 @@ class FollowOnboardingSpotlight extends ConsumerWidget {
                 ),
                 alignment: Alignment.center,
                 child: Icon(
-                  Icons.storefront_outlined,
+                  HugeIconsStroke.store01,
                   size: 18,
                   color: colors.accent,
                 ),

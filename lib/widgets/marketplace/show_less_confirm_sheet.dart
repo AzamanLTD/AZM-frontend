@@ -27,6 +27,7 @@ import 'package:azaman/services/recommendation_feedback_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Shows the confirmation dialog for "show less like this [business]".
 /// No feedback request happens before an explicit confirm.
@@ -149,7 +150,7 @@ class _ShowLessConfirmDialogState
     return AlertDialog(
       key: const ValueKey('joystick-show-less-confirm'),
       icon: Icon(
-        Icons.visibility_off_outlined,
+        HugeIconsStroke.viewOff,
         color: colors.textSecondary,
         size: 28,
       ),
