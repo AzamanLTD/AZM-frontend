@@ -16,15 +16,27 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/browse/browse_card.dart';
 import 'package:azaman/marketplace/browse/browse_grid.dart';
 import 'package:azaman/marketplace/browse/browse_providers.dart';
+import 'package:azaman/marketplace/browse/tilted_carousel.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_skeleton.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+
+/// How a banner between the pictures looks: the tone of the top of the page,
+/// what may be read on it, and the words of its category.
+typedef BrowseBannerLook = ({
+  Color fill,
+  Color ink,
+  Color quietInk,
+  String shops,
+  String buyWord,
+});
 
 /// A shop whose own name fits what was searched for.
 typedef BrowseShop = ({String bizId, String name, String? logoUrl});
@@ -38,6 +50,7 @@ class BrowseFeed extends ConsumerStatefulWidget {
     required this.bottomPadding,
     required this.onOpen,
     required this.onOpenShop,
+    required this.look,
     this.shops = const [],
     this.leading,
   });
@@ -48,6 +61,8 @@ class BrowseFeed extends ConsumerStatefulWidget {
   final double bottomPadding;
   final ValueChanged<BrowseCard> onOpen;
   final ValueChanged<String> onOpenShop;
+
+  final BrowseBannerLook look;
 
   /// Shown above the things while searching.
   final List<BrowseShop> shops;
@@ -65,6 +80,7 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
   List<double> _ratios = const [];
   final Map<String, BuildContext> _tiles = {};
   Timer? _look;
+  List<BrowseBanner> _banners = const [];
   late final BrowseSignals _signals = ref.read(browseSignalsProvider);
 
   @override
@@ -183,11 +199,37 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
       _ratios = [for (final c in state.cards) c.picture?.ratio ?? 1];
     }
     final caption = _Caption.heightOf(context);
+    // Banners that come late are kept for the next visit: nothing may move
+    // under somebody who is already looking.
+    final banners = ref.watch(browseBannersProvider(widget.category));
+    if (!widget.controller.hasClients || widget.controller.offset <= 0) {
+      _banners = banners.valueOrNull ?? const [];
+    }
+    const side = EdgeInsets.symmetric(horizontal: 12);
+    return LayoutBuilder(
+      builder: (context, box) =>
+          _page(state, caption, side, box.maxWidth - side.horizontal),
+    );
+  }
+
+  Widget _page(
+    BrowseState state,
+    double caption,
+    EdgeInsets side,
+    double across,
+  ) {
+    final banners = state.narrowed ? const <BrowseBanner>[] : _banners;
     final delegate = BrowseGridDelegate(
       ratios: _ratios,
       captionHeight: caption,
+      banners: banners.length,
+      bannerHeight: _BannerRow.heightOf(context),
+      ended: state.next == null,
     );
-    const side = EdgeInsets.symmetric(horizontal: 12);
+    final slots = delegate.layoutFor(across).slots;
+    Key keyOf(int slot) => slot < 0
+        ? ValueKey('banner-${banners[-1 - slot].kind}')
+        : ValueKey('browse-${state.cards[slot].id}');
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: CustomScrollView(
@@ -219,11 +261,20 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
               sliver: SliverGrid(
                 gridDelegate: delegate,
                 delegate: SliverChildBuilderDelegate(
-                  childCount: state.cards.length,
+                  childCount: slots.length,
                   (context, i) {
-                    final card = state.cards[i];
+                    final slot = slots[i];
+                    if (slot < 0) {
+                      return _BannerRow(
+                        key: keyOf(slot),
+                        banner: banners[-1 - slot],
+                        look: widget.look,
+                        onOpen: _open,
+                      );
+                    }
+                    final card = state.cards[slot];
                     return _Tile(
-                      key: ValueKey('browse-${card.id}'),
+                      key: keyOf(slot),
                       card: card,
                       colors: widget.colors,
                       captionHeight: caption,
@@ -235,9 +286,7 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
                     );
                   },
                   findChildIndexCallback: (key) {
-                    final i = state.cards.indexWhere(
-                      (c) => ValueKey('browse-${c.id}') == key,
-                    );
+                    final i = slots.indexWhere((slot) => keyOf(slot) == key);
                     return i < 0 ? null : i;
                   },
                 ),
@@ -495,6 +544,106 @@ class _Shops extends StatelessWidget {
             ),
           ),
       ],
+    ),
+  );
+}
+
+// ── A banner between the pictures ────────────────────────────────────────────
+
+/// A piece of the top of the page inside the feed: the same tone and the same
+/// leaning pictures, with the reason they are together in words above them.
+class _BannerRow extends ConsumerWidget {
+  const _BannerRow({
+    super.key,
+    required this.banner,
+    required this.look,
+    required this.onOpen,
+  });
+
+  final BrowseBanner banner;
+  final BrowseBannerLook look;
+  final ValueChanged<BrowseCard> onOpen;
+
+  static const _titleSize = 19.0;
+  static const _shopsSize = 13.0;
+  static const _line = 1.25;
+  static const _above = 16.0;
+  static const _under = 6.0;
+
+  /// What the next pictures stay away from it.
+  static const _gap = 16.0;
+
+  static double heightOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context);
+    return _above +
+        (scale.scale(_titleSize) + scale.scale(_shopsSize)) * _line +
+        2 +
+        _under +
+        kTiltedCarouselHeight +
+        _gap;
+  }
+
+  Widget _text(String words, double size, Color color, FontWeight weight) =>
+      Text(
+        words,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AzText.body.copyWith(
+          fontSize: size,
+          height: _line,
+          color: color,
+          fontWeight: weight,
+        ),
+        strutStyle: StrutStyle(
+          fontSize: size,
+          height: _line,
+          forceStrutHeight: true,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(bottom: _gap),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: ColoredBox(
+        color: look.fill,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: _above),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Semantics(
+                container: true,
+                header: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _text(banner.title!, _titleSize, look.ink, FontWeight.w800),
+                    const SizedBox(height: 2),
+                    _text(
+                      'From ${banner.shops} ${look.shops}',
+                      _shopsSize,
+                      look.quietInk,
+                      FontWeight.w500,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: _under),
+            TiltedCarousel(
+              cards: banner.cards,
+              tier: azTierOf(context, ref),
+              buyWord: look.buyWord,
+              turns: false,
+              saysShop: true,
+              onOpen: onOpen,
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

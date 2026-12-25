@@ -48,11 +48,13 @@ class _Server extends BrowseGateway {
     this.pages = const [],
     this.savedPages = const [],
     this.banner = const [],
+    this.between = const [],
   });
 
   List<List<BrowseCard>> pages;
   List<List<BrowseCard>> savedPages;
   List<BrowseCard> banner;
+  List<BrowseBanner> between;
   Object? refuse;
   Object? refuseMark;
   bool personal = true;
@@ -87,6 +89,9 @@ class _Server extends BrowseGateway {
 
   @override
   Future<List<BrowseCard>> carousel(String category) async => banner;
+
+  @override
+  Future<List<BrowseBanner>> banners(String category) async => between;
 
   @override
   Future<List<BrowseSubcategory>> subcategories(String category) async =>
@@ -246,6 +251,49 @@ void main() {
     });
   });
 
+  group('banners between the pictures', () {
+    Map<String, dynamic> row(String id, {bool canBuy = true}) => {
+      'id': id,
+      'bizId': 'biz-$id',
+      'businessName': 'Shop $id',
+      'item': {'name': 'Thing $id'},
+      'pricing': {'amount': '30.00', 'currency': 'GHS'},
+      'pictures': [
+        {'url': 'https://x.test/$id.jpg'},
+      ],
+      'state': {'code': canBuy ? 'CAN_BUY' : 'SOLD_OUT', 'canBuy': canBuy},
+    };
+
+    test('the reason is said in words; an unknown one is not shown', () {
+      BrowseBanner? read(String kind, [Object? upTo]) => BrowseBanner.tryParse({
+        'kind': kind,
+        'upTo': upTo,
+        'items': [row('a'), row('b', canBuy: false), row('c')],
+      });
+      expect(read('BOUGHT_MOST')!.title, 'Bought most this month');
+      expect(read('NEW')!.title, 'New this week');
+      expect(
+        read('LOW_PRICE', {'amount': '40.00', 'currency': 'GHS'})!.title,
+        allOf(contains('40 or less'), isNot(contains('.00'))),
+      );
+      expect(read('LOW_PRICE'), isNull);
+      expect(read('LOW_PRICE', {'amount': '4', 'currency': 'USD'}), isNull);
+      expect(read('MAGIC'), isNull);
+      expect(read('NEW')!.cards.map((c) => c.id), ['a', 'c']);
+    });
+
+    test('what turns at the top is left out, and too few is no banner', () {
+      final banner = BrowseBanner(
+        kind: 'NEW',
+        cards: [for (var i = 0; i < 7; i++) _card('$i')],
+      );
+      expect(banner.without({'0'})!.cards.map((c) => c.id), [
+        for (var i = 1; i < 6; i++) '$i',
+      ]);
+      expect(banner.without({'0', '1', '2', '3', '4'}), isNull);
+    });
+  });
+
   test('demo mode serves the feed, the banner and the kinds', () {
     Map<String, dynamic> get(String path) =>
         jsonDecode(DemoInterceptor.tryGet(path)!.body) as Map<String, dynamic>;
@@ -255,6 +303,11 @@ void main() {
       expect(cards, isNotEmpty);
       expect(cards.every((c) => c.businessCategory == category), isTrue);
       expect(cards.every((c) => c.amount != null && c.canBuy), isTrue);
+    }
+    for (final row in get(
+      '/discovery/banners?category=FOOD_BEVERAGE',
+    )['banners']) {
+      expect(BrowseBanner.tryParse(row), isNotNull);
     }
     final kinds = get('/discovery/subcategories?category=FOOD_BEVERAGE');
     expect(kinds['categories'][0]['subcategories'], isNotEmpty);
@@ -313,6 +366,53 @@ void main() {
         }
         expect(last - first, lessThan(20), reason: 'only what is near');
       }
+    });
+
+    test('a banner goes across where both columns end on one line', () {
+      final ratios = [for (var i = 0; i < 40; i++) .6 + (i * 7 % 10) / 10];
+      BrowseGridLayout make(int things, {required bool ended}) =>
+          BrowseGridDelegate(
+            ratios: ratios.take(things).toList(),
+            captionHeight: 50,
+            banners: 2,
+            bannerHeight: 250,
+            ended: ended,
+          ).layoutFor(390);
+      final l = make(40, ended: true);
+      expect(l.slots.where((s) => s >= 0), [for (var i = 0; i < 40; i++) i]);
+      for (final (b, least, most) in [(-1, 6, 10), (-2, 10, 14)]) {
+        final at = l.slots.indexOf(b);
+        final from = b == -1 ? 0 : l.slots.indexOf(-1) + 1;
+        expect(at - from, inInclusiveRange(least, most));
+        final banner = l.tiles[at];
+        expect(banner.crossAxisExtent, 390);
+        for (final side in [0.0, 200.0]) {
+          final last = l.tiles
+              .take(at)
+              .lastWhere((t) => t.crossAxisOffset == side);
+          expect(
+            last.trailingScrollOffset,
+            moreOrLessEquals(banner.scrollOffset),
+          );
+        }
+        for (final t in l.tiles.skip(at + 1)) {
+          expect(
+            t.scrollOffset,
+            greaterThanOrEqualTo(banner.trailingScrollOffset),
+          );
+        }
+      }
+      // More things arriving never move what is already there.
+      final early = make(20, ended: false);
+      final placed = early.slots.indexOf(-1);
+      for (var i = 0; i <= placed; i++) {
+        expect(early.tiles[i].scrollOffset, l.tiles[i].scrollOffset);
+        expect(early.tiles[i].mainAxisExtent, l.tiles[i].mainAxisExtent);
+      }
+      expect(early.slots, isNot(contains(-2)));
+      expect(make(9, ended: false).slots, isNot(contains(-1)));
+      expect(make(5, ended: true).slots, isNot(contains(-1)));
+      expect(make(6, ended: true).slots.last, -1);
     });
 
     test('a wide screen gets more columns', () {
@@ -490,6 +590,74 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('marketplace-items')));
       await _settle(tester);
       expect(_feed, findsOneWidget);
+    });
+
+    testWidgets('changing sides moves nothing but what the top shows', (
+      tester,
+    ) async {
+      for (final top in [banner, <BrowseCard>[]]) {
+        await _open(tester, _Server(pages: [cards], banner: top));
+        double panel() => tester
+            .getTopLeft(find.byKey(const ValueKey('marketplace-places')))
+            .dy;
+        final things = panel();
+        await tester.tap(find.byKey(const ValueKey('marketplace-places')));
+        await tester.pump();
+        expect(panel(), things);
+        await _settle(tester);
+        expect(panel(), things);
+        expect(find.byKey(const ValueKey('tilted-carousel')), findsNothing);
+        expect(find.byKey(const ValueKey('entrance-hero-eat')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a banner stands in the feed and opens what it shows', (
+      tester,
+    ) async {
+      final server = _Server(
+        pages: [cards],
+        banner: banner,
+        between: [
+          BrowseBanner(
+            kind: 'NEW',
+            cards: [for (var i = 200; i < 205; i++) _card('$i', shop: 'S$i')],
+          ),
+        ],
+      );
+      final opened = await _open(tester, server);
+      final row = find.byKey(const ValueKey('banner-NEW'));
+      await tester.scrollUntilVisible(
+        row,
+        300,
+        scrollable: find
+            .descendant(of: _feed, matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.ensureVisible(row);
+      await _settle(tester);
+      expect(find.text('New this week'), findsOneWidget);
+      expect(find.text('From 5 restaurants'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(
+        find.descendant(
+          of: row,
+          matching: find.byKey(const ValueKey('carousel-200')),
+        ),
+      );
+      await _settle(tester);
+      expect(opened.last, '/business/biz-200?product=200');
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await _settle(tester);
+
+      // A narrowed feed is only what was asked for.
+      await tester.drag(_feed, const Offset(0, 4000));
+      await _settle(tester);
+      await tester.tap(find.text('Drinks'));
+      await _settle(tester);
+      await tester.drag(_feed, const Offset(0, -700));
+      await _settle(tester);
+      expect(row, findsNothing);
     });
 
     testWidgets('only the tiles near the screen are built', (tester) async {

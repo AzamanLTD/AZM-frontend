@@ -775,7 +775,7 @@ class DemoMarketplaceSeed {
     };
   }
 
-  /// GET /discovery/feed, /carousel, /subcategories and /saved.
+  /// GET /discovery/feed, /carousel, /banners, /subcategories and /saved.
   static Map<String, dynamic>? browse(String path, Map<String, String> query) {
     final all =
         discoveryItems(
@@ -825,6 +825,18 @@ class DemoMarketplaceSeed {
             for (final row in rows)
               if ((row['item']['images'] as List).isNotEmpty) card(row),
           ].take(5).toList(),
+        };
+      case '/discovery/banners':
+        final shown = [
+          for (final row in rows)
+            if ((row['item']['images'] as List).isNotEmpty) card(row),
+        ];
+        return {
+          'success': true,
+          'banners': [
+            if (shown.length >= 8)
+              {'kind': 'NEW', 'items': shown.skip(5).take(5).toList()},
+          ],
         };
       case '/discovery/saved':
         return {'success': true, 'items': const [], 'nextCursor': null};

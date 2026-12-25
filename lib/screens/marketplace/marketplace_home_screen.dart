@@ -159,11 +159,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   double get _scrollReach =>
       _entranceVertical == null ? StoryRailCollapse.travelPx : _heroHeight;
 
-  /// The banner's height. Real pictures need more room than a drawing.
+  /// The banner's height. One for the whole of Shop and Eat, whatever is in
+  /// it: changing sides, or pictures arriving, never moves the page.
   double get _heroHeight =>
-      _banner.isEmpty ? kEntranceHeroHeight : kTiltedCarouselHeight;
+      _browseCategory == null ? kEntranceHeroHeight : kTiltedCarouselHeight;
 
-  /// What turns in the Shop and Eat banner; empty keeps the drawn one.
+  /// The things side turns real pictures at the top; the places side, and a
+  /// page without enough of them, has the drawn banner.
+  bool get _picturesOnTop => _browsing && _banner.isNotEmpty;
+
+  /// What turns there: what people buy most lately, then the best of the rest.
   List<BrowseCard> _banner = const [];
 
   // ── THE PICTURE FEED (Shop and Eat) ──────────────────────────────────────
@@ -950,13 +955,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           ref.watch(browseCarouselProvider(category)).valueOrNull ?? const [];
     }
     topRouteObserver.labelMarketRoute(ModalRoute.of(context), vertical?.label);
-    final panelFill = vertical == null
-        ? panelColors.background
-        : Color.lerp(
-            categoryTone(vertical),
-            Colors.black,
-            panelColors.isDark ? 0.64 : 0,
-          )!;
+    final panelFill = _panelFill(panelColors);
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
     final colors = homeLowerColors(theme);
 
@@ -1453,7 +1452,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   /// The drawn banner says the name itself; over pictures the title does.
   double _verticalOpacity(double normal) =>
-      _banner.isEmpty && _showEntranceHero() && !_keyboardOpen ? _fold : normal;
+      !_picturesOnTop && _showEntranceHero() && !_keyboardOpen ? _fold : normal;
 
   Widget _categoryActions(PortholeVertical v, AzamanColors colors) {
     final words = placesItemsWords(v);
@@ -1693,16 +1692,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _entranceHero(AzamanColors colors) {
     if (_browseCategory == null) return _drawnHero(colors);
-    // The pictures come a moment after the page: the banner opens for them
-    // instead of jumping.
-    final time = Duration(milliseconds: AzMotion.of(context).travel ? 260 : 1);
-    return AnimatedSize(
-      duration: time,
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topCenter,
+    return SizedBox(
+      height: _heroHeight,
       child: AnimatedSwitcher(
-        duration: time,
-        child: _banner.isEmpty
+        duration: Duration(milliseconds: AzMotion.of(context).travel ? 260 : 1),
+        child: !_picturesOnTop
             ? _drawnHero(colors)
             : TiltedCarousel(
                 cards: _banner,
@@ -1716,8 +1710,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
+  /// The upper tone: the category's own colour, deepened in the dark.
+  Color _panelFill(AzamanColors panel) => switch (_entranceVertical) {
+    null => panel.background,
+    final v => Color.lerp(
+      categoryTone(v),
+      Colors.black,
+      panel.isDark ? 0.64 : 0,
+    )!,
+  };
+
   Widget _drawnHero(AzamanColors colors) => VerticalEntranceHero(
     categoryHome: true,
+    height: _heroHeight,
     vertical: _entranceVertical!,
     onExplore: switch (_entranceVertical) {
       PortholeVertical.ride => _openTrips,
@@ -2619,6 +2624,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     final searching = ref.watch(
       marketplaceSearchProvider.select((s) => s.text.trim().isNotEmpty),
     );
+    final panel = homePanelColors(ref.watch(themeProvider));
+    final eat = _entranceVertical == PortholeVertical.eat;
     return BrowseFeed(
       category: _browseCategory!,
       colors: colors,
@@ -2632,6 +2639,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           for (final b in ref.watch(businessSearchProvider).results.take(8))
             (bizId: b.bizId, name: b.businessName, logoUrl: b.logoUrl),
       ],
+      look: (
+        fill: _panelFill(panel),
+        ink: panel.textPrimary,
+        quietInk: panel.textSecondary,
+        shops: eat ? 'restaurants' : 'shops',
+        buyWord: eat ? 'Order' : 'Buy',
+      ),
       // The drawn banner carries this button; the pictures leave it here.
       leading: _banner.isNotEmpty && _entranceVertical == PortholeVertical.shop
           ? BrowseChip(

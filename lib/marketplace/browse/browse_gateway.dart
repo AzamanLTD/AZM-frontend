@@ -42,6 +42,15 @@ class BrowseGateway {
   Future<List<BrowseCard>> carousel(String category) async =>
       (await _page('/discovery/carousel', {'category': category})).cards;
 
+  /// What stands between the pictures; none for a server without them.
+  Future<List<BrowseBanner>> banners(String category) async {
+    final body = await _get('/discovery/banners', {'category': category});
+    return [
+      if (body['banners'] case final List<Object?> rows)
+        for (final row in rows) ?BrowseBanner.tryParse(row),
+    ];
+  }
+
   Future<List<BrowseSubcategory>> subcategories(String category) async {
     final body = await _get('/discovery/subcategories', {'category': category});
     final groups = body['categories'];

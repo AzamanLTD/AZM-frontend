@@ -4,6 +4,8 @@
 
 import 'package:flutter/painting.dart';
 
+import 'package:azaman/utils/az_money.dart';
+
 /// What can be done with it at this moment.
 enum BrowseStateCode {
   canBuy('CAN_BUY'),
@@ -96,6 +98,7 @@ class BrowseCard {
     'BOUGHT_TOGETHER' => 'People buy it with things you bought',
     'NEAR_YOU' => 'From a shop near you',
     'POPULAR' => 'Many people like it now',
+    'BOUGHT_MOST' => 'Many people bought it this month',
     'NEW' => 'It is new',
     _ => null,
   };
@@ -167,6 +170,61 @@ class BrowseCard {
   static Color? _color(Object? hex) {
     final m = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch('$hex');
     return m == null ? null : Color(0xff000000 | int.parse(m[1]!, radix: 16));
+  }
+}
+
+/// A few things of several shops that belong together for one plain reason,
+/// shown right across the feed.
+class BrowseBanner {
+  const BrowseBanner({required this.kind, required this.cards, this.upTo});
+  final String kind;
+  final List<BrowseCard> cards;
+
+  /// The price nothing in it goes over, as the server wrote it.
+  final String? upTo;
+
+  static const least = 3;
+  static const most = 5;
+
+  int get shops => {for (final c in cards) c.bizId}.length;
+
+  /// What it says at its top, or null for a kind this app does not know.
+  String? get title => switch (kind) {
+    'BOUGHT_MOST' => 'Bought most this month',
+    'NEW' => 'New this week',
+    'LOW_PRICE' => switch (AzMoney.ghsExact(upTo)) {
+      final price? => '${price.replaceFirst(RegExp(r'\.00$'), '')} or less',
+      null => null,
+    },
+    _ => null,
+  };
+
+  /// Without the things already shown elsewhere; null when too few are left.
+  BrowseBanner? without(Set<String> ids) {
+    final left = [
+      for (final c in cards)
+        if (!ids.contains(c.id)) c,
+    ].take(most).toList();
+    final banner = BrowseBanner(kind: kind, cards: left, upTo: upTo);
+    return left.length < least || banner.shops < 2 ? null : banner;
+  }
+
+  static BrowseBanner? tryParse(Object? raw) {
+    if (raw is! Map || raw['items'] is! List) return null;
+    final upTo = raw['upTo'];
+    final banner = BrowseBanner(
+      kind: '${raw['kind']}',
+      upTo: upTo is Map && upTo['currency'] == 'GHS'
+          ? upTo['amount']?.toString()
+          : null,
+      cards: [
+        for (final row in raw['items'] as List)
+          if (BrowseCard.tryParse(row) case final card?
+              when card.picture != null && card.canBuy)
+            card,
+      ],
+    );
+    return banner.title == null ? null : banner;
   }
 }
 
