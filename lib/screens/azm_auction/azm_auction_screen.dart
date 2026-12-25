@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/azm_auction_provider.dart';
@@ -105,6 +106,8 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
       ).showSnackBar(azMessage('Pick an ad and enter a positive AZM bid.'));
       return;
     }
+    if (!await askBeforePaying(context, reason: 'Place this bid')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await ref
@@ -239,7 +242,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
               'Place / Update Bid',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -260,7 +263,7 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
               'Currently Boosted',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -357,7 +360,7 @@ class _Hero extends StatelessWidget {
                         status,
                         style: TextStyle(
                           color: colors.success,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.0,
                         ),

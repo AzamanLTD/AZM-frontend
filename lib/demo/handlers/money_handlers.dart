@@ -18,7 +18,6 @@ import 'package:azaman/demo/demo_wallet.dart';
 double _amount(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-
 DemoReply _refusal(DemoWallet w, String action) => DemoReply.error(
   403,
   switch (w.kyc) {
@@ -66,14 +65,16 @@ DemoReply? moneyHandler(DemoCall call) {
         'pinConfigured': DemoState.instance.unlockPin != null,
         'authenticatorConfigured': false,
         'phoneVerified': false,
-        'smsUnlockAvailable': false,
       },
     });
   }
   if (path == '/security/app-unlock/pin/verify' && call.method == 'POST') {
     final pin = DemoState.instance.unlockPin;
     if (pin != null && '${call.body['pin']}' == pin) {
-      return const DemoReply.ok({'success': true, 'data': {'verified': true}});
+      return const DemoReply.ok({
+        'success': true,
+        'data': {'verified': true},
+      });
     }
     return DemoReply.error(
       401,
@@ -83,8 +84,15 @@ DemoReply? moneyHandler(DemoCall call) {
     );
   }
 
-  // The first PIN. Like the real route it refuses to overwrite one that
-  // exists without the current PIN (this demo only ever creates).
+  // The made-up account has no password to compare with: any is taken.
+  if ((path == '/security/password/verify' ||
+          path == '/security/change-password') &&
+      call.method == 'POST') {
+    return const DemoReply.ok({'success': true});
+  }
+
+  // Like the real route it refuses to overwrite a PIN that exists without the
+  // current one.
   if (path == '/security/pin/set' && call.method == 'POST') {
     final state = DemoState.instance;
     final next = '${call.body['pin']}';
@@ -95,7 +103,8 @@ DemoReply? moneyHandler(DemoCall call) {
         code: 'PIN_FORMAT_INVALID',
       );
     }
-    if (state.unlockPin != null) {
+    if (state.unlockPin != null &&
+        '${call.body['currentPin']}' != state.unlockPin) {
       return DemoReply.error(
         409,
         'PIN change was refused.',

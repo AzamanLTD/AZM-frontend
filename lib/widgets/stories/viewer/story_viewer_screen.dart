@@ -24,6 +24,8 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_details_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_gesture_arbiter.dart';
 import 'package:azaman/widgets/stories/viewer/story_group_page.dart';
+import 'package:azaman/widgets/stories/product/story_product_now.dart';
+import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 
 class StoryViewerScreen extends ConsumerStatefulWidget {
   const StoryViewerScreen({
@@ -186,8 +188,12 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(storyDraftsProvider); // unsent replies live as long as this
     return Scaffold(
       backgroundColor: Colors.black,
+      // The keyboard covers the picture instead of squeezing it; the page
+      // lifts its own bottom block.
+      resizeToAvoidBottomInset: false,
       body: ValueListenableBuilder<double>(
         valueListenable: _dismiss,
         builder: (context, dismiss, child) => Container(

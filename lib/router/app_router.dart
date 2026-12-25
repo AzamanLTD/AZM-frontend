@@ -68,6 +68,7 @@ import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/screens/auth/reset_password_screen.dart';
+import 'package:azaman/screens/auth/reset_pin_screen.dart';
 import 'package:azaman/screens/force_update_screen.dart';
 // The canonical app shell: MainWrapper is the router-owned '/home' page —
 // it must be importable here like every other route destination.
@@ -129,6 +130,7 @@ import 'package:azaman/screens/marketplace/business_products_screen.dart';
 import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
+import 'package:azaman/business_payments/shop_payments_page.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/outside_payment_flow.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
@@ -162,6 +164,7 @@ import 'package:azaman/disputes/dispute_page.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/services/password_reset.dart';
+import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/home/activity_actions.dart'
@@ -248,10 +251,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       passwordResetSecret.value = passwordResetSecretIn(state.uri);
       return AzRoutes.resetPassword;
     }
+    // A PIN link, the same way.
+    if (path == AzRoutes.resetPin && state.uri.hasFragment) {
+      pinResetSecret.value = passwordResetSecretIn(state.uri);
+      return AzRoutes.resetPin;
+    }
     // Public routes always pass
     if (path == '/' ||
         path == '/login' ||
         path == AzRoutes.resetPassword ||
+        path == AzRoutes.resetPin ||
         path == AzRoutes.welcome ||
         path == AzRoutes.intro ||
         path == '/force-update' ||
@@ -342,6 +351,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       ),
     ),
     GoRoute(
+      path: AzRoutes.resetPin,
+      name: AzRouteNames.resetPin,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const ResetPinScreen(),
+      ),
+    ),
+    GoRoute(
       path: AzRoutes.welcome,
       name: 'welcome',
       redirect: (_, _) => AzRoutes.login,
@@ -412,7 +430,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       builder: (context, state) {
         // It says what is held and for what: the member's money.
         return MoneyRouteGuard(
-          message: 'This dispute is locked',
           child: DisputePage(disputeId: state.pathParameters['disputeId']!),
         );
       },
@@ -454,10 +471,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(
-          message: 'Your activity is locked',
-          child: AccountActivityScreen(),
-        ),
+        child: const MoneyRouteGuard(child: AccountActivityScreen()),
       ),
     ),
     GoRoute(
@@ -573,7 +587,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
             key: state.pageKey,
             restorationId: state.name,
             child: MoneyRouteGuard(
-              message: 'Your bills are locked',
               child: BillsAddAccountScreen(
                 categoryId: state.uri.queryParameters['category'],
               ),
@@ -587,7 +600,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
             key: state.pageKey,
             restorationId: state.name,
             child: MoneyRouteGuard(
-              message: 'Your bills are locked',
               child: BillsPayScreen(
                 accountId: state.pathParameters['accountId']!,
               ),
@@ -600,10 +612,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           pageBuilder: (context, state) => traversePage(
             key: state.pageKey,
             restorationId: state.name,
-            child: const MoneyRouteGuard(
-              message: 'Your bills are locked',
-              child: BillsRequestScreen(),
-            ),
+            child: const MoneyRouteGuard(child: BillsRequestScreen()),
           ),
         ),
         GoRoute(
@@ -613,7 +622,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
             key: state.pageKey,
             restorationId: state.name,
             child: MoneyRouteGuard(
-              message: 'Your bills are locked',
               child: BillsRequestScreen(
                 requestId: state.pathParameters['requestId'],
               ),
@@ -633,11 +641,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         // member is locked it is the privacy surface, not their money.
         child: const BubbleMorphDestination(
           tag: BubbleMorphTag.save,
-          child: MoneyRouteGuard(
-            message: 'Your savings are locked',
-            hint: 'Tap the Azaman button on Home to unlock.',
-            child: SavingsScreen(),
-          ),
+          child: MoneyRouteGuard(child: SavingsScreen()),
         ),
       ),
     ),
@@ -697,10 +701,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         restorationId: state.name,
         // Money initiation: a deep link must not compose a receipt while
         // the gate is shut.
-        child: const MoneyRouteGuard(
-          message: 'Your money is locked',
-          child: ReceiveScreen(),
-        ),
+        child: const MoneyRouteGuard(child: ReceiveScreen()),
       ),
     ),
 
@@ -830,10 +831,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(
-          message: 'Your money is locked',
-          child: CardTransferScreen(),
-        ),
+        child: const MoneyRouteGuard(child: CardTransferScreen()),
       ),
     ),
 
@@ -851,7 +849,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         // its source/destination tags inside the guard so the bubble still
         // opens into the page once the gate is open.
         child: const MoneyRouteGuard(
-          message: 'Your Susu money is locked',
           child: BubbleMorphDestination(
             tag: BubbleMorphTag.susu,
             child: SusuHubScreen(),
@@ -878,7 +875,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       path: '/susu/:id',
       name: AzRouteNames.susuDetail,
       builder: (context, state) => MoneyRouteGuard(
-        message: 'Your Susu money is locked',
         child: BubbleMorphDestination(
           tag: BubbleMorphTag.susu,
           child: SusuDashboardScreen(susuId: state.pathParameters['id']!),
@@ -982,7 +978,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.myTransitTrips,
       // Your trips now lives in Orders & bookings.
       builder: (_, __) => const MoneyRouteGuard(
-        message: 'Your trips are locked',
         child: OrdersBookingsHubScreen(initialTab: HubTab.trips),
       ),
     ),
@@ -1035,7 +1030,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.dineInTab,
       // A dine-in tab is an amount owed at a table.
       builder: (context, state) => MoneyRouteGuard(
-        message: 'This tab is locked',
         child: DineInTabScreen(tabId: state.pathParameters['tabId']!),
       ),
     ),
@@ -1060,19 +1054,13 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.businessMarketOrders,
       // Owner decision 2026-10-31: order totals and payment state are the
       // member's money, even when the paperwork is business-shaped.
-      builder: (_, __) => const MoneyRouteGuard(
-        message: 'Your orders are locked',
-        child: MyOrdersScreen(),
-      ),
+      builder: (_, __) => const MoneyRouteGuard(child: MyOrdersScreen()),
     ),
     GoRoute(
       path: '/business-market/invoices',
       name: AzRouteNames.businessMarketInvoices,
       // Owner decision 2026-10-31: an invoice list is amounts owed and paid.
-      builder: (_, __) => const MoneyRouteGuard(
-        message: 'Your invoices are locked',
-        child: MyInvoicesScreen(),
-      ),
+      builder: (_, __) => const MoneyRouteGuard(child: MyInvoicesScreen()),
     ),
     GoRoute(
       path: '/business-market/invoices/:invoiceId',
@@ -1080,7 +1068,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       // Owner decision 2026-10-31: the detail carries the amount, the payment
       // state and any private paperwork attached to it.
       builder: (_, state) => MoneyRouteGuard(
-        message: 'This invoice is locked',
         child: InvoiceDetailScreen(
           invoiceId: state.pathParameters['invoiceId']!,
         ),
@@ -1094,10 +1081,34 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           ? AzRoutes.businessMarketInvoices
           : null,
       builder: (_, state) => MoneyRouteGuard(
-        message: 'This payment is locked',
         child: OutsidePaymentFlow(
           kind: BillKind.of(state.pathParameters['kind'])!,
           id: state.pathParameters['id']!,
+        ),
+      ),
+    ),
+    // Open like the dashboard it belongs to: reading is work. Saying that money
+    // came, or that it went back, asks for the person's own proof on the page.
+    GoRoute(
+      path: '/payments-to-check',
+      name: AzRouteNames.paymentsToCheck,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          ShopPaymentsPage(shop: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/payments-to-check/:kind/:id',
+      name: AzRouteNames.paymentToCheck,
+      redirect: (_, state) => BillKind.of(state.pathParameters['kind']) == null
+          ? AzRoutes.businessNotifications
+          : null,
+      builder: (_, state) => ShopPaymentsPage.one(
+        open: (
+          BillKind.of(state.pathParameters['kind'])!,
+          state.pathParameters['id']!,
         ),
       ),
     ),
@@ -1168,10 +1179,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/worker/payroll',
       name: AzRouteNames.workerPayroll,
-      builder: (_, __) => const MoneyRouteGuard(
-        message: 'Payroll is locked',
-        child: WorkerPayrollScreen(),
-      ),
+      builder: (_, __) => const MoneyRouteGuard(child: WorkerPayrollScreen()),
     ),
     GoRoute(
       path: '/worker/team',
@@ -1191,10 +1199,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/worker/ewa',
       name: AzRouteNames.workerEwa,
-      builder: (_, __) => const MoneyRouteGuard(
-        message: 'Earned wage access is locked',
-        child: WorkerEwaScreen(),
-      ),
+      builder: (_, __) => const MoneyRouteGuard(child: WorkerEwaScreen()),
     ),
     GoRoute(
       path: '/worker/swaps',
@@ -1204,10 +1209,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/storefront/staking',
       name: AzRouteNames.storefrontStaking,
-      builder: (_, __) => const MoneyRouteGuard(
-        message: 'Staking is locked',
-        child: StorefrontStakingScreen(),
-      ),
+      builder: (_, __) =>
+          const MoneyRouteGuard(child: StorefrontStakingScreen()),
     ),
     GoRoute(
       path: '/storefront/:businessProfileId',
@@ -1237,7 +1240,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: MoneyRouteGuard(
-          message: 'Your orders and bookings are locked',
           child: OrdersBookingsHubScreen(
             initialTab: hubTabFromQuery(state.uri.queryParameters['tab']),
           ),
@@ -1251,7 +1253,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: const MoneyRouteGuard(
-          message: 'Your orders are locked',
           child: OrdersBookingsHubScreen(initialTab: HubTab.orders),
         ),
       ),
@@ -1271,10 +1272,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(
-          message: 'Your spending is locked',
-          child: SpendingInsightsScreen(),
-        ),
+        child: const MoneyRouteGuard(child: SpendingInsightsScreen()),
       ),
     ),
     GoRoute(
@@ -1283,10 +1281,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(
-          message: 'Round-up savings are locked',
-          child: RoundUpSettingsScreen(),
-        ),
+        child: const MoneyRouteGuard(child: RoundUpSettingsScreen()),
       ),
     ),
     GoRoute(
@@ -1392,7 +1387,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>? ?? {};
         return MoneyRouteGuard(
-          message: 'Payout details are locked',
           child: SusuCompletionScreen(
             groupName: extra['groupName'] as String? ?? 'Susu Group',
             totalContributed: extra['totalContributed'] as double? ?? 0,
@@ -1422,7 +1416,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       // Owner decision 2026-10-31: points are not money, but a wallet pass is
       // a stored-value representation and can carry payment credentials.
       builder: (context, state) => MoneyRouteGuard(
-        message: 'This pass is locked',
         child: WalletPassScreen(
           passType: state.pathParameters['passType']!,
           itemId: state.pathParameters['itemId']!,
@@ -1447,7 +1440,6 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       path: '/vault/:vaultId/yield',
       name: AzRouteNames.vaultYield,
       builder: (context, state) => MoneyRouteGuard(
-        message: 'Vault yield is locked',
         child: VaultYieldScreen(vaultId: state.pathParameters['vaultId']!),
       ),
     ),

@@ -34,6 +34,7 @@ import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/screens/susu/vouch_form_screen.dart';
+import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
@@ -93,6 +94,7 @@ import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/trade_accounts_screen.dart';
 import 'package:azaman/screens/vault/shared_vault_screen.dart';
+import 'package:azaman/screens/store_story_screen.dart';
 import 'package:azaman/screens/vault/vault_create_screen.dart';
 import 'package:azaman/screens/vault/vault_detail_screen.dart';
 import 'package:azaman/screens/vault/vault_list_screen.dart';
@@ -747,6 +749,19 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
       groups: [
         for (final g in (DemoSeedData.storiesFeed()['groups'] as List))
           StoryGroup.fromJson(Map<String, dynamic>.from(g as Map)),
+      ],
+    ),
+  ),
+  _p(
+    'store-story',
+    'A shop\'s product on a story',
+    DemoGroups.stories,
+    'store_story_screen.dart',
+    (_) => StoreStoryScreen(
+      business: DemoFixtures.business(DemoMarketplaceSeed.retail2BizId),
+      items: [
+        for (final product in DemoFixtures.products('retail-002').take(1))
+          storySaleProduct(product),
       ],
     ),
   ),

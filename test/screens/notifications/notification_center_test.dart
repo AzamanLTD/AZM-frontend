@@ -16,6 +16,11 @@ import 'package:azaman/screens/notification_hub_screen.dart';
 import 'package:azaman/screens/notifications/notification_feed.dart';
 import 'package:azaman/screens/notifications/notification_ticket_actions.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
+
+import '../../support/money_access_test_support.dart';
+import '../../support/unlock_test_support.dart';
 
 final _now = DateTime(2026, 12, 24, 10);
 
@@ -118,6 +123,7 @@ Future<_Rig> _pump(
   TicketAnswer? answer,
   bool still = false,
   double textScale = 1,
+  FakePhone? lockedPhone,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(390, 1600);
@@ -127,6 +133,11 @@ Future<_Rig> _pump(
   final visited = <String>[];
   final container = ProviderContainer(
     overrides: [
+      if (lockedPhone == null) unlockedMoneyAccess(),
+      if (lockedPhone != null) ...[
+        phoneLockProvider.overrideWithValue(lockedPhone),
+        appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
+      ],
       notificationProvider.overrideWith((ref) => notes),
       notificationLoadProvider.overrideWith(
         (ref) => NotificationLoadState.loaded,
@@ -333,6 +344,52 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(asked, [NeedsYouVerb.reportBoarding]);
+  });
+
+  testWidgets('with money locked, refusing to pay asks and a friend does not', (
+    tester,
+  ) async {
+    final asked = <NeedsYouVerb>[];
+    final phone = FakePhone();
+    await _pump(
+      tester,
+      lockedPhone: phone,
+      feed: NotificationFeed(
+        needs: [
+          const NeedsYouItem(
+            key: 'transfer:t1',
+            id: 't1',
+            title: 'Kofi asks for money',
+            detail: 'For lunch',
+            icon: Icons.lock,
+            color: 0xFFB91C1C,
+            primary: NeedsYouButton('Decline', NeedsYouVerb.declineTransfer),
+          ),
+          _request('r1', 'Ama'),
+        ],
+        status: FeedStatus.ready,
+      ),
+      answer: (item, verb) async {
+        asked.add(verb);
+        return 'Done.';
+      },
+    );
+    await tester.tap(find.byKey(const ValueKey('ticket-primary-transfer:t1')));
+    await tester.pumpAndSettle();
+    expect(unlockPage(), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('unlock-close')));
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty);
+
+    final accept = find.byKey(
+      ValueKey('ticket-primary-${_request('r1', 'Ama').key}'),
+    );
+    await tester.ensureVisible(accept);
+    await tester.pumpAndSettle();
+    await tester.tap(accept);
+    await tester.pumpAndSettle();
+    expect(asked, [NeedsYouVerb.acceptFriend]);
+    expect(phone.asked, 1);
   });
 
   testWidgets('a ticket that opens a page leaves the center behind it', (

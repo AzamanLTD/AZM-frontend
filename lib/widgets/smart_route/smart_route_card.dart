@@ -129,7 +129,7 @@ class SmartRouteCard extends ConsumerWidget {
                       _short(route.nextRunAt),
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 10,
+                        fontSize: 11,
                       ),
                     ),
                   ],
@@ -168,7 +168,7 @@ class _StatusPill extends StatelessWidget {
         label,
         style: TextStyle(
           color: color,
-          fontSize: 9,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
           letterSpacing: 1.0,
         ),

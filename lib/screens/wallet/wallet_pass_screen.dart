@@ -118,7 +118,11 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    size: 64,
+                    color: colors.danger,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     'Failed to generate pass',
@@ -440,7 +444,7 @@ class _PassPreview extends StatelessWidget {
                       children: [
                         Text(
                           field['label'] as String? ?? '',
-                          style: TextStyle(color: labelColor, fontSize: 10),
+                          style: TextStyle(color: labelColor, fontSize: 11),
                         ),
                         Text(
                           field['value'] as String? ?? '',

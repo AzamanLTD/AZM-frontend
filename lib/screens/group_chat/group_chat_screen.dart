@@ -11,6 +11,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
@@ -999,7 +1000,9 @@ class _SusuBanner extends ConsumerWidget {
           HapticFeedback.lightImpact();
           pushWithVerticalTransition(
             context,
-            SusuDashboardScreen(susuId: init.susuGroupId!),
+            MoneyRouteGuard(
+              child: SusuDashboardScreen(susuId: init.susuGroupId!),
+            ),
           );
         },
         child: Container(

@@ -287,7 +287,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                                       child: Text(
                                         t,
                                         style: TextStyle(
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w600,
                                           color: colors.accent,
                                         ),

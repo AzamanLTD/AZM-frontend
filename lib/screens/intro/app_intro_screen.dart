@@ -27,8 +27,6 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/onboarding_conversation/conversation_animation.dart'
-    show StaticAzamanMark;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/intro/intro_art.dart';
@@ -39,6 +37,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// One page of the public tour: a short promise, a plain sentence of what it
@@ -400,18 +399,18 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                   onHorizontalDragCancel: _onDragCancel,
                   child: pages,
                 ),
-                // The brand: the real three-tier arch mark and the name, on the
-                // upper tone, still while the pages turn.
+                // The brand: the deck of cards with the three-tier arch mark, and
+                // the name, on the upper tone, in place while the pages turn.
                 Positioned(
-                  top: mq.padding.top + 12,
-                  left: 24,
+                  top: mq.padding.top + 8,
+                  left: 20,
                   child: ExcludeSemantics(
                     child: Row(
                       key: const ValueKey('intro-brand'),
                       children: [
-                        StaticAzamanMark(
-                          size: 28,
-                          color: tone.upper.textPrimary,
+                        const EntryCardDeck(
+                          room: EntryDeckRoom.brand,
+                          choosing: false,
                         ),
                         const SizedBox(width: 10),
                         Text(

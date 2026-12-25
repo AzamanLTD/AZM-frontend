@@ -73,7 +73,7 @@ class RiskTag extends ConsumerWidget {
             _riskLabel,
             style: TextStyle(
               color: rc,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.3,
             ),

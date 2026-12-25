@@ -21,6 +21,7 @@ import 'package:azaman/screens/saved_wallets_screen.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -66,7 +67,7 @@ class AccountsScreen extends ConsumerWidget {
                 subtitle: 'MoMo numbers saved for STK-push',
                 onTap: () => pushWithVerticalTransition(
                   context,
-                  const SavedMomoAccountsScreen(),
+                  const MoneyRouteGuard(child: SavedMomoAccountsScreen()),
                 ),
               ),
               _AccountsRow(
@@ -77,7 +78,7 @@ class AccountsScreen extends ConsumerWidget {
                 subtitle: 'Where withdrawals land',
                 onTap: () => pushWithVerticalTransition(
                   context,
-                  const SavedWalletsScreen(),
+                  const MoneyRouteGuard(child: SavedWalletsScreen()),
                 ),
               ),
             ],

@@ -149,7 +149,7 @@ class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards> {
                 child: Text(
                   '+${widget.urls.length - _maxVisibleStack + 1}',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: colors.textSecondary,
                   ),

@@ -298,7 +298,7 @@ class _InitiateSusuSheetState extends ConsumerState<InitiateSusuSheet> {
       t.toUpperCase(),
       style: TextStyle(
         color: colors.textTertiary,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
       ),
@@ -393,7 +393,7 @@ class _PoolPreview extends StatelessWidget {
             if (ghs != null)
               Text(
                 '≈ $ghs',
-                style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
+                style: TextStyle(color: colors.textTertiary, fontSize: 11),
               ),
           ],
         ),

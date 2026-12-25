@@ -20,7 +20,11 @@ import 'package:azaman/screens/bills/bills_add_account_screen.dart';
 import 'package:azaman/screens/bills/bills_pay_screen.dart';
 import 'package:azaman/screens/bills/bills_request_screen.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/bills/demo_bills_gateway.dart';
+
+import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
 /// A scripted gateway: each test states only the answers it is exercising.
 class _Scripted extends UnavailableBillsGateway {
@@ -195,7 +199,11 @@ Future<void> _pump(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [billsGatewayProvider.overrideWithValue(gateway)],
+      overrides: [
+        unlockedMoneyAccess(),
+        phoneLockProvider.overrideWithValue(FakePhone()),
+        billsGatewayProvider.overrideWithValue(gateway),
+      ],
       child: MaterialApp(home: screen),
     ),
   );

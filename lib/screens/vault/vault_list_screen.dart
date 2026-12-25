@@ -25,6 +25,7 @@ import 'package:azaman/screens/vault/shared_vault_screen.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/vault/vault_progress_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -48,8 +49,10 @@ class VaultListScreen extends ConsumerWidget {
       pushWithVerticalTransition(context, const VaultCreateScreen());
     }
 
-    void openShared() =>
-        pushWithVerticalTransition(context, const SharedVaultScreen());
+    void openShared() => pushWithVerticalTransition(
+      context,
+      const MoneyRouteGuard(child: SharedVaultScreen()),
+    );
 
     return AzTwoToneFrame(
       doodles: DoodlePage.save,
@@ -118,7 +121,6 @@ class VaultListScreen extends ConsumerWidget {
         if (vaultsAsync == null) {
           body = const MoneyLockGate(
             message: 'Your vaults are locked',
-            hint: 'Tap the Azaman button on Home to unlock.',
             child: SizedBox.shrink(),
           );
         } else {
@@ -197,7 +199,9 @@ class _Body extends StatelessWidget {
                 onTap: () {
                   pushWithVerticalTransition(
                     context,
-                    VaultDetailScreen(vaultId: vaults[i].id),
+                    MoneyRouteGuard(
+                      child: VaultDetailScreen(vaultId: vaults[i].id),
+                    ),
                   );
                 },
               ),

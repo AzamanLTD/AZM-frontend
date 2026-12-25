@@ -20,10 +20,12 @@ import 'package:go_router/go_router.dart';
 
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/models/shared_bill_models.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -636,8 +638,13 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                       ),
                       const SizedBox(height: 12),
                       if (tab.status == 'FINALIZED' &&
-                          ref.watch(launchEditionProvider))
-                        _payAtTable(colors)
+                          ref.watch(payDirectOnlyProvider))
+                        _payAtTable(
+                          colors,
+                          pay: tab.isGhs
+                              ? (BillKind.table, widget.tabId)
+                              : null,
+                        )
                       else
                         SizedBox(
                           width: double.infinity,
@@ -679,15 +686,29 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     );
   }
 
-  /// The app takes no payment in the launch edition: the server refuses it.
-  Widget _payAtTable(AzamanColors c) => PayDirectNote(
-    key: const ValueKey('dinein-pay-at-table'),
-    title: 'Pay at the table',
-    text:
-        'Pay your waiter in cash or by MoMo. Azaman does not take this '
-        'payment.',
-    colors: c,
-  );
+  /// The app takes no payment from a balance: the shop is paid itself. [pay]
+  /// is what this person can pay by MoMo or bank and show for it here.
+  Widget _payAtTable(AzamanColors c, {(BillKind, String)? pay}) =>
+      PayDirectNote(
+        key: const ValueKey('dinein-pay-at-table'),
+        title: 'Pay at the table',
+        text: pay == null
+            ? 'Pay your waiter in cash or by MoMo. Azaman does not take this '
+                  'payment.'
+            : 'Pay your waiter in cash. Or pay the shop from your own MoMo or '
+                  'bank and show them here that you did.',
+        colors: c,
+        action: pay == null
+            ? null
+            : PayShopButton(
+                key: const ValueKey('dinein-pay-shop'),
+                kind: pay.$1,
+                id: pay.$2,
+                label: 'Pay by MoMo or bank',
+                colors: c,
+                onBack: _refresh,
+              ),
+      );
 
   // ── Shared table bill ─────────────────────────────────────────────────────
 
@@ -915,7 +936,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
 
     if (!table.billReady) return const SizedBox.shrink();
 
-    if (ref.watch(launchEditionProvider)) {
+    if (ref.watch(payDirectOnlyProvider)) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -938,7 +959,23 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
             ],
           ),
           const SizedBox(height: 12),
-          _payAtTable(c),
+          if (mine?.isPaid ?? false)
+            note(
+              'Your part is paid. ${ghs(table.restGhs)} left on the table.',
+              key: const ValueKey('dinein-my-part-paid'),
+              ink: c.success,
+            )
+          else
+            // A part of a shared bill is paid as that part. A bill nobody
+            // shares yet has no part of its own: it is paid whole.
+            _payAtTable(
+              c,
+              pay: mine == null || !tab.isGhs
+                  ? null
+                  : mine.id.isEmpty
+                  ? (BillKind.table, widget.tabId)
+                  : (BillKind.tableShare, mine.id),
+            ),
         ],
       );
     }

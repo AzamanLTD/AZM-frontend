@@ -22,6 +22,7 @@ import 'package:azaman/services/password_reset.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -281,8 +282,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             context.go('/');
           }
         },
+        underTitle: const EntryCardDeck(choosing: false),
         upper: (context, tone) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

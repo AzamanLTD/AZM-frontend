@@ -43,6 +43,8 @@ import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
+import '../../support/money_access_test_support.dart';
+
 // ── Fixtures: the demo seed, parsed through the real factories ──────────────
 
 SusuDetail _detail() => SusuDetail.fromJson(DemoSeedData.susuDetail());
@@ -137,6 +139,7 @@ void main() {
       group: _grp2(),
       status: _status(),
       extra: [
+        unlockedMoneyAccess(),
         susuDetailV2Provider.overrideWith(() => _DemoDetailNotifier()),
         susuMembersProvider.overrideWith(() => _DemoMembersNotifier()),
         susuCyclesProvider.overrideWith(() => _DemoCyclesNotifier()),
@@ -196,6 +199,7 @@ void main() {
       group: _grp2(),
       status: _status(),
       extra: [
+        unlockedMoneyAccess(),
         susuDetailV2Provider.overrideWith(() => _DemoDetailNotifier()),
         susuMembersProvider.overrideWith(() => _DemoMembersNotifier()),
         susuCyclesProvider.overrideWith(() => _DemoCyclesNotifier()),

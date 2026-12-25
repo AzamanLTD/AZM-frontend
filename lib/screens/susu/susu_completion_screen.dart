@@ -419,7 +419,7 @@ class _MemberPayoutRow extends StatelessWidget {
                 '#$position',
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),

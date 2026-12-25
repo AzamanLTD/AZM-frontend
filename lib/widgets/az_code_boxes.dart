@@ -47,6 +47,37 @@ AzTier _tierOf(BuildContext context) {
   }
 }
 
+/// Gives the boxes under it the colours of the page they stand on. Without it
+/// they have the theme's own, which do not belong on a coloured ground.
+class CodeBoxTones extends StatelessWidget {
+  const CodeBoxTones({
+    super.key,
+    required this.ink,
+    required this.fill,
+    required this.child,
+  });
+
+  final Color ink;
+  final Color fill;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: ink,
+          onSurface: ink,
+          surfaceContainerHigh: fill,
+          outline: ink.withValues(alpha: 0.18),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// The squircle digit boxes. See the file header.
 class AzCodeBoxes extends StatefulWidget {
   const AzCodeBoxes({
@@ -60,6 +91,7 @@ class AzCodeBoxes extends StatefulWidget {
     this.enabled = true,
     this.autofocus = false,
     this.oneTimeCode = false,
+    this.ownKeys = false,
     this.label,
     this.onChanged,
     this.onCompleted,
@@ -90,6 +122,9 @@ class AzCodeBoxes extends StatefulWidget {
 
   /// Offer the SMS or authenticator code the phone has just received.
   final bool oneTimeCode;
+
+  /// The page draws its own number keys, so the phone's keyboard stays closed.
+  final bool ownKeys;
 
   /// What the code is, for the spoken label: "Enter your {label}". Defaults to
   /// "N digit code".
@@ -309,7 +344,9 @@ class _AzCodeBoxesState extends State<AzCodeBoxes>
                               focusNode: _focus,
                               enabled: widget.enabled,
                               autofocus: widget.autofocus,
-                              keyboardType: TextInputType.number,
+                              keyboardType: widget.ownKeys
+                                  ? TextInputType.none
+                                  : TextInputType.number,
                               textInputAction: TextInputAction.done,
                               autofillHints: widget.oneTimeCode
                                   ? const [AutofillHints.oneTimeCode]

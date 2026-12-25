@@ -1,3 +1,4 @@
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 
 import 'package:azaman/providers/transaction_history_provider.dart'
@@ -39,12 +40,7 @@ class ShopReceiptButton extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
     onPressed: () => _openPaymentPage<void>(
       context,
-      MoneyRouteGuard(
-        child: _PaymentDetail(
-          api: api ?? ExternalPaymentsApi(shop: true),
-          id: orderId,
-        ),
-      ),
+      _PaymentDetail(api: api ?? ExternalPaymentsApi(shop: true), id: orderId),
     ),
     child: const Text('Quote and payment details'),
   );
@@ -415,7 +411,9 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
 }
 
 Future<T?> _openPaymentPage<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+    Navigator.of(
+      context,
+    ).push<T>(MaterialPageRoute(builder: (_) => MoneyRouteGuard(child: page)));
 
 Widget _paymentContent(List<Widget> children) => Builder(
   builder: (context) {

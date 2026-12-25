@@ -118,7 +118,7 @@ class LegacySusuDashboardScreen extends ConsumerWidget {
                 'Cycle Schedule',
                 style: TextStyle(
                   color: colors.textTertiary,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.8,
                 ),
@@ -199,7 +199,7 @@ class _Hero extends StatelessWidget {
                   susu.status,
                   style: TextStyle(
                     color: colors.warning,
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.0,
                   ),
@@ -357,7 +357,7 @@ class _CycleTile extends StatelessWidget {
                 ),
                 Text(
                   '${cycle.collectionDate.toLocal()}'.split('.').first,
-                  style: TextStyle(color: colors.textTertiary, fontSize: 10),
+                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
               ],
             ),
@@ -376,7 +376,7 @@ class _CycleTile extends StatelessWidget {
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 9,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.0,
               ),

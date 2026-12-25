@@ -31,6 +31,7 @@ abstract final class AzRouteNames {
   static const shell = 'shell';
   static const login = 'login';
   static const resetPassword = 'reset-password';
+  static const resetPin = 'reset-pin';
   static const intro = 'intro';
   static const onboarding = 'onboarding';
   static const forceUpdate = 'force-update';
@@ -103,6 +104,8 @@ abstract final class AzRouteNames {
   static const businessMarketInvoices = 'business-market-invoices';
   static const invoiceDetail = 'invoice-detail';
   static const payOutside = 'pay-outside';
+  static const paymentsToCheck = 'payments-to-check';
+  static const paymentToCheck = 'payment-to-check';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -169,6 +172,9 @@ abstract final class AzRoutes {
 
   /// A new password without signing in. Reset links open it too.
   static const resetPassword = '/reset-password';
+
+  /// Opened by the link in an email: choose a new PIN.
+  static const resetPin = '/reset-pin';
 
   /// The PUBLIC first-launch intro (local `azaman_intro_seen` flag). Runs
   /// before login; unrelated to the authenticated setup below.
@@ -296,6 +302,14 @@ abstract final class AzRoutes {
   /// Paying a shop directly for one bill. [kind] is the server's name for it.
   static String payOutside(String kind, String id) =>
       '/pay-outside/${kind.toLowerCase()}/${Uri.encodeComponent(id)}';
+
+  /// What customers paid a shop directly, for the people who answer it.
+  static String paymentsToCheck(String business) =>
+      '/payments-to-check?business=${_encode(business)}';
+
+  /// One of them, for the shop. [kind] is the server's name for the bill.
+  static String paymentToCheck(String kind, String id) =>
+      '/payments-to-check/${kind.toLowerCase()}/${Uri.encodeComponent(id)}';
   static const businessSearch = '/business/search';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.

@@ -5,24 +5,77 @@ What the member money privacy lock actually covers today, taken from
 searching for the guard word (a search attributes a later guard to an earlier
 route, which is how the first version of this list was wrong).
 
-The rule the lock enforces: a member who has not unlocked money on Home can
-still browse catalogues, businesses, social surfaces and stories. They must not
-see balances, amounts, references, saved bill details, payment initiations or
-receipts, and a blocked surface must exclude that content from accessibility
-semantics rather than blur it.
+The rule the lock enforces: a member who has not unlocked money can still browse
+catalogues, businesses, social surfaces and stories. They must not see balances,
+amounts, references, saved bill details, payment initiations or receipts, and a
+blocked surface must exclude that content from accessibility semantics rather
+than blur it.
 
-Two mechanisms exist:
+## How money opens and closes (owner, 25 December 2026)
 
-- `MoneyRouteGuard` — the whole route renders a locked explanation instead of
-  the screen. Used where the screen has no reason to exist while locked.
-- `MoneyLockGate` — a section inside an otherwise browsable screen. Used where
-  the screen is a catalogue and only part of it is money (`/bills` is the model
-  case: the hub is public, `YOUR BILLS` is gated).
+- Opening the app asks nothing, and the PIN signs nobody in. There is no lock in
+  front of the whole app.
+- The launcher is the key. A tap while money is locked opens the **unlock page**
+  (`lib/widgets/security/money_unlock_page.dart`). The phone's finger or face
+  check comes first, always; the PIN pad is already under it. After success the
+  page leaves, the launcher plays its unlock and its actions open.
+- Money locks again when the person leaves the app: at once, unless they chose 1,
+  5 or 15 minutes in Security. It also locks when somebody signs out or another
+  person signs in. The phone's own check moving the app to the background is not
+  leaving. Coming back never asks by itself.
 
-## Guarded at the route (32 routes)
+One page serves everything that asks. The ways to reach it:
+
+- `PlusLauncherTrigger`: the launcher.
+- `MoneyRouteGuard`: the whole route is the unlock page until it is proved, and
+  it asks at once. If money locks again while the page is open, the page is kept
+  but hidden, and the unlock page rests with one Unlock button.
+- `MoneyLockGate` and `LockedMoneySurface`: a section inside an otherwise
+  browsable screen (`/bills` is the model case: the hub is public, `YOUR BILLS`
+  is gated). A tap opens the unlock page; what was locked appears when it leaves.
+- `askForMoney`, `askBeforePaying` and `askIfItIsYou`
+  (`lib/services/money_unlock_flow.dart`): an act that has no page of its own.
+
+## Acts that ask
+
+**When money is locked** (`askForMoney`), and once more at each one when "Ask at
+every payment" is on where the row says so (`askBeforePaying`):
+
+| Act | What is asked | Where |
+| --- | --- | --- |
+| Open a way to pay a shop (invoice, table, stay, seat, order) | money unlocked | `pay_outside/outside_payment_flow.dart` |
+| Tell the shop you have paid | unlocked, each time if chosen | the same |
+| Send, withdraw, upload a proof, release or fulfil a request | unlocked, each time if chosen | `AzamanBiometricGate` |
+| Accept, pay or decline money in a chat, a group or a ticket | a locked card shows no amount; the first tap unlocks, the next one acts | `chat_money_card.dart`, `chat_finance_moment.dart`, `ticket_detail_screen.dart`, `bill_pay_request_card.dart` |
+| Confirm or refuse money received, a receipt or a quote between people | unlocked, each time if chosen | `external_payments/` |
+| Pay a bill; pay, decline or cancel a bill request | unlocked, each time if chosen for paying | `screens/bills/` |
+| Decline a money request, confirm or report a boarding or a check-in from Notifications | money unlocked | `notification_ticket.dart`, `notification_actions.dart` |
+| Fund, satisfy, cancel or dispute an escrow | money unlocked | `escrow_status_panel.dart` |
+| Bid in an auction, deposit to a vault, fund or withdraw a savings goal | unlocked, each time if chosen | their screens |
+
+**Always asked afresh**, whether money is unlocked or not:
+
+| Act | Proof |
+| --- | --- |
+| Change or stop sharing where friends pay you | finger, face or PIN |
+| Keep money unlocked for longer; stop asking at every payment | finger, face or PIN |
+| Turn two-step sign-in on (its codes open money too) | finger, face or PIN |
+| Turn two-step sign-in off | its code |
+| Create the first PIN | the phone's own lock, when it has one |
+| Change the PIN | the current PIN |
+| Turn finger or face on or off for money | the phone's own check |
+| Set a password; change it | a fresh Google or Apple sign-in; the current password |
+| Change a shop's payout account | its own fresh proof |
+| Delete the account | password or a fresh Google or Apple sign-in |
+
+**Never asked**: opening the app, browsing, chat, stories, saving, baskets,
+placing an order that is not paid yet, friend requests, loyalty points, signing
+out other devices, cancelling an account deletion.
+
+## Guarded at the route (35 routes)
 
 The count is the table below, row by row. `test/router/money_lock_route_coverage_test.dart`
-enforces 27 of them by name; the four Bills child routes (`/bills/add`, `/bills/pay/:accountId`,
+enforces 30 of them by name; the four Bills child routes (`/bills/add`, `/bills/pay/:accountId`,
 `/bills/request`, `/bills/request/:requestId`) are enforced by the Bills suite, and `/bills`
 is listed because the hub itself is deliberately public with only its saved section gated.
 
@@ -34,6 +87,10 @@ is listed because the hub itself is deliberately public with only its saved sect
 | `/bills/request` | `MoneyRouteGuard` | shares account details with a contact |
 | `/bills/request/:requestId` | `MoneyRouteGuard` | shared bill details |
 | `/bills` | hub public, `YOUR BILLS` in `MoneyLockGate` | catalogue stays browsable |
+| `/pay-outside/:kind/:id` | `MoneyRouteGuard` | a bill, where to pay it and the proof |
+| `/dispute/:disputeId` | `MoneyRouteGuard` | the disputed amount and its evidence |
+| `/bookings` | `MoneyRouteGuard` | orders, trips, stays and bills with their amounts |
+| `/marketplace/transit/my-trips` | `MoneyRouteGuard` | trip fares and payment state |
 | `/savings` | `MoneyRouteGuard` inside `BubbleMorphDestination` | Hero pair preserved |
 | `/payment-requests` | `MoneyRouteGuard` | request amounts |
 | `/request/:token` | `MoneyRouteGuard` | public link to a money request |
@@ -105,7 +162,10 @@ data; the member is not exposing their own money by looking at them.
    browsable.
 3. Never render a real amount behind a blur. Either the section is gated, or the
    amount is not built at all.
-4. A blocked tap gives selection haptics and a hint pointing at the Home lock.
-   It never navigates, quotes, requests or pays.
+4. A blocked tap opens the unlock page. Unlocking a hidden amount only shows it:
+   the next tap acts, so nobody pays a figure they have not seen. Leaving the
+   page never quotes, requests or pays.
 5. The backend remains the authority for authz, KYC, limits and idempotency.
    This lock is a local privacy gate, not a security boundary.
+6. An act without a page of its own calls one of the three functions above, and
+   is added to the list here.

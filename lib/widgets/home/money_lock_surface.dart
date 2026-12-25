@@ -5,33 +5,27 @@
 // a blur over a live number, so no amount can leak through semantics, screen
 // readers, screenshots of the widget tree or the accessibility tree.
 //
-// Tapping it explains the affordance instead of performing it: a short
-// selection haptic, one small shake, and a hint pointing at the Home lock.
-// Nothing navigates, no quote is created, no request is sent.
+// Tapping it opens the unlock page, the one the launcher opens. What was hidden
+// is then shown; nothing else happens by itself, so nobody pays an amount they
+// had not seen.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
-class LockedMoneySurface extends ConsumerStatefulWidget {
+class LockedMoneySurface extends ConsumerWidget {
   const LockedMoneySurface({
     super.key,
     this.message = 'Your money is locked',
-    this.hint = 'Tap the Azaman button below to unlock.',
+    this.hint = 'Tap to unlock.',
     this.compact = false,
-    this.onActivate,
   });
-
-  /// Runs after the refusal feedback, for a surface that can do something
-  /// about being locked (ask for the PIN in place).
-  final VoidCallback? onActivate;
 
   final String message;
   final String hint;
@@ -40,79 +34,44 @@ class LockedMoneySurface extends ConsumerStatefulWidget {
   final bool compact;
 
   @override
-  ConsumerState<LockedMoneySurface> createState() => _LockedMoneySurfaceState();
-}
-
-class _LockedMoneySurfaceState extends ConsumerState<LockedMoneySurface>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shake = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 320),
-  );
-
-  late final Animation<double> _offset = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: 0.0, end: -4.0), weight: 1),
-    TweenSequenceItem(tween: Tween(begin: -4.0, end: 4.0), weight: 2),
-    TweenSequenceItem(tween: Tween(begin: 4.0, end: -2.0), weight: 1),
-    TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
-  ]).animate(CurvedAnimation(parent: _shake, curve: Curves.easeOut));
-
-  @override
-  void dispose() {
-    _shake.dispose();
-    super.dispose();
-  }
-
-  bool get _reduceMotion =>
-      TickerMode.valuesOf(context).enabled == false ||
-      MediaQuery.maybeDisableAnimationsOf(context) == true;
-
-  void _onTap() {
-    AzamanHaptics.selection();
-    widget.onActivate?.call();
-    if (_reduceMotion) return;
-    _shake.forward(from: 0);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
 
     return Semantics(
       button: true,
-      label: widget.message,
-      hint: widget.hint,
+      label: message,
+      hint: hint,
       child: GestureDetector(
         key: const ValueKey('locked-money-surface'),
         behavior: HitTestBehavior.opaque,
-        onTap: _onTap,
-        child: AnimatedBuilder(
-          animation: _offset,
-          builder: (context, child) => Transform.translate(
-            offset: Offset(_offset.value, 0),
-            child: child,
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(HugeIconsStroke.lockKey, size: 22, color: colors.mutedAccent),
-                const SizedBox(height: 8),
+        onTap: () {
+          AzamanHaptics.nav();
+          askForMoney(context);
+        },
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                HugeIconsStroke.lockKey,
+                size: 22,
+                color: colors.mutedAccent,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: AzText.title.copyWith(color: colors.textPrimary),
+              ),
+              if (!compact) ...[
+                const SizedBox(height: 4),
                 Text(
-                  widget.message,
+                  hint,
                   textAlign: TextAlign.center,
-                  style: AzText.title.copyWith(color: colors.textPrimary),
+                  style: AzText.caption.copyWith(color: colors.textTertiary),
                 ),
-                if (!widget.compact) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.hint,
-                    textAlign: TextAlign.center,
-                    style: AzText.caption.copyWith(color: colors.textTertiary),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -129,15 +88,14 @@ class MoneyLockGate extends ConsumerWidget {
     this.message,
     this.hint,
     this.height,
-    this.unlockHere = false,
+    this.unlockHere = true,
   });
 
   final Widget child;
   final bool compact;
 
-  /// For a gate inside a sheet or dialog, which covers the Home lock: a tap
-  /// asks for the member's PIN right here instead of only shaking. Without
-  /// this the member is stranded behind the sheet with no way to unlock.
+  /// Every gate opens the unlock page over whatever it is in, a sheet too. Kept
+  /// because the sheets that needed to ask for it still say so.
   final bool unlockHere;
   final String? message;
   final String? hint;
@@ -151,21 +109,10 @@ class MoneyLockGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(moneyAccessProvider);
     if (access.canViewMoney) return child;
-    // A tap on the gate is a refused attempt: it shakes and haptics instead of
-    // silently doing nothing, and it never reveals or defers the action.
-    final locked = MoneyLockShake(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => blockedMoneyAccessFeedback(ref),
-        child: LockedMoneySurface(
-          onActivate: unlockHere
-              ? () => unlockMoneyInPlace(context, ref)
-              : null,
-          compact: compact,
-          message: message ?? 'Your money is locked',
-          hint: hint ?? 'Tap the Azaman button below to unlock.',
-        ),
-      ),
+    final locked = LockedMoneySurface(
+      compact: compact,
+      message: message ?? 'Your money is locked',
+      hint: hint ?? 'Tap to unlock.',
     );
     if (height == null) return locked;
     return SizedBox(height: height, child: locked);

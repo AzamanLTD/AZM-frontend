@@ -19,6 +19,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'dart:convert';
 
@@ -208,7 +209,9 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
                 colors: colors,
                 onTap: () => pushWithVerticalTransition(
                   context,
-                  SharedVaultDetailScreen(vaultId: vaults[i].id),
+                  MoneyRouteGuard(
+                    child: SharedVaultDetailScreen(vaultId: vaults[i].id),
+                  ),
                 ),
               ),
             );
@@ -381,7 +384,7 @@ class _SharedVaultCard extends ConsumerWidget {
                       'Goal reached!',
                       style: TextStyle(
                         color: Colors.green,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -474,7 +477,7 @@ class _SharedVaultCard extends ConsumerWidget {
                         '+${vault.members.length - 4}',
                         style: TextStyle(
                           color: colors.textSecondary,
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1077,7 +1080,7 @@ class _SharedVaultDetailScreenState
                                   '${vault.currentAmountUsdc.toStringAsFixed(0)}/${vault.targetAmountUsdc.toStringAsFixed(0)}',
                                   style: TextStyle(
                                     color: colors.textTertiary,
-                                    fontSize: 10,
+                                    fontSize: 11,
                                   ),
                                 ),
                               ],
@@ -1184,7 +1187,7 @@ class _SharedVaultDetailScreenState
                                         'Owner',
                                         style: TextStyle(
                                           color: colors.accent,
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -1204,7 +1207,7 @@ class _SharedVaultDetailScreenState
                                         'Co-owner',
                                         style: TextStyle(
                                           color: colors.textTertiary,
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -1246,7 +1249,7 @@ class _SharedVaultDetailScreenState
                               '${pct.toStringAsFixed(0)}%',
                               style: TextStyle(
                                 color: colors.textTertiary,
-                                fontSize: 10,
+                                fontSize: 11,
                               ),
                             ),
                           ],

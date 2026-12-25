@@ -64,7 +64,7 @@ class _RateRefreshIndicatorState extends ConsumerState<RateRefreshIndicator> {
               : 'Refreshing…',
           style: TextStyle(
             color: stale ? colors.warning : colors.textTertiary,
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: FontWeight.w500,
           ),
         ),

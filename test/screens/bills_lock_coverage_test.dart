@@ -25,7 +25,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/bills/bills_pay_screen.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
+
+import '../support/unlock_test_support.dart';
 
 /// Records every call, because a call is the leak.
 class _Recording extends UnavailableBillsGateway {
@@ -135,13 +139,14 @@ void main() {
     final gateway = _Recording();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [billsGatewayProvider.overrideWithValue(gateway)],
+        overrides: [
+          billsGatewayProvider.overrideWithValue(gateway),
+          phoneLockProvider.overrideWithValue(FakePhone()),
+          appUnlockGatewayProvider.overrideWithValue(FakeUnlockServer()),
+        ],
         child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
-          home: const MoneyRouteGuard(
-            message: 'Your bills are locked',
-            child: BillsPayScreen(accountId: 'a1'),
-          ),
+          home: const MoneyRouteGuard(child: BillsPayScreen(accountId: 'a1')),
         ),
       ),
     );
@@ -149,7 +154,7 @@ void main() {
 
     expect(gateway.accountReads, 0, reason: 'no account may be fetched');
     expect(gateway.quotes, 0, reason: 'no price may be requested');
-    expect(find.text('Your bills are locked'), findsOneWidget);
+    expect(unlockPage(), findsOneWidget);
     expect(find.textContaining('GHS'), findsNothing);
     expect(find.textContaining('214.35'), findsNothing);
     expect(find.textContaining('Pay '), findsNothing);

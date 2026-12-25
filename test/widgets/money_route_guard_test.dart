@@ -1,219 +1,201 @@
 // A DEEP LINK IS NOT A KEY.
 //
-// The Home trigger, the history and the savings sheet all read the gate. A
-// notification or a link straight to `/withdraw`, `/send`, `/deposit`,
-// `/convert`, `/card-transfer`, `/payment-requests`, `/request/:token` or the
-// activity list did not — it resolved to a live money composer even while the
-// app was locked.
+// A notification, a link or a page pushed by hand must not reach a live money
+// page while money is locked. MoneyRouteGuard puts the unlock page in its place
+// and asks at once: the page behind is never built (so it cannot fetch a
+// balance, quote a fee or paint an amount) and the person keeps the address.
 //
-// MoneyRouteGuard closes that: while the gate is shut the destination is never
-// built (so it cannot fetch a balance, quote a fee or paint an amount), the
-// member keeps the address, and unlocking rebuilds in place.
+// Money that locks again while they are away hides the page and keeps what they
+// were doing. The unlock page then rests until it is touched: coming back to
+// the app never asks by itself.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
-import 'package:azaman/services/app_unlock_gateway.dart';
-import 'package:azaman/services/money_unlock.dart';
-import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 
-import '../support/money_access_test_support.dart';
+import '../support/unlock_test_support.dart';
 
-class _NoCapabilityGateway implements AppUnlockGateway {
-  @override
-  Future<AppUnlockCapabilities> capabilities() async =>
-      AppUnlockCapabilities.none;
+class _Auth extends AuthProvider {
+  User? who = _user('7');
 
   @override
-  Future<void> verifyPin(String pin) async =>
-      throw const AppUnlockRefusal('PIN_INVALID');
-
+  User? get user => who;
   @override
-  Future<void> verifyTotp(String token) async =>
-      throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
+  AuthStatus get status => AuthStatus.authenticated;
 
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
-
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async => throw const AppUnlockRefusal('CHALLENGE_INVALID');
+  void become(User? next) {
+    who = next;
+    notifyListeners();
+  }
 }
 
-class _PassingUnlock implements MoneyUnlockCoordinator {
-  @override
-  Future<bool> get isAvailable async => true;
+User _user(String id) => User(
+  id: id,
+  username: 'ama$id',
+  email: 'ama$id@example.com',
+  token: 't',
+  role: 'USER',
+);
 
-  @override
-  Future<MoneyUnlockResult> authenticate() async =>
-      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked);
-}
-
-class _FailingUnlock implements MoneyUnlockCoordinator {
-  @override
-  Future<bool> get isAvailable async => true;
-
-  @override
-  Future<MoneyUnlockResult> authenticate() async =>
-      const MoneyUnlockResult(MoneyUnlockOutcome.cancelled);
-}
-
-/// A screen that would be a leak if it ever ran while locked: it records the
-/// fact that it was built, and paints a balance as soon as it is.
-class _MoneyProbe extends StatelessWidget {
-  const _MoneyProbe({required this.builds});
+/// A screen that would be a leak if it ever ran while locked: it records that
+/// it was built, and paints a balance as soon as it is.
+class _Money extends StatelessWidget {
+  const _Money(this.builds);
 
   final ValueNotifier<int> builds;
 
   @override
   Widget build(BuildContext context) {
     builds.value++;
-    return const Scaffold(body: Center(child: Text('GHS 8,412.00')));
+    return const Scaffold(
+      body: Column(
+        children: [
+          Text('GHS 8,412.00'),
+          TextField(key: ValueKey('note')),
+        ],
+      ),
+    );
   }
 }
 
-Future<ValueNotifier<int>> _pump(
-  WidgetTester tester, {
-  required bool unlocked,
-}) async {
-  final builds = ValueNotifier<int>(0);
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [if (unlocked) unlockedMoneyAccess()],
-      child: MaterialApp(
-        theme: ThemeProvider.getThemeData(AzamanTheme.light),
-        home: MoneyRouteGuard(child: _MoneyProbe(builds: builds)),
-      ),
-    ),
-  );
-  await tester.pump();
-  return builds;
-}
-
 void main() {
-  testWidgets('locked: the destination is never built', (tester) async {
-    final builds = await _pump(tester, unlocked: false);
+  late MoneyAccessController access;
+  late FakePhone phone;
+  late FakeUnlockServer server;
+  late _Auth auth;
+  late ValueNotifier<int> builds;
 
-    expect(
-      builds.value,
-      0,
-      reason: 'a locked deep link must not run the screen at all',
-    );
-    expect(find.textContaining('GHS'), findsNothing);
-    expect(find.text('GHS 8,412.00'), findsNothing);
-  });
-
-  testWidgets('locked: the surface explains itself and offers only unlock and back', (
-    tester,
-  ) async {
-    await _pump(tester, unlocked: false);
-
-    expect(find.byKey(const ValueKey('locked-money-surface')), findsOneWidget);
-    expect(find.text('Your money is locked'), findsOneWidget);
-    // No money composer, no amount entry, no payment action.
-    expect(find.byType(TextField), findsNothing);
-    expect(find.byType(ElevatedButton), findsNothing);
-    // The one way forward is the Unlock action, and back is always there.
-    expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
-    expect(find.text('Unlock'), findsOneWidget);
-    expect(find.byKey(const ValueKey('money-guard-back')), findsOneWidget);
-  });
-
-  testWidgets('locked: Unlock runs the same challenge and unlocks in place', (
-    tester,
-  ) async {
-    final builds = ValueNotifier<int>(0);
+  Future<void> arrive(
+    WidgetTester tester, {
+    bool unlocked = false,
+    FakePhone? phoneLock,
+  }) async {
+    access = MoneyAccessController();
+    if (unlocked) access.finishUnlock(access.beginUnlock());
+    phone = phoneLock ?? FakePhone(finger: false);
+    server = FakeUnlockServer();
+    auth = _Auth();
+    builds = ValueNotifier(0);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          moneyUnlockCoordinatorProvider.overrideWithValue(_PassingUnlock()),
-          appUnlockGatewayProvider.overrideWithValue(_NoCapabilityGateway()),
+          authProvider.overrideWith((ref) => auth),
+          currentUserProvider.overrideWith((ref) => Stream.value(auth.who)),
+          moneyAccessProvider.overrideWith((ref) => access),
+          phoneLockProvider.overrideWithValue(phone),
+          appUnlockGatewayProvider.overrideWithValue(server),
         ],
         child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
-          home: MoneyRouteGuard(child: _MoneyProbe(builds: builds)),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => MoneyRouteGuard(child: _Money(builds)),
+                  ),
+                ),
+                child: const Text('Notification'),
+              ),
+            ),
+          ),
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('money-guard-unlock')));
+    await tester.tap(find.text('Notification'));
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('locked: the unlock page is there and asks at once', (
+    tester,
+  ) async {
+    await arrive(tester, phoneLock: FakePhone());
+    expect(unlockPage(), findsOneWidget);
+    expect(unlockPin(), findsOneWidget, reason: 'no button in between');
+    expect(phone.asked, 1);
+    expect(builds.value, 0, reason: 'the page behind never ran');
+    expect(find.textContaining('GHS', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('the PIN opens the very page that was asked for', (tester) async {
+    await arrive(tester);
+    await typeUnlockPin(tester, '2468');
+    expect(find.text('GHS 8,412.00'), findsOneWidget);
+    expect(unlockPage(), findsNothing);
+    expect(access.canViewMoney, isTrue, reason: 'the rest of the app too');
+  });
+
+  testWidgets('refused: still locked, still nothing behind it', (tester) async {
+    await arrive(tester);
+    await typeUnlockPin(tester, '1111');
+    expect(builds.value, 0);
+    expect(unlockPage(), findsOneWidget);
+    expect(access.canViewMoney, isFalse);
+  });
+
+  testWidgets('Close goes back to where the person was', (tester) async {
+    await arrive(tester);
+    await tester.tap(find.byKey(const ValueKey('unlock-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Notification'), findsOneWidget);
+    expect(unlockPage(), findsNothing);
+    expect(builds.value, 0);
+  });
+
+  testWidgets('unlocked: straight to the page', (tester) async {
+    await arrive(tester, unlocked: true);
+    expect(find.text('GHS 8,412.00'), findsOneWidget);
+    expect(unlockPage(), findsNothing);
+    expect(phone.asked, 0);
+  });
+
+  testWidgets('money unlocked elsewhere opens it without going again', (
+    tester,
+  ) async {
+    await arrive(tester);
+    access.finishUnlock(access.beginUnlock());
+    await tester.pumpAndSettle();
     expect(find.text('GHS 8,412.00'), findsOneWidget);
   });
 
-  testWidgets('locked: a refused challenge leaves the page locked', (
+  testWidgets('locked while away: hidden, kept, and nothing asks by itself', (
     tester,
   ) async {
-    final builds = ValueNotifier<int>(0);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          moneyUnlockCoordinatorProvider.overrideWithValue(_FailingUnlock()),
-          appUnlockGatewayProvider.overrideWithValue(_NoCapabilityGateway()),
-        ],
-        child: MaterialApp(
-          theme: ThemeProvider.getThemeData(AzamanTheme.light),
-          home: MoneyRouteGuard(child: _MoneyProbe(builds: builds)),
-        ),
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('money-guard-unlock')));
+    await arrive(tester, unlocked: true, phoneLock: FakePhone(answer: true));
+    await tester.enterText(find.byKey(const ValueKey('note')), 'for the rice');
+    final built = builds.value;
+    access.lock();
     await tester.pumpAndSettle();
 
-    expect(builds.value, 0);
     expect(find.text('GHS 8,412.00'), findsNothing);
-    expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
-  });
+    expect(find.semantics.byLabel(RegExp('GHS')), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(phone.asked, 0, reason: 'opening the app never asks');
+    expect(unlockPin(), findsNothing);
 
-  testWidgets('locked: a tap shakes and stays exactly where it is', (
-    tester,
-  ) async {
-    await _pump(tester, unlocked: false);
-
-    await tester.tap(find.byKey(const ValueKey('locked-money-surface')));
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(find.byKey(const ValueKey('unlock-start')));
     await tester.pumpAndSettle();
-
-    expect(find.text('Your money is locked'), findsOneWidget);
-    expect(find.textContaining('GHS'), findsNothing);
+    expect(phone.asked, 1);
+    expect(find.text('GHS 8,412.00'), findsOneWidget);
+    expect(find.text('for the rice'), findsOneWidget);
+    expect(builds.value, built, reason: 'the same page, not a new one');
   });
 
-  testWidgets('unlocked: the same address reaches the real screen', (
-    tester,
-  ) async {
-    final builds = await _pump(tester, unlocked: true);
-
-    expect(builds.value, greaterThan(0));
-    expect(find.text('GHS 8,412.00'), findsOneWidget);
-    expect(find.byKey(const ValueKey('locked-money-surface')), findsNothing);
-  });
-
-  testWidgets('unlocking rebuilds in place, without a second navigation', (
-    tester,
-  ) async {
-    final builds = await _pump(tester, unlocked: false);
-    expect(builds.value, 0);
-
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(MoneyRouteGuard)),
-    );
-    final controller = container.read(moneyAccessProvider);
-    final attempt = controller.beginUnlock();
-    controller.finishUnlock(attempt);
-    await tester.pump();
-    await tester.pump();
-
-    expect(
-      builds.value,
-      greaterThan(0),
-      reason: 'the member stays on the linked address and it resolves',
-    );
-    expect(find.text('GHS 8,412.00'), findsOneWidget);
+  testWidgets('somebody else signed in finds nothing of it', (tester) async {
+    await arrive(tester, unlocked: true);
+    await tester.enterText(find.byKey(const ValueKey('note')), 'for the rice');
+    access.lock();
+    auth.become(_user('8'));
+    await tester.pumpAndSettle();
+    expect(find.text('for the rice', skipOffstage: false), findsNothing);
+    expect(find.textContaining('GHS', skipOffstage: false), findsNothing);
+    expect(unlockPage(), findsOneWidget);
   });
 }

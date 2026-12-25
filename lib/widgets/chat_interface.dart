@@ -178,7 +178,11 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
       return Icon(HugeIconsStroke.alertCircle, size: 13, color: colors.danger);
     }
     if (status == 'read') {
-      return Icon(HugeIconsStroke.checkmarkCircle02, size: 13, color: colors.accent);
+      return Icon(
+        HugeIconsStroke.checkmarkCircle02,
+        size: 13,
+        color: colors.accent,
+      );
     }
     if (status == 'delivered') {
       return Icon(
@@ -511,7 +515,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             const SizedBox(height: 4),
             Text(
               timeStr,
-              style: TextStyle(color: colors.textTertiary, fontSize: 9),
+              style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),
           ],
         ),
@@ -666,7 +670,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                part == 3 ? HugeIconsStroke.alertCircle : HugeIconsStroke.alarmClock,
+                part == 3
+                    ? HugeIconsStroke.alertCircle
+                    : HugeIconsStroke.alarmClock,
                 color: baseColor,
                 size: 18,
               ),
@@ -698,7 +704,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             timeStr,
             style: TextStyle(
               color: baseColor.withValues(alpha: 0.6),
-              fontSize: 10,
+              fontSize: 11,
             ),
           ),
         ],
@@ -736,7 +742,9 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                urgency >= 3 ? HugeIconsSolid.alertCircle : HugeIconsStroke.alertCircle,
+                urgency >= 3
+                    ? HugeIconsSolid.alertCircle
+                    : HugeIconsStroke.alertCircle,
                 color: baseColor,
                 size: 20,
               ),
@@ -761,7 +769,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                   'LVL $urgency',
                   style: TextStyle(
                     color: baseColor,
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -784,7 +792,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             timeStr,
             style: TextStyle(
               color: baseColor.withValues(alpha: 0.6),
-              fontSize: 10,
+              fontSize: 11,
             ),
           ),
         ],
@@ -844,7 +852,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             timeStr,
             style: TextStyle(
               color: colors.warning.withValues(alpha: 0.6),
-              fontSize: 10,
+              fontSize: 11,
             ),
           ),
         ],
@@ -903,7 +911,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                       style: TextStyle(
                         color: colors.isDark ? Colors.black : Colors.white,
                         fontWeight: FontWeight.bold,
-                        fontSize: 10,
+                        fontSize: 11,
                         letterSpacing: 1,
                       ),
                     ),
@@ -914,7 +922,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
               if (msg['adminName'] != null)
                 Text(
                   msg['adminName'].toString(),
-                  style: TextStyle(color: colors.textTertiary, fontSize: 10),
+                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
             ],
           ),
@@ -937,14 +945,14 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                 'Admin Intervention',
                 style: TextStyle(
                   color: colors.accent,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const Spacer(),
               Text(
                 timeStr,
-                style: TextStyle(color: colors.textTertiary, fontSize: 10),
+                style: TextStyle(color: colors.textTertiary, fontSize: 11),
               ),
             ],
           ),
@@ -998,7 +1006,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             _formatTime(msg['time'] ?? msg['createdAt']),
             style: TextStyle(
               color: colors.danger.withValues(alpha: 0.6),
-              fontSize: 10,
+              fontSize: 11,
             ),
           ),
         ],
@@ -1086,7 +1094,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                               'Sender Account Name: $senderName',
                               style: TextStyle(
                                 color: isMe ? metaColor : colors.textSecondary,
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1102,6 +1110,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                         height: 180,
                         width: 200,
                         fit: BoxFit.cover,
+                        semanticLabel: 'Photo',
                         placeholder: (c, url) => Container(
                           height: 180,
                           width: 200,
@@ -1150,7 +1159,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(timeStr, style: TextStyle(color: metaColor, fontSize: 10)),
+                Text(timeStr, style: TextStyle(color: metaColor, fontSize: 11)),
                 if (isMe) ...[
                   const SizedBox(width: 4),
                   _statusTicks(msg['status']?.toString(), colors),
@@ -1380,17 +1389,13 @@ class VendorPayeeDetails extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Icon(
-                HugeIconsStroke.wallet01,
-                size: 16,
-                color: colors.accent,
-              ),
+              Icon(HugeIconsStroke.wallet01, size: 16, color: colors.accent),
               const SizedBox(width: 8),
               Text(
                 'VENDOR PAYMENT INFO',
                 style: TextStyle(
                   color: colors.accent,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 1,
                 ),
@@ -1502,7 +1507,11 @@ class VendorPayeeDetails extends ConsumerWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(HugeIconsStroke.informationCircle, size: 14, color: colors.textTertiary),
+                Icon(
+                  HugeIconsStroke.informationCircle,
+                  size: 14,
+                  color: colors.textTertiary,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(

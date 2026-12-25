@@ -192,8 +192,7 @@ class _TransactionHistoryScreenState
         body: state.error!,
         tone: tone,
         actionLabel: 'Try again',
-        onAction: () =>
-            ref.read(transactionHistoryProvider.notifier).refresh(),
+        onAction: () => ref.read(transactionHistoryProvider.notifier).refresh(),
       );
     }
     if (state.items.isEmpty && (state.isLoading || state.hasMore)) {
@@ -293,7 +292,7 @@ class _LockedHistory extends ConsumerWidget {
           const SizedBox(height: 20),
           ScaleTap(
             key: const ValueKey('history-unlock'),
-            onTap: () => runMoneyUnlockFlow(context, ref),
+            onTap: () => askForMoney(context),
             child: Container(
               height: 52,
               alignment: Alignment.center,

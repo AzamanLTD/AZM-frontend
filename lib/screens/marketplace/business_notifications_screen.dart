@@ -7,13 +7,17 @@
 // listener when it is mounted.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/biz_notification_card.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -163,6 +167,10 @@ class _BusinessNotificationsScreenState
   }
 
   Future<void> _onTap(BizNotification n) async {
+    if (n.type == 'PAYMENT_TO_CHECK') {
+      final page = NotificationActionDispatcher.paymentToCheck(n.metadata);
+      if (page != null) unawaited(context.push(page));
+    }
     if (!n.isRead) {
       try {
         await _service.markNotificationRead(n.id);

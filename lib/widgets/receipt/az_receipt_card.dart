@@ -64,7 +64,7 @@ class AzReceiptCard extends StatelessWidget {
 
     return SizedBox(
       width: kReceiptWidth,
-      child: DefaultTextStyle(
+      child: DefaultTextStyle.merge(
         style: const TextStyle(color: _ink, fontSize: 14, height: 1.25),
         child: ClipPath(
           clipper: const ShapeBorderClipper(

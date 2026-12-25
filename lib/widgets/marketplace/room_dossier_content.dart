@@ -305,11 +305,14 @@ class _PlanFootprint extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          Text(
-            bookable ? (room.nightly?.short ?? '—') : '—',
-            style: AzText.caption.copyWith(
-              color: colors.textTertiary,
-              fontSize: 8,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              bookable ? (room.nightly?.short ?? '—') : '—',
+              style: AzText.caption.copyWith(
+                color: colors.textTertiary,
+                fontSize: 11,
+              ),
             ),
           ),
         ],
@@ -391,6 +394,9 @@ class _ParallaxGalleryState extends State<_ParallaxGallery> {
                               height: 160,
                               width: double.infinity,
                               fit: BoxFit.cover,
+                              semanticLabel:
+                                  'Photo ${index + 1} of '
+                                  '${widget.images.length} of the room',
                             ),
                           ),
                         ),

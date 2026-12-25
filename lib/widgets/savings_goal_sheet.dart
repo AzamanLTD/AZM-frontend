@@ -30,13 +30,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/second_factor_gate.dart';
-import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/biometric_gate.dart';
@@ -272,10 +271,6 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    // The gate, read here rather than at the screen: a goal sheet can be
-    // reached from a deep link or a notification while the app is locked, and
-    // it is the last place that must refuse to move money.
-    final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
     final canFund = _status == 'ACTIVE';
     final canWithdraw = _currentGhs > 0 && _status != 'CANCELLED';
     final isPaused = _status == 'PAUSED';
@@ -400,9 +395,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                     label: 'Fund',
                     color: colors.success,
                     enabled: canFund && !_busy,
-                    onTap: () => moneyLocked
-                        ? blockedMoneyAccessFeedback(ref)
-                        : _showFundSheet(colors),
+                    onTap: () => _afterUnlock(() => _showFundSheet(colors)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -412,9 +405,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                     label: 'Withdraw',
                     color: colors.accent,
                     enabled: canWithdraw && !_busy,
-                    onTap: () => moneyLocked
-                        ? blockedMoneyAccessFeedback(ref)
-                        : _showWithdrawSheet(colors),
+                    onTap: () => _afterUnlock(() => _showWithdrawSheet(colors)),
                   ),
                 ),
               ],
@@ -510,12 +501,18 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
         _status,
         style: TextStyle(
           color: color,
-          fontSize: 9,
+          fontSize: 11,
           fontWeight: FontWeight.w900,
           letterSpacing: 0.4,
         ),
       ),
     );
+  }
+
+  /// Asked here and not at the screen: a goal sheet can be reached from a link
+  /// or a notification while money is locked.
+  Future<void> _afterUnlock(VoidCallback open) async {
+    if (await askForMoney(context) && mounted) open();
   }
 
   void _showFundSheet(AzamanColors colors) {

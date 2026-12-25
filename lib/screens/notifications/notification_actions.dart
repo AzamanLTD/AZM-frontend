@@ -13,6 +13,7 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/notification_swipe_provider.dart';
 import 'package:azaman/screens/notifications/notification_swipe_plan.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 
 class NotificationActionRunner {
@@ -106,7 +107,7 @@ class NotificationActionRunner {
 
   Future<void> _decline(AppNotification n) async {
     final id = NotificationSwipePlanner.transferId(n);
-    if (id == null) return;
+    if (id == null || !await askForMoney(ref.context)) return;
     AzamanHaptics.confirm();
     try {
       await ref.read(declineTransferProvider)(id);

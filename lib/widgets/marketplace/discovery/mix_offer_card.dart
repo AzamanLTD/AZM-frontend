@@ -295,17 +295,13 @@ class MixOfferCard extends ConsumerWidget {
     ),
     child: Text(
       label,
-      style: AzText.caption.copyWith(color: colors.textTertiary, fontSize: 9),
+      style: AzText.caption.copyWith(color: colors.textTertiary, fontSize: 11),
     ),
   );
 
   Widget _imageFallback(colors) => Container(
     color: colors.softSurface,
-    child: Icon(
-      HugeIconsStroke.package,
-      size: 26,
-      color: colors.textTertiary,
-    ),
+    child: Icon(HugeIconsStroke.package, size: 26, color: colors.textTertiary),
   );
 
   Widget _logoFallback(AzamanColors colors) => Container(

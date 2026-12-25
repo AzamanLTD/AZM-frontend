@@ -3,7 +3,8 @@
 //
 // The same two contracts the real server keeps:
 //
-//   GET  /config/launch-edition  { success, launchEdition, lockedFeatures[] }
+//   GET  /config/launch-edition  { success, launchEdition, lockedFeatures[],
+//                                  moneyPhase }
 //   POST /early-access           { feature } -> 201 (new) / 200 (alreadyJoined)
 //   GET  /early-access/mine      { success, features[] }
 //
@@ -15,6 +16,7 @@
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 
 DemoReply? launchHandler(DemoCall call) {
   final state = DemoState.instance;
@@ -27,6 +29,7 @@ DemoReply? launchHandler(DemoCall call) {
       'lockedFeatures': on
           ? [for (final f in LaunchFeature.values) f.wire]
           : <String>[],
+      'moneyPhase': MoneyPhase.records.wire,
     });
   }
 

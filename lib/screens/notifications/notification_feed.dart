@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -63,7 +64,13 @@ enum NeedsYouVerb {
   confirmBoarding,
   reportBoarding,
   confirmCheckIn,
-  reportCheckIn,
+  reportCheckIn;
+
+  /// Refuses to pay somebody, or lets money that is held go or stay.
+  bool get aboutMoney => switch (this) {
+    open || acceptFriend || declineFriend => false,
+    _ => true,
+  };
 }
 
 @immutable
@@ -622,7 +629,7 @@ final notificationFeedProvider = Provider.autoDispose<NotificationFeed>((ref) {
       preference: ref.watch(currencyProvider),
       snapshot: ref.watch(fxRateProvider).valueOrNull,
     ),
-    payDirect: ref.watch(launchEditionProvider)
+    payDirect: ref.watch(payDirectOnlyProvider)
         ? ref.watch(editionMoneyProvider)
         : null,
   );

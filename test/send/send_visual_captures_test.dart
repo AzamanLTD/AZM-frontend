@@ -37,6 +37,8 @@ import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 
+import '../support/money_access_test_support.dart';
+
 const _storageChannel = MethodChannel(
   'plugins.it_nomads.com/flutter_secure_storage',
 );
@@ -229,8 +231,8 @@ Future<void> _pump(
         return null;
       });
   // azaman_theme: 0 = light, 1 = dark (index stability contract,
-  // theme_provider.dart). No biometric_lock_enabled pref → the gate
-  // stays off, so the slide alone commits.
+  // theme_provider.dart). Money is unlocked and no
+  // biometric_lock_enabled pref asks again, so the slide alone commits.
   // usdcPref seeds a DELIBERATE saved USDC display preference (the only
   // state in which USDC-primary visuals are legitimate — work order §4D).
   SharedPreferences.setMockInitialValues({
@@ -249,6 +251,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        unlockedMoneyAccess(),
         authProvider.overrideWith((ref) => _FixedAuth(_user())),
         friendProvider.overrideWith((ref) => _FakeFriends(ref)),
         themeProvider.overrideWith((ref) => tp),

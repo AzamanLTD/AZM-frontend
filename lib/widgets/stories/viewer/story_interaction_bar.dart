@@ -1,41 +1,69 @@
 // =============================================================================
-// AZAMAN — STORY VIEWER: INTERACTION BAR
+// AZAMAN — STORY VIEWER: REPLY BAR
 //
-// Renders ONLY affordances the gateway's capability set actually supports
-// (Overhaul 05 §6.2). Today the backend has no /stories/:id/reply route, so
-// with the real gateway this bar renders NOTHING and the page drops it from
-// the tree entirely — no dead reply field, no fake "Reply sent!" snackbar
-// over a 404. The bar exists so the capability seam is exercised and tested:
-// when the route lands, adding `StoryCapability.reply` to the gateway makes
-// the field appear with zero further changes.
+// Answering a person's story, in words or with one quick reaction. It is
+// shown only on a story the server says takes a reply (StoryItem.canReply), so
+// an older server, a shop's story and the member's own story have no field.
+//
+//   - The story waits while the field is open (onFocusChanged).
+//   - The words stay in the field until the server has them. They are kept per
+//     story for as long as the viewer is open, so moving on and coming back,
+//     or a send that failed, loses nothing.
+//   - "Reply sent" is said only after the server confirmed it. Trying again
+//     after a lost answer sends the same localId, so it is one message.
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/experience/gateways/az_gateway_result.dart';
-import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/services/story_actions.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/utils/idempotency_key.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:azaman/widgets/az_icon_tap.dart';
+import 'package:azaman/widgets/az_message.dart';
+
+/// The words somebody has written under one story, and the last send that was
+/// not confirmed.
+class StoryDraft {
+  String text = '';
+  ({String content, String localId})? _unconfirmed;
+
+  /// The same words keep their id until the server has them; other words are
+  /// another message.
+  String localIdFor(String content) {
+    final last = _unconfirmed;
+    if (last != null && last.content == content) return last.localId;
+    final localId = IdempotencyKey.generate();
+    _unconfirmed = (content: content, localId: localId);
+    return localId;
+  }
+
+  void sent() => _unconfirmed = null;
+}
+
+/// Drafts by story id. The open viewer keeps them.
+final storyDraftsProvider = Provider.autoDispose<Map<String, StoryDraft>>(
+  (ref) => {},
+);
 
 class StoryInteractionBar extends ConsumerStatefulWidget {
   const StoryInteractionBar({
     super.key,
     required this.story,
-    required this.authorId,
+    required this.authorName,
     required this.onFocusChanged,
   });
 
   final StoryItem story;
-  final int authorId;
+  final String authorName;
 
-  /// Focus on the reply field pauses playback; blur resumes.
+  /// The open field holds the story; closing it lets the story go on.
   final ValueChanged<bool> onFocusChanged;
 
   @override
@@ -44,153 +72,214 @@ class StoryInteractionBar extends ConsumerStatefulWidget {
 }
 
 class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
-  final _replyController = TextEditingController();
+  late final StoryDraft _draft = ref
+      .read(storyDraftsProvider)
+      .putIfAbsent(widget.story.id, StoryDraft.new);
+  late final _words = TextEditingController(text: _draft.text);
   final _focus = FocusNode();
   bool _sending = false;
 
-  bool get _canReply => ref
-      .read(storyGatewayProvider)
-      .capabilities
-      .contains(StoryCapability.reply);
+  /// Why the last send did not happen. Beside the field, because the keyboard
+  /// covers the place where short messages appear.
+  String? _problem;
 
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_onFocusChanged);
+    _words.addListener(() => _draft.text = _words.text);
+    _focus.addListener(_onFocus);
   }
 
-  void _onFocusChanged() => widget.onFocusChanged(_focus.hasFocus);
+  void _onFocus() {
+    setState(() {});
+    widget.onFocusChanged(_focus.hasFocus);
+  }
 
   @override
   void dispose() {
-    _focus.removeListener(_onFocusChanged);
     _focus.dispose();
-    _replyController.dispose();
+    _words.dispose();
     super.dispose();
   }
 
-  Future<void> _sendReply() async {
-    final message = _replyController.text.trim();
-    if (message.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    AzamanHaptics.selection();
-    final result = await ref
-        .read(storyGatewayProvider)
-        .reply(widget.story.id, message);
-    if (!mounted) return;
-    setState(() => _sending = false);
-    switch (result) {
-      case AzOk<void>():
-        _replyController.clear();
-        AzamanHaptics.confirm();
-        _toast('Reply sent');
-      case AzFailed<void>(:final message):
-        _toast(message);
-      case AzUnsupported<void>():
-        // Unreachable while reply is hidden by capability; kept honest.
-        _toast('Replies aren\'t available yet');
+  Future<void> _send(String raw, {required bool reaction}) async {
+    final content = raw.trim();
+    if (content.isEmpty || _sending) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final actions = ref.read(storyActionsProvider);
+    final draft = _draft;
+    void say(String text) {
+      if (messenger == null || !messenger.mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(azMessage(text));
     }
-  }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
+    setState(() {
+      _sending = true;
+      _problem = null;
+    });
+    AzamanHaptics.selection();
+    try {
+      await actions.reply(
+        widget.story.id,
+        content,
+        reaction: reaction,
+        localId: draft.localIdFor(content),
+      );
+      draft.sent();
+      // Anything typed since stays.
+      final clear = !reaction && draft.text.trim() == content;
+      if (clear) draft.text = '';
+      AzamanHaptics.confirm();
+      say(reaction ? 'Reaction sent' : 'Reply sent');
+      if (mounted) {
+        if (clear) _words.clear();
+        _focus.unfocus();
+      }
+    } on StoryActionFailure catch (e) {
+      mounted ? setState(() => _problem = e.message) : say(e.message);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_canReply) return const SizedBox.shrink();
-    final colors = Theme.of(context).colorScheme;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AzSpace.lg,
-          0,
-          AzSpace.lg,
-          AzSpace.md,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(AzRadius.pill),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    width: 0.5,
+    if (!widget.story.canReply) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AzSpace.lg,
+        AzSpace.sm,
+        AzSpace.lg,
+        AzSpace.md,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_problem != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AzSpace.sm),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _problem!,
+                  key: const ValueKey('story-reply-problem'),
+                  style: AzText.body.copyWith(
+                    color: Colors.white,
+                    shadows: const [Shadow(blurRadius: 8, color: Colors.black)],
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline,
-                      color: Colors.white.withValues(alpha: 0.6),
-                      size: 20,
-                    ),
-                    const SizedBox(width: AzSpace.sm),
-                    Expanded(
-                      child: TextField(
-                        controller: _replyController,
-                        focusNode: _focus,
-                        style: AzText.body.copyWith(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'Reply to story…',
-                          hintStyle: AzText.body.copyWith(
-                            color: Colors.white.withValues(alpha: 0.4),
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 12,
-                          ),
-                        ),
-                        onSubmitted: (_) => _sendReply(),
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ),
-            const SizedBox(width: AzSpace.sm),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _replyController,
-              builder: (context, value, _) => AzIconTap(
-                label: _sending ? 'Sending' : 'Send reply',
-                minSize: null,
-                onTap: _sendReply,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: value.text.trim().isEmpty
-                        ? Colors.white.withValues(alpha: 0.1)
-                        : colors.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      width: 0.5,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: _sending
-                      ? const AzTurning(size: 18, color: Colors.black)
-                      : Icon(
-                          Icons.send,
-                          color: value.text.trim().isEmpty
-                              ? Colors.white.withValues(alpha: 0.7)
-                              : Colors.black,
-                          size: 18,
-                        ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          if (_focus.hasFocus) _reactions(),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: _field()),
+              const SizedBox(width: AzSpace.sm),
+              _sendButton(),
+            ],
+          ),
+        ],
       ),
     );
   }
+
+  Widget _reactions() => Padding(
+    padding: const EdgeInsets.only(bottom: AzSpace.sm),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final (emoji, name) in kStoryReactions)
+          Semantics(
+            button: true,
+            label: 'React with $name',
+            excludeSemantics: true,
+            child: InkResponse(
+              key: ValueKey('story-react-$name'),
+              radius: 28,
+              onTap: _sending ? null : () => _send(emoji, reaction: true),
+              child: SizedBox.square(
+                dimension: 48,
+                child: Center(
+                  child: Text(
+                    emoji,
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(fontSize: 28),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _field() => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+    ),
+    child: TextField(
+      key: const ValueKey('story-reply-field'),
+      controller: _words,
+      focusNode: _focus,
+      minLines: 1,
+      maxLines: 4,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.send,
+      textCapitalization: TextCapitalization.sentences,
+      inputFormatters: [LengthLimitingTextInputFormatter(kStoryReplyMaxLength)],
+      style: AzText.bodyL.copyWith(color: Colors.white),
+      cursorColor: Colors.white,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: false,
+        hintText: 'Reply to ${widget.authorName}…',
+        hintMaxLines: 1,
+        hintStyle: AzText.bodyL.copyWith(
+          color: Colors.white.withValues(alpha: 0.75),
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AzSpace.lg,
+          vertical: 14,
+        ),
+      ),
+      // Keeps the field open: what was not sent must stay in sight.
+      onEditingComplete: () {},
+      onSubmitted: (text) => _send(text, reaction: false),
+    ),
+  );
+
+  Widget _sendButton() => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: _words,
+    builder: (context, value, _) {
+      final ready = value.text.trim().isNotEmpty;
+      return IconButton(
+        key: const ValueKey('story-reply-send'),
+        tooltip: 'Send reply',
+        onPressed: ready && !_sending
+            ? () => _send(_words.text, reaction: false)
+            : null,
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(48),
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+          disabledBackgroundColor: Colors.black.withValues(alpha: 0.55),
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AzRadius.pill),
+          ),
+        ),
+        icon: _sending
+            ? const AzTurning(size: 18, color: Colors.white, label: 'Sending')
+            : const Icon(HugeIconsStroke.sent, size: 20),
+      );
+    },
+  );
 }

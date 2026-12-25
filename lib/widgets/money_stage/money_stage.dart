@@ -64,7 +64,8 @@ class AzStageSkin extends InheritedWidget {
       : const Color(0xFF15181C).withValues(alpha: 0.05);
 
   /// The solid primary pill: ink on light skies, paper on night skies.
-  Color get primaryFill => isDark ? const Color(0xFFF7F4FA) : const Color(0xFF15121A);
+  Color get primaryFill =>
+      isDark ? const Color(0xFFF7F4FA) : const Color(0xFF15121A);
   Color get onPrimary => isDark ? const Color(0xFF15121A) : Colors.white;
 
   /// The app palette, re-tuned for a stage: cards become glass, text takes
@@ -73,7 +74,10 @@ class AzStageSkin extends InheritedWidget {
   /// [AzamanColors] restyle wholesale by passing this instead. Status
   /// colours (success, danger, warning) are kept: they carry meaning.
   static AzamanColors adapt(AzamanColors base, AzMoneyMood mood) {
-    final p = AzSkyPalette.of(mood, base.isDark ? Brightness.dark : Brightness.light);
+    final p = AzSkyPalette.of(
+      mood,
+      base.isDark ? Brightness.dark : Brightness.light,
+    );
     final dark = base.isDark;
     final ink = p.ink;
     return base.copyWith(
@@ -118,7 +122,9 @@ class AzStageSkin extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AzStageSkin old) =>
-      old.palette != palette || old.mood != mood || old.brightness != brightness;
+      old.palette != palette ||
+      old.mood != mood ||
+      old.brightness != brightness;
 }
 
 /// The stage: the app's two tones, not a sky. The upper tone (white in light
@@ -149,7 +155,8 @@ class AzMoneyStage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final tone = AzTwoTone.of(theme);
-    final b = brightness ?? (tone.upper.isDark ? Brightness.dark : Brightness.light);
+    final b =
+        brightness ?? (tone.upper.isDark ? Brightness.dark : Brightness.light);
     final ink = tone.upper.textPrimary;
     final palette = AzSkyPalette(
       top: tone.upperFill,
@@ -227,7 +234,9 @@ class AzStageLower extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(top: AzTwoToneFrame.blendHeight / 2),
+              padding: const EdgeInsets.only(
+                top: AzTwoToneFrame.blendHeight / 2,
+              ),
               child: DefaultTextStyle.merge(
                 style: TextStyle(color: ink),
                 child: IconTheme.merge(
@@ -275,9 +284,14 @@ class AzStageRoundButton extends StatelessWidget {
           height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: skin?.glass ?? Theme.of(context).colorScheme.surfaceContainerHighest,
+            color:
+                skin?.glass ??
+                Theme.of(context).colorScheme.surfaceContainerHighest,
             shape: BoxShape.circle,
-            border: Border.all(color: skin?.hairline ?? Colors.transparent, width: 0.6),
+            border: Border.all(
+              color: skin?.hairline ?? Colors.transparent,
+              width: 0.6,
+            ),
           ),
           child: Icon(icon, size: size * 0.45, color: ink),
         ),
@@ -318,11 +332,21 @@ class AzStagePill extends StatelessWidget {
     final muted = skin?.inkMuted ?? ink.withValues(alpha: 0.6);
     return Container(
       constraints: const BoxConstraints(minHeight: 48),
-      padding: EdgeInsets.fromLTRB(leading == null ? 16 : 6, 6, trailing == null ? 16 : 8, 6),
+      padding: EdgeInsets.fromLTRB(
+        leading == null ? 16 : 6,
+        6,
+        trailing == null ? 16 : 8,
+        6,
+      ),
       decoration: BoxDecoration(
-        color: skin?.glass ?? Theme.of(context).colorScheme.surfaceContainerHighest,
+        color:
+            skin?.glass ??
+            Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: skin?.hairline ?? Colors.transparent, width: 0.6),
+        border: Border.all(
+          color: skin?.hairline ?? Colors.transparent,
+          width: 0.6,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -344,12 +368,16 @@ class AzStagePill extends StatelessWidget {
                         Flexible(
                           flex: 3,
                           child: Text(
-                            captionUppercase ? caption!.toUpperCase() : caption!,
+                            captionUppercase
+                                ? caption!.toUpperCase()
+                                : caption!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: captionUppercase
                                 ? AzStageType.caption(muted)
-                                : AzStageType.line(muted).copyWith(fontSize: 11.5, height: 1.25),
+                                : AzStageType.line(
+                                    muted,
+                                  ).copyWith(fontSize: 11.5, height: 1.25),
                           ),
                         ),
                         if (captionTrailing != null) ...[
@@ -397,8 +425,12 @@ class AzStagePrimaryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = AzStageSkin.maybeOf(context);
     final scheme = Theme.of(context).colorScheme;
-    final fill = enabled ? (skin?.primaryFill ?? scheme.primary) : (skin?.glass ?? scheme.surfaceContainerHighest);
-    final text = enabled ? (skin?.onPrimary ?? scheme.onPrimary) : (skin?.inkMuted ?? scheme.onSurfaceVariant);
+    final fill = enabled
+        ? (skin?.primaryFill ?? scheme.primary)
+        : (skin?.glass ?? scheme.surfaceContainerHighest);
+    final text = enabled
+        ? (skin?.onPrimary ?? scheme.onPrimary)
+        : (skin?.inkMuted ?? scheme.onSurfaceVariant);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -415,7 +447,12 @@ class AzStagePrimaryButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(999),
-            border: enabled ? null : Border.all(color: skin?.hairline ?? Colors.transparent, width: 0.6),
+            border: enabled
+                ? null
+                : Border.all(
+                    color: skin?.hairline ?? Colors.transparent,
+                    width: 0.6,
+                  ),
           ),
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 220),
@@ -431,9 +468,9 @@ class AzStagePrimaryButton extends StatelessWidget {
 /// A stage button keeps its height, so words too wide for it step down in
 /// size. They are never cut.
 Widget _buttonWords(Widget words) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: FittedBox(fit: BoxFit.scaleDown, child: words),
-    );
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  child: FittedBox(fit: BoxFit.scaleDown, child: words),
+);
 
 /// The quieter twin of [AzStagePrimaryButton]: an outlined pill that takes
 /// its colours from the stage skin (no accent: the accent belongs to the one
@@ -478,7 +515,9 @@ class AzStageSecondaryButton extends StatelessWidget {
             Text(
               label,
               maxLines: 1,
-              style: AzStageType.button(enabled ? ink : ink.withValues(alpha: 0.5)),
+              style: AzStageType.button(
+                enabled ? ink : ink.withValues(alpha: 0.5),
+              ),
             ),
           ),
         ),
@@ -491,72 +530,72 @@ class AzStageSecondaryButton extends StatelessWidget {
 /// typing); words follow the app's UI family.
 abstract final class AzStageType {
   static TextStyle amount(Color c, {double size = 64}) => AzText.money(
-        c,
-        size: size,
-        weight: FontWeight.w600,
-        tracking: -size * 0.035,
-      );
+    c,
+    size: size,
+    weight: FontWeight.w600,
+    tracking: -size * 0.035,
+  );
 
   static TextStyle unit(Color c, {double size = 28}) => TextStyle(
-        fontFamily: AzText.numericFamily,
-        fontSize: size,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.4,
-        height: 1.0,
-        color: c,
-      );
+    fontFamily: AzText.numericFamily,
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.4,
+    height: 1.0,
+    color: c,
+  );
 
   /// Spaced, small, uppercase: "SENDING TO", "KOFI'S SHOP IS NEARBY".
   static TextStyle caption(Color c) => TextStyle(
-        fontFamily: AzText.numericFamily,
-        fontSize: 10,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 1.4,
-        height: 1.25,
-        color: c,
-      );
+    fontFamily: AzText.numericFamily,
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 1.4,
+    height: 1.25,
+    color: c,
+  );
 
   /// The action's name above the amount ("Send", "Add money"): quiet, but
   /// it anchors which stage the user is on, since every stage shares a
   /// layout.
   static TextStyle stageTitle(Color c) => TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.2,
-        height: 1.2,
-        color: c,
-      );
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.2,
+    height: 1.2,
+    color: c,
+  );
 
   static TextStyle pillTitle(Color c) => TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        height: 1.2,
-        color: c,
-      );
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 1.2,
+    color: c,
+  );
 
   static TextStyle line(Color c) => TextStyle(
-        fontFamily: AzText.numericFamily,
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        height: 1.3,
-        fontFeatures: AzText.tabular,
-        color: c,
-      );
+    fontFamily: AzText.numericFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    height: 1.3,
+    fontFeatures: AzText.tabular,
+    color: c,
+  );
 
   static TextStyle key(Color c) => TextStyle(
-        fontFamily: AzText.numericFamily,
-        fontSize: 30,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -0.5,
-        height: 1.0,
-        color: c,
-      );
+    fontFamily: AzText.numericFamily,
+    fontSize: 30,
+    fontWeight: FontWeight.w500,
+    letterSpacing: -0.5,
+    height: 1.0,
+    color: c,
+  );
 
   static TextStyle button(Color c) => TextStyle(
-        fontFamily: AzText.numericFamily,
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
-        color: c,
-      );
+    fontFamily: AzText.numericFamily,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.1,
+    color: c,
+  );
 }

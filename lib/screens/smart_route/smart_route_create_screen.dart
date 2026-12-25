@@ -279,7 +279,7 @@ class _SmartRouteCreateScreenState
       s.toUpperCase(),
       style: TextStyle(
         color: colors.textTertiary,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
       ),

@@ -7,7 +7,6 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -57,12 +57,9 @@ import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
-// The wallet checkout stays out of every release and out of the launch edition.
-// There the seats are reserved with no payment in the request (the server
-// keeps them for a while) and the passenger pays the operator, as Stay does.
-final _reserveOnly = Provider<bool>(
-  (ref) => kReleaseMode || ref.watch(launchEditionProvider),
-);
+// While nothing is paid from a balance ([payDirectOnlyProvider]) the seats are
+// reserved with no payment in the request (the server keeps them for a while)
+// and the passenger pays the operator, as Stay does.
 
 /// A trip can have a cheaper base tier with no seats on this vehicle.
 /// Only quote a starting price that another passenger can actually select.
@@ -182,7 +179,7 @@ class _TransitSeatSelectionScreenState
       if (!mounted || (state.error == null && state.result == null)) return;
       final colors = ref.read(themeProvider.select((t) => t.colors));
       final error = state.error;
-      if (error != null && ref.read(_reserveOnly)) {
+      if (error != null && ref.read(payDirectOnlyProvider)) {
         _showNotReserved(state);
         return;
       }
@@ -333,9 +330,11 @@ class _TransitSeatSelectionScreenState
         pending: !confirmed,
         paidTotalUsdc: result.paidTotalUsdc,
         paidTotalGhs: result.paidTotalGhs,
-        payOperator: !confirmed && !result.paid && ref.read(_reserveOnly),
+        payOperator:
+            !confirmed && !result.paid && ref.read(payDirectOnlyProvider),
         fareGhs: result.totalFareGhs,
         heldUntil: result.heldUntil,
+        payBookingId: result.totalFareGhs == null ? null : result.bookingId,
         ticketBookingId: confirmed && result.bookingId.isNotEmpty
             ? result.bookingId
             : null,
@@ -414,7 +413,9 @@ class _TransitSeatSelectionScreenState
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
-    if ((widget.sharedPreview || ref.read(_reserveOnly))) return '\u2014';
+    if (widget.sharedPreview || ref.read(payDirectOnlyProvider)) {
+      return '\u2014';
+    }
     final fare = seat?.fare ?? availability.fareUsdc;
     return fare > 0 ? transitFareLabel(fare) : '—';
   }
@@ -437,7 +438,7 @@ class _TransitSeatSelectionScreenState
         setState(() => _activeHold = null);
         _activeHoldGeneration = null;
         if (next.isNotEmpty &&
-            !(widget.sharedPreview || ref.read(_reserveOnly))) {
+            !(widget.sharedPreview || ref.read(payDirectOnlyProvider))) {
           // The server replaces this passenger's earlier hold on the trip.
           _placeHold(next, generation);
         } else {
@@ -617,7 +618,7 @@ class _TransitSeatSelectionScreenState
   /// asked once ([withSecondFactor] follows the server if the account needs
   /// the other one); the result or the failure lands in the booking state.
   Future<void> _pay(TransitPaymentQuote quote) async {
-    if ((widget.sharedPreview || ref.read(_reserveOnly))) return;
+    if (widget.sharedPreview || ref.read(payDirectOnlyProvider)) return;
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty) return;
     final names = selected
@@ -655,7 +656,7 @@ class _TransitSeatSelectionScreenState
   /// Reserves the seats with no payment in the request. They are shown as
   /// reserved only when the server answers with the booking.
   Future<void> _reserve() async {
-    if (widget.sharedPreview || !ref.read(_reserveOnly)) return;
+    if (widget.sharedPreview || !ref.read(payDirectOnlyProvider)) return;
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty || ref.read(bookingActionProvider).isLoading) return;
     AzamanHaptics.selection();
@@ -742,7 +743,8 @@ class _TransitSeatSelectionScreenState
     final seat3dCatalogue = catalogue.valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
-    final previewOnly = widget.sharedPreview || ref.watch(_reserveOnly);
+    final previewOnly =
+        widget.sharedPreview || ref.watch(payDirectOnlyProvider);
     final live = availabilityAsync.asData?.value;
     final share =
         trip == null ||

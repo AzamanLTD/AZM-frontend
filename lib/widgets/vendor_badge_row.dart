@@ -68,7 +68,7 @@ class _VendorBadgeRowState extends State<VendorBadgeRow> {
               '+$overflow',
               style: TextStyle(
                 color: widget.colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -109,7 +109,7 @@ class _BadgeChip extends StatelessWidget {
                 badge.name,
                 style: TextStyle(
                   color: color,
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.2,
                 ),

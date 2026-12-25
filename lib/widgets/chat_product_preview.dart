@@ -386,7 +386,7 @@ class _ReadyState extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: colors.textTertiary,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.7,
             ),
@@ -507,6 +507,7 @@ class _PhotoSwiperState extends State<_PhotoSwiper> {
                 itemBuilder: (_, i) => AzamanNetworkImage(
                   imageUrl: photos[i],
                   fit: BoxFit.cover,
+                  semanticLabel: 'Photo ${i + 1} of ${photos.length}',
                   errorWidget: (_, __, ___) =>
                       Container(color: colors.softSurface),
                 ),

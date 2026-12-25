@@ -706,7 +706,7 @@ class _SelectorCard extends StatelessWidget {
                         'APPLIED',
                         style: TextStyle(
                           color: kCardPalettes[variant]!.inkPrimary,
-                          fontSize: 8.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.8,
                         ),

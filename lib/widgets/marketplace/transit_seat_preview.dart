@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,11 +76,7 @@ class TransitSeatPreview extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            HugeIconsStroke.bus01,
-            size: 38,
-            color: colors.textTertiary,
-          ),
+          Icon(HugeIconsStroke.bus01, size: 38, color: colors.textTertiary),
           const SizedBox(height: 10),
           Text(
             'No upcoming trips yet',
@@ -221,7 +216,7 @@ class _TripJourneySummary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final duration = _durationLabel();
-    final cediOnly = kReleaseMode || ref.watch(launchEditionProvider);
+    final cediOnly = ref.watch(cediOnlyProvider);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -405,7 +400,7 @@ class _MetaPill extends StatelessWidget {
             label,
             style: TextStyle(
               color: accent ? colors.accent : colors.textSecondary,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

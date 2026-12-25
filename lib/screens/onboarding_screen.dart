@@ -41,6 +41,7 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -127,6 +128,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         'primaryUseCase': sells ? null : useCase,
       });
       if (!mounted) return;
+      await keepEntryCard(ref);
+      if (!mounted) return;
       _goToPhoneStep(sells: sells);
     } catch (_) {
       // A failed completion call is NOT a completed setup. Telling the person
@@ -168,6 +171,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              EntryCardDeck(busy: _isCompleting),
+              const SizedBox(height: 14),
               // The step's own heading wraps at large text; the frame's
               // one-line title would clip it.
               Semantics(

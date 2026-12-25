@@ -26,6 +26,7 @@ Future<bool> addStoreProductToCart(
   required BusinessProduct product,
   int quantity = 1,
   ProductChoice? choice,
+  bool announce = true,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   // The cart is checked out in cedis when every line has a cedi price, else
@@ -125,6 +126,7 @@ Future<bool> addStoreProductToCart(
   if (added) cart.markTestingStore(business.id, business.isTesting);
   if (added && context.mounted) {
     AzamanHaptics.confirm();
+    if (!announce) return true;
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(

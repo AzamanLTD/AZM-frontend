@@ -1990,6 +1990,7 @@ class _BackdropTile extends StatelessWidget {
             backdrop.file,
             fit: BoxFit.cover,
             cacheWidth: 174,
+            excludeFromSemantics: true,
             errorBuilder: (_, _, _) => const ColoredBox(
               color: StudioPalette.raised,
               child: Icon(

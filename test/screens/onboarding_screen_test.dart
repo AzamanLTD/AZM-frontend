@@ -169,6 +169,9 @@ void main() {
 
     await tester.tap(find.text('Susu savings'));
     await tester.pumpAndSettle();
+    // Below the fold on this short test viewport.
+    await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Continue'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -195,6 +198,9 @@ void main() {
     );
 
     await tester.tap(find.text('Remittances'));
+    await tester.pumpAndSettle();
+    // Below the fold on this short test viewport.
+    await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
     await tester.pump();
@@ -278,6 +284,9 @@ void main() {
 
     await tester.tap(find.text('Business'));
     await tester.pumpAndSettle();
+    // Below the fold on this short test viewport.
+    await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Continue'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -325,6 +334,11 @@ void main() {
       await tester.tap(find.text('Stay'));
       await tester.pumpAndSettle();
       // Six choices and the header: the button is a short scroll away.
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Continue'),
+      );
+      await tester.pumpAndSettle();
+      // Below the fold on this short test viewport.
       await tester.ensureVisible(
         find.widgetWithText(ElevatedButton, 'Continue'),
       );

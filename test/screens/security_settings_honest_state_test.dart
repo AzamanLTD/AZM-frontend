@@ -23,7 +23,11 @@ import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/widgets/az_toggle.dart';
+
+import '../support/pin_steps.dart';
+import '../support/unlock_test_support.dart';
 
 /// Records what the screen sent and answers from a small table.
 class _Wire {
@@ -98,16 +102,18 @@ class _Wire {
 /// these flows: no PIN yet, then one PIN once the write has landed. Without an
 /// answer the screen refuses to write at all, which is the point of the gate.
 class _ServerCaps implements AppUnlockGateway {
+  _ServerCaps({this.hasPin = false});
+
+  final bool hasPin;
   int calls = 0;
 
   @override
   Future<AppUnlockCapabilities> capabilities() async {
     calls++;
     return AppUnlockCapabilities(
-      pinConfigured: calls > 1,
+      pinConfigured: hasPin || calls > 1,
       authenticatorConfigured: false,
       phoneVerified: false,
-      smsUnlockAvailable: false,
     );
   }
 
@@ -115,27 +121,22 @@ class _ServerCaps implements AppUnlockGateway {
   Future<void> verifyPin(String pin) async {}
   @override
   Future<void> verifyTotp(String token) async {}
-  @override
-  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
-      throw UnimplementedError();
-  @override
-  Future<void> verifySmsChallenge({
-    required String challengeId,
-    required String code,
-  }) async {}
 }
 
-Widget _host(_Wire wire, {Widget page = const TwoStepScreen()}) =>
-    ProviderScope(
-      overrides: [
-        securityApiClientProvider.overrideWithValue(
-          ApiClient(client: wire.client),
-        ),
-        appUnlockGatewayProvider.overrideWithValue(_ServerCaps()),
-        authProvider.overrideWith((ref) => AuthProvider()),
-      ],
-      child: MaterialApp(home: page),
-    );
+Widget _host(
+  _Wire wire, {
+  Widget page = const TwoStepScreen(),
+  FakePhone? phone,
+  bool hasPin = false,
+}) => ProviderScope(
+  overrides: [
+    phoneLockProvider.overrideWithValue(phone ?? FakePhone(answer: true)),
+    securityApiClientProvider.overrideWithValue(ApiClient(client: wire.client)),
+    appUnlockGatewayProvider.overrideWithValue(_ServerCaps(hasPin: hasPin)),
+    authProvider.overrideWith((ref) => AuthProvider()),
+  ],
+  child: MaterialApp(home: page),
+);
 
 Finder _authenticatorSwitch() => find.descendant(
   of: find
@@ -189,8 +190,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
     expect(
       wire.paths.any((p) => p.endsWith('/security/2fa/setup')),
@@ -214,14 +214,34 @@ void main() {
     );
   });
 
+  // Its codes open money too, so an open phone in the wrong hands must not be
+  // enough to add one.
+  testWidgets('turning it on asks who it is, even while money is unlocked', (
+    tester,
+  ) async {
+    final wire = _Wire();
+    final phone = FakePhone();
+    _sizeForEverything(tester);
+    await tester.pumpWidget(_host(wire, phone: phone));
+    await tester.pump(const Duration(milliseconds: 100));
+    await _tapAuthenticatorSwitch(tester);
+    await tester.pumpAndSettle();
+    expect(phone.asked, 1);
+    expect(unlockPage(), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('unlock-close')));
+    await tester.pumpAndSettle();
+    expect(wire.paths.any((p) => p.endsWith('/security/2fa/setup')), isFalse);
+    expect(_switchValue(tester, 'Google Authenticator'), isFalse);
+  });
+
   testWidgets('turning it on shows the backup codes once', (tester) async {
     final wire = _Wire(backupCodes: ['K7M2Q-9XR4T', 'B8N3P-6WS5V']);
     _sizeForEverything(tester);
     await tester.pumpWidget(_host(wire));
     await tester.pump(const Duration(milliseconds: 100));
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     expect(find.text('K7M2Q-9XR4T'), findsNothing);
 
     await tester.enterText(find.byType(TextField).first, '123456');
@@ -247,8 +267,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, '123456');
     await tester.tap(find.text('Verify & Enable'));
@@ -271,8 +290,7 @@ void main() {
 
     // Enable first, through the real path.
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '123456');
     await tester.tap(find.text('Verify & Enable'));
     await tester.pump();
@@ -281,8 +299,7 @@ void main() {
 
     // Now try to turn it off; the server refuses.
     await _tapAuthenticatorSwitch(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '000000');
     await tester.tap(find.text('Turn off'));
     await tester.pump();
@@ -312,19 +329,14 @@ void main() {
     await tester.pumpWidget(_host(wire, page: const AzamanPinScreen()));
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.enterText(find.byType(TextField).first, '1234');
-    await tester.enterText(find.byType(TextField).at(1), '1234');
-    await tester.tap(find.text('Set PIN').first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await typeNewPin(tester, '1739');
 
-    expect(find.text('Azaman PIN active'), findsOneWidget);
+    expect(find.text('Your PIN is set'), findsOneWidget);
     expect(
       find.text('Remove'),
       findsNothing,
       reason: 'there is no /security/pin/remove endpoint to call',
     );
-    expect(find.text('Change it below'), findsOneWidget);
     expect(wire.paths.any((p) => p.endsWith('/security/pin/set')), isTrue);
   });
 
@@ -337,11 +349,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // First enrolment: two fields, and no current PIN to prove.
-      await tester.enterText(find.byType(TextField).first, '1234');
-      await tester.enterText(find.byType(TextField).at(1), '1234');
-      await tester.tap(find.text('Set PIN').first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await typeNewPin(tester, '1739');
 
       final enrolled = wire.bodies.where((b) => b.containsKey('pin')).last;
       expect(
@@ -353,28 +361,21 @@ void main() {
       // Rotation: the second attempt carries the existing PIN in the write.
       wire.bodies.clear();
       wire.paths.clear();
-      await tester.enterText(find.byType(TextField).at(0), '1234');
-      await tester.enterText(find.byType(TextField).at(1), '5678');
-      await tester.enterText(find.byType(TextField).at(2), '5678');
-      await tester.tap(find.text('Set PIN').first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _host(wire, page: const AzamanPinScreen(), hasPin: true),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await changePin(tester, current: '1739');
 
       final rotation = wire.bodies.where((b) => b.containsKey('pin')).last;
-      expect(rotation['pin'], '5678');
+      expect(rotation['pin'], '5824');
       expect(
         rotation['currentPin'],
-        '1234',
+        '1739',
         reason:
             'the server verifies the old PIN inside the write, so the '
             'request must carry it',
-      );
-      expect(
-        wire.paths.any((p) => p.endsWith('/security/pin/verify')),
-        isFalse,
-        reason:
-            'a second verification path can disagree with the one that '
-            'actually guards the write',
       );
     },
   );

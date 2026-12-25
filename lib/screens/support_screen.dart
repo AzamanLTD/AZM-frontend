@@ -18,7 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/labs/labs_provider.dart';
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/providers/app_version_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
@@ -155,7 +155,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     final early = ref.watch(labsProvider).enabledCount;
     final answers = [
       ..._everyday,
-      if (!ref.watch(launchEditionProvider)) ..._money,
+      if (!ref.watch(payDirectOnlyProvider)) ..._money,
     ];
 
     return SettingsPage(

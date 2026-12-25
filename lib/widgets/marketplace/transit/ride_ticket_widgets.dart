@@ -253,7 +253,7 @@ class RideFareBreakdown extends StatelessWidget {
     // Azaman takes no fee and holds nothing when the operator is paid directly.
     final direct = cedi && (trip.isPaidToOperator || trip.owesOperator);
     final where = direct && trip.owesOperator
-        ? 'Not paid yet. Pay the operator directly.'
+        ? 'Not paid yet. Pay the operator from your own MoMo or bank.'
         : paymentLine(trip.payment);
 
     Widget row(String label, String? value, {bool bold = false, Key? k}) =>

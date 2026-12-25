@@ -27,6 +27,7 @@ import 'package:azaman/widgets/expiry_countdown.dart';
 import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -55,6 +56,8 @@ import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
@@ -385,7 +388,7 @@ class _OrdersBookingsHubScreenState
         preference: ref.watch(currencyProvider),
         snapshot: ref.watch(fxRateProvider).valueOrNull,
       ),
-      payDirect: ref.watch(launchEditionProvider)
+      payDirect: ref.watch(payDirectOnlyProvider)
           ? ref.watch(editionMoneyProvider)
           : null,
     );
@@ -726,7 +729,7 @@ class _ReservationCard extends ConsumerWidget {
   final DateTime now;
 
   /// The payment in the stay's own currency (cedis for a cedi stay).
-  String? get _money => r.paymentLine;
+  String? get _money => r.directLine ?? r.paymentLine;
 
   Future<void> _confirmIdCheck(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1050,6 +1053,17 @@ class _ReservationCard extends ConsumerWidget {
                 ),
             ],
           ),
+          if (r.canPayDirect) ...[
+            const SizedBox(height: 10),
+            PayShopButton(
+              key: ValueKey('reservation-pay-${r.id}'),
+              kind: BillKind.stay,
+              id: r.id,
+              label: 'Pay ${r.price!.label}',
+              colors: colors,
+              onBack: () => ref.invalidate(myReservationsProvider),
+            ),
+          ],
           if (r.canCancel(now) || r.isStay)
             Row(
               children: [
@@ -1231,7 +1245,7 @@ class _TableTabTile extends ConsumerWidget {
                 ),
               ),
               Text(
-                ready && !ref.watch(launchEditionProvider)
+                ready && !ref.watch(payDirectOnlyProvider)
                     ? 'Pay $total'
                     : total,
                 style: TextStyle(

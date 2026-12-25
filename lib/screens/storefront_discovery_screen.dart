@@ -539,7 +539,7 @@ class _StorefrontCard extends StatelessWidget {
                     child: Text(
                       '$tileCount widgets',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: colors.accent,
                       ),

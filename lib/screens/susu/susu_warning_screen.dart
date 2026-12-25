@@ -131,7 +131,7 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
                       'Susu Cycle Summary',
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.8,
                       ),

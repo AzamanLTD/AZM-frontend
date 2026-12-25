@@ -283,7 +283,7 @@ class _TabBody extends StatelessWidget {
               count == 1 ? 'ACTIVE DEAL' : '$count DEALS',
               style: const TextStyle(
                 color: _dark,
-                fontSize: 8,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.2,
               ),

@@ -20,7 +20,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/services/app_lock.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 
@@ -221,11 +220,6 @@ final protectionsProvider = Provider.autoDispose<Protections>((ref) {
       advice: 'Set a password',
     ),
     Protection('Two-step', twoStep, advice: 'Turn on two-step sign-in'),
-    Protection(
-      'App lock',
-      ref.watch(appLockProvider.select((lock) => lock.on)),
-      advice: 'Lock Azaman on this phone',
-    ),
     // Codes only stand in for an authenticator, so without one there are
     // none to save.
     if (left == null || left.offered)

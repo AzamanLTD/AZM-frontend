@@ -25,7 +25,10 @@ enum PauseReason {
   unposted(64),
 
   /// A video that waits for a tap, to save mobile data.
-  waitingForTap(128);
+  waitingForTap(128),
+
+  /// The reply field is open.
+  reply(256);
 
   const PauseReason(this.bit);
   final int bit;
@@ -60,11 +63,18 @@ class StoryPlaybackController extends ChangeNotifier {
   final AnimationController _progress;
 
   int _index = 0;
+  int _part = 0;
+
+  /// The real length of a video, once it is known.
+  final Map<int, Duration> _lengths = {};
   int _holds = 0;
   bool _active = false;
 
   int get index => _index;
   StoryItem get item => group.stories[_index];
+
+  /// Which of the things the story sells is showing; 0 on every other story.
+  int get part => _part;
   // AnimationController (not just Animation) so tests and the page can inspect
   // isAnimating and set duration; it stays a Listenable to consumers.
   AnimationController get progress => _progress;
@@ -72,11 +82,23 @@ class StoryPlaybackController extends ChangeNotifier {
   /// True while any pause reason is held.
   bool get isPaused => _holds != 0;
 
+  /// Somebody stopped it to look at something: a finger held down, a sheet, a
+  /// long caption, a reply. A video stands still then, as a picture does. It
+  /// keeps running while it only waits for its own data.
+  bool get isStopped =>
+      _holds &
+          (PauseReason.hold.bit |
+              PauseReason.sheet.bit |
+              PauseReason.captionReveal.bit |
+              PauseReason.reply.bit) !=
+      0;
+
   bool get isActive => _active;
 
   /// Restarts the current item from zero at [initialIndex].
   void start({required int initialIndex}) {
     _index = initialIndex.clamp(0, group.stories.length - 1);
+    _part = 0;
     _restart();
   }
 
@@ -93,6 +115,8 @@ class StoryPlaybackController extends ChangeNotifier {
   /// current progress value; playback resumes if nothing is holding it.
   void setDuration(Duration d) {
     if (d <= Duration.zero) return;
+    _lengths[_index] = d;
+    if (_part != 0) return;
     final wasRunning = _progress.isAnimating;
     _progress.stop();
     _progress.duration = d;
@@ -116,14 +140,21 @@ class StoryPlaybackController extends ChangeNotifier {
   void _restart() {
     _progress.stop();
     _progress.value = 0;
-    _progress.duration = durationFor(item);
+    _progress.duration = _part == 0
+        ? _lengths[_index] ?? durationFor(item)
+        : const Duration(seconds: 5);
     notifyListeners();
     if (!isPaused && _active) _progress.forward();
   }
 
+  /// A story that sells several things goes through them before the next one.
   void next() {
-    if (_index < group.stories.length - 1) {
+    if (_part < item.parts - 1) {
+      _part++;
+      _restart();
+    } else if (_index < group.stories.length - 1) {
       _index++;
+      _part = 0;
       _restart();
     } else {
       onGroupComplete();
@@ -131,8 +162,12 @@ class StoryPlaybackController extends ChangeNotifier {
   }
 
   void previous() {
-    if (_index > 0) {
+    if (_part > 0) {
+      _part--;
+      _restart();
+    } else if (_index > 0) {
       _index--;
+      _part = item.parts - 1;
       _restart();
     } else {
       onGroupRewindPast();

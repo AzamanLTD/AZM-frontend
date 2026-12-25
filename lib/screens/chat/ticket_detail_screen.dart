@@ -43,11 +43,11 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/activity/activity_entry.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/screens/activity/transaction_receipt_screen.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
@@ -125,10 +125,10 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     );
   }
 
-  /// Money moves only through the thread's own rails; a locked wallet answers
-  /// with the lock feedback, not silence.
+  /// Money moves only through the thread's own rails; while money is
+  /// locked a tap opens the unlock page and shows the amounts first.
   VoidCallback _gated(bool locked, VoidCallback go) =>
-      locked ? () => blockedMoneyAccessFeedback(ref) : go;
+      locked ? () => askForMoney(context) : go;
 
   /// The actions sit on the upper tone under the state, so the main choice
   /// is on screen without a scroll on a small phone.

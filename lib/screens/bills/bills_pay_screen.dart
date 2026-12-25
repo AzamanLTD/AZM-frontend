@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
@@ -108,6 +109,8 @@ class _BillsPayScreenState extends ConsumerState<BillsPayScreen> {
   Future<void> _confirm() async {
     final quote = _quote;
     if (quote == null || _paying) return;
+    if (!await askBeforePaying(context, reason: 'Pay this bill')) return;
+    if (!mounted || _paying) return;
     setState(() {
       _paying = true;
       _error = null;

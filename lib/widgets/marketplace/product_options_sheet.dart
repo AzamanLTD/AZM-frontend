@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/theme/merchant_identity.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/marketplace/store_price.dart'
     show cediDeltaLabel, cediTimes;
@@ -42,17 +43,26 @@ class ProductChoice {
 class ProductOptionsSheet extends ConsumerStatefulWidget {
   final BusinessProduct product;
 
-  const ProductOptionsSheet({super.key, required this.product});
+  /// The word on the button, before the total.
+  final String actionLabel;
+
+  const ProductOptionsSheet({
+    super.key,
+    required this.product,
+    this.actionLabel = 'Add',
+  });
 
   static Future<ProductChoice?> show(
     BuildContext context, {
     required BusinessProduct product,
+    String actionLabel = 'Add',
   }) {
     return showModalBottomSheet<ProductChoice>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ProductOptionsSheet(product: product),
+      builder: (_) =>
+          ProductOptionsSheet(product: product, actionLabel: actionLabel),
     );
   }
 
@@ -66,27 +76,6 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
   int _quantity = 1;
 
   List<ProductOptionGroup> get _groups => widget.product.optionGroups;
-
-  void _toggle(ProductOptionGroup g, ProductOption o) {
-    setState(() {
-      final chosen = [...(_selection[g.name] ?? const <String>[])];
-      if (g.single) {
-        // A required single choice can be changed, not cleared.
-        if (chosen.contains(o.name)) {
-          if (!g.required) chosen.clear();
-        } else {
-          chosen
-            ..clear()
-            ..add(o.name);
-        }
-      } else if (chosen.contains(o.name)) {
-        chosen.remove(o.name);
-      } else if (chosen.length < g.maxSelection) {
-        chosen.add(o.name);
-      }
-      _selection[g.name] = chosen;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,61 +122,20 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                 const SizedBox(height: 4),
                 Text(
                   baseGhs != null
-                      ? 'From $baseGhs'
+                      ? _groups.isEmpty
+                            ? baseGhs
+                            : 'From $baseGhs'
                       : widget.product.priceUsdc != null
                       ? 'From ${storeUsdcLabel(widget.product.priceUsdc!)}'
                       : 'Price unavailable',
                   style: AzText.bodyS.copyWith(color: colors.textSecondary),
                 ),
-                for (final g in _groups) ...[
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          g.name.toUpperCase(),
-                          style: AzText.eyebrow.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        g.required
-                            ? 'Required'
-                            : (g.single
-                                  ? 'Optional'
-                                  : 'Up to ${g.maxSelection}'),
-                        style: AzText.caption.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final o in g.options)
-                        ChoiceChip(
-                          key: ValueKey('option-${g.name}-${o.name}'),
-                          selected: (_selection[g.name] ?? const []).contains(
-                            o.name,
-                          ),
-                          onSelected: (_) => _toggle(g, o),
-                          label: Text(
-                            baseGhs != null && o.priceDeltaGhsPesewas != null
-                                ? (o.priceDeltaGhsPesewas == 0
-                                      ? o.name
-                                      : '${o.name} · ${cediDeltaLabel(o.priceDeltaGhsPesewas!)}')
-                                : o.priceDelta == 0
-                                ? o.name
-                                : '${o.name} · ${o.priceDelta > 0 ? '+' : '−'}${storeUsdcLabel(o.priceDelta.abs())}',
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                ProductOptionPicker(
+                  groups: _groups,
+                  selection: _selection,
+                  showCedis: baseGhs != null,
+                  onChanged: () => setState(() {}),
+                ),
                 const SizedBox(height: 20),
                 Row(
                   children: [
@@ -227,7 +175,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                             : null,
                         child: Text(
                           problem ??
-                              'Add · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit! * _quantity).toStringAsFixed(6)))}',
+                              '${widget.actionLabel} · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit! * _quantity).toStringAsFixed(6)))}',
                           style: AzText.button,
                         ),
                       ),
@@ -239,6 +187,115 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The sizes, colours and extras of a product. It changes [selection] and says
+/// so; the page around it decides what the choice costs and whether it is
+/// complete.
+class ProductOptionPicker extends ConsumerWidget {
+  const ProductOptionPicker({
+    super.key,
+    required this.groups,
+    required this.selection,
+    required this.showCedis,
+    required this.onChanged,
+    this.fill,
+  });
+
+  /// The colour of a chosen option, such as the shop's own; the theme's
+  /// without one.
+  final Color? fill;
+
+  final List<ProductOptionGroup> groups;
+  final OptionSelection selection;
+
+  /// Whether the product has a cedi price, so extras are shown in cedis.
+  final bool showCedis;
+  final VoidCallback onChanged;
+
+  void _toggle(ProductOptionGroup g, ProductOption o) {
+    final chosen = [...(selection[g.name] ?? const <String>[])];
+    if (g.single) {
+      // A required single choice can be changed, not cleared.
+      if (chosen.contains(o.name)) {
+        if (!g.required) chosen.clear();
+      } else {
+        chosen
+          ..clear()
+          ..add(o.name);
+      }
+    } else if (chosen.contains(o.name)) {
+      chosen.remove(o.name);
+    } else if (chosen.length < g.maxSelection) {
+      chosen.add(o.name);
+    }
+    selection[g.name] = chosen;
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final g in groups) ...[
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  g.name.toUpperCase(),
+                  style: AzText.eyebrow.copyWith(color: colors.textTertiary),
+                ),
+              ),
+              Text(
+                g.required
+                    ? 'Required'
+                    : (g.single ? 'Optional' : 'Up to ${g.maxSelection}'),
+                style: AzText.caption.copyWith(color: colors.textTertiary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final o in g.options)
+                ChoiceChip(
+                  key: ValueKey('option-${g.name}-${o.name}'),
+                  selected: (selection[g.name] ?? const []).contains(o.name),
+                  onSelected: (_) => _toggle(g, o),
+                  backgroundColor: fill == null ? null : colors.softSurface,
+                  selectedColor: fill,
+                  showCheckmark: fill == null,
+                  side: fill == null ? null : BorderSide.none,
+                  labelStyle: fill == null
+                      ? null
+                      : AzText.bodyL.copyWith(
+                          color:
+                              (selection[g.name] ?? const []).contains(o.name)
+                              ? merchantInk(fill!)
+                              : colors.textPrimary,
+                        ),
+                  label: Text(
+                    showCedis && o.priceDeltaGhsPesewas != null
+                        ? (o.priceDeltaGhsPesewas == 0
+                              ? o.name
+                              : '${o.name} · ${cediDeltaLabel(o.priceDeltaGhsPesewas!)}')
+                        : o.priceDelta == 0
+                        ? o.name
+                        : '${o.name} · ${o.priceDelta > 0 ? '+' : '−'}${storeUsdcLabel(o.priceDelta.abs())}',
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

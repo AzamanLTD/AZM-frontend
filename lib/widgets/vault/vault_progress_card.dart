@@ -100,7 +100,9 @@ class VaultProgressCard extends ConsumerWidget {
                           ),
                         ),
                         child: Icon(
-                          isActive ? HugeIconsStroke.lockKey : HugeIconsStroke.key01,
+                          isActive
+                              ? HugeIconsStroke.lockKey
+                              : HugeIconsStroke.key01,
                           color: accent,
                           size: 16,
                         ),
@@ -284,7 +286,7 @@ class _StatusBadge extends StatelessWidget {
         label,
         style: TextStyle(
           color: color,
-          fontSize: 9,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
           letterSpacing: 1.0,
         ),
@@ -316,7 +318,7 @@ class _Chip extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

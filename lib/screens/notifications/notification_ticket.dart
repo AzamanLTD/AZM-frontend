@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/notifications/notification_feed.dart';
 import 'package:azaman/screens/notifications/notification_picture.dart';
 import 'package:azaman/screens/notifications/notification_ticket_actions.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_reminder_ticket.dart';
@@ -277,6 +278,8 @@ class _NotificationTicketState extends ConsumerState<NotificationTicket> {
       });
       return;
     }
+    if (button.verb.aboutMoney && !await askForMoney(context)) return;
+    if (!mounted || _working != null || _settled) return;
     AzamanHaptics.confirm();
     setState(() {
       _working = button.verb;

@@ -14,14 +14,13 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
-import 'package:azaman/onboarding_conversation/conversation_animation.dart'
-    show StaticAzamanMark;
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -31,6 +30,7 @@ class SignUpScreen extends ConsumerStatefulWidget {
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
+  final _deckKey = GlobalKey<EntryCardDeckState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -120,9 +120,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (!mounted) return;
       final status = await ref.read(authProvider).setSessionFromLogin(user);
       if (!mounted) return;
-      context.go(
-        status == AuthStatus.authenticated ? AzRoutes.shell : AzRoutes.login,
-      );
+      final signedIn = status == AuthStatus.authenticated;
+      if (signedIn) {
+        await keepEntryCard(ref);
+        if (!mounted) return;
+        _deckKey.currentState?.sendHome();
+      }
+      context.go(signedIn ? AzRoutes.shell : AzRoutes.login);
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = plainError(e));
     } catch (e) {
@@ -153,253 +157,264 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 20),
-              Center(
-                child: StaticAzamanMark(size: 52, color: colors.textPrimary),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Join Azaman',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: colors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'You can change your display name in Settings.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: colors.textSecondary),
-              ),
-              const SizedBox(height: 32),
+        child: Column(
+          children: [
+            EntryCardDeck(key: _deckKey, busy: _isLoading),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 16),
+                    Text(
+                      'Join Azaman',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'You can change your display name in Settings.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 32),
 
-              if (_errorMessage != null)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: colors.danger.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: colors.danger.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: TextStyle(color: colors.danger),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-
-              TextField(
-                controller: _emailController,
-                style: TextStyle(color: colors.textPrimary),
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: 'Email',
-                  labelStyle: TextStyle(color: colors.textTertiary),
-                  prefixIcon: Icon(
-                    HugeIconsStroke.mail01,
-                    color: colors.textTertiary,
-                  ),
-                  filled: true,
-                  fillColor: colors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: colors.accent.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _passwordController,
-                style: TextStyle(color: colors.textPrimary),
-                obscureText: true,
-                onChanged: (v) => setState(() => _passwordText = v),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  labelStyle: TextStyle(color: colors.textTertiary),
-                  prefixIcon: Icon(
-                    HugeIconsStroke.lockKey,
-                    color: colors.textTertiary,
-                  ),
-                  filled: true,
-                  fillColor: colors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: colors.accent.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  helperText: '8+ characters, uppercase, number and symbol',
-                  helperStyle: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              if (_passwordText.isNotEmpty)
-                _PasswordStrengthBar(password: _passwordText),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _confirmPasswordController,
-                style: TextStyle(color: colors.textPrimary),
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Confirm Password',
-                  labelStyle: TextStyle(color: colors.textTertiary),
-                  prefixIcon: Icon(
-                    HugeIconsStroke.lockKey,
-                    color: colors.textTertiary,
-                  ),
-                  filled: true,
-                  fillColor: colors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: colors.accent.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 52),
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _signUp,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.accent,
-                    foregroundColor: colors.isDark
-                        ? Colors.black
-                        : Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: _isLoading
-                      ? AzTurning(
-                          size: 22,
-                          color: colors.isDark ? Colors.black : Colors.white,
-                        )
-                      : Text(
-                          'Create Account',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: colors.isDark ? Colors.black : Colors.white,
+                    if (_errorMessage != null)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: colors.danger.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: colors.danger.withValues(alpha: 0.4),
                           ),
                         ),
-                ),
-              ),
+                        child: Text(
+                          _errorMessage!,
+                          style: TextStyle(color: colors.danger),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
 
-              const SizedBox(height: 24),
-
-              // ── SSO (Phase F) ────────────────────────────────────────────
-              //
-              // Same SsoService that the login screen uses. Backend treats
-              // /api/auth/sso as register-or-login: existing email returns
-              // login session; unseen email auto-creates the account. So
-              // exposing the SSO buttons here is functionally identical
-              // to wiring them on the login screen.
-              Row(
-                children: [
-                  Expanded(child: Divider(color: colors.divider)),
-                  Flexible(
-                    flex: 4,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        'or sign up with',
-                        style: TextStyle(
-                          fontSize: 12,
+                    TextField(
+                      controller: _emailController,
+                      style: TextStyle(color: colors.textPrimary),
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: InputDecoration(
+                        labelText: 'Email',
+                        labelStyle: TextStyle(color: colors.textTertiary),
+                        prefixIcon: Icon(
+                          HugeIconsStroke.mail01,
                           color: colors.textTertiary,
-                          fontWeight: FontWeight.w500,
+                        ),
+                        filled: true,
+                        fillColor: colors.card,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: colors.accent.withValues(alpha: 0.5),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(child: Divider(color: colors.divider)),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              _ssoButton(
-                colors: colors,
-                label: 'Continue with Apple',
-                icon: Icons.apple,
-                iconColor: Colors.white,
-                bgColor: Colors.black,
-                borderColor: Colors.white.withValues(alpha: 0.15),
-                onTap: () => _signUpWithSso(SsoProvider.apple),
-              ),
-              const SizedBox(height: 12),
-              _ssoButton(
-                colors: colors,
-                label: 'Continue with Google',
-                leading: const GoogleLogo(size: 22),
-                bgColor: Colors.white,
-                borderColor: Colors.transparent,
-                onTap: () => _signUpWithSso(SsoProvider.google),
-              ),
-
-              const SizedBox(height: 24),
-
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Already have an account? ',
-                    style: TextStyle(color: colors.textSecondary),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.standard,
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: () {
-                      Navigator.pop(context);
-                    },
-                    child: Text(
-                      'Log In',
-                      style: TextStyle(
-                        color: colors.accent,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _passwordController,
+                      style: TextStyle(color: colors.textPrimary),
+                      obscureText: true,
+                      onChanged: (v) => setState(() => _passwordText = v),
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        labelStyle: TextStyle(color: colors.textTertiary),
+                        prefixIcon: Icon(
+                          HugeIconsStroke.lockKey,
+                          color: colors.textTertiary,
+                        ),
+                        filled: true,
+                        fillColor: colors.card,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: colors.accent.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        helperText:
+                            '8+ characters, uppercase, number and symbol',
+                        helperStyle: TextStyle(
+                          color: colors.textTertiary,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    if (_passwordText.isNotEmpty)
+                      _PasswordStrengthBar(password: _passwordText),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _confirmPasswordController,
+                      style: TextStyle(color: colors.textPrimary),
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm Password',
+                        labelStyle: TextStyle(color: colors.textTertiary),
+                        prefixIcon: Icon(
+                          HugeIconsStroke.lockKey,
+                          color: colors.textTertiary,
+                        ),
+                        filled: true,
+                        fillColor: colors.card,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: colors.accent.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      child: ElevatedButton(
+                        onPressed: _isLoading ? null : _signUp,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.accent,
+                          foregroundColor: colors.isDark
+                              ? Colors.black
+                              : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          elevation: 0,
+                        ),
+                        child: _isLoading
+                            ? AzTurning(
+                                size: 22,
+                                color: colors.isDark
+                                    ? Colors.black
+                                    : Colors.white,
+                              )
+                            : Text(
+                                'Create Account',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.isDark
+                                      ? Colors.black
+                                      : Colors.white,
+                                ),
+                              ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // ── SSO (Phase F) ────────────────────────────────────────────
+                    //
+                    // Same SsoService that the login screen uses. Backend treats
+                    // /api/auth/sso as register-or-login: existing email returns
+                    // login session; unseen email auto-creates the account. So
+                    // exposing the SSO buttons here is functionally identical
+                    // to wiring them on the login screen.
+                    Row(
+                      children: [
+                        Expanded(child: Divider(color: colors.divider)),
+                        Flexible(
+                          flex: 4,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              'or sign up with',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.textTertiary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(child: Divider(color: colors.divider)),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+
+                    _ssoButton(
+                      colors: colors,
+                      label: 'Continue with Apple',
+                      icon: Icons.apple,
+                      iconColor: Colors.white,
+                      bgColor: Colors.black,
+                      borderColor: Colors.white.withValues(alpha: 0.15),
+                      onTap: () => _signUpWithSso(SsoProvider.apple),
+                    ),
+                    const SizedBox(height: 12),
+                    _ssoButton(
+                      colors: colors,
+                      label: 'Continue with Google',
+                      leading: const GoogleLogo(size: 22),
+                      bgColor: Colors.white,
+                      borderColor: Colors.transparent,
+                      onTap: () => _signUpWithSso(SsoProvider.google),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Already have an account? ',
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.standard,
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(context);
+                          },
+                          child: Text(
+                            'Log In',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 40),
+
+                    const LegalLinksLine(),
+                  ],
+                ),
               ),
-
-              const SizedBox(height: 40),
-
-              const LegalLinksLine(),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -426,6 +441,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (!mounted) return;
       final needsSetup = await accountNeedsSetup(ref.read(apiClientProvider));
       if (!mounted) return;
+      await keepEntryCard(ref);
+      if (!mounted) return;
+      if (!needsSetup) _deckKey.currentState?.sendHome();
       context.go(needsSetup ? AzRoutes.onboarding : AzRoutes.shell);
       ScaffoldMessenger.of(context).showSnackBar(
         azMessage(

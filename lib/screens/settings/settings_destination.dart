@@ -116,28 +116,28 @@ enum SettingsDestination {
     'recovery codes lost phone spare',
     page: 'Security',
   ),
-  appLock(
-    'Lock Azaman',
-    'Ask for your finger, face or PIN to open the app',
-    'app lock whole passcode close screen',
-    page: 'Security',
-  ),
   biometrics(
     'Fingerprint or face',
-    'For opening the app and approving payments',
-    'biometric touch id face id unlock',
+    'Opens your money before your PIN is asked',
+    'biometric touch id face id unlock money lock',
     page: 'Security',
   ),
   pin(
     'Azaman PIN',
-    'Set or change your PIN',
-    'pin code payments',
+    'Opens your money when your finger or face will not do',
+    'pin code payments set change forgot money lock',
     page: 'Security',
   ),
   moneyLock(
-    'Money lock',
-    'How balances are hidden and shown',
-    'money lock hide balance unlock privacy',
+    'Money stays unlocked',
+    'After you leave Azaman',
+    'money lock hide balance unlock privacy time minutes leave app',
+    page: 'Security',
+  ),
+  everyPayment(
+    'Ask at every payment',
+    'Even while your money is unlocked',
+    'confirm payment biometric pin money lock',
     page: 'Security',
   ),
   devices(
@@ -377,10 +377,10 @@ enum SettingsDestination {
     password => HugeIconsStroke.lockKey,
     twoStep => HugeIconsStroke.securityLock,
     backupCodes => HugeIconsStroke.key02,
-    appLock => HugeIconsStroke.squareLock01,
     biometrics => HugeIconsStroke.fingerPrint,
     pin => HugeIconsStroke.key01,
     moneyLock => HugeIconsStroke.safe,
+    everyPayment => HugeIconsStroke.squareLock01,
     devices => HugeIconsStroke.smartPhone01,
     activity => HugeIconsStroke.clock01,
     privacy => HugeIconsStroke.view,
@@ -460,11 +460,11 @@ enum SettingsDestination {
         page = const AccountActivityScreen();
       case twoStep || backupCodes:
         page = const TwoStepScreen();
-      case pin || moneyLock:
+      case pin:
         page = const AzamanPinScreen();
       case dataExport:
         page = const DataCopyScreen();
-      case security || appLock || biometrics || devices:
+      case security || biometrics || moneyLock || everyPayment || devices:
         page = SecuritySettingsScreen(openAt: this);
       case privacy ||
           findByPhone ||

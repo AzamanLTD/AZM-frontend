@@ -4,7 +4,6 @@ import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/config.dart';
 import 'package:flutter/material.dart';
-import 'dart:math' as math;
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,15 +12,12 @@ import 'package:azaman/screens/auth/connect_account_sheet.dart';
 import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart' show apiClientProvider;
 import 'package:azaman/services/sso_service.dart';
-import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/legal_links_line.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/google_logo.dart';
-import 'package:azaman/widgets/home/welcome_card_flight.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
-import 'package:azaman/onboarding_conversation/conversation_animation.dart'
-    show StaticAzamanMark;
 import 'package:azaman/visual/az_tier.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -162,117 +158,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     AuthGuard.isAuthenticated = true;
     if (!mounted) return;
     // ONE NAVIGATION AUTHORITY: go to the router-owned shell.
-    _sendCardHome();
+    _deckKey.currentState?.sendHome();
     context.go(AzRoutes.shell);
   }
 
-  // Preview locally until the member enters Demo or completes sign-in.
-  // Returning members keep their existing wallet, including non-print cards.
-  static const _prints = [
-    BalanceCardVariant.night,
-    BalanceCardVariant.riso,
-    BalanceCardVariant.cyan,
-    BalanceCardVariant.tide,
-  ];
-  BalanceCardVariant? _selection;
-  int _direction = 1;
-  double _drag = 0;
+  final _deckKey = GlobalKey<EntryCardDeckState>();
 
-  BalanceCardVariant get _currentCard =>
-      _selection ?? ref.read(themeProvider).cardVariant;
-
-  PrintInks _inksFor(BalanceCardVariant variant) {
-    final palette = kCardPalettes[variant]!;
-    return printInks[variant] ??
-        PrintInks(
-          const Color(0xfff6f8fc),
-          palette.bright,
-          palette.mid,
-          palette.inkAccent,
-          palette.deep,
-        );
-  }
-
-  void _change(int direction) {
-    if (_isLoading) return;
-    final saved = ref.read(themeProvider).cardVariant;
-    final deck = _prints.contains(saved) ? _prints : [saved, ..._prints];
-    final index = deck.indexOf(_currentCard);
-    setState(() {
-      _direction = direction;
-      _selection = deck[(index + direction) % deck.length];
-    });
-  }
-
-  final _frontCardKey = GlobalKey(debugLabel: 'welcome-front-card');
-
-  /// Lifts the chosen card off this screen; Home's wallet takes it in.
-  void _sendCardHome() {
-    if (_currentTier() != AzTier.full) return;
-    final box = _frontCardKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return;
-    final from = MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
-    final variant = _currentCard;
-    final inks = _inksFor(variant);
-    WelcomeCardFlight.launch(
-      overlay: Overlay.of(context, rootOverlay: true),
-      from: from,
-      variant: variant,
-      face: FittedBox(
-        fit: BoxFit.fill,
-        child: Container(
-          width: _cardSize.width,
-          height: _cardSize.height,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: inks.body,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: _printed(
-            _dotFor(variant, inks),
-            0,
-            Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static const _cardSize = Size(202, 126);
-
-  /// The print under [child]. A picture while it rests, sharp enough for the
-  /// wallet's size, which is larger than the size it is laid out at.
-  Widget _printed(Color dot, double travel, Widget child) => Stack(
-    fit: StackFit.expand,
-    children: [
-      AzStill(
-        sharpness: 1.7,
-        child: CustomPaint(painter: WelcomePrintPainter(dot, travel)),
-      ),
-      child,
-    ],
-  );
-  Color _dotFor(BalanceCardVariant variant, PrintInks inks) =>
-      variant == BalanceCardVariant.night ? inks.ground : inks.highlight;
-
+  // Previewed on this phone until the member enters Demo or completes sign-in.
   Future<void> _applyWelcomeCard() async {
-    final card = _selection;
-    if (card == null) return;
-    try {
-      await ref.read(themeProvider).setCardVariant(card);
-    } catch (_) {
-      // Storage trouble must not strand a successfully authenticated member.
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save this card for next time.'),
-          ),
-        );
-      }
-    }
+    // Storage trouble must not strand a successfully authenticated member.
+    if (await keepEntryCard(ref) || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not save this card for next time.')),
+    );
   }
 
   @override
@@ -284,8 +182,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       AzTier.lite => const Duration(milliseconds: 170),
       AzTier.still => Duration.zero,
     };
-    final variant = _currentCard;
-    final inks = _inksFor(variant);
+    final saved = ref.watch(themeProvider).cardVariant;
+    final variant = ref.watch(entryCardProvider) ?? saved;
+    final inks = entryCardInks(variant);
     final night = variant == BalanceCardVariant.night;
     final surface = colors.isDark
         ? Color.lerp(
@@ -298,7 +197,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         : inks.paper;
     final step = switch (_step) {
       _stepReferral => _buildReferralStep(colors),
-      _ => _buildProviderStep(colors, tier, duration),
+      _ => _buildProviderStep(colors),
     };
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: surface),
@@ -308,172 +207,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           Scaffold(backgroundColor: color, body: child),
       child: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: tier == AzTier.still ? step : _entrance(step),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _deck(AzamanColors colors, AzTier tier, Duration duration) {
-    final variant = _currentCard;
-    final inks = _inksFor(variant);
-    final night = variant == BalanceCardVariant.night;
-    final dot = _dotFor(variant, inks);
-    Widget card(Color color, Widget child) => AnimatedContainer(
-      duration: duration,
-      curve: Curves.easeOut,
-      width: _cardSize.width,
-      height: _cardSize.height,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: child,
-    );
-    return Column(
-      key: const Key('welcome-deck'),
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => _drag = 0,
-          onHorizontalDragUpdate: (d) => _drag += d.delta.dx,
-          onHorizontalDragEnd: (d) {
-            final dx = d.primaryVelocity ?? 0;
-            if (dx.abs() > 350 || _drag.abs() > 32) {
-              _change((dx.abs() > 350 ? dx : _drag) < 0 ? 1 : -1);
-            }
-          },
-          // Drawn on a 264 x 180 board and shown 15% larger, so the front card
-          // is 232 wide and closer to the one waiting in the wallet.
-          child: SizedBox(
-            height: 207,
-            width: double.infinity,
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                width: 264,
-                height: 180,
-                child: TweenAnimationBuilder<double>(
-                  key: ValueKey(variant),
-                  tween: Tween(begin: tier == AzTier.still ? 1 : 0, end: 1),
-                  duration: duration,
-                  curve: Curves.easeOutCubic,
-                  builder: (context, p, child) {
-                    final travel = tier == AzTier.full ? 1 - p : 0.0;
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Transform.translate(
-                          offset: const Offset(-13, -6),
-                          child: Transform.rotate(
-                            angle: -.20 - travel * .11,
-                            child: card(
-                              night ? inks.highlight : inks.signal,
-                              const SizedBox.expand(),
-                            ),
-                          ),
-                        ),
-                        Transform.translate(
-                          offset: const Offset(13, -6),
-                          child: Transform.rotate(
-                            angle: .19 + travel * .11,
-                            child: card(dot, const SizedBox.expand()),
-                          ),
-                        ),
-                        Transform.translate(
-                          offset: Offset(44 * _direction * travel, 12 * travel),
-                          child: Transform.rotate(
-                            angle: .13 * _direction * travel,
-                            child: Opacity(
-                              key: _frontCardKey,
-                              opacity: .55 + .45 * p,
-                              child: card(
-                                inks.body,
-                                _printed(
-                                  dot,
-                                  travel,
-                                  Center(
-                                    child: Transform.scale(
-                                      scale: 1 - travel * .28,
-                                      child: Hero(
-                                        tag: 'azaman_logo',
-                                        child: StaticAzamanMark(
-                                          key: const Key('login-brand-mark'),
-                                          size: 57,
-                                          color: inks.paper,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (final dir in [-1, 1]) ...[
-              if (dir == 1)
-                Flexible(
-                  child: SizedBox(
-                    width: 136,
-                    height: math.max(
-                      48.0,
-                      MediaQuery.textScalerOf(context).scale(12) * 2.6,
-                    ),
-                    child: Semantics(
-                      liveRegion: true,
-                      label: variant.label,
-                      excludeSemantics: true,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          variant.label.toUpperCase().replaceAll(' ', '\n'),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.2,
-                            letterSpacing: 2,
-                            fontWeight: FontWeight.bold,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // One deck for both steps: it stays while they change, and
+                // while what is under it scrolls on a small phone.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                  child: EntryCardDeck(
+                    key: _deckKey,
+                    room: _step == _stepProviders
+                        ? EntryDeckRoom.welcome
+                        : EntryDeckRoom.page,
+                    arrows: _step == _stepProviders,
+                    busy: _isLoading,
                   ),
                 ),
-              IconButton(
-                tooltip: dir < 0 ? 'Previous card' : 'Next card',
-                visualDensity: VisualDensity.standard,
-                onPressed: _isLoading ? null : () => _change(dir),
-                icon: Icon(
-                  dir < 0
-                      ? HugeIconsStroke.arrowLeft01
-                      : HugeIconsStroke.arrowRight01,
-                  size: 19,
-                  color: colors.textPrimary,
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                    child: tier == AzTier.still ? step : _entrance(step),
+                  ),
                 ),
-              ),
-            ],
-          ],
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -486,17 +249,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _buildProviderStep(
-    AzamanColors colors,
-    AzTier tier,
-    Duration duration,
-  ) {
+  Widget _buildProviderStep(AzamanColors colors) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (MediaQuery.viewInsetsOf(context).bottom == 0)
-          _deck(colors, tier, duration),
         const SizedBox(height: 12),
         _heading(colors, 'Welcome to Azaman.', size: 46),
         const SizedBox(height: 30),
@@ -614,17 +371,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 72,
-          height: 72,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.accentSurface,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(HugeIconsStroke.ticket01, size: 36, color: colors.accent),
-        ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         _heading(colors, 'Referral code', size: 32),
         const SizedBox(height: 10),
         Text(
@@ -771,7 +518,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         context.go(AzRoutes.onboarding);
         return;
       }
-      _sendCardHome();
+      _deckKey.currentState?.sendHome();
       context.go(AzRoutes.shell);
     } on SsoCancelledException {
       // The user closed the provider sheet. That is a decision, not a fault:
@@ -872,26 +619,4 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       ),
     );
   }
-}
-
-/// A printed wave runs along the right edge, leaving the brand mark clear.
-class WelcomePrintPainter extends CustomPainter {
-  const WelcomePrintPainter(this.ink, this.travel);
-  final Color ink;
-  final double travel;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = ink;
-    for (double y = 0; y < size.height + 8; y += 7) {
-      final edge = 151 + 13 * math.sin(y * .05 + travel * 3);
-      for (double x = 126; x < size.width + 6; x += 7) {
-        final t = ((x - edge) / 54).clamp(0.0, 1.0);
-        if (t > 0) canvas.drawCircle(Offset(x, y), t * 3.3, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(WelcomePrintPainter old) =>
-      old.ink != ink || old.travel != travel;
 }

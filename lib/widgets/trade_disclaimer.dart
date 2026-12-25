@@ -37,7 +37,7 @@ class TradeDisclaimer extends ConsumerWidget {
               'Note: Escrow only locks the exact crypto amount requested. Underpayments can be retrieved, but overpayments are not guaranteed. Vendors failing to refund verified overpayments will be severely sanctioned.',
               style: TextStyle(
                 color: colors.warning,
-                fontSize: compact ? 10 : 11,
+                fontSize: 11,
                 height: 1.4,
               ),
             ),

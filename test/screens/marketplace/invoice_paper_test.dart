@@ -16,6 +16,8 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/paper/az_paper_stamp.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 
+import '../../support/money_access_test_support.dart';
+
 Map<String, dynamic> _json(String status) => {
   'id': 'inv-1',
   'businessProfileId': 'bp-1',
@@ -123,6 +125,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         launchEditionServerProvider.overrideWith((ref) => true),
+        unlockedMoneyAccess(),
         if (payment != null)
           outsidePaymentApiProvider.overrideWithValue(_Payments(payment)),
       ],

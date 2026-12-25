@@ -15,16 +15,12 @@ class BiometricService {
   /// devices (no enrolled fingerprint or face). The settings card titled
   /// "Biometric on financial actions" was therefore enabled on devices that
   /// had no biometrics at all, which is misleading. We now require
-  /// `canCheckBiometrics` (which is true only when at least one biometric
-  /// is enrolled). The auth prompt itself still allows passcode fallback
-  /// via `biometricOnly: false`, so users with biometrics enrolled who
-  /// later remove them can still authenticate via passcode — they just
-  /// can't *enable* the feature without enrolling first.
+  /// a finger or a face to be enrolled. `canCheckBiometrics` is not enough: on
+  /// Android it only says that the phone has a sensor.
   Future<bool> get isAvailable async {
     try {
-      final canCheck = await _auth.canCheckBiometrics;
-      final supported = await _auth.isDeviceSupported();
-      return canCheck && supported;
+      return await _auth.canCheckBiometrics &&
+          (await _auth.getAvailableBiometrics()).isNotEmpty;
     } catch (e) {
       return false;
     }
@@ -52,22 +48,31 @@ class BiometricService {
         const Duration(milliseconds: 600);
   }
 
-  Future<bool> get isEnabled async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('biometric_lock_enabled') ?? false;
-  }
+  static const _forMoneyKey = 'az_money_biometrics';
+  static const _everyPaymentKey = 'biometric_lock_enabled';
 
-  Future<void> setEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('biometric_lock_enabled', enabled);
-  }
+  /// A finger or a face opens money. On until the person turns it off.
+  Future<bool> get opensMoney async =>
+      (await SharedPreferences.getInstance()).getBool(_forMoneyKey) ?? true;
+
+  Future<void> setOpensMoney(bool on) async =>
+      (await SharedPreferences.getInstance()).setBool(_forMoneyKey, on);
+
+  /// The person wants to be asked again at each payment, even while money is
+  /// unlocked. Off until they turn it on.
+  Future<bool> get asksEveryPayment async =>
+      (await SharedPreferences.getInstance()).getBool(_everyPaymentKey) ??
+      false;
+
+  Future<void> setAsksEveryPayment(bool on) async =>
+      (await SharedPreferences.getInstance()).setBool(_everyPaymentKey, on);
 
   /// Show the system biometric prompt with an action-specific reason.
   ///
   /// [reason] is shown to the user inside the system dialog. It should
   /// answer "what am I authorising?" — e.g. "Authenticate to release crypto"
   /// or "Authenticate to send mobile money". Defaults to a generic app-unlock
-  /// string when no reason is supplied (e.g., the launcher unlock flow).
+  /// string when no reason is supplied.
   ///
   /// Phase H3: previously this hard-coded the reason. Every callsite was
   /// passing tailored copy that never reached `local_auth`, defeating the
@@ -75,21 +80,21 @@ class BiometricService {
   /// you didn't ask to send money").
   ///
   /// Options notes:
-  ///  - `biometricOnly: false` — Phase H3 design allows passcode/PIN
-  ///    fallback so users without enrolled biometrics can still authorise.
+  ///  - [passcode] — whether the phone's own passcode will do as well as a
+  ///    finger or a face.
   ///  - `stickyAuth: true` — high-stakes financial confirms shouldn't
   ///    silently cancel if a notification briefly backgrounds the app.
   ///    With sticky auth the prompt resumes when the user returns instead
   ///    of throwing them back to the slide-to-confirm with no feedback.
   ///  - `sensorOnly` was removed in `local_auth` 2.3+; the `useErrorDialogs`
   ///    default (true) gives the same UX the legacy flag was meant to gate.
-  Future<bool> authenticate({String? reason}) async {
+  Future<bool> authenticate({String? reason, bool passcode = true}) async {
     _open++;
     try {
       return await _auth.authenticate(
         localizedReason: reason ?? 'Authenticate to access Azaman',
-        options: const AuthenticationOptions(
-          biometricOnly: false,
+        options: AuthenticationOptions(
+          biometricOnly: !passcode,
           stickyAuth: true,
         ),
       );

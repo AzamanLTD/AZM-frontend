@@ -477,7 +477,7 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
           if (subtitle != null)
             Text(
               subtitle,
-              style: TextStyle(color: colors.textTertiary, fontSize: 10),
+              style: TextStyle(color: colors.textTertiary, fontSize: 11),
             ),
         ],
       ),
@@ -561,45 +561,64 @@ class _ReadOnlySlotDot extends StatelessWidget {
     final firstName = member == null
         ? null
         : member!.displayName.trim().split(RegExp(r'\s+')).first;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        dotBox,
+    // The ring says who has been paid with a colour; the spoken name says it
+    // in words.
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: [
+        'Turn $slot',
         if (isMe)
-          Container(
-            margin: const EdgeInsets.only(top: 2),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: colors.accent,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Text(
-              'YOU',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 8,
-                fontWeight: FontWeight.w900,
+          'you'
+        else if (member != null && member!.displayName.trim().isNotEmpty)
+          member!.displayName.trim(),
+        if (defaulted)
+          'defaulted'
+        else if (isDone)
+          'paid out'
+        else if (isNext)
+          'next to be paid',
+      ].join(', '),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          dotBox,
+          if (isMe)
+            Container(
+              margin: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                color: colors.accent,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'YOU',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                named && firstName != null && firstName.isNotEmpty
+                    ? firstName
+                    : '$slot',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isNext ? colors.accent : colors.textTertiary,
+                  fontSize: 9,
+                  fontWeight: isNext ? FontWeight.w800 : FontWeight.w700,
+                ),
               ),
             ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              named && firstName != null && firstName.isNotEmpty
-                  ? firstName
-                  : '$slot',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isNext ? colors.accent : colors.textTertiary,
-                fontSize: 9,
-                fontWeight: isNext ? FontWeight.w800 : FontWeight.w700,
-              ),
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1000,7 +1019,9 @@ class _SusuPositionWheelState extends ConsumerState<SusuPositionWheel>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  enabled ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.touch01,
+                  enabled
+                      ? HugeIconsSolid.checkmarkCircle02
+                      : HugeIconsStroke.touch01,
                   color: enabled ? colors.accent : colors.textTertiary,
                   size: 22,
                 ),

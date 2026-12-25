@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -33,7 +34,7 @@ import 'package:azaman/services/contact_service.dart' show kDefaultDialCode;
 import 'package:azaman/services/phone_verification_service.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
   const PhoneVerificationScreen({
@@ -60,6 +61,7 @@ class _PhoneVerificationScreenState
   final _numberController = TextEditingController();
   final _codeController = TextEditingController();
   final _codeFocus = FocusNode();
+  final _deckKey = GlobalKey<EntryCardDeckState>();
 
   _Stage _stage = _Stage.number;
   bool _busy = false;
@@ -179,10 +181,23 @@ class _PhoneVerificationScreenState
     }
   }
 
+  void _back() {
+    if (_stage == _Stage.code) {
+      setState(() {
+        _stage = _Stage.number;
+        _error = null;
+      });
+    } else {
+      _finish();
+    }
+  }
+
   void _finish() {
     if (context.canPop()) {
       context.pop(true);
     } else {
+      // Setup ends here: the card goes to its place on Home.
+      if (!widget.opensBusiness) _deckKey.currentState?.sendHome();
       final router = GoRouter.of(context)..go(AzRoutes.shell);
       if (widget.opensBusiness) router.push(AzRoutes.businessRegister);
     }
@@ -194,30 +209,31 @@ class _PhoneVerificationScreenState
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          onPressed: () {
-            if (_stage == _Stage.code) {
-              setState(() {
-                _stage = _Stage.number;
-                _error = null;
-              });
-            } else {
-              _finish();
-            }
-          },
-        ),
-      ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // The back button and the deck share one band, so that the deck
+              // stays above a small keyboard page without taking room from
+              // the field.
+              Stack(
+                children: [
+                  EntryCardDeck(key: _deckKey, choosing: false),
+                  IconButton(
+                    tooltip: 'Back',
+                    padding: EdgeInsets.zero,
+                    alignment: Alignment.centerLeft,
+                    icon: Icon(
+                      HugeIconsStroke.arrowLeft01,
+                      color: colors.textPrimary,
+                    ),
+                    onPressed: _back,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               if (_stage == _Stage.done)
                 Expanded(child: _verifiedBody(colors))
               else ...[

@@ -34,6 +34,8 @@ import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 
+import '../support/money_access_test_support.dart';
+
 const _storageChannel = MethodChannel(
   'plugins.it_nomads.com/flutter_secure_storage',
 );
@@ -104,6 +106,7 @@ Future<void> _pumpStacked(WidgetTester tester, {required Widget screen}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        unlockedMoneyAccess(),
         authProvider.overrideWith((ref) => _FixedAuth(_user())),
         friendProvider.overrideWith((ref) => _FakeFriends(ref)),
         themeProvider.overrideWith((ref) => tp),

@@ -101,7 +101,7 @@ class ReviewCard extends ConsumerWidget {
                       review.locationLabel!,
                       style: TextStyle(
                         color: colors.textTertiary,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

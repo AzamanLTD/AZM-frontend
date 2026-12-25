@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/models/currency_catalog.dart';
@@ -58,6 +59,8 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       ).showSnackBar(azMessage('Enter a positive amount.'));
       return;
     }
+    if (!await askBeforePaying(context, reason: 'Pay into this vault')) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await ref.read(vaultsProvider.notifier).deposit(widget.vaultId, amt);
@@ -211,7 +214,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 'Recent Deposits',
                 style: TextStyle(
                   color: colors.textTertiary,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.8,
                 ),
@@ -447,7 +450,7 @@ class _StatsGrid extends StatelessWidget {
                         it.$1,
                         style: TextStyle(
                           color: colors.textTertiary,
-                          fontSize: 9,
+                          fontSize: 11,
                         ),
                       ),
                     ],
@@ -609,14 +612,14 @@ class _DepositTile extends StatelessWidget {
                   d.failureReason ?? '+${d.azmAwarded.toStringAsFixed(2)} AZM',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
+                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
               ],
             ),
           ),
           Text(
             _short(d.createdAt),
-            style: TextStyle(color: colors.textTertiary, fontSize: 10),
+            style: TextStyle(color: colors.textTertiary, fontSize: 11),
           ),
         ],
       ),

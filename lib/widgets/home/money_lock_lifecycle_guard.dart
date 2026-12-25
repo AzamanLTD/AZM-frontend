@@ -1,23 +1,26 @@
-// AZAMAN — RELOCK ON A GENUINE FOREGROUND BOUNDARY
+// AZAMAN — LOCKING MONEY AGAIN
 //
-// Money unlocks for the current foreground session only. Backgrounding the
-// app relocks it; returning to the app does NOT prompt. The member taps the
-// lock when they want their money back.
+// Money unlocks for as long as the person is here. When they leave the app it
+// locks, at once unless they chose a little longer in Security
+// (services/money_open_time.dart). Coming back asks nothing: the person taps
+// the launcher when they want their money.
 //
-// A native authentication sheet can itself move the app through a lifecycle
-// transition. While an attempt is in flight the transition is ignored, so the
-// system sheet cannot cancel — and the app cannot relock behind — a valid
-// verification.
+// The phone's own sheet (fingerprint, passcode) can move the app to the
+// background for a moment. That is not leaving.
 //
-// The same rule applies to identity: signing out, or a different member taking
-// over the device, relocks immediately. Money access belongs to one member's
-// foreground session, never to the process.
+// Signing out, or another person taking over the phone, locks at once: access
+// belongs to one person, never to the process.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/biometric_service.dart';
+import 'package:azaman/services/money_open_time.dart';
+import 'package:azaman/services/retired_locks.dart';
 
 /// The identity an unlock belongs to. `out` is a signed-out device.
 @visibleForTesting
@@ -31,9 +34,20 @@ bool identityChangeRequiresRelock(String? previous, String current) =>
     previous != null && previous != current;
 
 class MoneyLockLifecycleGuard extends ConsumerStatefulWidget {
-  const MoneyLockLifecycleGuard({super.key, required this.child});
+  const MoneyLockLifecycleGuard({
+    super.key,
+    required this.child,
+    this.now = DateTime.now,
+    this.phoneSheetUp = _phoneSheetUp,
+  });
 
   final Widget child;
+
+  /// Test seams.
+  final DateTime Function() now;
+  final bool Function() phoneSheetUp;
+
+  static bool _phoneSheetUp() => BiometricService.sheetUp;
 
   @override
   ConsumerState<MoneyLockLifecycleGuard> createState() =>
@@ -46,52 +60,98 @@ class _MoneyLockLifecycleGuardState
   /// The identity the current unlock belongs to, so a change can be detected.
   String? _identityKey;
 
+  DateTime? _leftAt;
+
+  /// How long this absence may last. Null while the app is in front.
+  Duration? _allowed;
+  Timer? _locksAt;
+
+  /// The longest the phone's own sheet excuses being away.
+  static const _sheetTime = Duration(minutes: 2);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _identityKey = moneyAccessIdentityKey(ref.read(authProvider));
+    // Follows the account from the start, so it is known when the app is left.
+    ref.listenManual(moneyOpenTimeProvider, (_, _) {});
+    unawaited(cleanRetiredLocks());
   }
 
   @override
   void dispose() {
+    _locksAt?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  void _lock() => ref.read(moneyAccessProvider).lock();
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final leaving =
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached;
-    if (!leaving) return;
+    switch (state) {
+      case AppLifecycleState.paused ||
+          AppLifecycleState.hidden ||
+          AppLifecycleState.detached:
+        // Coming back passes through hidden too.
+        _leftAt == null ? _left() : _lookAtTime();
+      case AppLifecycleState.inactive:
+        // A call banner or the notification shade is not leaving, but on the
+        // way back this is the last moment before the page is seen.
+        _lookAtTime();
+      case AppLifecycleState.resumed:
+        _lookAtTime();
+        _back();
+    }
+  }
+
+  void _left() {
     final access = ref.read(moneyAccessProvider);
-    // The OS authentication sheet is not an app exit.
+    // Nothing is open while the unlock page asks.
     if (access.isAuthenticating) return;
-    access.lock();
+    final allowed = widget.phoneSheetUp()
+        ? _sheetTime
+        : ref.read(moneyOpenTimeProvider);
+    if (allowed == Duration.zero) return access.lock();
+    _leftAt = widget.now();
+    _allowed = allowed;
+    // The phone may stop this before it fires, so the time is looked at again
+    // on the way back.
+    _locksAt = Timer(allowed, _lock);
+  }
+
+  void _lookAtTime() {
+    final at = _leftAt;
+    final allowed = _allowed;
+    if (at == null || allowed == null) return;
+    final away = widget.now().difference(at);
+    // A clock that went backwards cannot say how long it was.
+    if (away.isNegative || away >= allowed) _lock();
+  }
+
+  void _back() {
+    _locksAt?.cancel();
+    _locksAt = null;
+    _leftAt = null;
+    _allowed = null;
   }
 
   /// Signing out or switching member relocks at once: access is never carried
   /// across an identity boundary.
   void _syncIdentity(AuthProvider auth) {
     final key = moneyAccessIdentityKey(auth);
-    if (!identityChangeRequiresRelock(_identityKey, key)) {
-      _identityKey = key;
-      return;
-    }
+    final relock = identityChangeRequiresRelock(_identityKey, key);
     _identityKey = key;
-    // Signing out and switching member are the same conclusion here: the
-    // unlock belonged to the previous identity, so it dies with it.
-    ref.read(moneyAccessProvider).lock();
+    if (relock) _lock();
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AuthProvider>(authProvider, (previous, next) {
-      _identityKey ??= moneyAccessIdentityKey(next);
-      _syncIdentity(next);
-    });
+    ref.listen<AuthProvider>(
+      authProvider,
+      (previous, next) => _syncIdentity(next),
+    );
     return widget.child;
   }
 }

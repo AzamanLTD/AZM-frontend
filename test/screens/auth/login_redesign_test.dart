@@ -34,6 +34,7 @@ import 'package:azaman/services/legal_links.dart';
 import 'package:azaman/services/sso_gateway.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/entry/entry_card_deck.dart';
 
 Future<void> _pumpLogin(
   WidgetTester tester, {
@@ -751,14 +752,27 @@ void main() {
     expect(find.textContaining('azaman.tech/terms'), findsOneWidget);
   });
 
-  testWidgets('the deck gives its room back while the keyboard is up', (
+  testWidgets('the deck gets smaller while the keyboard is up, never away', (
     tester,
   ) async {
     await _pumpLogin(tester);
-    expect(find.byKey(const Key('welcome-deck')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('login-referral')));
+    await tester.pumpAndSettle();
+    final deck = find.byKey(const Key('welcome-deck'));
+    final before = tester.getSize(deck).height;
+    await tester.showKeyboard(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await tester.pump();
-    expect(find.byKey(const Key('welcome-deck')), findsNothing);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(deck).height, lessThan(before));
+    expect(
+      tester.getSize(deck).height,
+      greaterThanOrEqualTo(EntryCardDeck.keyboardLeast),
+    );
+    expect(tester.getRect(deck).top, greaterThanOrEqualTo(0));
+    expect(
+      tester.getRect(find.byType(TextField)).bottom,
+      lessThanOrEqualTo(844 - 300),
+    );
   });
 }
 

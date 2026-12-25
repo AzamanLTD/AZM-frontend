@@ -447,6 +447,13 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Ask for a link or a code on this page, then choose a new password. '
             'Never share the link or the code with anyone.',
       );
+    case 'reset-pin':
+      return _setup(
+        'Choose a new PIN',
+        'Choose four digits on this page yourself. Never share your PIN or the '
+            'link from the email with anyone, and do not type them into this '
+            'chat.',
+      );
     case 'verify-phone':
       return _setup(
         'Verify your phone',
@@ -588,6 +595,13 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Pay the shop yourself with the details shown here, then send the '
             'message or receipt you got. The shop confirms it.',
         [_storeBills, _orders, _chats],
+      );
+    case 'payments-to-check':
+      return AssistantPage._(
+        'Payments to check',
+        'Look in your own account first, then say whether the money came. The '
+            'customer is told what you answer.',
+        [_work, _notifications],
       );
     case 'dispute':
       return AssistantPage._(

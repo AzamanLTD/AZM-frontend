@@ -11,7 +11,7 @@
 //   4. Entering Marketplace — the customer is browsing shops anyway.
 //
 // Every path funnels through ONE entry point, so the throttle, the feature
-// gate, the preference and the app lock cannot be bypassed by using a
+// gate, the preference and the money lock cannot be bypassed by using a
 // different trigger. There is deliberately no timer, no background execution
 // and no cold-start permission request.
 // =============================================================================

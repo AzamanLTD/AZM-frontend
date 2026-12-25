@@ -53,13 +53,13 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 
 /// What the server said about a transfer or a request. A word it did not send,
 /// or one this build does not know, is "—": never "Paid" and never "Failed".
@@ -558,7 +558,7 @@ class ChatMoneyCard extends ConsumerWidget {
           ChatDocAction(
             actionKey: const ValueKey('chat-money-decline'),
             label: 'Decline',
-            onTap: locked ? () => blockedMoneyAccessFeedback(ref) : onDecline,
+            onTap: locked ? () => askForMoney(context) : onDecline,
           ),
         // Nobody is asked to pay an amount the card cannot show.
         if (onAccept != null && amount != null)
@@ -566,7 +566,7 @@ class ChatMoneyCard extends ConsumerWidget {
             actionKey: const ValueKey('chat-money-accept'),
             label: 'Accept & Pay',
             primary: true,
-            onTap: locked ? () => blockedMoneyAccessFeedback(ref) : onAccept,
+            onTap: locked ? () => askForMoney(context) : onAccept,
           ),
       ] else if (onDownloadReceipt != null && status == 'completed')
         ChatDocAction(

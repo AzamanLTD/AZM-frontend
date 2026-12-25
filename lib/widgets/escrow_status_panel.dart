@@ -10,12 +10,13 @@
 // All financial actions (fund / mark delivered / confirm release / cancel)
 // route through AzamanConfirmSheet and the AzamanBiometricGate so they match
 // the rest of the app's "confirm + authenticate" doctrine. Raising a dispute
-// opens a reason sheet.
+// opens a reason sheet, once money is unlocked.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -321,10 +322,15 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
       icon: HugeIconsStroke.cancelCircle,
     );
     if (ok != true || !mounted) return;
-    widget.onCancel();
+    await AzamanBiometricGate.run(
+      context,
+      () async => widget.onCancel(),
+      reason: 'Cancel this escrow',
+    );
   }
 
   Future<void> _openDisputeSheet() async {
+    if (!await askForMoney(context) || !mounted) return;
     final controller = TextEditingController();
     final colors = ref.read(themeProvider).colors;
     // NEW-B (I.10.2): free-text from the user is not bounded by a constant, so
@@ -343,7 +349,11 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
                 children: [
                   Row(
                     children: [
-                      Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 20),
+                      Icon(
+                        HugeIconsStroke.alertCircle,
+                        color: colors.danger,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         'Raise a Dispute',
@@ -620,7 +630,7 @@ class _ExpandedBody extends StatelessWidget {
               'DELIVERY TERMS',
               style: TextStyle(
                 color: colors.textTertiary,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -655,7 +665,11 @@ class _ExpandedBody extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(HugeIconsStroke.alertCircle, size: 16, color: colors.danger),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    size: 16,
+                    color: colors.danger,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -724,11 +738,19 @@ class _ExpandedBody extends StatelessWidget {
       }
       // Update terms (both parties may refine).
       buttons.add(
-        _secondaryButton('Update Terms', HugeIconsStroke.pencilEdit02, onUpdateTerms),
+        _secondaryButton(
+          'Update Terms',
+          HugeIconsStroke.pencilEdit02,
+          onUpdateTerms,
+        ),
       );
       if (_isPayer) {
         buttons.add(
-          _dangerButton('Cancel Escrow', HugeIconsStroke.cancelCircle, onCancel),
+          _dangerButton(
+            'Cancel Escrow',
+            HugeIconsStroke.cancelCircle,
+            onCancel,
+          ),
         );
       }
       // Either party can dispute.
@@ -916,7 +938,7 @@ class _ExpandedBody extends StatelessWidget {
             ),
             secondaryStyle: TextStyle(
               color: colors.textTertiary,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
             ),
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -940,7 +962,9 @@ class _ExpandedBody extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              satisfied ? HugeIconsStroke.checkmarkCircle02 : HugeIconsStroke.clock01,
+              satisfied
+                  ? HugeIconsStroke.checkmarkCircle02
+                  : HugeIconsStroke.clock01,
               size: 14,
               color: satisfied ? colors.success : colors.textTertiary,
             ),
