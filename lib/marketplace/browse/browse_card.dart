@@ -173,8 +173,8 @@ class BrowseCard {
   }
 }
 
-/// A few things of several shops that belong together for one plain reason,
-/// shown right across the feed.
+/// What stands right across the feed: a few things of several shops that belong
+/// together for one plain reason, or some of the things of one shop.
 class BrowseBanner {
   const BrowseBanner({required this.kind, required this.cards, this.upTo});
   final String kind;
@@ -188,10 +188,16 @@ class BrowseBanner {
 
   int get shops => {for (final c in cards) c.bizId}.length;
 
+  bool get ofOneShop => kind == 'SHOP';
+
+  /// Tells it from the others in one feed.
+  String get id => ofOneShop ? 'SHOP-${cards.first.bizId}' : kind;
+
   /// What it says at its top, or null for a kind this app does not know.
   String? get title => switch (kind) {
     'BOUGHT_MOST' => 'Bought most this month',
     'NEW' => 'New this week',
+    'SHOP' => cards.firstOrNull?.businessName,
     'LOW_PRICE' => switch (AzMoney.ghsExact(upTo)) {
       final price? => '${price.replaceFirst(RegExp(r'\.00$'), '')} or less',
       null => null,
@@ -206,7 +212,8 @@ class BrowseBanner {
         if (!ids.contains(c.id)) c,
     ].take(most).toList();
     final banner = BrowseBanner(kind: kind, cards: left, upTo: upTo);
-    return left.length < least || banner.shops < 2 ? null : banner;
+    final shopsFit = ofOneShop ? banner.shops == 1 : banner.shops > 1;
+    return left.length < least || !shopsFit ? null : banner;
   }
 
   static BrowseBanner? tryParse(Object? raw) {

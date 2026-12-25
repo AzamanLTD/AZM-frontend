@@ -23,13 +23,14 @@ import 'package:azaman/visual/az_tier.dart';
 BrowseCard _card(
   String id, {
   String shop = 'Osu Juice Bar',
+  String? biz,
   String category = 'FOOD_BEVERAGE',
   double ratio = 1,
   bool saved = false,
   String? reason,
 }) => BrowseCard(
   id: id,
-  bizId: 'biz-$id',
+  bizId: biz ?? 'biz-$id',
   businessName: shop,
   businessCategory: category,
   name: 'Thing $id',
@@ -282,6 +283,22 @@ void main() {
       expect(read('NEW')!.cards.map((c) => c.id), ['a', 'c']);
     });
 
+    test('a banner of one shop says whose it is and holds only its things', () {
+      final own = BrowseBanner(
+        kind: 'SHOP',
+        cards: [for (var i = 0; i < 6; i++) _card('$i', biz: 'one')],
+      );
+      expect(own.title, 'Osu Juice Bar');
+      expect(own.id, 'SHOP-one');
+      expect(own.without({'0'})!.cards, hasLength(5));
+      expect(own.without({'0', '1', '2', '3'}), isNull);
+      final mixed = BrowseBanner(
+        kind: 'SHOP',
+        cards: [for (var i = 0; i < 6; i++) _card('$i')],
+      );
+      expect(mixed.without({}), isNull);
+    });
+
     test('what turns at the top is left out, and too few is no banner', () {
       final banner = BrowseBanner(
         kind: 'NEW',
@@ -374,8 +391,7 @@ void main() {
           BrowseGridDelegate(
             ratios: ratios.take(things).toList(),
             captionHeight: 50,
-            banners: 2,
-            bannerHeight: 250,
+            banners: const [250, 190],
             ended: ended,
           ).layoutFor(390);
       final l = make(40, ended: true);
@@ -658,6 +674,50 @@ void main() {
       await tester.drag(_feed, const Offset(0, -700));
       await _settle(tester);
       expect(row, findsNothing);
+    });
+
+    testWidgets('a shop has its own banner in the feed, at every text size', (
+      tester,
+    ) async {
+      for (final (scale, width) in [(1.0, 390.0), (2.0, 320.0)]) {
+        final opened = await _open(
+          tester,
+          _Server(
+            pages: [cards],
+            between: [
+              BrowseBanner(
+                kind: 'SHOP',
+                cards: [
+                  for (var i = 300; i < 304; i++)
+                    _card('$i', shop: 'Chef Abby and Daughters', biz: 'abby'),
+                ],
+              ),
+            ],
+          ),
+          scale: scale,
+          size: Size(width, 844),
+        );
+        final row = find.byKey(const ValueKey('banner-SHOP-abby'));
+        await tester.scrollUntilVisible(
+          row,
+          250,
+          scrollable: find
+              .descendant(of: _feed, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.ensureVisible(row);
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        Finder inside(Finder what) =>
+            find.descendant(of: row, matching: what).hitTestable();
+        expect(inside(find.text('Chef Abby and Daughters')), findsOneWidget);
+        await tester.tap(inside(find.byTooltip('Next product')));
+        await _settle(tester);
+        await tester.tap(inside(find.text('Thing 301')));
+        await _settle(tester);
+        expect(opened.last, '/business/abby?product=301');
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('only the tiles near the screen are built', (tester) async {

@@ -10,6 +10,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
 class BrowseGridDelegate extends SliverGridDelegate {
@@ -18,8 +19,7 @@ class BrowseGridDelegate extends SliverGridDelegate {
     required this.captionHeight,
     this.gap = 10,
     this.columnWidth = 230,
-    this.banners = 0,
-    this.bannerHeight = 0,
+    this.banners = const [],
     this.ended = true,
   });
 
@@ -31,9 +31,8 @@ class BrowseGridDelegate extends SliverGridDelegate {
   /// Wider screens get another column once each would be wider than this.
   final double columnWidth;
 
-  /// How many banners there are to place, and the room each one takes.
-  final int banners;
-  final double bannerHeight;
+  /// The room every banner takes, in the order they are placed.
+  final List<double> banners;
 
   /// No more things are coming. Until then a banner waits for all the things
   /// it could follow, so it never lands above something already seen.
@@ -108,7 +107,7 @@ class BrowseGridDelegate extends SliverGridDelegate {
     }
 
     var i = 0;
-    for (var banner = 0; banner < banners; banner++) {
+    for (var banner = 0; banner < banners.length; banner++) {
       final count = before(i, banner == 0 ? _first : _between);
       if (count == null) break;
       final from = tiles.length;
@@ -134,12 +133,12 @@ class BrowseGridDelegate extends SliverGridDelegate {
         SliverGridGeometry(
           scrollOffset: level,
           crossAxisOffset: 0,
-          mainAxisExtent: bannerHeight,
+          mainAxisExtent: banners[banner],
           crossAxisExtent: across,
         ),
       );
       slots.add(-1 - banner);
-      bottoms = List<double>.filled(columns, level + bannerHeight);
+      bottoms = List<double>.filled(columns, level + banners[banner]);
     }
     for (; i < ratios.length; i++) {
       tiles.add(under(bottoms, i));
@@ -154,8 +153,7 @@ class BrowseGridDelegate extends SliverGridDelegate {
       old.captionHeight != captionHeight ||
       old.gap != gap ||
       old.columnWidth != columnWidth ||
-      old.banners != banners ||
-      old.bannerHeight != bannerHeight ||
+      !listEquals(old.banners, banners) ||
       old.ended != ended;
 }
 

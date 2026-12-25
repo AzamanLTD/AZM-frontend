@@ -26,6 +26,7 @@ import 'package:azaman/widgets/az_skeleton.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/marketplace/product_banner.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -224,13 +225,17 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
     final delegate = BrowseGridDelegate(
       ratios: _ratios,
       captionHeight: caption,
-      banners: banners.length,
-      bannerHeight: _BannerRow.heightOf(context),
+      banners: [
+        for (final b in banners)
+          b.ofOneShop
+              ? _ShopBannerRow.heightOf(context)
+              : _BannerRow.heightOf(context),
+      ],
       ended: state.next == null,
     );
     final slots = delegate.layoutFor(across).slots;
     Key keyOf(int slot) => slot < 0
-        ? ValueKey('banner-${banners[-1 - slot].kind}')
+        ? ValueKey('banner-${banners[-1 - slot].id}')
         : ValueKey('browse-${state.cards[slot].id}');
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
@@ -266,6 +271,14 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
                   childCount: slots.length,
                   (context, i) {
                     final slot = slots[i];
+                    if (slot < 0 && banners[-1 - slot].ofOneShop) {
+                      return _ShopBannerRow(
+                        key: keyOf(slot),
+                        banner: banners[-1 - slot],
+                        colors: widget.colors,
+                        onOpen: _open,
+                      );
+                    }
                     if (slot < 0) {
                       return _BannerRow(
                         key: keyOf(slot),
@@ -645,6 +658,62 @@ class _BannerRow extends ConsumerWidget {
       ),
     ),
   );
+}
+
+/// Some of what one shop sells: the shop's banner of the Mix page, inside the
+/// feed.
+class _ShopBannerRow extends StatelessWidget {
+  const _ShopBannerRow({
+    super.key,
+    required this.banner,
+    required this.colors,
+    required this.onOpen,
+  });
+
+  final BrowseBanner banner;
+  final AzamanColors colors;
+  final ValueChanged<BrowseCard> onOpen;
+
+  static double heightOf(BuildContext context) =>
+      ProductBanner.heightFor(context) + _BannerRow._gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Color.alphaBlend(
+      colors.accent.withValues(alpha: .1),
+      colors.card,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: _BannerRow._gap),
+      child: ProductBanner(
+        store: banner.title!,
+        mosaic: true,
+        height: ProductBanner.heightFor(context),
+        fill: fill,
+        ink: fill.computeLuminance() > .18 ? Colors.black : Colors.white,
+        items: [
+          for (final card in banner.cards)
+            BannerProduct(
+              card.id,
+              card.name,
+              AzMoney.ghsExact(card.amount) ?? '—',
+              _photo(card),
+              () => onOpen(card),
+              status: card.stateWords,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _photo(BrowseCard card) {
+    final ground = ColoredBox(color: card.picture?.color ?? colors.softSurface);
+    return AzamanNetworkImage(
+      imageUrl: card.picture?.url,
+      placeholder: (_, _) => ground,
+      errorWidget: (_, _, _) => ground,
+    );
+  }
 }
 
 // ── One thing ────────────────────────────────────────────────────────────────
