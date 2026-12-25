@@ -189,7 +189,7 @@ class _ProductBannerState extends State<ProductBanner> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 10),
                 Expanded(
                   flex: 54,
                   child: AzTierBuilder(
