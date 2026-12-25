@@ -4,18 +4,21 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 
 /// Stands where a Pay button would be while the app takes no payments: it
-/// says who to pay and that Azaman does not take the money.
+/// says who to pay and that Azaman does not take the money. [action] leads to
+/// the shop's details and to showing that it was paid.
 class PayDirectNote extends StatelessWidget {
   const PayDirectNote({
     super.key,
     required this.title,
     required this.text,
     required this.colors,
+    this.action,
   });
 
   final String title;
   final String text;
   final AzamanColors colors;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -51,6 +54,7 @@ class PayDirectNote extends StatelessWidget {
                   height: 1.4,
                 ),
               ),
+              if (action != null) ...[const SizedBox(height: 12), action!],
             ],
           ),
         ),

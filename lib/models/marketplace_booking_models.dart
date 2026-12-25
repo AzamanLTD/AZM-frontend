@@ -975,6 +975,12 @@ class TransitBookingSummary {
   /// The seats are kept and the passenger still pays the operator.
   bool get owesOperator => payment == 'UNPAID' && isLive;
 
+  /// The operator can be paid now, by MoMo or bank, and shown the payment.
+  bool get canPayOperator =>
+      owesOperator &&
+      isCedi &&
+      const {'PENDING', 'CONFIRMED'}.contains(status.toUpperCase());
+
   /// Confirmed and waiting to board: the boarding QR applies.
   bool get canShowBoardingQr => status.toUpperCase() == 'CONFIRMED';
 
@@ -1241,6 +1247,10 @@ class ReservationSummary {
   final String? paidGhs;
   final String? feeGhs;
 
+  /// What the business confirmed it was paid directly (metadata.directPayment,
+  /// exact 2dp), outside the app. Null: nothing yet.
+  final String? directGhs;
+
   /// The room booked (a hotel stay), or null.
   final String? roomId;
   final String? roomNumber;
@@ -1279,6 +1289,7 @@ class ReservationSummary {
     this.amountGhs,
     this.paidGhs,
     this.feeGhs,
+    this.directGhs,
     this.roomId,
     this.roomNumber,
     this.roomType,
@@ -1339,6 +1350,22 @@ class ReservationSummary {
   /// currency; null when none was paid.
   StayPrice? get paidFee =>
       isCedi ? StayPrice.of(ghs: feeGhs) : StayPrice.of(usdc: feeUsdc);
+
+  /// The business has taken the booking and is still to be paid: it can be
+  /// paid now, by MoMo or bank, and shown the payment.
+  bool get canPayDirect =>
+      isCedi &&
+      price != null &&
+      directGhs == null &&
+      (escrowStatus == null ||
+          const {'EXPIRED', 'REFUNDED'}.contains(escrowStatus)) &&
+      const {'CONFIRMED', 'CHECKED_IN'}.contains(status.toUpperCase());
+
+  /// "Paid GH₵ 900.00 to Labadi Beach Hotel directly", or null.
+  String? get directLine {
+    final paid = StayPrice.of(ghs: directGhs)?.label;
+    return paid == null ? null : 'Paid $paid to $businessName directly';
+  }
 
   /// Where the stay's money is, as a short phrase ("Held until you check
   /// in"), or null when nothing was paid in the app.
@@ -1488,6 +1515,7 @@ class ReservationSummary {
     final metadata = json['metadata'];
     final checkIn = metadata is Map ? metadata['checkIn'] : null;
     final stayTerms = metadata is Map ? metadata['stayTerms'] : null;
+    final direct = metadata is Map ? metadata['directPayment'] : null;
     int termInt(String k) =>
         stayTerms is Map ? (int.tryParse('${stayTerms[k] ?? 0}') ?? 0) : 0;
     return ReservationSummary(
@@ -1533,6 +1561,9 @@ class ReservationSummary {
           : null,
       feeGhs: json['escrow'] is Map && json['escrow']['feeGhs'] is String
           ? json['escrow']['feeGhs'] as String
+          : null,
+      directGhs: direct is Map && direct['amountGhs'] is String
+          ? direct['amountGhs'] as String
           : null,
       roomId: room is Map ? room['id']?.toString() : null,
       roomNumber: room is Map ? room['roomNumber']?.toString() : null,

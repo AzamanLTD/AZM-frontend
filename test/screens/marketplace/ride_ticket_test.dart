@@ -201,7 +201,7 @@ void main() {
       expect(find.text('Still to pay the operator'), findsOneWidget);
       expect(find.text('GH₵ 120.00'), findsNWidgets(2));
       expect(
-        find.text('Not paid yet. Pay the operator directly.'),
+        find.text('Not paid yet. Pay the operator from your own MoMo or bank.'),
         findsOneWidget,
       );
       // Azaman takes no fee on it, so none is announced or promised.

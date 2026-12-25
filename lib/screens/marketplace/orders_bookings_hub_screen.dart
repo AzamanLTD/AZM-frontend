@@ -56,6 +56,8 @@ import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
@@ -727,7 +729,7 @@ class _ReservationCard extends ConsumerWidget {
   final DateTime now;
 
   /// The payment in the stay's own currency (cedis for a cedi stay).
-  String? get _money => r.paymentLine;
+  String? get _money => r.directLine ?? r.paymentLine;
 
   Future<void> _confirmIdCheck(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1051,6 +1053,17 @@ class _ReservationCard extends ConsumerWidget {
                 ),
             ],
           ),
+          if (r.canPayDirect) ...[
+            const SizedBox(height: 10),
+            PayShopButton(
+              key: ValueKey('reservation-pay-${r.id}'),
+              kind: BillKind.stay,
+              id: r.id,
+              label: 'Pay ${r.price!.label}',
+              colors: colors,
+              onBack: () => ref.invalidate(myReservationsProvider),
+            ),
+          ],
           if (r.canCancel(now) || r.isStay)
             Row(
               children: [

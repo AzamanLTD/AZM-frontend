@@ -334,6 +334,7 @@ class _TransitSeatSelectionScreenState
             !confirmed && !result.paid && ref.read(payDirectOnlyProvider),
         fareGhs: result.totalFareGhs,
         heldUntil: result.heldUntil,
+        payBookingId: result.totalFareGhs == null ? null : result.bookingId,
         ticketBookingId: confirmed && result.bookingId.isNotEmpty
             ? result.bookingId
             : null,

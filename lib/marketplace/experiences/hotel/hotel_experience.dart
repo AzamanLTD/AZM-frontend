@@ -31,6 +31,8 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/marketplace/experiences/hotel/room_bill_section.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_requests_section.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_timeline_section.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/services/room_bill_service.dart';
 import 'package:azaman/services/stay_request_service.dart';
@@ -451,7 +453,7 @@ class _Day extends StatelessWidget {
   }
 }
 
-class _Lower extends StatelessWidget {
+class _Lower extends ConsumerWidget {
   final ReservationSummary stay;
   final AzTwoTone tone;
   final DateTime now;
@@ -459,7 +461,7 @@ class _Lower extends StatelessWidget {
   const _Lower({required this.stay, required this.tone, required this.now});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final r = stay;
     final c = tone.lower;
     final terms = stayTermsLine(r, now);
@@ -512,10 +514,26 @@ class _Lower extends StatelessWidget {
               if (!paid) ...[
                 const SizedBox(height: AzSpace.xs),
                 Text(
-                  'Nothing paid in the app. You pay ${r.businessName} at the hotel.',
+                  r.directLine ??
+                      (r.canPayDirect
+                          ? 'Pay ${r.businessName} at the hotel, or now from '
+                                'your own MoMo or bank.'
+                          : 'Nothing paid in the app. You pay '
+                                '${r.businessName} at the hotel.'),
                   key: const Key('your-stay-payment-line'),
                   style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
                 ),
+                if (r.canPayDirect) ...[
+                  const SizedBox(height: AzSpace.md),
+                  PayShopButton(
+                    key: const Key('your-stay-pay'),
+                    kind: BillKind.stay,
+                    id: r.id,
+                    label: 'Pay ${r.price!.label}',
+                    colors: c,
+                    onBack: () => ref.invalidate(myReservationsProvider),
+                  ),
+                ],
               ],
             ],
           ),

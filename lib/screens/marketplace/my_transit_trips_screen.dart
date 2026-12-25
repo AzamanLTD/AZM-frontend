@@ -17,6 +17,8 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -159,10 +161,12 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
                     context,
                     trip: items[i],
                     colors: colors,
+                    onPaid: () => ref.invalidate(myTransitBookingsProvider),
                     onBoardingQr: () => context.push(
                       '/marketplace/transit/boarding/${items[i].id}',
                     ),
                   ),
+                  onPaid: () => ref.invalidate(myTransitBookingsProvider),
                   onConfirmBoarding: () => _confirm(items[i]),
                   onReportBoarding: () => _report(items[i]),
                 ),
@@ -180,6 +184,7 @@ class _TripCard extends StatelessWidget {
     required this.onConfirmBoarding,
     required this.onReportBoarding,
     required this.onOpenTicket,
+    required this.onPaid,
     this.busy = false,
   });
 
@@ -189,6 +194,7 @@ class _TripCard extends StatelessWidget {
   final VoidCallback onConfirmBoarding;
   final VoidCallback onReportBoarding;
   final VoidCallback onOpenTicket;
+  final VoidCallback onPaid;
   final bool busy;
 
   String get _statusLabel => switch (trip.status.toUpperCase()) {
@@ -335,6 +341,18 @@ class _TripCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   fontFeatures: AzText.tabular,
                 ),
+              ),
+            ),
+          if (trip.canPayOperator)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: PayShopButton(
+                key: ValueKey('my-trip-pay-${trip.id}'),
+                kind: BillKind.seat,
+                id: trip.id,
+                label: 'Pay the operator',
+                colors: colors,
+                onBack: onPaid,
               ),
             ),
           if (trip.status.toUpperCase() == 'PENDING' && trip.expiresAt != null)
