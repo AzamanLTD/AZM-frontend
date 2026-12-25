@@ -16,6 +16,8 @@ import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class NearbyPreferencesScreen extends ConsumerWidget {
   const NearbyPreferencesScreen({super.key});
@@ -24,8 +26,9 @@ class NearbyPreferencesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(presencePreferencesProvider);
     final notifier = ref.read(presencePreferencesProvider.notifier);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Nearby')),
+    return AzTwoTonePage(
+      title: 'Nearby',
+      doodles: DoodlePage.settings,
       body: ListView(
         children: [
           SwitchListTile(

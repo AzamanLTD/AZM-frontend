@@ -91,6 +91,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/savings_screen.dart';
+import 'package:azaman/screens/settings/notifications_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support/support_conversation_screen.dart';
 import 'package:azaman/screens/support/support_messages_screen.dart';
@@ -100,7 +101,6 @@ import 'package:azaman/screens/storefront_discovery_screen.dart';
 import 'package:azaman/screens/universal_search_screen.dart';
 import 'package:azaman/screens/spending_insights_screen.dart';
 import 'package:azaman/screens/round_up_settings_screen.dart';
-import 'package:azaman/screens/notification_preferences_screen.dart';
 import 'package:azaman/screens/story_highlights_screen.dart';
 import 'package:azaman/screens/story_editor_screen.dart';
 import 'package:azaman/screens/close_friends_screen.dart';
@@ -1368,7 +1368,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const NotificationPreferencesScreen(),
+        child: const NotificationsScreen(),
       ),
     ),
     GoRoute(

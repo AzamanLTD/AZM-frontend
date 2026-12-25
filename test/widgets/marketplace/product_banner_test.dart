@@ -29,6 +29,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       child: MaterialApp(
+        theme: ThemeData(fontFamily: 'Inter'),
         home: MediaQuery(
           data: MediaQueryData(
             size: const Size(320, 1600),
@@ -60,6 +61,16 @@ Future<void> _pump(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Every word is in the font of the app', (tester) async {
+    await _pump(tester, mosaic: true, scale: 1, opened: []);
+    for (final words in ['Palm & Pepper', 'Tee', 'GHS 8']) {
+      final text = tester.widget<RichText>(
+        find.descendant(of: find.text(words), matching: find.byType(RichText)),
+      );
+      expect(text.text.style?.fontFamily, contains('Inter'), reason: words);
+    }
+  });
 
   for (final mosaic in [false, true]) {
     for (final scale in [1.0, 2.0]) {
