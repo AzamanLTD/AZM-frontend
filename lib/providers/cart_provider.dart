@@ -135,12 +135,17 @@ class CartState {
   final List<CartItem> items;
   final bool isCheckingOut;
 
+  /// The store is one of Azaman's own testing businesses: the cart and the
+  /// checkout say so, and no real money is taken.
+  final bool isTesting;
+
   const CartState({
     this.businessProfileId,
     this.businessName,
     this.experiencePreset,
     this.items = const [],
     this.isCheckingOut = false,
+    this.isTesting = false,
   });
 
   bool get isEmpty => items.isEmpty;
@@ -222,6 +227,7 @@ class CartState {
     String? experiencePreset,
     List<CartItem>? items,
     bool? isCheckingOut,
+    bool? isTesting,
     bool clearBusiness = false,
   }) => CartState(
     businessProfileId: clearBusiness
@@ -233,6 +239,7 @@ class CartState {
         : (experiencePreset ?? this.experiencePreset),
     items: items ?? this.items,
     isCheckingOut: isCheckingOut ?? this.isCheckingOut,
+    isTesting: !clearBusiness && (isTesting ?? this.isTesting),
   );
 
   Map<String, dynamic> toPersistJson() => {
@@ -240,6 +247,7 @@ class CartState {
     'businessName': businessName,
     if (items.isNotEmpty && experiencePreset != null)
       'experiencePreset': experiencePreset,
+    if (isTesting) 'isTesting': true,
     'items': items.map((i) => i.toJson()).toList(),
   };
 
@@ -247,6 +255,7 @@ class CartState {
     businessProfileId: json['businessProfileId'] as String?,
     businessName: json['businessName'] as String?,
     experiencePreset: json['experiencePreset'] as String?,
+    isTesting: json['isTesting'] == true,
     // A saved line with neither a USDC price above zero nor an exact cedi
     // price (an older build added a cedi-only product at 0) is dropped, not
     // restored at 0: the cart must never show it as free.
@@ -391,6 +400,8 @@ class CartNotifier extends StateNotifier<CartState> {
       businessName: businessName,
       experiencePreset: experiencePreset ?? state.experiencePreset,
       items: newItems,
+      isTesting:
+          state.isTesting && state.businessProfileId == businessProfileId,
     );
     _persist();
     return true;
@@ -406,6 +417,18 @@ class CartNotifier extends StateNotifier<CartState> {
       businessName: businessName,
       experiencePreset: experiencePreset,
     );
+    _persist();
+  }
+
+  /// Remembers whether the basket's store is one of Azaman's own testing
+  /// businesses. Called by the page that added to the basket, which knows the
+  /// store; does nothing when the basket belongs to another store.
+  void markTestingStore(String businessProfileId, bool testing) {
+    if (state.businessProfileId != businessProfileId ||
+        state.isTesting == testing) {
+      return;
+    }
+    state = state.copyWith(isTesting: testing);
     _persist();
   }
 
@@ -476,6 +499,8 @@ class CartNotifier extends StateNotifier<CartState> {
       businessName: businessName,
       experiencePreset: experiencePreset ?? state.experiencePreset,
       items: items,
+      isTesting:
+          state.isTesting && state.businessProfileId == businessProfileId,
     );
     _persist();
     return true;
@@ -520,6 +545,7 @@ class CartNotifier extends StateNotifier<CartState> {
       businessProfileId: saved.businessProfileId,
       businessName: saved.businessName,
       experiencePreset: saved.experiencePreset,
+      isTesting: saved.isTesting,
       items: List<CartItem>.unmodifiable(saved.items),
     );
     _persist();

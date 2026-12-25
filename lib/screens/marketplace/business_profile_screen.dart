@@ -902,6 +902,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           bizId: business.bizId.isNotEmpty ? business.bizId : business.id,
           businessName: business.businessName,
           businessProfileId: business.id,
+          isTesting: business.isTesting,
         ),
       ),
     );

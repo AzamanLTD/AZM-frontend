@@ -31,6 +31,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The amenities of a room type: the union over its rooms, in first-seen
 /// order, de-duplicated without regard to case. Empty when none was sent.
@@ -71,9 +72,13 @@ class StayRoomPage extends ConsumerStatefulWidget {
     required this.hotelName,
     required this.type,
     required this.onReserve,
+    this.isTesting = false,
   });
 
   final String hotelName;
+
+  /// The hotel is one of Azaman's own testing businesses.
+  final bool isTesting;
   final HotelRoomTypeSummary type;
 
   /// Opens the booking flow on this room type.
@@ -202,6 +207,10 @@ class _StayRoomPageState extends ConsumerState<StayRoomPage> {
                       widget.hotelName,
                       style: AzText.body.copyWith(color: colors.textSecondary),
                     ),
+                    if (widget.isTesting) ...[
+                      const SizedBox(height: 6),
+                      TestingTag(ink: colors.textPrimary),
+                    ],
                     const SizedBox(height: AzSpace.md),
                     Wrap(
                       spacing: AzSpace.sm,
