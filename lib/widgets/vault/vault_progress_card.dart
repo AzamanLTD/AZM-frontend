@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VaultProgressCard extends ConsumerWidget {
   final Vault vault;
@@ -99,7 +100,7 @@ class VaultProgressCard extends ConsumerWidget {
                           ),
                         ),
                         child: Icon(
-                          isActive ? Icons.lock_outline : Icons.key_outlined,
+                          isActive ? HugeIconsStroke.lockKey : HugeIconsStroke.key01,
                           color: accent,
                           size: 16,
                         ),
@@ -229,13 +230,13 @@ class VaultProgressCard extends ConsumerWidget {
                   Row(
                     children: [
                       _Chip(
-                        icon: Icons.local_fire_department_outlined,
+                        icon: HugeIconsStroke.fire,
                         label: '${vault.streakCount}',
                         color: colors.warning,
                       ),
                       const SizedBox(width: 6),
                       _Chip(
-                        icon: Icons.bolt_outlined,
+                        icon: HugeIconsStroke.flash,
                         label: vault.totalAzmEarned.toStringAsFixed(0),
                         color: colors.accentSecondary,
                       ),

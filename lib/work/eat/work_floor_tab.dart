@@ -1102,7 +1102,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
               key: const ValueKey('seat-minus'),
               tooltip: 'Remove one guest',
               onPressed: _guests > 1 ? () => setState(() => _guests--) : null,
-              icon: const Icon(Icons.remove_circle_outline),
+              icon: const Icon(HugeIconsStroke.minusSignCircle),
               iconSize: 32,
             ),
             SizedBox(
@@ -1123,7 +1123,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
               key: const ValueKey('seat-plus'),
               tooltip: 'Add one guest',
               onPressed: _guests < 20 ? () => setState(() => _guests++) : null,
-              icon: const Icon(Icons.add_circle_outline),
+              icon: const Icon(HugeIconsStroke.addCircle),
               iconSize: 32,
             ),
           ],

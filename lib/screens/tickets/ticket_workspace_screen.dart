@@ -43,6 +43,7 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class TicketWorkspaceScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -301,7 +302,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
         actions: [
           if (state.ticket != null)
             PopupMenuButton<TicketStatus>(
-              icon: Icon(Icons.more_vert, color: colors.textPrimary),
+              icon: Icon(HugeIconsStroke.moreVertical, color: colors.textPrimary),
               color: colors.surface,
               onSelected: _confirmAndChange,
               itemBuilder: (_) {
@@ -312,7 +313,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                     PopupMenuItem(
                       value: TicketStatus.closed,
                       child: _menuRow(
-                        Icons.check_circle_outline,
+                        HugeIconsStroke.checkmarkCircle02,
                         'Close ticket',
                         colors,
                       ),
@@ -322,7 +323,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                     PopupMenuItem(
                       value: TicketStatus.cancelled,
                       child: _menuRow(
-                        Icons.cancel_outlined,
+                        HugeIconsStroke.cancelCircle,
                         'Cancel ticket',
                         colors,
                         danger: true,
@@ -333,7 +334,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
                   items.add(
                     PopupMenuItem(
                       value: TicketStatus.open,
-                      child: _menuRow(Icons.refresh, 'Reopen ticket', colors),
+                      child: _menuRow(HugeIconsStroke.refresh, 'Reopen ticket', colors),
                     ),
                   );
                 }
@@ -921,7 +922,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.chat_bubble_outline,
+              HugeIconsStroke.message01,
               color: colors.textTertiary,
               size: 36,
             ),
@@ -1036,7 +1037,7 @@ class _InputBarState extends State<_InputBar> {
                         color: colors.isDark ? Colors.black : Colors.white,
                       )
                     : Icon(
-                        Icons.send_outlined,
+                        HugeIconsStroke.sent,
                         color: colors.isDark ? Colors.black : Colors.white,
                         size: 20,
                       ),
@@ -1079,7 +1080,7 @@ class _LockedFooter extends StatelessWidget {
       color: colors.surface,
       child: Row(
         children: [
-          Icon(Icons.lock_outline, color: colors.textTertiary, size: 16),
+          Icon(HugeIconsStroke.lockKey, color: colors.textTertiary, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

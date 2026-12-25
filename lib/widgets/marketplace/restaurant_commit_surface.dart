@@ -8,6 +8,7 @@ import 'package:azaman/marketplace/experiences/marketplace_tempo.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 typedef RestaurantCommitAction = void Function();
 typedef RestaurantCommitRunner =
@@ -230,7 +231,7 @@ class _RestaurantCommitSurfaceState extends State<RestaurantCommitSurface>
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(
-                Icons.check_circle_rounded,
+                HugeIconsSolid.checkmarkCircle02,
                 size: 18,
                 color: Color(0xFF2D2416),
               ),
@@ -323,7 +324,7 @@ class _PaperRipPainter extends CustomPainter {
     }
     if (travel > 0.48) {
       final cartOpacity = ((travel - 0.48) / 0.52).clamp(0.0, 1.0).toDouble();
-      final icon = Icons.shopping_bag_rounded;
+      final icon = HugeIconsStroke.shoppingBag01;
       final textPainter = TextPainter(
         text: TextSpan(
           text: String.fromCharCode(icon.codePoint),

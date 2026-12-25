@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SocialFeedWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -18,9 +19,9 @@ class SocialFeedWidget extends StatelessWidget {
     final maxPosts = props['maxPosts'] ?? 6;
 
     final icon = switch (platform) {
-      'tiktok' => Icons.music_note,
-      'facebook' => Icons.facebook,
-      _ => Icons.camera_alt,
+      'tiktok' => HugeIconsStroke.musicNote01,
+      'facebook' => HugeIconsStroke.facebook01,
+      _ => HugeIconsStroke.camera01,
     };
 
     return Column(

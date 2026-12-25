@@ -131,6 +131,10 @@ Future<void> _fonts() async {
   for (final e in {
     'Inter': 'assets/fonts/Inter-Variable.ttf',
     'MaterialIcons': 'test/goldens/fonts/MaterialIcons-Regular.otf',
+    'packages/hugeicons_pro/HugeIconsStroke':
+        'test/goldens/fonts/hugeicons-stroke.ttf',
+    'packages/hugeicons_pro/HugeIconsSolid':
+        'test/goldens/fonts/hugeicons-solid.ttf',
   }.entries) {
     final bytes = await File(e.value).readAsBytes();
     await (FontLoader(e.key)..addFont(

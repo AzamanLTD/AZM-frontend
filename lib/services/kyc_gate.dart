@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../providers/theme_provider.dart';
 import 'api_client.dart';
 import '../screens/kyc_verification_screen.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// A financial action refused because the account is not identity-verified.
 ///
@@ -129,7 +130,7 @@ Future<bool> presentKycRefusal(
         children: [
           Row(
             children: [
-              Icon(Icons.verified_user_outlined, size: 20, color: c.accent),
+              Icon(HugeIconsStroke.securityCheck, size: 20, color: c.accent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

@@ -33,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
@@ -358,7 +359,7 @@ void main() {
       expect(
         find.descendant(
           of: tag,
-          matching: find.byIcon(Icons.restaurant_outlined),
+          matching: find.byIcon(HugeIconsStroke.restaurant01),
         ),
         findsOneWidget,
       );
@@ -712,7 +713,7 @@ void main() {
       expect(
         find.descendant(
           of: body,
-          matching: find.byIcon(Icons.bookmark_rounded),
+          matching: find.byIcon(HugeIconsSolid.bookmark01),
         ),
         findsNothing,
         reason: 'bookmark moved into the avatar action panel',
@@ -720,7 +721,7 @@ void main() {
       expect(
         find.descendant(
           of: body,
-          matching: find.byIcon(Icons.bookmark_border_rounded),
+          matching: find.byIcon(HugeIconsStroke.bookmark01),
         ),
         findsNothing,
       );
@@ -749,8 +750,8 @@ void main() {
 
       // A hotel with NO authoritative food data must NOT render a
       // restaurant icon beside its name.
-      expect(find.byIcon(Icons.restaurant_outlined), findsNothing);
-      expect(find.byIcon(Icons.restaurant_rounded), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsNothing);
     });
 
     testWidgets('the category tag names the PRIMARY category only, and '
@@ -774,13 +775,13 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('business-category-tag-BIZ-1')),
-          matching: find.byIcon(Icons.hotel_outlined),
+          matching: find.byIcon(HugeIconsStroke.hotel01),
         ),
         findsOneWidget,
       );
 
       // And no additional-offering icon renders when none are declared.
-      expect(find.byIcon(Icons.restaurant_outlined), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsNothing);
     });
 
     testWidgets('Workstream D: offering icons render ONLY from declared '
@@ -796,11 +797,11 @@ void main() {
       // Declared offering → the chip icon renders (declared, not inferred:
       // the fixture's primary is HOSPITALITY, so a restaurant icon can only
       // come from offeredCategories).
-      expect(find.byIcon(Icons.restaurant_outlined), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsOneWidget);
       // The PRIMARY category icon renders in the name tag (plus the
       // avatar placeholder's copy), not as an offering chip: exactly two,
       // both owned by the primary HOSPITALITY identity.
-      expect(find.byIcon(Icons.hotel_outlined), findsNWidgets(2));
+      expect(find.byIcon(HugeIconsStroke.hotel01), findsNWidgets(2));
     });
 
     testWidgets('Workstream D REGRESSION: a LEGACY payload repeating the '
@@ -826,9 +827,9 @@ void main() {
 
       // The PRIMARY category renders exactly twice: once in the name tag
       // + once in the placeholder copy — NEVER as an offering chip.
-      expect(find.byIcon(Icons.hotel_outlined), findsNWidgets(2));
+      expect(find.byIcon(HugeIconsStroke.hotel01), findsNWidgets(2));
       // The genuine additional offering still renders its chip.
-      expect(find.byIcon(Icons.restaurant_outlined), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsOneWidget);
       // The semantics utterance mirrors the visual: primary spoken once,
       // the additional offering listed — no 'Hospitality' in the
       // also-offers section.
@@ -851,8 +852,8 @@ void main() {
 
       // Nothing inferred: no restaurant chip for a hotel with no declared
       // food offering, no generic fallback chip for an empty list.
-      expect(find.byIcon(Icons.restaurant_outlined), findsNothing);
-      expect(find.byIcon(Icons.category_outlined), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.dashboardSquare01), findsNothing);
     });
 
     testWidgets('Workstream D: offering chips cap at 3 with a +N counter', (
@@ -871,11 +872,11 @@ void main() {
         ),
       );
 
-      expect(find.byIcon(Icons.restaurant_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.directions_bus_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.school_outlined), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.restaurant01), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.bus01), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.mortarboard01), findsOneWidget);
       // The 4th offering is counted, not drawn.
-      expect(find.byIcon(Icons.laptop_mac_outlined), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.laptop), findsNothing);
       expect(find.text('+1'), findsOneWidget);
     });
 

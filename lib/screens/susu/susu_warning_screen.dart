@@ -14,6 +14,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SusuWarningScreen extends ConsumerStatefulWidget {
   final String susuGroupId;
@@ -87,7 +88,11 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -114,7 +119,11 @@ class _SusuWarningScreenState extends ConsumerState<SusuWarningScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, color: colors.danger, size: 18),
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    color: colors.danger,
+                    size: 18,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(

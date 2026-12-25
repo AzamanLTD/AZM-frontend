@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class QuickActionsRow extends ConsumerWidget {
   final VoidCallback? onDeposit;
@@ -29,19 +30,19 @@ class QuickActionsRow extends ConsumerWidget {
         children: [
           _SoftActionButton(
             colors: colors,
-            icon: Icons.call_received,
+            icon: HugeIconsStroke.arrowDownLeft01,
             label: 'Deposit',
             onTap: onDeposit ?? () => _defaultDeposit(context),
           ),
           _SoftActionButton(
             colors: colors,
-            icon: Icons.call_made,
+            icon: HugeIconsStroke.arrowUpRight01,
             label: 'Withdraw',
             onTap: onWithdraw ?? () => _defaultWithdraw(context),
           ),
           _SoftActionButton(
             colors: colors,
-            icon: Icons.swap_horiz,
+            icon: HugeIconsStroke.arrowDataTransferHorizontal,
             label: 'Transfer',
             onTap: onTransfer ?? () => _defaultTransfer(context, ref),
           ),

@@ -32,6 +32,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // Supported currencies — shown as horizontal pill selectors.
 const _kCurrencies = ['USDC', 'USD', 'GHS', 'USDT', 'AZM'];
@@ -286,8 +287,8 @@ class _TicketCreateSheetState extends ConsumerState<TicketCreateSheet>
                               children: [
                                 Icon(
                                   _enableEscrow
-                                      ? Icons.lock_outline_rounded
-                                      : Icons.receipt_long_outlined,
+                                      ? HugeIconsStroke.lockKey
+                                      : HugeIconsStroke.invoice01,
                                   size: 18,
                                 ),
                                 const SizedBox(width: 8),
@@ -385,7 +386,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           child: const Icon(
-            Icons.lock_outline_rounded,
+            HugeIconsStroke.lockKey,
             color: Colors.white,
             size: 20,
           ),
@@ -589,7 +590,9 @@ class _EscrowToggle extends StatelessWidget {
                     : colors.softSurface,
               ),
               child: Icon(
-                enabled ? Icons.lock_rounded : Icons.lock_open_rounded,
+                enabled
+                    ? HugeIconsStroke.lockKey
+                    : HugeIconsStroke.squareUnlock02,
                 color: enabled ? colors.accent : colors.textSecondary,
                 size: 20,
               ),

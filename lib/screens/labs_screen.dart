@@ -18,6 +18,7 @@ import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/pouch_preview_screen.dart';
 import 'package:azaman/widgets/az_toggle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LabsScreen extends ConsumerWidget {
   const LabsScreen({super.key});
@@ -37,7 +38,7 @@ class LabsScreen extends ConsumerWidget {
         centerTitle: false,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -126,7 +127,7 @@ class LabsScreen extends ConsumerWidget {
                     style: TextStyle(color: colors.textTertiary, fontSize: 12),
                   ),
                   trailing: Icon(
-                    Icons.chevron_right,
+                    HugeIconsStroke.arrowRight01,
                     color: colors.textTertiary,
                   ),
                   onTap: () => Navigator.of(context).push(

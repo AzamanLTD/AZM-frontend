@@ -719,7 +719,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                       context,
                       const ContactsScreen(),
                     ),
-                    child: circle(icon: Icons.contacts_rounded, size: 18),
+                    child: circle(icon: HugeIconsStroke.contactBook, size: 18),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -731,7 +731,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        circle(icon: Icons.person_add_rounded),
+                        circle(icon: HugeIconsStroke.userAdd01),
                         if (provider.pendingRequests.isNotEmpty)
                           Positioned(
                             top: -2,
@@ -1068,7 +1068,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 turns: _showArchived ? 0.5 : 0,
                 duration: MotionTokens.standard,
                 child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
+                  HugeIconsStroke.arrowDown01,
                   size: 20,
                   color: colors.textTertiary,
                 ),

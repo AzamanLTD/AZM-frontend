@@ -68,7 +68,7 @@ class ResumeCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
+              Icon(HugeIconsStroke.arrowRight01, color: colors.textTertiary),
             ],
           ),
         ),

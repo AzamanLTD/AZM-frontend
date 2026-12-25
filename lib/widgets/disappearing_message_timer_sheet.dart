@@ -10,16 +10,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/premium_chat_provider.dart';
 import 'azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Pre-defined timer options (seconds, label, icon)
 const List<({int seconds, String label, IconData icon})> _kDisappearOptions = [
-  (seconds: 0, label: 'Off', icon: Icons.timer_off_outlined),
-  (seconds: 30, label: '30 seconds', icon: Icons.timer_outlined),
-  (seconds: 60, label: '1 minute', icon: Icons.timer_outlined),
-  (seconds: 300, label: '5 minutes', icon: Icons.timer_outlined),
-  (seconds: 3600, label: '1 hour', icon: Icons.hourglass_top_outlined),
-  (seconds: 86400, label: '24 hours', icon: Icons.today_outlined),
-  (seconds: 604800, label: '7 days', icon: Icons.date_range_outlined),
+  (seconds: 0, label: 'Off', icon: HugeIconsStroke.hourglassOff),
+  (seconds: 30, label: '30 seconds', icon: HugeIconsStroke.timer02),
+  (seconds: 60, label: '1 minute', icon: HugeIconsStroke.timer02),
+  (seconds: 300, label: '5 minutes', icon: HugeIconsStroke.timer02),
+  (seconds: 3600, label: '1 hour', icon: HugeIconsStroke.hourglass),
+  (seconds: 86400, label: '24 hours', icon: HugeIconsStroke.calendar03),
+  (seconds: 604800, label: '7 days', icon: HugeIconsStroke.calendar03),
 ];
 
 /// Show the disappearing message timer sheet.
@@ -54,7 +55,7 @@ void showDisappearTimerSheet(BuildContext context, ChatContextParams params) {
                 padding: const EdgeInsets.only(left: 24, right: 24, bottom: 4),
                 child: Row(
                   children: [
-                    Icon(Icons.timer_outlined, size: 22, color: cs.primary),
+                    Icon(HugeIconsStroke.timer02, size: 22, color: cs.primary),
                     const SizedBox(width: 8),
                     Text(
                       'Disappearing Messages',
@@ -93,7 +94,7 @@ void showDisappearTimerSheet(BuildContext context, ChatContextParams params) {
                   ),
                   title: Text(opt.label),
                   trailing: isSelected
-                      ? Icon(Icons.check_circle, size: 22, color: cs.primary)
+                      ? Icon(HugeIconsSolid.checkmarkCircle02, size: 22, color: cs.primary)
                       : null,
                   onTap: () {
                     ref

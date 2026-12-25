@@ -48,6 +48,7 @@ import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SusuDashboardScreen extends ConsumerWidget {
   final String susuId;
@@ -220,7 +221,7 @@ class _FrozenBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.lock_outline, color: colors.danger, size: 16),
+          Icon(HugeIconsStroke.lockKey, color: colors.danger, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -268,7 +269,7 @@ class _CompletionCelebrationCard extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.celebration, color: colors.accent, size: 22),
+                  Icon(HugeIconsStroke.party, color: colors.accent, size: 22),
                   const SizedBox(width: 8),
                   Text(
                     'Susu Complete! 🎉',
@@ -319,7 +320,7 @@ class _CompletionCelebrationCard extends ConsumerWidget {
                       },
                     );
                   },
-                  icon: const Icon(Icons.celebration, size: 18),
+                  icon: const Icon(HugeIconsStroke.party, size: 18),
                   label: const Text(
                     'View Celebration',
                     style: TextStyle(
@@ -356,7 +357,7 @@ class _AcceptContractCta extends StatelessWidget {
   Widget build(BuildContext context) {
     return ElevatedButton.icon(
       onPressed: () => context.push('/susu/$susuId/contract'),
-      icon: const Icon(Icons.gavel, size: 16),
+      icon: const Icon(HugeIconsStroke.legalHammer, size: 16),
       label: const Text(
         'Read & sign Liability Contract',
         style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
@@ -415,7 +416,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.check_circle_outline, color: colors.success, size: 16),
+            Icon(HugeIconsStroke.checkmarkCircle02, color: colors.success, size: 16),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -456,7 +457,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
           Row(
             children: [
               Icon(
-                Icons.access_time,
+                HugeIconsStroke.clock01,
                 color: ready ? colors.success : colors.warning,
                 size: 16,
               ),
@@ -512,7 +513,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
               child: Row(
                 children: [
                   Icon(
-                    Icons.check_circle_outline,
+                    HugeIconsStroke.checkmarkCircle02,
                     color: colors.success,
                     size: 14,
                   ),
@@ -539,7 +540,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
                   context.push('/deposit?amount=$amount&memo=$memo');
                 },
                 icon: const Icon(
-                  Icons.account_balance_wallet_outlined,
+                  HugeIconsStroke.wallet01,
                   size: 16,
                 ),
                 label: Text(
@@ -940,7 +941,7 @@ class _ErrorView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              notFound ? Icons.lock_outline : Icons.error_outline,
+              notFound ? HugeIconsStroke.lockKey : HugeIconsStroke.alertCircle,
               size: 48,
               color: colors.textTertiary,
             ),
@@ -1025,7 +1026,7 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
         children: [
           Row(
             children: [
-              Icon(Icons.savings_outlined, color: colors.accent, size: 16),
+              Icon(HugeIconsStroke.piggyBank, color: colors.accent, size: 16),
               const SizedBox(width: 8),
               Text(
                 'Make payouts work for you',
