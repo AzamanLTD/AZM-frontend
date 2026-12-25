@@ -189,7 +189,6 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
   @override
   Widget build(BuildContext context) {
     ref.watch(storyDraftsProvider); // unsent replies live as long as this
-    ref.watch(storyTapHintProvider); // and so does having seen the dot
     return Scaffold(
       backgroundColor: Colors.black,
       // The keyboard covers the picture instead of squeezing it; the page

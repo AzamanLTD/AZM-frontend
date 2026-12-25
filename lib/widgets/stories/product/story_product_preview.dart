@@ -12,10 +12,9 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
-import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/stories/product/story_product_now.dart';
-import 'package:azaman/widgets/stories/product/story_product_photo.dart';
+import 'package:azaman/widgets/stories/product/story_product_box.dart';
 import 'package:azaman/widgets/stories/viewer/story_progress_bar.dart';
 
 class StoryProductPreview extends ConsumerStatefulWidget {
@@ -60,86 +59,83 @@ class _StoryProductPreviewState extends ConsumerState<StoryProductPreview> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: 236,
-          child: AspectRatio(
-            aspectRatio: 9 / 17,
-            child: ClipPath(
-              clipper: ShapeBorderClipper(
-                shape: ContinuousRectangleBorder(
-                  borderRadius: BorderRadius.circular(56),
-                ),
+        // The arrows stand beside the picture of the screen, not on it.
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (parts > 1)
+              _arrow(
+                HugeIconsStroke.arrowLeft01,
+                'Product before',
+                part > 0 ? part - 1 : null,
               ),
-              // A picture of a screen: its words grow, but stay inside it.
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: 1.3,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Semantics(
-                      image: true,
-                      label: 'Your story: ${now.spoken}',
-                      child: StoryProductPhoto(
-                        key: ValueKey('store-story-shown-$part'),
-                        image: picture,
-                        kind: now.item.kind,
-                        tier: azTierOf(context, ref),
+            Flexible(
+              child: SizedBox(
+                width: 236,
+                child: AspectRatio(
+                  aspectRatio: 9 / 17,
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(
+                      shape: ContinuousRectangleBorder(
+                        borderRadius: BorderRadius.circular(56),
                       ),
                     ),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.black54,
-                            Colors.transparent,
-                            Colors.transparent,
-                            Colors.black87,
-                          ],
-                          stops: [0, 0.24, 0.55, 1],
-                        ),
+                    // A picture of a screen: its words grow, but stay inside it.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          StoryProductGround(image: picture),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 48, bottom: 52),
+                            child: Semantics(
+                              image: true,
+                              label: 'Your story: ${now.spoken}',
+                              excludeSemantics: true,
+                              child: StoryProductBox(
+                                key: ValueKey('store-story-shown-$part'),
+                                item: now.item,
+                                image: picture,
+                              ),
+                            ),
+                          ),
+                          _header(now, part, parts),
+                          Align(
+                            alignment: Alignment.bottomLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AzSpace.md,
+                              ),
+                              child: ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: widget.words,
+                                builder: (context, value, _) {
+                                  final words = value.text.trim();
+                                  return words.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : _caption(words);
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    _header(now, part, parts),
-                    Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: AzSpace.md),
-                        child: ValueListenableBuilder<TextEditingValue>(
-                          valueListenable: widget.words,
-                          builder: (context, value, _) {
-                            final words = value.text.trim();
-                            return words.isEmpty
-                                ? StoryProductWords(item: now.item)
-                                : _caption(words);
-                          },
-                        ),
-                      ),
-                    ),
-                    if (part > 0)
-                      _arrow(
-                        Alignment.centerLeft,
-                        HugeIconsStroke.arrowLeft01,
-                        'Product before',
-                        part - 1,
-                      ),
-                    if (part < parts - 1)
-                      _arrow(
-                        Alignment.centerRight,
-                        HugeIconsStroke.arrowRight01,
-                        'Next product',
-                        part + 1,
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+            if (parts > 1)
+              _arrow(
+                HugeIconsStroke.arrowRight01,
+                'Next product',
+                part < parts - 1 ? part + 1 : null,
+              ),
+          ],
         ),
         const SizedBox(height: AzSpace.sm),
         Text(
-          'Tapping the picture opens the price, the choices and Buy.',
+          'Tapping the box opens the choices and Buy.',
           textAlign: TextAlign.center,
           style: AzText.bodyS.copyWith(color: colors.textSecondary),
         ),
@@ -215,7 +211,7 @@ class _StoryProductPreviewState extends ConsumerState<StoryProductPreview> {
     child: Text(
       words,
       key: const ValueKey('store-story-shown-words'),
-      maxLines: 5,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: AzText.body.copyWith(
         color: Colors.white,
@@ -224,17 +220,17 @@ class _StoryProductPreviewState extends ConsumerState<StoryProductPreview> {
     ),
   );
 
-  Widget _arrow(Alignment side, IconData icon, String says, int to) => Align(
-    alignment: side,
-    child: IconButton(
-      tooltip: says,
-      icon: Icon(
-        icon,
-        size: 22,
-        color: Colors.white,
-        shadows: const [Shadow(blurRadius: 6, color: Colors.black)],
-      ),
-      onPressed: () => setState(() => _part = to),
-    ),
-  );
+  /// Null [to]: there is nothing that way, and its place is kept.
+  Widget _arrow(IconData icon, String says, int? to) => to == null
+      ? const SizedBox(width: 48)
+      : IconButton(
+          tooltip: says,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: Icon(
+            icon,
+            size: 24,
+            color: ref.watch(themeProvider).colors.textPrimary,
+          ),
+          onPressed: () => setState(() => _part = to),
+        );
 }

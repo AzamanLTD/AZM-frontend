@@ -321,6 +321,14 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
                       storyStockWords(item)!,
                       style: words.copyWith(color: colors.textPrimary),
                     ),
+                  if (item.about != null)
+                    Text(
+                      item.about!,
+                      key: const ValueKey('story-product-about'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: words,
+                    ),
                 ],
               ),
             ),

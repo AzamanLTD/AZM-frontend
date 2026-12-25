@@ -25,7 +25,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/store_shelf.dart';
 
 import 'package:azaman/screens/story_camera_screen.dart';
-import 'package:azaman/widgets/stories/product/story_product_photo.dart';
+import 'package:azaman/widgets/stories/product/story_product_box.dart';
 import 'package:azaman/widgets/stories/product/story_product_preview.dart';
 
 import '../support/chat_server_fake.dart';
@@ -351,7 +351,7 @@ void main() {
     for (final (words, seen) in [
       ('Item mug', findsOneWidget),
       ('Corner shop', findsOneWidget),
-      ('GH₵ 45.50', findsNothing), // the price comes with a tap
+      ('GH₵ 45.50', findsOneWidget),
     ]) {
       expect(find.descendant(of: shown, matching: find.text(words)), seen);
     }
@@ -411,7 +411,7 @@ void main() {
     await tester.tap(key('store-story-photo'));
     await settle(tester);
     expect(
-      (tester.widget<StoryProductPhoto>(find.byType(StoryProductPhoto)).image!
+      (tester.widget<StoryProductBox>(find.byType(StoryProductBox)).image!
               as FileImage)
           .file
           .path,
@@ -432,8 +432,8 @@ void main() {
     );
   });
 
-  testWidgets('the story shows the shop\'s words as they are typed, or what '
-      'the product is', (tester) async {
+  testWidgets('the story shows the product in its box, and the shop\'s '
+      'words as they are typed', (tester) async {
     await show(
       tester,
       compose([_product('mug', left: 3, about: '\n Thrown  by hand\nBlue')]),
@@ -442,12 +442,12 @@ void main() {
     Finder there(String words) =>
         find.descendant(of: shown, matching: find.text(words));
     expect(there('Item mug'), findsOneWidget);
-    expect(there('Thrown by hand'), findsOneWidget);
+    expect(there('GH₵ 45.50'), findsOneWidget);
     expect(there('3 left'), findsOneWidget);
     await tester.enterText(key('store-story-words'), 'Back in the shop');
     await tester.pump();
     expect(there('Back in the shop'), findsOneWidget);
-    expect(there('Item mug'), findsNothing);
+    expect(there('Item mug'), findsOneWidget);
   });
 
   testWidgets('several products are gone through as people will', (
