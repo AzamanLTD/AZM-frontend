@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:azaman/pay_outside/how_to_pay_page.dart';
+import 'package:azaman/pay_outside/money_back_page.dart';
 import 'package:azaman/pay_outside/check_receipt_page.dart';
 import 'package:azaman/pay_outside/outside_payment.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart';
@@ -23,6 +24,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/money_access_test_support.dart';
+
 Map<String, dynamic> _json(
   String state, {
   String? due = '45.00',
@@ -33,6 +36,7 @@ Map<String, dynamic> _json(
   Map<String, dynamic>? problem,
   Map<String, dynamic>? blocked,
   bool payAtBusiness = false,
+  Map<String, dynamic>? refund,
 }) {
   final pays = state == 'TO_PAY' || state == 'PROBLEM';
   final open = pays && blocked == null && !payAtBusiness;
@@ -74,6 +78,7 @@ Map<String, dynamic> _json(
     'next': next ?? [if (open) 'SEND_PROOF'],
     'attemptsLeft': 5,
     'nudge': null,
+    'refund': refund,
     'askAzaman': null,
     'attempts': [
       if (state != 'TO_PAY')
@@ -87,6 +92,31 @@ Map<String, dynamic> _json(
     ],
   };
 }
+
+/// What the shop gives back, as the server writes it.
+Map<String, dynamic> _back(
+  String state, {
+  String amount = '45.00',
+  String left = '0.00',
+  bool missing = false,
+  List<(String amount, String state)> sent = const [],
+}) => {
+  'state': state,
+  'amount': amount,
+  'left': left,
+  'missing': missing,
+  'sent': [
+    for (final (i, one) in sent.indexed)
+      {
+        'number': i + 1,
+        'amount': one.$1,
+        'state': one.$2,
+        'method': 'MOMO',
+        'sentOn': '2026-12-25',
+        'reference': '5520913387',
+      },
+  ],
+};
 
 OutsidePayment _payment(Map<String, dynamic> json) =>
     OutsidePayment.fromJson(json);
@@ -120,6 +150,24 @@ class _Api extends OutsidePaymentApi {
   Future<OutsidePayment> remind(OutsidePayment payment) async {
     reminders++;
     return now;
+  }
+
+  /// What was said about money back, with the version it was said of.
+  final said = <(String, int)>[];
+
+  @override
+  Future<OutsidePayment> gotBack(OutsidePayment payment) =>
+      _said('received', payment);
+
+  @override
+  Future<OutsidePayment> notBack(OutsidePayment payment) =>
+      _said('missing', payment);
+
+  Future<OutsidePayment> _said(String what, OutsidePayment payment) async {
+    said.add((what, payment.version));
+    final answer = answers.removeAt(0);
+    if (answer is OutsidePayment) return now = answer;
+    throw answer;
   }
 
   @override
@@ -160,6 +208,7 @@ Future<void> _pump(
   _Api api, {
   Widget Function(OutsidePaymentDoor)? bill,
   VoidCallback? onPaid,
+  bool unlocked = true,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -167,7 +216,10 @@ Future<void> _pump(
   SharedPreferences.setMockInitialValues({});
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [outsidePaymentApiProvider.overrideWithValue(api)],
+      overrides: [
+        outsidePaymentApiProvider.overrideWithValue(api),
+        if (unlocked) unlockedMoneyAccess(),
+      ],
       child: MaterialApp(
         home: OutsidePaymentFlow(
           kind: BillKind.invoice,
@@ -213,7 +265,166 @@ Future<void> _sendRead(WidgetTester tester) async {
   await _press(tester, 'receipt-send');
 }
 
+const _asks = ['REFUND_RECEIVED', 'REFUND_MISSING'];
+
+OutsidePayment _onItsWay({int version = 4}) => _payment(
+  _json(
+    'REFUND',
+    version: version,
+    next: _asks,
+    refund: _back('SENT', sent: [('45.00', 'SENT')]),
+  ),
+);
+
+OutsidePayment _arrived() => _payment(
+  _json(
+    'REFUNDED',
+    version: 5,
+    next: const [],
+    refund: _back('RECEIVED', sent: [('45.00', 'RECEIVED')]),
+  ),
+);
+
+/// Says that the money arrived, and is sure of it.
+Future<void> _sayArrived(WidgetTester tester) async {
+  await _press(tester, 'back-arrived');
+  await tester.tap(find.text('Yes, I have it').last);
+  await _settle(tester);
+}
+
 void main() {
+  group('money the shop gives back', () {
+    testWidgets('is said to have arrived only by the customer', (tester) async {
+      final api = _Api(_onItsWay())..answers.add(_arrived());
+      await _pump(tester, api);
+      expect(find.text('Setso Kente says it sent this'), findsOneWidget);
+      expect(
+        find.textContaining('Mobile money, 25 Dec 2026, 5520913387'),
+        findsOneWidget,
+      );
+
+      await _press(tester, 'back-arrived');
+      expect(
+        find.text('Is GH₵\u00A045.00 back with you?'),
+        findsOneWidget,
+        reason: 'one slip of the thumb must not end what the shop owes',
+      );
+      await tester.tap(find.text('Not yet'));
+      await _settle(tester);
+      expect(api.said, isEmpty);
+
+      await _sayArrived(tester);
+      expect(api.said, [('received', 4)]);
+      expect(find.text('You have your money back'), findsOneWidget);
+      expect(find.byKey(const ValueKey('back-arrived')), findsNothing);
+      expect(find.byKey(const ValueKey('back-missing')), findsNothing);
+    });
+
+    testWidgets('did not arrive: the shop has to send it again', (
+      tester,
+    ) async {
+      final api = _Api(_onItsWay())
+        ..answers.add(
+          _payment(
+            _json(
+              'REFUND',
+              version: 5,
+              next: const ['REFUND_RECEIVED', 'ASK_AZAMAN'],
+              refund: _back(
+                'OWED',
+                left: '45.00',
+                missing: true,
+                sent: [('45.00', 'MISSING')],
+              ),
+            ),
+          ),
+        );
+      await _pump(tester, api);
+      await _press(tester, 'back-missing');
+      expect(api.said, [('missing', 4)]);
+      expect(find.text('Setso Kente has to send it again'), findsOneWidget);
+      expect(find.text('I have it already'), findsOneWidget);
+      expect(find.byKey(const ValueKey('back-ask')), findsOneWidget);
+    });
+
+    testWidgets('a part on its way is not the whole', (tester) async {
+      await _pump(
+        tester,
+        _Api(
+          _payment(
+            _json(
+              'REFUND',
+              next: _asks,
+              refund: _back('OWED', left: '25.00', sent: [('20.00', 'SENT')]),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('GH₵\u00A020.00'), findsOneWidget);
+      expect(find.text('Still to be sent'), findsOneWidget);
+      expect(find.text('GH₵\u00A025.00'), findsOneWidget);
+    });
+
+    testWidgets('a part of a paid bill opens the same page', (tester) async {
+      await _pump(
+        tester,
+        _Api(
+          _payment(
+            _json(
+              'PAID',
+              next: const ['REFUND_RECEIVED'],
+              refund: _back('OWED', amount: '10.00', left: '10.00'),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Setso Kente has to give this back'), findsOneWidget);
+      expect(find.text('GH₵\u00A010.00'), findsOneWidget);
+      expect(find.text('GH₵\u00A045.00'), findsOneWidget);
+    });
+
+    testWidgets('locked money asks who it is before anything is said', (
+      tester,
+    ) async {
+      final api = _Api(_onItsWay());
+      await _pump(tester, api, unlocked: false);
+      await _sayArrived(tester);
+      expect(api.said, isEmpty);
+    });
+
+    testWidgets('a change by the shop meanwhile is shown, and said', (
+      tester,
+    ) async {
+      final api = _Api(_onItsWay())..answers.add(_refused('STALE_RECORD'));
+      await _pump(tester, api);
+      api.now = _payment(
+        _json(
+          'REFUND',
+          version: 6,
+          next: _asks,
+          refund: _back('OWED', left: '25.00', sent: [('20.00', 'SENT')]),
+        ),
+      );
+      await _sayArrived(tester);
+      expect(api.said, hasLength(1), reason: 'never said again by itself');
+      expect(find.text('GH₵\u00A020.00'), findsOneWidget);
+      expect(find.textContaining('changed this meanwhile'), findsOneWidget);
+    });
+
+    testWidgets('no answer, and it was saved: the page shows it', (
+      tester,
+    ) async {
+      final api = _Api(_onItsWay())
+        ..answers.add(http.ClientException('no answer'));
+      await _pump(tester, api);
+      api.now = _arrived();
+      await _sayArrived(tester);
+      expect(find.byType(MoneyBackPage), findsOneWidget);
+      expect(find.text('You have your money back'), findsOneWidget);
+      expect(find.textContaining('not saved'), findsNothing);
+    });
+  });
+
   testWidgets('from the account to the wait, without leaving the page', (
     tester,
   ) async {

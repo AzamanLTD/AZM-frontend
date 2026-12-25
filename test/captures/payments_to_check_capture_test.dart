@@ -15,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/business_payments/shop_payments_api.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
+import 'package:azaman/pay_outside/money_back.dart';
+import 'package:azaman/pay_outside/money_back_page.dart';
+import 'package:azaman/pay_outside/outside_payment.dart' show OutsideBill;
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 
 import '../support/money_access_test_support.dart';
@@ -60,6 +63,15 @@ Future<List<int>> _message() async {
   final image = await recorder.endRecording().toImage(540, 900);
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   return bytes!.buffer.asUint8List();
+}
+
+Future<void> _serif() async {
+  final serif = await File(
+    'assets/fonts/DMSerifDisplay-Regular.ttf',
+  ).readAsBytes();
+  await (FontLoader(
+    'DMSerifDisplay',
+  )..addFont(Future.value(ByteData.view(serif.buffer)))).load();
 }
 
 String _ago(Duration d) => DateTime.now().subtract(d).toUtc().toIso8601String();
@@ -123,14 +135,7 @@ void main() {
     Future<void> Function(WidgetTester tester)? then,
   }) async {
     stubSecureStorage(token: 'signed-in');
-    await tester.runAsync(() async {
-      final serif = await File(
-        'assets/fonts/DMSerifDisplay-Regular.ttf',
-      ).readAsBytes();
-      await (FontLoader(
-        'DMSerifDisplay',
-      )..addFont(Future.value(ByteData.view(serif.buffer)))).load();
-    });
+    await tester.runAsync(_serif);
     final picture = await tester.runAsync(_message);
     final server = _server(picture!);
     Future<void> rest() async {
@@ -219,5 +224,51 @@ void main() {
       taps: ['say-give-back', 'answer-send'],
     ),
   );
+  // The customer's side of money given back.
+  for (final (name, state, one, dark) in [
+    ('back_sent', 'SENT', 'SENT', false),
+    ('back_sent_dark', 'SENT', 'SENT', true),
+    ('back_missing', 'OWED', 'MISSING', false),
+    ('back_arrived', 'RECEIVED', 'RECEIVED', false),
+  ]) {
+    testWidgets('customer $name', (tester) async {
+      stubSecureStorage(token: 'signed-in');
+      await tester.runAsync(_serif);
+      await capturePage(
+        tester,
+        file: 'payments_to_check/customer_$name.png',
+        dark: dark,
+        size: const Size(390, 844),
+        page: MoneyBackPage(
+          bill: const OutsideBill(
+            shopName: 'Chef Abby Kitchen',
+            amount: '184.50',
+            reference: 'AZM-20261224-481073922',
+            accounts: [],
+          ),
+          back: MoneyBack(
+            state: state,
+            amount: '60.00',
+            left: state == 'OWED' ? '60.00' : '0.00',
+            missing: one == 'MISSING',
+            sent: [
+              MoneySentBack(
+                number: 1,
+                amount: '60.00',
+                state: one,
+                method: PayMethod.momo,
+                sentOn: '2026-12-25',
+                reference: '5520913387',
+              ),
+            ],
+          ),
+          onArrived: state == 'RECEIVED' ? null : () async {},
+          onMissing: state == 'SENT' ? () async {} : null,
+          onMessage: () {},
+          onAskAzaman: one == 'MISSING' ? () {} : null,
+        ),
+      );
+    });
+  }
   testWidgets('large text', (t) => shot(t, 'large', text: 1.6, taps: [part]));
 }

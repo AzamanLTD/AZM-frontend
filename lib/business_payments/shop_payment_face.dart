@@ -14,11 +14,6 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/paper/az_paper.dart';
 import 'package:azaman/widgets/paper/az_paper_page.dart';
 
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
 /// `12:31` today, `24 Dec, 12:31` before that; a dash without a time.
 String paymentMoment(BuildContext context, DateTime? time) {
   if (time == null) return '—';
@@ -26,12 +21,7 @@ String paymentMoment(BuildContext context, DateTime? time) {
   final clock = TimeOfDay.fromDateTime(at).format(context);
   if (DateUtils.isSameDay(at, now)) return clock;
   final year = at.year == now.year ? '' : ' ${at.year}';
-  return '${at.day} ${_months[at.month - 1]}$year, $clock';
-}
-
-String _day(String iso) {
-  final at = DateTime.tryParse(iso);
-  return at == null ? iso : '${at.day} ${_months[at.month - 1]} ${at.year}';
+  return '${at.day} ${monthNames[at.month - 1]}$year, $clock';
 }
 
 /// How far what was sent is from what was due, in words, or null when one of
@@ -394,7 +384,7 @@ class ShopPaymentFace extends StatelessWidget {
         value: [
           cedis(one.amount),
           ?one.method?.label,
-          if (one.sentOn case final day?) _day(day),
+          if (one.sentOn case final day?) dayWords(day),
           ?one.reference,
         ].join(', '),
       ),

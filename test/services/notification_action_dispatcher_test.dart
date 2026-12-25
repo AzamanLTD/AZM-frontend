@@ -835,13 +835,21 @@ void main() {
       }
     });
 
-    test('never opens the shop\'s page for the person who paid', () {
-      final payer = NotificationActionDispatcher.resolve({
+    test('opens the payment itself for the person who paid', () {
+      final toPayer = {
         ...toShop,
         'side': 'PAYER',
-        'route': '/my-orders',
-      });
-      expect(payer.route, '/my-orders');
+        'action': 'OPEN_TRANSIT_TRIPS',
+      }..remove('route');
+      expect(
+        NotificationActionDispatcher.resolve(toPayer).route,
+        '/pay-outside/table_share/part-1',
+      );
+      expect(
+        NotificationActionDispatcher.resolve({...toPayer, 'kind': '?'}).route,
+        '/bookings?tab=trips',
+        reason: 'one it cannot name opens what it did before',
+      );
     });
   });
 

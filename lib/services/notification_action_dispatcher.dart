@@ -140,12 +140,18 @@ abstract final class NotificationActionDispatcher {
 
   /// The page of the payment that [about] names by `kind` and `billId`, for
   /// the shop. Null when it names none.
-  static String? paymentToCheck(Map<String, dynamic>? about) {
+  static String? paymentToCheck(Map<String, dynamic>? about) =>
+      switch (_bill(about)) {
+        (final kind, final id) => AzRoutes.paymentToCheck(kind.wire, id),
+        null => null,
+      };
+
+  static (BillKind, String)? _bill(Map<String, dynamic>? about) {
     final kind = BillKind.of(_text(about?['kind']));
     final id = _text(about?['billId']);
     return kind == null || id == null || !_idPattern.hasMatch(id)
         ? null
-        : AzRoutes.paymentToCheck(kind.wire, id);
+        : (kind, id);
   }
 
   static NotificationAction _conversation(
@@ -165,12 +171,22 @@ abstract final class NotificationActionDispatcher {
   static NotificationAction _resolve(Map<String, dynamic>? payload) {
     if (payload == null) return const NotificationAction.informational();
 
-    // A payment a customer made to a shop directly opens for the people who
-    // answer it. Its `route` is for apps that do not know this page.
-    if (payload['type'] == 'OUTSIDE_PAYMENT' && payload['side'] == 'BUSINESS') {
-      return NotificationAction.navigable(
-        paymentToCheck(payload) ?? '/business/notifications',
-      );
+    // A payment made to a shop directly opens for the people who answer it.
+    // Its `route` is for apps that do not know this page.
+    if (payload['type'] == 'OUTSIDE_PAYMENT') {
+      if (payload['side'] == 'BUSINESS') {
+        return NotificationAction.navigable(
+          paymentToCheck(payload) ?? '/business/notifications',
+        );
+      }
+      // And for the customer: the shop answered, or gives money back.
+      if (payload['side'] == 'PAYER') {
+        if (_bill(payload) case (final kind, final id)) {
+          return NotificationAction.navigable(
+            AzRoutes.payOutside(kind.wire, id),
+          );
+        }
+      }
     }
 
     final action = _actionOf(payload);
@@ -568,6 +584,7 @@ abstract final class NotificationActionDispatcher {
     '/notification-preferences',
     '/notifications',
     '/orders/:id/tracking',
+    '/pay-outside/:id/:id',
     '/payment-requests',
     '/payments-to-check',
     '/payments-to-check/:id/:id',
