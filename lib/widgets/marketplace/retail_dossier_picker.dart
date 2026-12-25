@@ -17,11 +17,15 @@ class RetailDossierPicker extends ConsumerStatefulWidget {
   final String businessProfileId;
   final String businessName;
 
+  /// The shop is one of Azaman's own testing businesses.
+  final bool isTesting;
+
   const RetailDossierPicker({
     super.key,
     required this.product,
     required this.businessProfileId,
     required this.businessName,
+    this.isTesting = false,
   });
 
   @override
@@ -119,6 +123,7 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
                       ref,
                       businessProfileId: widget.businessProfileId,
                       businessName: widget.businessName,
+                      isTesting: widget.isTesting,
                       product: widget.product,
                       variants: Map<String, String>.unmodifiable(_selections),
                       quantity: _quantity,

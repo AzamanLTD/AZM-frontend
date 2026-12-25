@@ -52,6 +52,7 @@ import 'package:azaman/widgets/marketplace/product_options_sheet.dart'
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart'
     show storeUsdcLabel;
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// The products this shopper looked at, newest first. Lives for the session;
 /// nothing is sent anywhere.
@@ -406,9 +407,12 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                           _InfoCard(
                             key: const Key('shop-product-protected'),
                             icon: HugeIconsStroke.store01,
-                            title: 'Pay the shop directly',
-                            body:
-                                'Wait for the shop to accept and confirm your total. Pay outside Azaman using the approved details, then upload proof for the shop to review.',
+                            title: widget.business.isTesting
+                                ? 'A testing shop'
+                                : 'Pay the shop directly',
+                            body: widget.business.isTesting
+                                ? 'This shop belongs to Azaman and is for trying the app. Nothing is charged and nothing is delivered.'
+                                : 'Wait for the shop to accept and confirm your total. Pay outside Azaman using the approved details, then upload proof for the shop to review.',
                             colors: colors,
                           ),
                           if (widget.business.isVerified) ...[
@@ -932,7 +936,9 @@ class _SoldBy extends StatelessWidget {
             ],
           ),
         ),
-        if (business.isVerified)
+        if (business.isTesting)
+          TestingTag(ink: colors.textPrimary)
+        else if (business.isVerified)
           Icon(HugeIconsSolid.checkmarkBadge01, size: 22, color: colors.accent),
       ],
     );

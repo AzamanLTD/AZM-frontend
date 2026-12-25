@@ -69,6 +69,8 @@ abstract final class AzRouteTitles {
     AzRouteNames.profileEdit: 'Edit Profile',
     AzRouteNames.accountActivity: 'Account Activity',
     AzRouteNames.accountDelete: 'Delete Account',
+    AzRouteNames.support: 'Your messages',
+    AzRouteNames.supportConversation: 'Azaman support',
     AzRouteNames.transactions: 'Transactions',
     AzRouteNames.friends: 'Friends',
     AzRouteNames.messages: 'Messages',

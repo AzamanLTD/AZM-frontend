@@ -73,6 +73,7 @@ import 'package:azaman/screens/saved_wallets_screen.dart';
 import 'package:azaman/screens/share_profile_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_list_screen.dart';
+import 'package:azaman/screens/support/support_form_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/susu/legacy_susu_dashboard_screen.dart';
 import 'package:azaman/screens/susu/susu_config_screen.dart';
@@ -420,6 +421,13 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'support_screen.dart',
     (_) => const SupportScreen(),
+  ),
+  _p(
+    'support-form',
+    'Write to Azaman',
+    DemoGroups.account,
+    'support_form_screen.dart',
+    (_) => const SupportFormScreen(),
   ),
   _p(
     'pouch-preview',

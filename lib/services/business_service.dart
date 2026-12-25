@@ -17,6 +17,7 @@
 // =============================================================================
 
 import 'package:azaman/services/workplace_headers.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -214,6 +215,12 @@ class BusinessService {
     }
   }
 
+  /// The Fuel page lists verified stations only. Azaman's own testing station
+  /// is never verified, so the page asks for it too and shows it with its tag.
+  /// Older servers ignore the word.
+  static bool _alsoTesting(String? category, bool? verified) =>
+      category == 'FUEL' && verified == true;
+
   /// GET /business/search (public).
   Future<BusinessPage> searchBusinesses({
     String? q,
@@ -227,6 +234,7 @@ class BusinessService {
       if (q != null && q.isNotEmpty) 'q': q,
       if (category != null && category.isNotEmpty) 'category': category,
       if (verified != null) 'verified': '$verified',
+      if (_alsoTesting(category, verified)) 'includeTesting': 'true',
       if (subcategory != null && subcategory.isNotEmpty)
         'subcategory': subcategory,
       'limit': '$limit',
@@ -362,6 +370,7 @@ class BusinessService {
       if (category != null && category.isNotEmpty) 'category': category,
       if (q != null && q.isNotEmpty) 'q': q,
       if (verified != null) 'verified': '$verified',
+      if (_alsoTesting(category, verified)) 'includeTesting': 'true',
       'limit': '$limit',
       'page': '$page',
     });

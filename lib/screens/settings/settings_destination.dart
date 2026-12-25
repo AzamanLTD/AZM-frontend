@@ -499,7 +499,7 @@ enum SettingsDestination {
       case storage || clearPictures || lessData || chatPictures:
         page = const StorageScreen();
       case help || reportProblem || licences:
-        page = const SupportScreen();
+        page = const SupportScreen(inApp: true);
       case labs:
         page = const LabsScreen();
       case refer:

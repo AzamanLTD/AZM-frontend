@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 
@@ -196,22 +197,25 @@ class EatOrdering {
       return;
     }
 
-    bool put() => ref
-        .read(cartProvider.notifier)
-        .addItem(
-          businessProfileId: business.id,
-          businessName: business.businessName,
-          productId: product.id,
-          name: product.name,
-          unitPrice: unitPrice,
-          unitPriceGhs: unitPriceGhs,
-          imageUrl: product.primaryImage,
-          category: product.category,
-          experiencePreset: eatTrayPreset,
-          quantity: quantity,
-          variants: selections,
-          notes: mode.cartNote,
-        );
+    final tray = ref.read(cartProvider.notifier);
+    bool put() {
+      final added = tray.addItem(
+        businessProfileId: business.id,
+        businessName: business.businessName,
+        productId: product.id,
+        name: product.name,
+        unitPrice: unitPrice,
+        unitPriceGhs: unitPriceGhs,
+        imageUrl: product.primaryImage,
+        category: product.category,
+        experiencePreset: eatTrayPreset,
+        quantity: quantity,
+        variants: selections,
+        notes: mode.cartNote,
+      );
+      if (added) tray.markTestingStore(business.id, business.isTesting);
+      return added;
+    }
 
     if (put()) {
       AzamanHaptics.selection();

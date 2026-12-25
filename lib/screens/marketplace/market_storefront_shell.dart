@@ -57,6 +57,7 @@ import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart'
     show OpenStatus, currentOpenStatus;
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 /// Sheet extents as a fraction of the available height. Design-tunable;
@@ -661,6 +662,10 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
             shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
           ),
         ),
+        if (business.isTesting) ...[
+          const SizedBox(height: AzSpace.xs + 2),
+          const TestingTag(ink: Colors.white, fill: Color(0xCC15181C)),
+        ],
         const SizedBox(height: AzSpace.xs + 2),
         // One minimal meta line — the current screen's metadata dump is
         // deliberately NOT carried into the hero.

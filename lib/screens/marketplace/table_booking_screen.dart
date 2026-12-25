@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/table_booking_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 const _days = 14;
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -51,6 +52,7 @@ class TableBookingScreen extends ConsumerStatefulWidget {
     super.key,
     required this.bizId,
     required this.businessName,
+    this.isTesting = false,
     this.businessProfileId,
     this.clock,
   });
@@ -58,6 +60,9 @@ class TableBookingScreen extends ConsumerStatefulWidget {
   /// The restaurant's BIZ- id or profile id (the server takes either).
   final String bizId;
   final String businessName;
+
+  /// The restaurant is one of Azaman's own testing businesses.
+  final bool isTesting;
   final String? businessProfileId;
   final DateTime Function()? clock;
 
@@ -233,13 +238,24 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            Text(
-              widget.businessName,
-              style: TextStyle(
-                color: panel.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    widget.businessName,
+                    style: TextStyle(
+                      color: panel.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (widget.isTesting) ...[
+                  const SizedBox(width: 6),
+                  TestingTag(ink: panel.textPrimary),
+                ],
+              ],
             ),
           ],
         ),

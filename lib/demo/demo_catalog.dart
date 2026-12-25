@@ -1137,6 +1137,22 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.accountDelete,
     files: ['account_deactivation_screen.dart'],
   ),
+  _r(
+    'support-messages',
+    'Your messages to Azaman',
+    DemoGroups.account,
+    AzRoutes.support,
+    AzRoutes.support,
+    files: ['support_messages_screen.dart'],
+  ),
+  _r(
+    'support-conversation',
+    'A conversation with Azaman',
+    DemoGroups.account,
+    '/support/:id',
+    AzRoutes.supportConversation('demo'),
+    files: ['support_conversation_screen.dart'],
+  ),
 ];
 
 /// Routes that only redirect elsewhere have no screen to show. Listed so the
