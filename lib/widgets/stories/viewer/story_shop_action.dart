@@ -31,6 +31,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/stories/viewer/story_business_tray.dart';
 
@@ -330,7 +331,7 @@ class _FollowButtonState extends ConsumerState<_FollowButton> {
       if (mounted) setState(() => _following = want);
     } on StoryActionFailure catch (e) {
       if (messenger != null && messenger.mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        messenger.showSnackBar(azMessage(e.message));
       }
     } finally {
       if (mounted) setState(() => _asking = false);
