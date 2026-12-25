@@ -92,6 +92,8 @@ import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/savings_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
+import 'package:azaman/screens/support/support_conversation_screen.dart';
+import 'package:azaman/screens/support/support_messages_screen.dart';
 import 'package:azaman/screens/storefront_staking_screen.dart';
 import 'package:azaman/screens/storefront_screen.dart';
 import 'package:azaman/screens/storefront_discovery_screen.dart';
@@ -465,6 +467,24 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: const AccountDeactivationScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/support',
+      name: AzRouteNames.support,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const SupportMessagesScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/support/:id',
+      name: AzRouteNames.supportConversation,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: SupportConversationScreen(id: state.pathParameters['id']!),
       ),
     ),
     GoRoute(

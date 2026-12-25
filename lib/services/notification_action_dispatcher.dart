@@ -235,6 +235,15 @@ abstract final class NotificationActionDispatcher {
       case 'OPEN_PAYMENT_REQUESTS':
         return const NotificationAction.navigable('/payment-requests');
 
+      // ── Azaman support ────────────────────────────────────────────────
+      case 'OPEN_SUPPORT':
+        final conversation = _text(payload['conversationId']);
+        return NotificationAction.navigable(
+          conversation != null && _idPattern.hasMatch(conversation)
+              ? '/support/$conversation'
+              : '/support',
+        );
+
       // ── Wallet / balance-related ──────────────────────────────────────
       // No dedicated wallet route — the destination is the surface the
       // user is already on (MainWrapper/Home). There is nothing to push.
@@ -557,6 +566,8 @@ abstract final class NotificationActionDispatcher {
     '/storefront/staking',
     '/story-analytics/:id',
     '/story-highlights',
+    '/support',
+    '/support/:id',
     '/susu',
     '/susu/invite/:id',
     '/susu/:id',
