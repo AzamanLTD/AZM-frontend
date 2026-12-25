@@ -555,6 +555,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
             ref.watch(storyShopProvider(item.id)).valueOrNull,
           )
         : null;
+    final under = selling == null
+        ? '${_playback.index + 1} of ${widget.group.stories.length}'
+        : selling.lineUnder(widget.group.authorUsername);
     final openProduct = selling != null && selling.opens
         ? () => _openProduct(selling)
         : null;
@@ -672,20 +675,19 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  Text(
-                                    selling?.lineUnder(
-                                          widget.group.authorUsername,
-                                        ) ??
-                                        '${_playback.index + 1} of '
-                                            '${widget.group.stories.length}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AzText.caption.copyWith(
-                                      color: Colors.white.withValues(
-                                        alpha: selling == null ? 0.5 : 0.85,
+                                  // A product says only what is worth saying;
+                                  // the line at the top counts its pieces.
+                                  if (under != null)
+                                    Text(
+                                      under,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AzText.caption.copyWith(
+                                        color: Colors.white.withValues(
+                                          alpha: selling == null ? 0.5 : 0.85,
+                                        ),
                                       ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),

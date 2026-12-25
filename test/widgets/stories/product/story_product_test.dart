@@ -399,6 +399,7 @@ void main() {
       expect(find.textContaining('GH₵'), findsNothing);
       expect(find.textContaining('Buy'), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
+      expect(find.text('1 of 2'), findsNothing);
       expect(key('story-shop-main'), findsNothing);
       await tester.tapAt(const Offset(385, 420)); // beside the product
       await settle(tester);
