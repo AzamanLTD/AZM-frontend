@@ -91,7 +91,9 @@ class _PartyStepsState extends ConsumerState<PartySteps>
           _time = null;
           _times = ref
               .read(bookingDeskProvider)
-              .times(business: widget.businessId, day: _day, party: _party!);
+              .times(business: widget.businessId, day: _day, party: _party!)
+            // Said on the page; it may come before the page listens.
+            ..ignore();
         }
       });
       return;

@@ -168,10 +168,8 @@ void main() {
       await _until(() => c.read(kitchenBoardProvider).tickets.hasValue);
       final s = c.read(kitchenBoardProvider);
       expect(s.inStatus('NEW'), hasLength(2));
-      expect(
-        s.inStatus('PREPARING'),
-        hasLength(4),
-      ); // 409, 411, 413 and 408 (a held dish)
+      // 409, 411 and 413. The dish 408 holds back is a held ticket of its own.
+      expect(s.inStatus('PREPARING'), hasLength(3));
       expect(s.inStatus('READY'), hasLength(1));
     });
 
