@@ -2,8 +2,9 @@
 // =============================================================================
 // THE PHONE TILL, THE STOCK LIST AND THE COUNT (Work mode, Shop).
 //
-// Existing server routes used: GET /business/:bizId/products (the public shelf,
-// for the tiles), GET /business-os/retail/products/lookup (a barcode or SKU),
+// Existing server routes used: GET /business-os/pos/products (what this branch
+// can sell, with sizes, for the tiles), POST /business-os/pos/orders/:id/undo,
+// GET /business-os/retail/products/lookup (a barcode or SKU),
 // GET /business-os/retail/low-stock, GET /business-os/retail/stock-movements,
 // PATCH /business-os/retail/products/:id/
 // barcode (stockQty), and POST /business-os/pos/order (a cash sale).
@@ -23,6 +24,9 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/business_goods/goods_data.dart';
+import 'package:azaman/business_kit/business_api.dart'
+    show readCedis, readInt, readList, readMap, readText, readTime;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 
@@ -52,6 +56,10 @@ class TillProduct {
     required this.pesewas,
     required this.soldOut,
     this.left,
+    this.picture,
+    this.groups = const [],
+    this.countedGroup,
+    this.leftBySize = const [],
   });
   final String id;
   final String name;
@@ -61,10 +69,30 @@ class TillProduct {
   final int? pesewas;
   final bool soldOut;
 
-  /// Units left, only when the server says the product is low.
+  /// Units left, when they are counted.
   final int? left;
+  final String? picture;
+
+  /// What has to be, or can be, chosen: sizes first, then extras.
+  final List<ChoiceGroup> groups;
+
+  /// The group that is counted one by one, with what is left of each.
+  final String? countedGroup;
+  final List<SizeLeft> leftBySize;
 
   bool get sellable => pesewas != null && !soldOut;
+  bool get hasChoices => groups.any((g) => g.choices.isNotEmpty);
+
+  /// How many are left of [choice] in [group]; null when that is not counted.
+  int? leftOf(String group, String choice) => group != countedGroup
+      ? null
+      : leftBySize.where((s) => s.name == choice).firstOrNull?.left;
+
+  /// How many are left of it with these [choices].
+  int? leftWith(Map<String, Object> choices) {
+    final size = choices[countedGroup];
+    return (size is String ? leftOf(countedGroup!, size) : null) ?? left;
+  }
 
   factory TillProduct.fromJson(Map<String, dynamic> j) => TillProduct(
     id: '${j['id']}',
@@ -73,15 +101,65 @@ class TillProduct {
       j['priceGhs'] is String ? j['priceGhs'] as String : null,
     ),
     soldOut: j['soldOut'] == true || '${j['stockState']}' == 'SOLD_OUT',
-    left: j['stockLeft'] is num ? (j['stockLeft'] as num).toInt() : null,
+    left:
+        readInt(j['stockLeft']) ??
+        (j['counted'] == true ? readInt(j['stockQty']) : null),
+    picture: _httpsUrl(j['imageUrl']),
+    groups: [
+      ...ChoiceGroup.sizes(j['variants']),
+      ...ChoiceGroup.extras(j['modifierGroups']),
+    ],
+    countedGroup: readText(j['countedGroup']),
+    leftBySize: readList(
+      j['stockBySize'],
+      (s) => (name: readText(s['name']) ?? '', left: readInt(s['left']) ?? 0),
+    ),
   );
 }
 
 class TillLine {
-  const TillLine(this.product, this.qty);
+  const TillLine(this.product, this.qty, {this.choices = const {}, this.note});
   final TillProduct product;
   final int qty;
-  int get pesewas => (product.pesewas ?? 0) * qty;
+
+  /// By group: one name, or several for extras.
+  final Map<String, Object> choices;
+
+  /// What the kitchen or the packer reads beside it.
+  final String? note;
+
+  Iterable<String> get _names =>
+      choices.values.expand((v) => v is List ? v.cast<String>() : ['$v']);
+
+  /// "M, Card"; null when nothing was chosen.
+  String? get words => choices.isEmpty ? null : _names.join(', ');
+
+  /// The same product in another size is another line.
+  String get id =>
+      choices.isEmpty ? product.id : '${product.id}-${_names.join('-')}';
+
+  /// One piece, with what the choices add.
+  int get each {
+    var sum = product.pesewas ?? 0;
+    for (final g in product.groups) {
+      final chosen = choices[g.name];
+      for (final c in g.choices) {
+        if (chosen == c.name || (chosen is List && chosen.contains(c.name))) {
+          sum += pesewasOf(readCedis(c.adds)) ?? 0;
+        }
+      }
+    }
+    return sum;
+  }
+
+  int get pesewas => each * qty;
+
+  TillLine copyWith({int? qty, String? Function()? note}) => TillLine(
+    product,
+    qty ?? this.qty,
+    choices: choices,
+    note: note == null ? this.note : note(),
+  );
 }
 
 class TillCartState {
@@ -103,37 +181,65 @@ class TillCart extends StateNotifier<TillCartState> {
   int _n = 0;
   String _key() => 'till-${DateTime.now().microsecondsSinceEpoch}-${_n++}';
 
+  /// How many of the product are in the basket, in this size when sizes are
+  /// counted.
+  int _have(TillLine line) => state.lines
+      .where(
+        (l) =>
+            l.product.id == line.product.id &&
+            l.choices[l.product.countedGroup] ==
+                line.choices[line.product.countedGroup],
+      )
+      .fold(0, (n, l) => n + l.qty);
+
+  bool _fits(TillLine line) {
+    final left = line.product.leftWith(line.choices);
+    return left == null || _have(line) + 1 <= left;
+  }
+
   /// Adds one. Returns false (and adds nothing) when the product cannot be
   /// sold or the basket would pass what the shelf says is left.
-  bool add(TillProduct p) {
+  bool add(TillProduct p, [Map<String, Object> choices = const {}]) {
     if (!p.sellable) return false;
-    final i = state.lines.indexWhere((l) => l.product.id == p.id);
-    final have = i < 0 ? 0 : state.lines[i].qty;
-    if (have >= 50) return false;
-    if (p.left != null && have + 1 > p.left!) return false;
+    final line = TillLine(p, 1, choices: choices);
+    final i = state.lines.indexWhere((l) => l.id == line.id);
+    if ((i < 0 ? 0 : state.lines[i].qty) >= 50 || !_fits(line)) return false;
     final lines = [...state.lines];
     if (i < 0) {
-      lines.add(TillLine(p, 1));
+      lines.add(line);
     } else {
-      lines[i] = TillLine(p, have + 1);
+      lines[i] = lines[i].copyWith(qty: lines[i].qty + 1);
     }
     state = TillCartState(lines: lines, saleKey: _key());
     return true;
   }
 
-  void change(TillProduct p, int by) {
-    final i = state.lines.indexWhere((l) => l.product.id == p.id);
+  void change(TillLine line, int by) {
+    final i = state.lines.indexWhere((l) => l.id == line.id);
     if (i < 0) return;
     final q = state.lines[i].qty + by;
     final lines = [...state.lines];
     if (q <= 0) {
       lines.removeAt(i);
-    } else if (q <= 50 && (p.left == null || q <= p.left!)) {
-      lines[i] = TillLine(p, q);
+    } else if (by < 0 || (q <= 50 && _fits(lines[i]))) {
+      lines[i] = lines[i].copyWith(qty: q);
     } else {
       return;
     }
     state = TillCartState(lines: lines, saleKey: lines.isEmpty ? '' : _key());
+  }
+
+  void write(TillLine line, String? note) {
+    final said = note?.trim();
+    state = TillCartState(
+      lines: [
+        for (final l in state.lines)
+          l.id == line.id
+              ? l.copyWith(note: () => (said ?? '').isEmpty ? null : said)
+              : l,
+      ],
+      saleKey: _key(),
+    );
   }
 
   void clear() => state = const TillCartState();
@@ -180,7 +286,11 @@ class TillReceipt {
     this.cashGiven,
     this.tax,
     this.change,
+    this.orderId,
   });
+
+  /// Names the sale when it has to be undone.
+  final String? orderId;
   final String orderRef;
   final int? pesewas;
   final String method;
@@ -188,6 +298,64 @@ class TillReceipt {
   final int? cashGiven;
   final int? tax;
   final int? change;
+}
+
+/// A sale that was made at the till.
+class TillSale {
+  const TillSale({
+    required this.id,
+    required this.words,
+    this.amountGhs,
+    this.at,
+  });
+
+  final String id;
+
+  /// "2 × Milk, Bread".
+  final String words;
+  final String? amountGhs;
+  final DateTime? at;
+
+  factory TillSale.fromJson(Map<String, dynamic> j) {
+    final items = readList(j['items'], (i) {
+      final n = readInt(i['quantity']) ?? 1;
+      final name = readText(i['name']) ?? 'An item';
+      return n == 1 ? name : '$n × $name';
+    });
+    return TillSale(
+      id: '${j['id']}',
+      words: items.isEmpty ? '${j['orderRef']}' : items.join(', '),
+      amountGhs: j['currency'] == 'GHS' ? readCedis(j['amountGhs']) : null,
+      at: readTime(j['createdAt']),
+    );
+  }
+}
+
+/// A sale taken back: what to hand to the customer, and what went back on the
+/// shelf by itself.
+class UndoneSale {
+  const UndoneSale({
+    this.giveBackGhs,
+    this.putBack = const [],
+    this.countByHand = const [],
+  });
+
+  final String? giveBackGhs;
+  final List<String> putBack;
+
+  /// These the server could not put back: somebody counts them.
+  final List<String> countByHand;
+
+  static String _line(Map<String, dynamic> j) {
+    final name = [readText(j['name']) ?? 'An item', ?readText(j['size'])];
+    return '${readInt(j['units']) ?? 1} × ${name.join(', ')}';
+  }
+
+  factory UndoneSale.fromJson(Map<String, dynamic> j) => UndoneSale(
+    giveBackGhs: readCedis(j['giveBackGhs']),
+    putBack: readList(j['putBack'], _line),
+    countByHand: readList(j['countByHand'], _line),
+  );
 }
 
 class PaymentIntent {
@@ -413,18 +581,23 @@ class TillService {
     return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
   }
 
-  Future<List<TillProduct>> shelf(String bizId) async {
-    // The public catalogue caps each page at fifty products. A partial list
-    // would make a barcode look unknown and hide dishes from menu searches.
+  /// Everything this store sells at [branchId], or at its only branch.
+  Future<List<TillProduct>> shelf({String? branchId}) async {
+    // It comes in pages. A partial list would make a barcode look unknown and
+    // hide dishes from menu searches.
     final products = <String, TillProduct>{};
     final cursors = <String>{};
     String? cursor;
     while (true) {
       final path = Uri(
-        pathSegments: ['', 'business', bizId, 'products'],
-        queryParameters: {'limit': '50', if (cursor != null) 'cursor': cursor},
+        path: '/business-os/pos/products',
+        queryParameters: {
+          'limit': '50',
+          'branchId': ?branchId,
+          'cursor': ?cursor,
+        },
       );
-      final res = await _api.get(path.toString());
+      final res = await _api.get(path.toString(), headers: _headers);
       final page = _map(res.body);
       final rows = page['products'];
       if (res.statusCode != 200 ||
@@ -443,10 +616,11 @@ class TillService {
         final item = TillProduct.fromJson(row);
         products[item.id] = item;
       }
-      if (page['hasMore'] != true) {
+      final next = page['nextCursor'];
+      if (page['hasMore'] == false ||
+          (page['hasMore'] == null && next == null)) {
         return products.values.toList(growable: false);
       }
-      final next = page['nextCursor'];
       if (next is! String ||
           next.trim().isEmpty ||
           next.length > 200 ||
@@ -569,7 +743,13 @@ class TillService {
   }
 
   List<Map<String, Object>> _items(List<TillLine> lines) => [
-    for (final l in lines) {'productId': l.product.id, 'qty': l.qty},
+    for (final l in lines)
+      {
+        'productId': l.product.id,
+        'qty': l.qty,
+        if (l.choices.isNotEmpty) 'variants': l.choices,
+        'note': ?l.note,
+      },
   ];
 
   String _money(int pesewas) =>
@@ -579,11 +759,13 @@ class TillService {
     required List<TillLine> lines,
     required int given,
     required String key,
+    String? branchId,
   }) async {
     final res = await _api.post('/business-os/pos/order', {
       'items': _items(lines),
       'paymentMethod': 'CASH',
       'cashGiven': _money(given),
+      'locationId': ?branchId,
       'idempotencyKey': key,
     }, headers: _headers);
     final b = _map(res.body);
@@ -609,7 +791,56 @@ class TillService {
       cashGiven: total + change,
       tax: pesewasOf(b['computedTax']?.toString()),
       change: change,
+      orderId: readText(order['id']),
     );
+  }
+
+  /// Takes back a sale made at the till. Somebody else having done it already
+  /// gives the same answer.
+  Future<UndoneSale> undo(String orderId, {required String reason}) async {
+    final res = await _api.post(
+      '/business-os/pos/orders/${Uri.encodeComponent(orderId)}/undo',
+      {'reason': reason},
+      headers: _headers,
+    );
+    final b = _map(res.body);
+    if (b['success'] != true || readMap(b['order'])['status'] != 'CANCELLED') {
+      throw const FormatException('The till did not confirm this.');
+    }
+    return UndoneSale.fromJson(b);
+  }
+
+  /// Sales made at the till, newest first. The server's list holds every kind
+  /// of order; only the till's own are kept.
+  Future<({List<TillSale> sales, String? next})> sales({String? after}) async {
+    final sales = <TillSale>[];
+    var cursor = after;
+    // An online shop may have pages without one till sale.
+    for (var page = 0; page < 5; page++) {
+      final res = await _api.get(
+        Uri(
+          path: '/business/orders',
+          queryParameters: {
+            'status': 'COMPLETED',
+            'limit': '50',
+            'cursor': ?cursor,
+          },
+        ).toString(),
+        headers: _headers,
+      );
+      final b = _map(res.body);
+      if (b['success'] != true || b['orders'] is! List) {
+        throw const FormatException('The sales could not be read.');
+      }
+      sales.addAll([
+        for (final o in b['orders'] as List)
+          if (o is Map && '${o['orderRef']}'.startsWith('POS-'))
+            TillSale.fromJson(o.cast<String, dynamic>()),
+      ]);
+      cursor = b['hasMore'] == true ? readText(b['nextCursor']) : null;
+      if (cursor == null || sales.length >= 20) break;
+    }
+    return (sales: sales, next: cursor);
   }
 
   /// PROPOSED: a Mobile Money prompt or an Azaman code sale.

@@ -7,7 +7,6 @@
 //   handed over      → Got it (pays the store) or Report a problem; with no
 //                      answer the store is paid 3 days after hand-over
 //   problem reported → held for review
-import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -700,7 +699,12 @@ class _OrderCard extends ConsumerWidget {
                   order['escrow'] == null &&
                   order['id'] != null &&
                   status == 'AWAITING_PAYMENT')
-                ShopReceiptButton(orderId: order['id'].toString())
+                TextButton(
+                  onPressed: () => context.push(
+                    AzRoutes.payOutside('ORDER', order['id'].toString()),
+                  ),
+                  child: const Text('Pay the shop'),
+                )
               else if (storeOrderStage(order) == StoreOrderStage.pay &&
                   ref.watch(payDirectOnlyProvider))
                 const Text('Contact the store about this earlier order.')

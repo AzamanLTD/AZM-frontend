@@ -318,6 +318,33 @@ class _GoodsTile extends ConsumerWidget {
   }
 }
 
+/// The way to the orders customers sent, for those who may see them.
+class _OrdersTile extends ConsumerWidget {
+  const _OrdersTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !access.canSeeOrders ||
+        !_isA(access, const ['RETAIL', 'FOOD_BEVERAGE', 'RESTAURANT'])) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-orders'),
+      icon: HugeIconsStroke.shoppingBag01,
+      title: 'Store orders',
+      body: 'Pack them, answer the customer',
+      onTap: () => context.push(AzRoutes.businessOrders(access.business.id)),
+    );
+  }
+}
+
 /// The way to the place itself: hours, branches, tables, pictures.
 class _PlaceTile extends ConsumerWidget {
   const _PlaceTile({required this.colors, required this.tone});
@@ -947,6 +974,7 @@ class WorkToolsTab extends ConsumerWidget {
           ),
         _VehiclesTile(colors: colors, tone: tone),
         _RoomsTile(colors: colors, tone: tone),
+        _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
@@ -1602,6 +1630,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _PeopleTile(colors: colors, tone: tone),
         _VehiclesTile(colors: colors, tone: tone),
         _RoomsTile(colors: colors, tone: tone),
+        _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),

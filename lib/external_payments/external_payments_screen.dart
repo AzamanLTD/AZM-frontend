@@ -32,6 +32,13 @@ part 'external_payment_composer.dart';
 part 'external_payment_detail.dart';
 part 'external_payment_forms.dart';
 
+/// The price a shop offered for [orderId], to take or to leave.
+Future<void> openShopPrice(BuildContext context, String orderId) =>
+    _openPaymentPage<void>(
+      context,
+      _PaymentDetail(api: ExternalPaymentsApi(shop: true), id: orderId),
+    );
+
 class ShopReceiptButton extends StatelessWidget {
   const ShopReceiptButton({super.key, required this.orderId, this.api});
   final ExternalPaymentsApi? api;

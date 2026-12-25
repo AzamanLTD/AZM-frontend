@@ -1,16 +1,19 @@
 /// The store's orders after checkout, for the people who pack and hand
 /// them over (orders.view to see them, orders.manage to work them).
 ///
-/// Four lanes, the same steps the customer sees: New, Accepted, Packed, and
-/// Ready or on the way. Each order moves one step at a time; handing it over
+/// What a customer says is wrong comes first: it waits for an answer. Then four
+/// lanes, the same steps the customer sees: New, Accepted, Packed, and Ready or
+/// on the way. A tap on an order opens all of it (business_orders); several can
+/// be chosen and cancelled together. Each order moves one step at a time;
+/// handing it over
 /// needs the customer's six-digit code or their QR (typed, or read by the
 /// camera), and an order paid at the store also needs the payment taken.
 ///
 /// The screen joins the store's orders room (join_business_orders) while it
 /// is open. A new order buzzes: a strong haptic, the system alert sound
 /// (which can be turned off here), a note at the bottom and a highlight on
-/// the order. It also asks the server every 30 seconds, in case the socket
-/// is down.
+/// the order. While it is looked at it also asks the server every 30 seconds,
+/// in case the socket is down.
 library;
 
 import 'package:azaman/assistant/assistant_routes.dart';
@@ -22,8 +25,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'package:azaman/business_kit/picture_row.dart';
+import 'package:azaman/business_orders/cancel_steps.dart';
+import 'package:azaman/business_orders/order_screen.dart';
+import 'package:azaman/business_orders/order_words.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -31,6 +41,8 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/work/shop/till_sales.dart' show TillSalesPage;
 
 /// Whether the buzz plays a sound, for this session of the app.
 final shopOrdersSoundOnProvider = StateProvider<bool>((ref) => true);
@@ -73,6 +85,34 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
   final Set<String> _fresh = <String>{};
   final Set<String> _busy = <String>{};
 
+  /// The orders ticked to be cancelled together; null while not choosing.
+  Set<String>? _chosen;
+
+  /// Whether somebody is looking at this page now.
+  bool get _seen {
+    final app = WidgetsBinding.instance.lifecycleState;
+    return (app == null || app == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+  }
+
+  void _openOrder(String id) => pushWithHorizontalTransition<void>(
+    context,
+    OrderScreen(
+      orderId: id,
+      workplaceId: widget.workplaceId,
+      canWork: widget.canWork,
+      scanner: widget.scanner,
+    ),
+  );
+
+  Future<void> _cancelChosen(List<ShopOrderView> orders) async {
+    final done = await pushWithHorizontalTransition<bool>(
+      context,
+      CancelOrdersSteps(shop: widget.workplaceId, orders: orders),
+    );
+    if (mounted && done == true) setState(() => _chosen = null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -92,7 +132,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       ..joinBusinessOrdersRoom(workplaceId: widget.workplaceId);
     if (widget.poll > Duration.zero) {
       _timer = Timer.periodic(widget.poll, (_) {
-        if (mounted) {
+        if (mounted && _seen) {
           ref.invalidate(staffShopOrdersProvider(widget.workplaceId));
         }
       });
@@ -107,6 +147,7 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     _fade?.cancel();
     _fresh.clear();
     _busy.clear();
+    _chosen = null;
     SocketService.instance
       ..leaveBusinessOrdersRoom()
       ..joinBusinessOrdersRoom(workplaceId: widget.workplaceId);
@@ -211,9 +252,9 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     if (text == null || !mounted) return;
     final read = readPickupInput(text);
     if (read?.orderId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage('That is not an Azaman pickup QR.'),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('That is not an Azaman pickup QR.'));
       return;
     }
     final orders =
@@ -231,8 +272,12 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       body: AzTwoToneFrame(
         title: 'Store orders',
         titleKey: const ValueKey('shop-orders-title'),
-        onRefresh: () =>
-            ref.refresh(staffShopOrdersProvider(widget.workplaceId).future),
+        onRefresh: () {
+          ref.invalidate(staffShopProblemsProvider(widget.workplaceId));
+          return ref.refresh(
+            staffShopOrdersProvider(widget.workplaceId).future,
+          );
+        },
         actions: [
           AzFrameIconButton(
             key: const ValueKey('shop-orders-sound'),
@@ -250,6 +295,9 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
           orders: orders.asData?.value,
           canWork: widget.canWork,
           onScan: _scanAny,
+          choosing: _chosen != null,
+          onChoose: () =>
+              setState(() => _chosen = _chosen == null ? <String>{} : null),
         ),
         lower: (context, tone) => orders.when(
           loading: () => const Padding(
@@ -257,13 +305,45 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
             child: AzLoadingRows(rows: 3),
           ),
           error: (e, _) => Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'The orders did not load. Pull to try again.',
-              style: AzText.body.copyWith(color: tone.lowerInk),
+            padding: const EdgeInsets.all(16),
+            child: SettingsProblem(
+              tone: tone,
+              text: 'The orders did not load.',
+              onRetry: () =>
+                  ref.invalidate(staffShopOrdersProvider(widget.workplaceId)),
             ),
           ),
           data: (list) => _Lanes(
+            problems:
+                ref
+                    .watch(staffShopProblemsProvider(widget.workplaceId))
+                    .valueOrNull ??
+                const [],
+            chosen: _chosen,
+            onTap: (id) {
+              final chosen = _chosen;
+              if (chosen == null) {
+                _openOrder(id);
+              } else {
+                setState(() => chosen.remove(id) || chosen.add(id));
+              }
+            },
+            onCancel: _cancelChosen,
+            onOpen: _openOrder,
+            onTillSales: switch (widget.workplaceId) {
+              null => null,
+              final shop => () => pushWithHorizontalTransition<void>(
+                context,
+                TillSalesPage(workplaceId: shop),
+              ),
+            },
+            onFinished: () => pushWithHorizontalTransition<void>(
+              context,
+              FinishedOrdersPage(
+                workplaceId: widget.workplaceId,
+                onOpen: _openOrder,
+              ),
+            ),
             tone: tone,
             orders: list,
             canWork: widget.canWork,
@@ -297,7 +377,11 @@ class _Upper extends StatelessWidget {
     required this.orders,
     required this.canWork,
     required this.onScan,
+    required this.choosing,
+    required this.onChoose,
   });
+  final bool choosing;
+  final VoidCallback onChoose;
   final AzTwoTone tone;
   final String? storeName;
   final List<ShopOrderView>? orders;
@@ -349,12 +433,25 @@ class _Upper extends StatelessWidget {
           ),
           if (canWork) ...[
             const SizedBox(height: 14),
-            AzFrameAction(
-              key: const ValueKey('shop-orders-scan'),
-              icon: HugeIconsStroke.qrCode,
-              label: 'Scan a customer’s QR',
-              primary: true,
-              onTap: onScan,
+            AzFrameActionRow(
+              children: [
+                AzFrameAction(
+                  key: const ValueKey('shop-orders-scan'),
+                  icon: HugeIconsStroke.qrCode,
+                  label: 'Scan a customer’s QR',
+                  primary: true,
+                  onTap: onScan,
+                ),
+                if (list.length > 1)
+                  AzFrameAction(
+                    key: const ValueKey('shop-orders-choose'),
+                    icon: choosing
+                        ? HugeIconsStroke.cancel01
+                        : HugeIconsStroke.checkList,
+                    label: choosing ? 'Stop choosing' : 'Cancel several',
+                    onTap: onChoose,
+                  ),
+              ],
             ),
           ],
         ],
@@ -395,7 +492,21 @@ class _Lanes extends StatelessWidget {
     required this.busy,
     required this.onMove,
     required this.onHandOver,
+    required this.problems,
+    required this.chosen,
+    required this.onTap,
+    required this.onCancel,
+    required this.onOpen,
+    required this.onFinished,
+    required this.onTillSales,
   });
+  final VoidCallback? onTillSales;
+  final List<ShopProblem> problems;
+  final Set<String>? chosen;
+  final ValueChanged<String> onTap;
+  final ValueChanged<List<ShopOrderView>> onCancel;
+  final ValueChanged<String> onOpen;
+  final VoidCallback onFinished;
   final AzTwoTone tone;
   final List<ShopOrderView> orders;
   final bool canWork;
@@ -408,21 +519,65 @@ class _Lanes extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = tone.lowerInk;
     final soft = tone.lowerSecondaryInk;
-    if (orders.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
-        child: Text(
-          'Nothing to pack. New orders appear here, with a buzz.',
-          key: const ValueKey('shop-orders-empty'),
-          style: AzText.body.copyWith(color: soft),
-        ),
-      );
-    }
+    final look = SettingsLook.of(tone);
+    final ticked = chosen == null
+        ? const <ShopOrderView>[]
+        : [
+            for (final o in orders)
+              if (chosen!.contains(o.id)) o,
+          ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (chosen != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+              child: Text(
+                'Tap the orders to cancel.',
+                style: AzText.body.copyWith(color: ink),
+              ),
+            ),
+            SettingsButton(
+              key: const ValueKey('shop-orders-cancel-chosen'),
+              look: look,
+              solid: true,
+              label: ticked.length < 2
+                  ? 'Cancel ${ticked.length} order${ticked.length == 1 ? '' : 's'}'
+                  : 'Cancel ${ticked.length} orders',
+              onTap: ticked.isEmpty ? null : () => onCancel(ticked),
+            ),
+          ] else if (problems.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SettingsCard(
+              tone: tone,
+              children: [
+                for (final p in problems)
+                  SettingsRow(
+                    key: ValueKey('shop-problem-${p.id}'),
+                    look: look,
+                    icon: HugeIconsStroke.alert02,
+                    title: p.what.words,
+                    subtitle: [
+                      ?p.customerName,
+                      p.wish,
+                      ?whenWords(p.createdAt),
+                    ].join(' · '),
+                    onTap: p.orderId == null ? null : () => onOpen(p.orderId!),
+                  ),
+              ],
+            ),
+          ],
+          if (orders.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 24, 8, 24),
+              child: Text(
+                'Nothing to pack. New orders appear here, with a buzz.',
+                key: const ValueKey('shop-orders-empty'),
+                style: AzText.body.copyWith(color: soft),
+              ),
+            ),
           for (final lane in _lanes) ...[
             if (orders.any(lane.$3)) ...[
               Padding(
@@ -442,12 +597,35 @@ class _Lanes extends StatelessWidget {
                     canWork: canWork,
                     fresh: fresh.contains(o.id),
                     busy: busy.contains(o.id),
+                    chosen: chosen?.contains(o.id),
+                    onTap: () => onTap(o.id),
                     onMove: (stage) => onMove(o, stage),
                     onHandOver: () => onHandOver(o),
                   ),
                 ),
             ],
           ],
+          const SizedBox(height: 8),
+          SettingsCard(
+            tone: tone,
+            children: [
+              SettingsRow(
+                key: const ValueKey('shop-orders-finished'),
+                look: look,
+                icon: HugeIconsStroke.clock01,
+                title: 'Finished orders',
+                onTap: onFinished,
+              ),
+              if (onTillSales != null)
+                SettingsRow(
+                  key: const ValueKey('shop-orders-till-sales'),
+                  look: look,
+                  icon: HugeIconsStroke.invoice01,
+                  title: 'Till sales',
+                  onTap: onTillSales,
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -463,7 +641,13 @@ class _OrderTile extends StatelessWidget {
     required this.busy,
     required this.onMove,
     required this.onHandOver,
+    required this.onTap,
+    this.chosen,
   });
+
+  /// Whether it is ticked; null while nobody is choosing.
+  final bool? chosen;
+  final VoidCallback onTap;
   final AzTwoTone tone;
   final ShopOrderView order;
   final bool canWork;
@@ -476,29 +660,53 @@ class _OrderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = tone.lowerInk;
     final soft = tone.lowerSecondaryInk;
-    final payment = switch (order.payment) {
-      'PAID' => 'Paid',
-      'AT_STORE' when order.currency == 'GHS' => 'External payment',
-      'AT_STORE' => 'Pay at the store',
-      _ => 'Awaiting payment',
-    };
     final next = order.nextStage;
     final tags = [
       order.isDelivery ? 'Delivery' : 'Pickup',
-      payment,
-      if (order.customerName != null) order.customerName!,
+      if (order.branchNeeded) 'No branch yet' else ?order.branch?.label,
+      if (order.customerName != null) order.orderRef,
     ];
+    final pictures = [for (final l in order.lines) ?l.imageUrl].take(4);
+    final look = SettingsLook.of(tone);
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(32),
+      side: fresh || (chosen ?? false)
+          ? BorderSide(color: ink, width: 2)
+          : BorderSide.none,
+    );
     return AnimatedContainer(
       key: ValueKey('shop-order-${order.id}'),
       duration: const Duration(milliseconds: 300),
-      padding: const EdgeInsets.all(14),
-      decoration: ShapeDecoration(
-        color: tone.lowerCard,
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(32),
-          side: fresh ? BorderSide(color: ink, width: 2) : BorderSide.none,
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(color: tone.lowerCard, shape: shape),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('shop-order-open-${order.id}'),
+          customBorder: shape,
+          onTap: () {
+            AzamanHaptics.nav();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: _inside(ink, soft, next, tags, pictures, look),
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _inside(
+    Color ink,
+    Color soft,
+    String? next,
+    List<String> tags,
+    Iterable<String> pictures,
+    SettingsLook look,
+  ) {
+    return Semantics(
+      selected: chosen,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -506,7 +714,7 @@ class _OrderTile extends StatelessWidget {
             children: [
               Expanded(
                 child: AzFitText(
-                  order.orderRef,
+                  order.customerName ?? order.orderRef,
                   maxLines: 2,
                   largeLines: 1,
                   style: AzText.title.copyWith(color: ink),
@@ -528,15 +736,29 @@ class _OrderTile extends StatelessWidget {
                     style: AzText.label.copyWith(color: tone.lowerCard),
                   ),
                 ),
-              if (order.moneyLabel != null) ...[
-                const SizedBox(width: 8),
-                Text(
-                  order.moneyLabel!,
-                  style: AzText.title.copyWith(color: ink),
+              if (chosen != null) ...[
+                const SizedBox(width: 10),
+                Icon(
+                  chosen!
+                      ? HugeIconsSolid.checkmarkCircle02
+                      : HugeIconsStroke.circle,
+                  size: 22,
+                  color: ink,
                 ),
               ],
             ],
           ),
+          if (pictures.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  for (final url in pictures)
+                    OnePicture(url: url, look: look, side: 46),
+                ],
+              ),
+            ),
           const SizedBox(height: 4),
           Text(
             order.itemsLine,
@@ -545,6 +767,14 @@ class _OrderTile extends StatelessWidget {
             style: AzText.body.copyWith(color: ink),
           ),
           const SizedBox(height: 4),
+          Text(
+            '${order.moneyLabel ?? '—'} · ${order.paymentWord}',
+            style: AzText.body.copyWith(
+              color: ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
           Text(tags.join(' · '), style: AzText.bodyS.copyWith(color: soft)),
           if (order.deliveryAddress != null) ...[
             const SizedBox(height: 4),
@@ -559,7 +789,18 @@ class _OrderTile extends StatelessWidget {
               style: AzText.bodyS.copyWith(color: soft),
             ),
           ],
-          if (canWork && (next != null || order.canHandOver)) ...[
+          if (order.customerNotes != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              '“${order.customerNotes}”',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AzText.body.copyWith(color: ink),
+            ),
+          ],
+          if (canWork &&
+              chosen == null &&
+              (next != null || order.canHandOver)) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -594,6 +835,63 @@ class _OrderTile extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// What was handed over or cancelled, newest first.
+class FinishedOrdersPage extends ConsumerWidget {
+  const FinishedOrdersPage({
+    super.key,
+    required this.workplaceId,
+    required this.onOpen,
+  });
+  final String? workplaceId;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(staffDoneShopOrdersProvider(workplaceId));
+    return SettingsPage(
+      title: 'Finished',
+      onRefresh: () =>
+          ref.refresh(staffDoneShopOrdersProvider(workplaceId).future),
+      lower: (context, tone, look) => Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: switch (read) {
+          AsyncValue(:final value?) when value.isEmpty => SettingsNote(
+            'Orders you handed over or cancelled stand here.',
+            look: look,
+          ),
+          AsyncValue(:final value?) => SettingsCard(
+            tone: tone,
+            children: [
+              for (final o in value)
+                SettingsRow(
+                  key: ValueKey('finished-${o.id}'),
+                  look: look,
+                  icon: o.isCancelled
+                      ? HugeIconsStroke.cancelCircle
+                      : HugeIconsStroke.checkmarkCircle02,
+                  title: o.customerName ?? o.orderRef,
+                  subtitle: [
+                    o.isCancelled ? 'Cancelled' : 'Handed over',
+                    ?whenWords(o.createdAt),
+                  ].join(' · '),
+                  value: o.moneyLabel ?? '—',
+                  onTap: () => onOpen(o.id),
+                ),
+            ],
+          ),
+          AsyncError() => SettingsProblem(
+            tone: tone,
+            text: 'The orders did not load.',
+            onRetry: () =>
+                ref.invalidate(staffDoneShopOrdersProvider(workplaceId)),
+          ),
+          _ => const AzLoadingRows(rows: 4),
+        },
       ),
     );
   }
@@ -821,7 +1119,8 @@ class _PickupScanPage extends StatefulWidget {
   State<_PickupScanPage> createState() => _PickupScanPageState();
 }
 
-class _PickupScanPageState extends State<_PickupScanPage> with HideAssistant<_PickupScanPage> {
+class _PickupScanPageState extends State<_PickupScanPage>
+    with HideAssistant<_PickupScanPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],

@@ -39,6 +39,9 @@ List<T> readList<T>(Object? v, T Function(Json) make) => [
 /// An amount as text with two decimals, or null when there is none.
 String? readCedis(Object? v) => twoPlaces(readText(v));
 
+/// A moment, on this phone's clock.
+DateTime? readTime(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
+
 /// "GH₵ 450.00", or a dash when it is not known.
 String cedis(String? amount) => AzMoney.ghsExact(twoPlaces(amount)) ?? '—';
 

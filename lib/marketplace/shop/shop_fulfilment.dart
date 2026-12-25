@@ -19,6 +19,8 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/business_kit/business_api.dart' show readList, readTime;
+import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -68,27 +70,81 @@ class SavedAddress {
 
 /// What a store offers. Both unless it turned one off.
 class ShopFulfilmentOptions {
-  const ShopFulfilmentOptions({this.pickup = true, this.delivery = true});
+  const ShopFulfilmentOptions({
+    this.pickup = true,
+    this.delivery = true,
+    this.askBranch = false,
+    this.branches = const [],
+  });
   final bool pickup;
   final bool delivery;
 
-  factory ShopFulfilmentOptions.fromJson(Map<String, dynamic> json) =>
-      ShopFulfilmentOptions(
-        pickup: json['pickup'] != false,
-        delivery: json['delivery'] != false,
-      );
+  /// The shop has several branches: the basket asks which one.
+  final bool askBranch;
+  final List<ShopBranch> branches;
+
+  /// The whole answer: the switches, and beside them the branches.
+  factory ShopFulfilmentOptions.fromJson(Map<String, dynamic> json) {
+    final own = json['options'] is Map ? json['options'] as Map : json;
+    return ShopFulfilmentOptions(
+      pickup: own['pickup'] != false,
+      delivery: own['delivery'] != false,
+      askBranch: json['askBranch'] == true,
+      branches: readList(json['branches'], ShopBranch.fromJson),
+    );
+  }
 }
 
 class ShopStep {
-  const ShopStep(this.stage, this.done);
+  const ShopStep(this.stage, this.done, [this.at]);
   final String stage;
   final bool done;
+  final DateTime? at;
 }
 
 class ShopOrderLine {
-  const ShopOrderLine(this.name, this.quantity);
+  const ShopOrderLine(
+    this.name,
+    this.quantity, {
+    this.id = '',
+    this.productId,
+    this.imageUrl,
+    this.choices = const [],
+    this.totalGhs,
+  });
   final String name;
   final int quantity;
+
+  /// Names this line to the server.
+  final String id;
+  final String? productId;
+  final String? imageUrl;
+
+  /// What was chosen: ("Size", "M").
+  final List<(String, String)> choices;
+
+  /// Only the customer's own order says it.
+  final String? totalGhs;
+
+  /// "Size M, Red".
+  String? get choicesLine => choices.isEmpty
+      ? null
+      : choices
+            .map((c) => c.$1.toLowerCase() == 'size' ? '${c.$1} ${c.$2}' : c.$2)
+            .join(', ');
+
+  factory ShopOrderLine.fromJson(Map<String, dynamic> j) => ShopOrderLine(
+    j['name']?.toString() ?? '',
+    (j['quantity'] as num?)?.toInt() ?? 1,
+    id: _text(j['id']) ?? '',
+    productId: _text(j['productId']),
+    imageUrl: _text(j['imageUrl']),
+    choices: readList(
+      j['options'],
+      (o) => ('${o['name'] ?? ''}', '${o['value'] ?? ''}'),
+    ),
+    totalGhs: _text(j['lineTotalGhs']),
+  );
 }
 
 /// One store order, as the customer or staff read it.
@@ -115,6 +171,17 @@ class ShopOrderView {
     this.pickupLocked = false,
     this.createdAt,
     this.isTesting = false,
+    this.paymentState,
+    this.canStepBack = false,
+    this.stageBefore,
+    this.history = const [],
+    this.cancelled,
+    this.branch,
+    this.branchNeeded = false,
+    this.customerNotes,
+    this.deliveryNotes,
+    this.discountGhs,
+    this.problems = const [],
   });
 
   final String id;
@@ -148,6 +215,73 @@ class ShopOrderView {
   /// The store is one of Azaman's own testing businesses (shown with its tag).
   final bool isTesting;
 
+  /// NOT_PAID, PROOF_TO_CHECK or CONFIRMED; null from an older server.
+  final String? paymentState;
+
+  /// The last step can be taken back, to [stageBefore] (null: just placed).
+  final bool canStepBack;
+  final String? stageBefore;
+  final List<ShopOrderEvent> history;
+  final ShopCancelled? cancelled;
+  final ShopBranch? branch;
+
+  /// Several branches, and nobody said yet which one packs this.
+  final bool branchNeeded;
+  final String? customerNotes;
+  final String? deliveryNotes;
+
+  /// What an offer took off; [amount] is already without it.
+  final String? discountGhs;
+  final List<ShopProblem> problems;
+
+  ShopProblem? get openProblem => problems.where((p) => p.open).firstOrNull;
+
+  bool get isCancelled => cancelled != null || status == 'CANCELLED';
+  bool get paid =>
+      paymentState == null ? payment == 'PAID' : paymentState == 'CONFIRMED';
+  bool get proofToCheck => paymentState == 'PROOF_TO_CHECK';
+
+  bool get _closed =>
+      isCancelled || status == 'REFUNDED' || status == 'EXPIRED';
+
+  /// Whether the customer pays the shop itself and still has to, or waits for
+  /// the shop to look at what they sent.
+  bool get paysShop =>
+      currency == 'GHS' && payment == 'AT_STORE' && !paid && !_closed;
+
+  /// A cancelled order that was paid: the shop sends the money back.
+  bool get moneyReturns =>
+      isCancelled && currency == 'GHS' && paymentState == 'CONFIRMED';
+
+  /// The customer may still stop it alone: nobody took it on, nothing was
+  /// paid or said to be paid.
+  bool get mayCancel =>
+      stage == null &&
+      status == 'AWAITING_PAYMENT' &&
+      paymentState == 'NOT_PAID' &&
+      !isCancelled;
+
+  /// Whether the server takes "Something is wrong" now: they have it, or it
+  /// is paid. It holds money itself on the older orders, which have a page for
+  /// this.
+  bool get mayAskShop =>
+      !_closed &&
+      paymentState != null &&
+      payment != 'PAID' &&
+      openProblem == null &&
+      problems.length < 5 &&
+      (handedOver ||
+          status == 'COMPLETED' ||
+          status == 'DELIVERED' ||
+          paymentState == 'CONFIRMED');
+
+  /// The payment in one word, for the shop.
+  String get paymentWord => proofToCheck
+      ? 'Check the payment'
+      : paid
+      ? 'Paid'
+      : 'Not paid';
+
   bool get isDelivery => fulfilment == 'DELIVERY';
   bool get handedOver => stage == 'HANDED_OVER';
 
@@ -179,21 +313,19 @@ class ShopOrderView {
       stage: _text(json['stage']),
       steps: (json['steps'] as List? ?? const [])
           .whereType<Map>()
-          .map((s) => ShopStep(s['stage'].toString(), s['done'] == true))
+          .map(
+            (s) => ShopStep(
+              s['stage'].toString(),
+              s['done'] == true,
+              readTime(s['at']),
+            ),
+          )
           .toList(growable: false),
       nextStages: (json['nextStages'] as List? ?? const [])
           .map((s) => s.toString())
           .toList(growable: false),
       canHandOver: json['canHandOver'] == true,
-      lines: (json['items'] as List? ?? const [])
-          .whereType<Map>()
-          .map(
-            (i) => ShopOrderLine(
-              i['name']?.toString() ?? '',
-              (i['quantity'] as num?)?.toInt() ?? 1,
-            ),
-          )
-          .toList(growable: false),
+      lines: readList(json['items'], ShopOrderLine.fromJson),
       deliveryAddress: json['deliveryAddress'] is Map
           ? SavedAddress.fromJson(
               Map<String, dynamic>.from(json['deliveryAddress'] as Map),
@@ -209,6 +341,17 @@ class ShopOrderView {
       pickupQr: _text(json['pickupQr']),
       pickupLocked: json['pickupLocked'] == true,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+      paymentState: _text(json['paymentState']),
+      canStepBack: json['canStepBack'] == true,
+      stageBefore: _text(json['stageBefore']),
+      history: readList(json['history'], ShopOrderEvent.fromJson),
+      cancelled: ShopCancelled.maybe(json['cancelled']),
+      branch: ShopBranch.maybe(json['branch']),
+      branchNeeded: json['branchNeeded'] == true,
+      customerNotes: _text(json['customerNotes']),
+      deliveryNotes: _text(json['deliveryNotes']),
+      discountGhs: _text(json['discountGhs']),
+      problems: readList(json['problems'], ShopProblem.fromJson),
     );
   }
 }
@@ -316,9 +459,7 @@ class ShopFulfilmentApi {
         requireAuth: false,
       ),
     );
-    return ShopFulfilmentOptions.fromJson(
-      Map<String, dynamic>.from(data['options'] as Map? ?? const {}),
-    );
+    return ShopFulfilmentOptions.fromJson(data);
   }
 
   Future<ShopOrderView> myOrder(String orderId) async {
@@ -389,6 +530,119 @@ class ShopFulfilmentApi {
     );
   }
 
+  static const _staff = '/business-os/shop';
+  static const _mine = '/me/shop-orders';
+  static String _in(String id) => Uri.encodeComponent(id);
+
+  static ShopOrderView _order(Map<String, dynamic> body) =>
+      ShopOrderView.fromJson(Map<String, dynamic>.from(body['order'] as Map));
+
+  Future<ShopOrderView> _staffAct(
+    String path, [
+    Map<String, dynamic> body = const {},
+  ]) async => _order(
+    _body(await _client.post('$_staff$path', body, headers: _staffHeaders)),
+  );
+
+  Future<ShopOrderView> staffOrder(String id) async => _order(
+    _body(
+      await _client.get('$_staff/orders/${_in(id)}', headers: _staffHeaders),
+    ),
+  );
+
+  /// Takes back [from], the step the person saw. Somebody else's newer step is
+  /// never undone by it.
+  Future<ShopOrderView> stepBack(String orderId, {required String from}) =>
+      _staffAct('/orders/${_in(orderId)}/stage/back', {'from': from});
+
+  Future<ShopOrderView> chooseBranch(String orderId, String branchId) =>
+      _staffAct('/orders/${_in(orderId)}/branch', {'locationId': branchId});
+
+  /// One answer for every order asked about, done or not.
+  Future<List<ShopCancelResult>> cancelOrders(
+    List<String> orderIds, {
+    required String reason,
+  }) async {
+    if (orderIds.length == 1) {
+      return [
+        ShopCancelResult.fromJson(
+          _body(
+            await _client.post(
+              '$_staff/orders/${_in(orderIds.single)}/cancel',
+              {'reason': reason},
+              headers: _staffHeaders,
+            ),
+          ),
+        ),
+      ];
+    }
+    final data = _body(
+      await _client.post('$_staff/orders/cancel', {
+        'orderIds': orderIds,
+        'reason': reason,
+      }, headers: _staffHeaders),
+    );
+    return readList(data['results'], ShopCancelResult.fromJson);
+  }
+
+  /// "Something is wrong", oldest first: what waits for the shop's answer.
+  Future<List<ShopProblem>> problems() async => readList(
+    _body(
+      await _client.get('$_staff/problems?view=open', headers: _staffHeaders),
+    )['problems'],
+    ShopProblem.fromJson,
+  );
+
+  /// EXCHANGE, MONEY_BACK (with [amountGhs]) or REFUSED (with [note]).
+  Future<ShopOrderView> answerProblem(
+    String problemId, {
+    required String answer,
+    String? note,
+    String? amountGhs,
+  }) => _staffAct('/problems/${_in(problemId)}/answer', {
+    'answer': answer,
+    'note': ?note,
+    'amountGhs': ?amountGhs,
+  });
+
+  /// What came back on the shelf, by order line, and what was handed out.
+  Future<ShopOrderView> bookGoods(
+    String problemId, {
+    required Map<String, int> back,
+    List<Map<String, Object>> given = const [],
+  }) => _staffAct('/problems/${_in(problemId)}/goods', {
+    'back': [
+      for (final e in back.entries) {'itemId': e.key, 'quantity': e.value},
+    ],
+    if (given.isNotEmpty) 'given': given,
+  });
+
+  /// The customer's own: before anybody at the shop accepted it.
+  Future<void> cancelMine(String orderId, {String? reason}) async => _body(
+    await _client.post('$_mine/${_in(orderId)}/cancel', {'reason': ?reason}),
+  );
+
+  Future<void> sayProblem(
+    String orderId, {
+    required ProblemWhat what,
+    required bool wantsMoney,
+    String? note,
+    Map<String, int> lines = const {},
+  }) async => _body(
+    await _client.post('$_mine/${_in(orderId)}/problem', {
+      'what': what.wire,
+      'wants': wantsMoney ? 'MONEY_BACK' : 'EXCHANGE',
+      'note': ?note,
+      if (lines.isNotEmpty)
+        'lines': [
+          for (final e in lines.entries) {'itemId': e.key, 'quantity': e.value},
+        ],
+    }),
+  );
+
+  Future<void> takeBackProblem(String orderId) =>
+      _client.delete('$_mine/${_in(orderId)}/problem');
+
   static Map<String, dynamic> _body(dynamic response) {
     final decoded = jsonDecode(response.body as String);
     if (decoded is! Map) throw const FormatException('Malformed response');
@@ -441,8 +695,38 @@ final staffShopOrdersProvider = FutureProvider.autoDispose
           ref.watch(staffShopApiProvider(workplaceId)).staffOrders(),
     );
 
+/// One order of the shop, by (its business, the order).
+final staffShopOrderProvider = FutureProvider.autoDispose
+    .family<ShopOrderView, (String?, String)>(
+      (ref, key) => ref.watch(staffShopApiProvider(key.$1)).staffOrder(key.$2),
+    );
+
+final staffShopProblemsProvider = FutureProvider.autoDispose
+    .family<List<ShopProblem>, String?>(
+      (ref, workplaceId) =>
+          ref.watch(staffShopApiProvider(workplaceId)).problems(),
+    );
+
 final staffDoneShopOrdersProvider = FutureProvider.autoDispose
     .family<List<ShopOrderView>, String?>(
       (ref, workplaceId) =>
           ref.watch(staffShopApiProvider(workplaceId)).staffOrders(done: true),
     );
+
+/// The branches customers can choose from. Unlike the options above, a failed
+/// read is a failure.
+final shopBranchesProvider = FutureProvider.autoDispose
+    .family<List<ShopBranch>, String>(
+      (ref, shop) async =>
+          (await ref.watch(shopFulfilmentApiProvider).storeOptions(shop))
+              .branches,
+    );
+
+/// Everything about the orders of [shop] is read again when it is next looked
+/// at.
+void readOrdersAgain(WidgetRef ref, String? shop) {
+  ref.invalidate(staffShopOrdersProvider(shop));
+  ref.invalidate(staffDoneShopOrdersProvider(shop));
+  ref.invalidate(staffShopProblemsProvider(shop));
+  ref.invalidate(staffShopOrderProvider);
+}
