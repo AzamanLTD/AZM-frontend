@@ -2625,7 +2625,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           ? BrowseChip(
               label: 'My sizes',
               colors: colors,
-              icon: Icons.straighten_rounded,
+              icon: HugeIconsStroke.ruler,
               onTap: () => showShopFitNotes(context),
             )
           : null,

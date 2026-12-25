@@ -569,7 +569,10 @@ class _TransitSeatSelectionScreenState
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.pop(sheetContext),
-                      icon: Icon(Icons.close, color: colors.textSecondary),
+                      icon: Icon(
+                        HugeIconsStroke.cancel01,
+                        color: colors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1036,7 +1039,11 @@ class _TransitSeatSelectionScreenState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.event_seat_outlined, size: 44, color: colors.textTertiary),
+          Icon(
+            HugeIconsStroke.seatSelector,
+            size: 44,
+            color: colors.textTertiary,
+          ),
           const SizedBox(height: 12),
           Text(
             'We could not load the seat map.',
@@ -1481,7 +1488,7 @@ class _BookingDock extends StatelessWidget {
     } else if (quoteFailed) {
       ctaLabel = 'Try again';
       ctaAction = onRetryQuote;
-      ctaIcon = Icons.refresh_rounded;
+      ctaIcon = HugeIconsStroke.refresh;
     } else if (q == null) {
       ctaLabel = 'Working out the total…';
       ctaAction = null;
@@ -1498,7 +1505,7 @@ class _BookingDock extends StatelessWidget {
     } else if (short) {
       ctaLabel = 'Add money';
       ctaAction = onAddMoney;
-      ctaIcon = Icons.add_rounded;
+      ctaIcon = HugeIconsStroke.add01;
     } else {
       ctaLabel = 'This trip cannot be paid';
       ctaAction = null;
@@ -1705,7 +1712,7 @@ class _BookingDock extends StatelessWidget {
                           width: 48,
                           height: 48,
                           child: Icon(
-                            Icons.badge_outlined,
+                            HugeIconsStroke.identityCard,
                             size: 21,
                             color: colors.textSecondary,
                             semanticLabel: 'Names',

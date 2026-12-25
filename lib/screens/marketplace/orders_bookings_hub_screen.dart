@@ -1045,7 +1045,7 @@ class _ReservationCard extends ConsumerWidget {
                   ),
                   onPressed: () =>
                       context.push('/marketplace/booking/checkin-qr/${r.id}'),
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  icon: const Icon(HugeIconsStroke.qrCode, size: 18),
                   label: const Text('Check-in QR'),
                 ),
             ],

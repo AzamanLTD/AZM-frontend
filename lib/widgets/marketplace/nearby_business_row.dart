@@ -19,6 +19,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class NearbyBusinessRow extends ConsumerWidget {
   const NearbyBusinessRow({super.key, required this.location, this.onTap});
@@ -124,7 +125,7 @@ class NearbyBusinessRow extends ConsumerWidget {
                         ] else if (location.businessVerified == true) ...[
                           const SizedBox(width: 5),
                           Icon(
-                            Icons.verified_rounded,
+                            HugeIconsSolid.checkmarkBadge01,
                             size: 14,
                             color: colors.accent,
                           ),
@@ -195,16 +196,16 @@ class NearbyBusinessRow extends ConsumerWidget {
   static IconData _glyphFor(String? wire) {
     switch (wire?.trim().toUpperCase()) {
       case 'FOOD_BEVERAGE':
-        return Icons.restaurant_rounded;
+        return HugeIconsStroke.restaurant01;
       case 'RETAIL':
-        return Icons.shopping_bag_rounded;
+        return HugeIconsStroke.shoppingBag01;
       case 'LOGISTICS':
-        return Icons.directions_bus_rounded;
+        return HugeIconsStroke.bus01;
       case 'HOSPITALITY':
       case 'REAL_ESTATE':
-        return Icons.apartment_rounded;
+        return HugeIconsStroke.building03;
       default:
-        return Icons.storefront_rounded;
+        return HugeIconsStroke.store01;
     }
   }
 }
