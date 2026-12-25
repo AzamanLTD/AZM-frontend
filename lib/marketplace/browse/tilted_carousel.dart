@@ -23,7 +23,9 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 /// The room the banner takes, and what folds away when the page is scrolled.
-const double kTiltedCarouselHeight = 216;
+/// The drawn banner of the places side is as tall, so changing sides changes
+/// what is in it and never the page around it.
+const double kTiltedCarouselHeight = 188;
 
 class TiltedCarousel extends StatefulWidget {
   const TiltedCarousel({
@@ -32,6 +34,8 @@ class TiltedCarousel extends StatefulWidget {
     required this.tier,
     required this.buyWord,
     required this.onOpen,
+    this.turns = true,
+    this.saysShop = false,
   }) : assert(cards.length >= 3);
 
   /// The first one starts in the middle.
@@ -41,6 +45,13 @@ class TiltedCarousel extends StatefulWidget {
   /// "Order" for food, "Buy" for things.
   final String buyWord;
   final ValueChanged<BrowseCard> onOpen;
+
+  /// Turns by itself in Full. Between the pictures of the feed it stands
+  /// still: there the person is reading something else.
+  final bool turns;
+
+  /// Whose it is, under the name, where several shops share one banner.
+  final bool saysShop;
 
   @override
   State<TiltedCarousel> createState() => _TiltedCarouselState();
@@ -56,9 +67,9 @@ class _TiltedCarouselState extends State<TiltedCarousel>
   Timer? _turn;
   bool _touched = false;
 
-  static const double _cardWidth = 150;
-  static const double _cardHeight = 196;
-  static const double _step = 118;
+  static const double _cardWidth = 140;
+  static const double _cardHeight = 170;
+  static const double _step = 114;
   static const double _lean = 9 * math.pi / 180;
 
   int get _count => widget.cards.length;
@@ -80,6 +91,7 @@ class _TiltedCarouselState extends State<TiltedCarousel>
   void _plan() {
     _turn?.cancel();
     if (_touched ||
+        !widget.turns ||
         widget.tier != AzTier.full ||
         !TickerMode.valuesOf(context).enabled) {
       return;
@@ -179,6 +191,7 @@ class _TiltedCarouselState extends State<TiltedCarousel>
           height: _cardHeight,
           words: (1 - far * 2).clamp(0.0, 1.0),
           buyWord: widget.buyWord,
+          saysShop: widget.saysShop,
           centred: centred,
           onTap: () {
             if (centred) {
@@ -203,6 +216,7 @@ class _Photo extends StatelessWidget {
     required this.height,
     required this.words,
     required this.buyWord,
+    required this.saysShop,
     required this.centred,
     required this.onTap,
     required this.onNext,
@@ -217,10 +231,13 @@ class _Photo extends StatelessWidget {
   /// them.
   final double words;
   final String buyWord;
+  final bool saysShop;
   final bool centred;
   final VoidCallback onTap;
   final VoidCallback onNext;
   final VoidCallback onBack;
+
+  bool get _bought => card.reason == 'BOUGHT_MOST';
 
   @override
   Widget build(BuildContext context) {
@@ -231,7 +248,12 @@ class _Photo extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       hidden: !centred,
-      label: [card.name, ?price, 'from ${card.businessName}'].join(', '),
+      label: [
+        card.name,
+        ?price,
+        'from ${card.businessName}',
+        if (_bought) 'bought most',
+      ].join(', '),
       onTapHint: buyWord,
       onTap: onTap,
       customSemanticsActions: {
@@ -270,6 +292,12 @@ class _Photo extends StatelessWidget {
                   errorWidget: (_, _, _) => ColoredBox(color: ground),
                 ),
                 if (words > 0) Opacity(opacity: words, child: _words(price)),
+                if (words > 0 && _bought && !saysShop)
+                  Positioned(
+                    left: 7,
+                    top: 7,
+                    child: Opacity(opacity: words, child: const _BoughtMost()),
+                  ),
               ],
             ),
           ),
@@ -283,7 +311,7 @@ class _Photo extends StatelessWidget {
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        stops: [.36, .66, 1],
+        stops: [.22, .55, 1],
         colors: [Color(0x00000000), Color(0x99000000), Color(0xd9000000)],
       ),
     ),
@@ -307,6 +335,17 @@ class _Photo extends StatelessWidget {
                 height: 1.12,
               ),
             ),
+            if (saysShop)
+              Text(
+                card.businessName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AzText.bodyS.copyWith(
+                  color: const Color(0xe6ffffff),
+                  fontSize: 11.5,
+                  height: 1.3,
+                ),
+              ),
             const SizedBox(height: 5),
             Row(
               children: [
@@ -345,6 +384,31 @@ class _Photo extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Why this one is at the top of the page.
+class _BoughtMost extends StatelessWidget {
+  const _BoughtMost();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: Text(
+        'Bought most',
+        style: AzText.label.copyWith(
+          color: const Color(0xff17181c),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     ),
