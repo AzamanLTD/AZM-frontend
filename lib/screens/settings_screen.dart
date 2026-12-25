@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -191,8 +191,8 @@ class _Rows extends ConsumerWidget {
               SettingsDestination.storage,
               value: storage == null ? null : sizeWords(storage.total),
             ),
-            // Cedi is the only currency at launch: nothing to choose.
-            if (!ref.watch(launchEditionProvider))
+            // Cedi is the only currency: nothing to choose.
+            if (!ref.watch(cediOnlyProvider))
               SettingsRow(
                 look: look,
                 icon: HugeIconsStroke.coins01,

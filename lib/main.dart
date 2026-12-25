@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
@@ -321,6 +322,7 @@ class AzamanApp extends ConsumerWidget {
     // link the router sees after this frame.
     LaunchEdition.active = ref.watch(launchEditionProvider);
     LaunchEdition.serverLocked = ref.watch(lockedFeaturesServerProvider);
+    MoneyPhase.current = ref.watch(moneyPhaseProvider);
     // Reads the server's launch-edition setting (cached on the phone), and the
     // early-access lists the signed-in member already joined.
     ref.watch(launchEditionSyncProvider);

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
@@ -12,9 +12,9 @@ import 'package:azaman/widgets/money/native_amount_display.dart'
 /// Bills in the currency this edition speaks.
 ///
 /// A cedi bill shows its own exact cedis. A bill the server still holds in
-/// USDC reads as USDC in the full edition; in the launch edition cedi is the
-/// only currency, so it reads as an estimate in cedis, or "—" when today's
-/// rate is not known. A missing figure is "—", never 0.
+/// USDC reads as an estimate in cedis, or "—" when today's rate is not known:
+/// cedi is the only currency in a released app ([cediOnlyProvider]). A test
+/// build with the launch edition off still reads it as USDC. A missing figure is "—", never 0.
 class EditionMoney {
   const EditionMoney({required this.cediOnly, this.snapshot});
 
@@ -51,7 +51,7 @@ class EditionMoney {
 }
 
 final editionMoneyProvider = Provider<EditionMoney>((ref) {
-  final cediOnly = ref.watch(launchEditionProvider);
+  final cediOnly = ref.watch(cediOnlyProvider);
   return EditionMoney(
     cediOnly: cediOnly,
     snapshot: cediOnly ? ref.watch(fxRateProvider).valueOrNull : null,

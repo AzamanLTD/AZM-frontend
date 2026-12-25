@@ -15,6 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/pay_outside/pay_shop_button.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/held_until.dart';
@@ -29,6 +31,7 @@ Future<void> showRideTicketSheet(
   required TransitBookingSummary trip,
   required AzamanColors colors,
   VoidCallback? onBoardingQr,
+  VoidCallback? onPaid,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -40,6 +43,7 @@ Future<void> showRideTicketSheet(
     builder: (sheetContext) => RideTicketSheet(
       trip: trip,
       colors: colors,
+      onPaid: onPaid,
       onBoardingQr: onBoardingQr == null
           ? null
           : () {
@@ -56,11 +60,15 @@ class RideTicketSheet extends StatelessWidget {
     required this.trip,
     required this.colors,
     this.onBoardingQr,
+    this.onPaid,
   });
 
   final TransitBookingSummary trip;
   final AzamanColors colors;
   final VoidCallback? onBoardingQr;
+
+  /// The passenger came back from paying the operator.
+  final VoidCallback? onPaid;
 
   String get _vehicleName {
     final parts = [
@@ -172,6 +180,21 @@ class RideTicketSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 RideFareBreakdown(trip: trip, colors: colors),
+                if (trip.canPayOperator) ...[
+                  const SizedBox(height: 12),
+                  PayShopButton(
+                    key: const ValueKey('ride-ticket-pay'),
+                    kind: BillKind.seat,
+                    id: trip.id,
+                    label: 'Pay the operator',
+                    colors: colors,
+                    // What the ticket shows is from before the payment.
+                    onBack: () {
+                      if (context.mounted) Navigator.of(context).maybePop();
+                      onPaid?.call();
+                    },
+                  ),
+                ],
                 if (trip.status.toUpperCase() == 'PENDING' &&
                     trip.expiresAt != null) ...[
                   const SizedBox(height: 10),

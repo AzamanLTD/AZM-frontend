@@ -20,7 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/business_models.dart';
@@ -296,9 +296,11 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
     final tier = _tier = azTierOf(context, ref);
     final unpaid = inv.status == InvoiceStatus.sent;
     final paid = inv.status == InvoiceStatus.paid;
-    // The server takes no payment in the launch edition, and never for a bill
-    // in cedis: there is no way yet to pay one from a balance.
-    final direct = ref.watch(launchEditionProvider) || inv.isGhs;
+    // Paid to the shop itself, until Azaman holds money. A cedi bill cannot be
+    // paid from a balance before that, whatever the launch edition shows.
+    final direct =
+        ref.watch(payDirectOnlyProvider) ||
+        (inv.isGhs && !ref.watch(moneyPhaseProvider).holdsMoney);
 
     final sheet = AzPaper(
       key: const ValueKey('invoice-sheet'),

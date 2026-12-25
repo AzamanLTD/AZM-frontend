@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import 'package:azaman/pay_outside/outside_payment_api.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -60,6 +62,10 @@ class BookingSuccessSheet extends ConsumerWidget {
   /// tap from the code after paying instead of three.
   final String? ticketBookingId;
 
+  /// The reserved booking to pay the operator for. The main button then goes
+  /// to their account details.
+  final String? payBookingId;
+
   /// Wire for the panel weight's own scroll view (see [show]). Null keeps
   /// the whisper layout: content-sized, no scrolling.
   final ScrollController? scrollController;
@@ -80,6 +86,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     this.payOperator = false,
     this.fareGhs,
     this.heldUntil,
+    this.payBookingId,
   });
 
   /// Convenience method to show the sheet.
@@ -102,6 +109,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     bool payOperator = false,
     String? fareGhs,
     DateTime? heldUntil,
+    String? payBookingId,
   }) {
     if (pending) {
       AzamanHaptics.success();
@@ -149,9 +157,12 @@ class BookingSuccessSheet extends ConsumerWidget {
         payOperator: payOperator,
         fareGhs: fareGhs,
         heldUntil: heldUntil,
+        payBookingId: payBookingId,
       ),
     );
   }
+
+  bool get _pays => payOperator && (payBookingId?.isNotEmpty ?? false);
 
   /// The paid figure exactly as the Paid row shows it; null when the sheet
   /// only knows a fare it did not charge (nothing to confirm).
@@ -203,7 +214,9 @@ class BookingSuccessSheet extends ConsumerWidget {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                pending ? HugeIconsStroke.clock01 : HugeIconsSolid.checkmarkCircle02,
+                pending
+                    ? HugeIconsStroke.clock01
+                    : HugeIconsSolid.checkmarkCircle02,
                 color: pending ? colors.accent : colors.success,
                 size: 40,
               ),
@@ -235,8 +248,8 @@ class BookingSuccessSheet extends ConsumerWidget {
             const SizedBox(height: 10),
             Text(
               payOperator
-                  ? 'Not paid yet. Pay the operator directly, not in the '
-                        'app. They confirm your seats.'
+                  ? 'Not paid yet. Pay the operator from your own MoMo or bank '
+                        'and show them here. They confirm your seats.'
                   : 'The operator confirms your seats. No charge has been taken.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: colors.textSecondary),
@@ -277,7 +290,7 @@ class BookingSuccessSheet extends ConsumerWidget {
             paidTotalGhs != null || paidTotalUsdc != null
                 ? 'Paid from wallet'
                 : payOperator
-                ? 'Pay the operator'
+                ? 'To pay'
                 : 'Total',
             payOperator
                 ? (AzMoney.ghsExact(fareGhs) ?? '—')
@@ -321,13 +334,20 @@ class BookingSuccessSheet extends ConsumerWidget {
                     Navigator.pop(context);
                     final ticket = ticketBookingId;
                     context.push(
-                      ticket != null && ticket.isNotEmpty
+                      _pays
+                          ? AzRoutes.payOutside(
+                              BillKind.seat.wire,
+                              payBookingId!,
+                            )
+                          : ticket != null && ticket.isNotEmpty
                           ? '/marketplace/transit/boarding/$ticket'
                           : '/bookings?tab=trips',
                     );
                   },
                   child: Text(
-                    ticketBookingId != null && ticketBookingId!.isNotEmpty
+                    _pays
+                        ? 'Pay the operator'
+                        : ticketBookingId != null && ticketBookingId!.isNotEmpty
                         ? 'Show my ticket'
                         : 'View My Trips',
                     style: const TextStyle(fontWeight: FontWeight.w700),

@@ -3,11 +3,12 @@
 //
 // Reads GET /api/config/launch-edition (public, read before sign-in):
 //
-//   { success, launchEdition: bool, lockedFeatures: [save|susu|bills|send|wallet_tools] }
+//   { success, launchEdition: bool, lockedFeatures: [save|susu|bills|send|wallet_tools],
+//     moneyPhase: 1|2|3 }
 //
 // and feeds [launchEditionServerProvider] and [lockedFeaturesServerProvider]
 // in launch_edition.dart, so an admin's change decides which screens sit
-// hidden.
+// hidden, and [moneyPhaseProvider] in money_phase.dart, how money is paid.
 //
 //   * The last good answer is kept on the phone and applied at start, so the
 //     edition is right before the network answers and when it never does.
@@ -26,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/demo/demo_guard_lite.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// Preference key for the last answer the server gave.
@@ -36,12 +38,16 @@ class LaunchEditionConfig {
   const LaunchEditionConfig({
     required this.launchEdition,
     required this.locked,
+    this.moneyPhase = MoneyPhase.records,
   });
 
   final bool launchEdition;
 
   /// The features hidden. Empty when [launchEdition] is false.
   final Set<LaunchFeature> locked;
+
+  /// How money is paid. An answer without it is the first phase.
+  final MoneyPhase moneyPhase;
 
   /// True when at least one feature waits.
   bool get anyLocked => launchEdition && locked.isNotEmpty;
@@ -62,12 +68,14 @@ class LaunchEditionConfig {
                   LaunchFeature.byWire(v)!,
             }
           : const <LaunchFeature>{},
+      moneyPhase: MoneyPhase.fromWire(json['moneyPhase']),
     );
   }
 
   Map<String, Object> toJson() => {
     'launchEdition': launchEdition,
     'lockedFeatures': [for (final f in locked) f.wire]..sort(),
+    'moneyPhase': moneyPhase.wire,
   };
 }
 
@@ -138,6 +146,7 @@ class LaunchEditionSync extends Notifier<LaunchEditionConfig?> {
     state = config;
     ref.read(launchEditionServerProvider.notifier).state = config.anyLocked;
     ref.read(lockedFeaturesServerProvider.notifier).state = config.locked;
+    ref.read(moneyPhaseProvider.notifier).state = config.moneyPhase;
   }
 
   /// Asks the server now. On any error the phone keeps what it has.
