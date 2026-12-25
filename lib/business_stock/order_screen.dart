@@ -1,0 +1,811 @@
+// lib/business_stock/order_screen.dart
+// =============================================================================
+// ONE ORDER OF GOODS: send it to the supplier, say what came, or cancel it.
+//
+// What came goes on the shelf on the server, once. A delivery is often short,
+// so the page asks whether everything came, and only then how much of what. A
+// good counted by size asks which sizes. Then, for whoever keeps the books,
+// whether it was paid: that is one expense, written once for this order,
+// however often it is tried.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_money/expense_steps.dart' show readMoneyAgain;
+import 'package:azaman/business_money/money_data.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_sales/sales_data.dart' show ghanaDay;
+import 'package:azaman/business_stock/stock_data.dart';
+import 'package:azaman/business_stock/stock_screen.dart'
+    show expectedWords, manyOf;
+import 'package:azaman/business_stock/suppliers_screen.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/visual/az_light.dart' show azClockProvider;
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/security/step_slider.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+/// "6", or "5 packs of 24".
+String countWords(int n, int? inPack) =>
+    inPack == null ? '$n' : '${manyOf(n, 'pack')} of $inPack';
+
+/// The order as somebody would write it to the supplier: no prices, because
+/// those are between the two of them.
+String orderMessage(GoodsOrder o, String business) => [
+  'Hello ${o.supplier?.person ?? o.from}, '
+      '${business.isEmpty ? 'we' : business} would like to order:',
+  for (final l in o.lines) '• ${l.name}: ${countWords(l.count, l.inPack)}',
+  if (o.expected case final day?)
+    'Please bring it on ${DateFormat('EEEE d MMMM').format(day)}.',
+  'Order ${o.number}',
+].join('\n');
+
+class GoodsOrderScreen extends ConsumerWidget {
+  const GoodsOrderScreen({
+    super.key,
+    required this.businessId,
+    required this.orderId,
+    this.justMade = false,
+    this.send,
+  });
+
+  final String businessId;
+  final String orderId;
+
+  /// Opened straight after it was made.
+  final bool justMade;
+
+  /// Gives the words to another app; the phone's own sheet when not said.
+  final Future<void> Function(String words)? send;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(goodsOrdersProvider(businessId));
+    final o = read.valueOrNull?.where((o) => o.id == orderId).firstOrNull;
+    final hands = ref.watch(handsProvider(businessId)).valueOrNull;
+    final may = hands?.can('retail.manage') ?? false;
+    final now = ref.watch(azClockProvider)();
+
+    Future<void> act(Widget page) async {
+      final done = await pushWithHorizontalTransition<Object?>(context, page);
+      if (done == true && context.mounted) Navigator.of(context).pop(true);
+    }
+
+    return SettingsPage(
+      title: o?.number ?? 'Order',
+      onRefresh: () async {
+        ref.invalidate(goodsOrdersProvider(businessId));
+        try {
+          await ref.read(goodsOrdersProvider(businessId).future);
+        } catch (_) {
+          // The page says it.
+        }
+      },
+      upper: (context, tone, look) => Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              cedis(o?.total),
+              key: const ValueKey('order-total'),
+              semanticsLabel: o?.total == null ? 'Not known' : null,
+              style: TextStyle(
+                color: tone.upper.textPrimary,
+                fontSize: 34,
+                fontWeight: FontWeight.w800,
+                decoration: o?.state == OrderState.cancelled
+                    ? TextDecoration.lineThrough
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            o == null
+                ? ' '
+                : [
+                    o.from,
+                    switch (o.state) {
+                      OrderState.onTheWay =>
+                        expectedWords(o, now) ?? 'On the way',
+                      OrderState.cancelled => 'Cancelled',
+                      OrderState.came =>
+                        o.cameAt == null
+                            ? 'Came'
+                            : 'Came ${DateFormat('EEE d MMM').format(o.cameAt!)}',
+                    },
+                  ].join('\n'),
+            key: const ValueKey('order-state'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: look.upperQuietInk,
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
+      lower: (context, tone, look) => o == null
+          ? Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: read.isLoading
+                  ? const Center(child: AzTurning(size: 26))
+                  : read.hasError
+                  ? SettingsProblem(
+                      tone: tone,
+                      text: plainError(read.error),
+                      onRetry: () =>
+                          ref.invalidate(goodsOrdersProvider(businessId)),
+                    )
+                  : SettingsNote(
+                      'This order is too old to show here. The web portal '
+                      'has it.',
+                      look: look,
+                    ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (o.open) ...[
+                  const SizedBox(height: 16),
+                  if (justMade)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                      child: Text(
+                        'The order is made. ${o.from} does not know yet.',
+                        key: const ValueKey('order-made'),
+                        style: TextStyle(
+                          color: look.groundInk,
+                          fontSize: 14.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  SettingsButton(
+                    key: const ValueKey('order-send'),
+                    look: look,
+                    solid: justMade || !may,
+                    icon: HugeIconsStroke.share01,
+                    label: 'Send it to ${o.from}',
+                    onTap: () {
+                      final words = orderMessage(o, hands?.businessName ?? '');
+                      if (send case final send?) {
+                        send(words);
+                      } else {
+                        SharePlus.instance.share(ShareParams(text: words));
+                      }
+                    },
+                  ),
+                  if (may) ...[
+                    const SizedBox(height: 10),
+                    SettingsButton(
+                      key: const ValueKey('order-came'),
+                      look: look,
+                      solid: !justMade,
+                      icon: HugeIconsStroke.packageReceive,
+                      label: 'It came',
+                      onTap: () =>
+                          act(ReceiveSteps(businessId: businessId, order: o)),
+                    ),
+                  ],
+                ],
+                SettingsGroupTitle(
+                  manyOf(o.lines.length, 'product'),
+                  look: look,
+                ),
+                SettingsCard(
+                  tone: tone,
+                  children: [
+                    for (final l in o.lines)
+                      SettingsRow(
+                        look: look,
+                        icon: HugeIconsStroke.package,
+                        title: l.name,
+                        subtitle: _line(o, l),
+                        value: l.cost == null ? null : '${cedis(l.cost)} each',
+                      ),
+                  ],
+                ),
+                if (o.lines.any((l) => l.goodId == null) && o.open)
+                  SettingsNote(
+                    'A line written by hand on the web changes no stock.',
+                    look: look,
+                  ),
+                if (o.notes case final notes?) SettingsNote(notes, look: look),
+                const SizedBox(height: 14),
+                SettingsCard(
+                  tone: tone,
+                  children: [
+                    if (o.supplier case final s?)
+                      SettingsRow(
+                        key: const ValueKey('order-supplier'),
+                        look: look,
+                        icon: HugeIconsStroke.store01,
+                        title: s.name,
+                        subtitle: s.phone,
+                        onTap: () => pushWithHorizontalTransition<Object?>(
+                          context,
+                          SupplierScreen(
+                            businessId: businessId,
+                            supplierId: s.id,
+                          ),
+                        ),
+                      ),
+                    if (o.open && may)
+                      SettingsRow(
+                        key: const ValueKey('order-cancel'),
+                        look: look,
+                        icon: HugeIconsStroke.cancel01,
+                        danger: true,
+                        title: 'Cancel the order',
+                        onTap: () =>
+                            act(_CancelOrder(businessId: businessId, order: o)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+    );
+  }
+
+  static String _line(GoodsOrder o, OrderLine l) {
+    final asked = countWords(l.count, l.inPack);
+    if (o.state != OrderState.came) return asked;
+    // Orders from before nobody was asked how much came say 0 on every line.
+    if (o.lines.every((l) => (l.came ?? 0) == 0)) return asked;
+    final came = l.came ?? 0;
+    return came == l.count
+        ? '$asked came'
+        : came == 0
+        ? 'None of $asked came'
+        : '$came of $asked came';
+  }
+}
+
+class _CancelOrder extends ConsumerStatefulWidget {
+  const _CancelOrder({required this.businessId, required this.order});
+
+  final String businessId;
+  final GoodsOrder order;
+
+  @override
+  ConsumerState<_CancelOrder> createState() => _CancelOrderState();
+}
+
+class _CancelOrderState extends ConsumerState<_CancelOrder>
+    with SavesOnce<_CancelOrder> {
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: SettingsPage(
+      title: widget.order.number,
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StepQuestion(
+            'Cancel this order?',
+            look: look,
+            under:
+                'Nothing is added to your stock. Tell ${widget.order.from} '
+                'yourself: Azaman does not.',
+            error: error,
+            errorKey: const ValueKey('order-error'),
+          ),
+          StepButtons(
+            nextKey: const ValueKey('order-cancel-yes'),
+            look: look,
+            label: 'Cancel the order',
+            busy: busy,
+            onNext: () => save(
+              () => ref
+                  .read(stockApiProvider(widget.businessId))
+                  .cancel(widget.order.id),
+              done: 'The order is cancelled.',
+              after: () => readStockAgain(ref, widget.businessId),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+// ── What came ────────────────────────────────────────────────────────────────
+
+class ReceiveSteps extends ConsumerStatefulWidget {
+  const ReceiveSteps({
+    super.key,
+    required this.businessId,
+    required this.order,
+  });
+
+  final String businessId;
+  final GoodsOrder order;
+
+  @override
+  ConsumerState<ReceiveSteps> createState() => _ReceiveStepsState();
+}
+
+/// The questions of one delivery. A size step carries its line.
+typedef _Ask = ({String kind, OrderLine? line});
+
+class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
+  static const _all = (kind: 'all', line: null);
+  static const _short = (kind: 'short', line: null);
+  static const _paid = (kind: 'paid', line: null);
+
+  GoodsOrder get _o => widget.order;
+
+  /// What was said of the lines that came short.
+  final _came = <String, int>{};
+  bool _missing = false;
+  final _sizes = <String, Map<String, TextEditingController>>{};
+  bool? _isPaid;
+  int _at = 0;
+  bool _busy = false;
+  String? _error;
+
+  int _of(OrderLine l) => _missing ? _came[l.id] ?? l.count : l.count;
+
+  String? get _cost => _o.costOf({for (final l in _o.lines) l.id: _of(l)});
+
+  bool get _asksPaid =>
+      (pesewasOf(_cost) ?? 0) > 0 &&
+      (ref
+              .read(handsProvider(widget.businessId))
+              .valueOrNull
+              ?.can('finance.ledger.manage') ??
+          false);
+
+  /// Only what has to be asked: most deliveries are two taps.
+  List<_Ask> get _asks => [
+    _all,
+    if (_missing) _short,
+    for (final l in _o.lines)
+      if (l.sizes != null && _of(l) > 0) (kind: 'sizes', line: l),
+    if (_asksPaid) _paid,
+  ];
+
+  @override
+  void dispose() {
+    for (final fields in _sizes.values) {
+      for (final c in fields.values) {
+        c.dispose();
+      }
+    }
+    super.dispose();
+  }
+
+  void _go(int at) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _at = at;
+      _error = null;
+    });
+  }
+
+  void _next() => _at + 1 < _asks.length ? _go(_at + 1) : _save();
+
+  Map<String, TextEditingController> _fields(OrderLine l) => _sizes.putIfAbsent(
+    l.id,
+    () => {for (final s in l.sizes!) s: TextEditingController()},
+  );
+
+  int _shared(OrderLine l) =>
+      _fields(l).values.fold(0, (sum, c) => sum + (int.tryParse(c.text) ?? 0));
+
+  Future<void> _save() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final api = ref.read(stockApiProvider(widget.businessId));
+    try {
+      await api.receive(
+        _o.id,
+        came: {
+          for (final l in _o.lines)
+            if (_of(l) != l.count) l.id: _of(l),
+        },
+        sizes: {
+          for (final l in _o.lines)
+            if (l.sizes != null && _of(l) > 0)
+              l.id: {
+                for (final MapEntry(:key, :value) in _fields(l).entries)
+                  if ((int.tryParse(value.text) ?? 0) > 0)
+                    key: int.parse(value.text),
+              },
+        },
+      );
+    } catch (e) {
+      // The answer of a first try may have been lost: then it is on the shelf.
+      final came = await _cameAlready(api);
+      if (!mounted) return;
+      if (!came) {
+        AzamanHaptics.warn();
+        setState(() {
+          _busy = false;
+          _error = plainError(e);
+        });
+        return;
+      }
+    }
+    String? unwritten;
+    if (_isPaid == true && _asksPaid) {
+      try {
+        await ref
+            .read(moneyApiProvider(widget.businessId))
+            .write(
+              NewExpense(
+                // One order is one expense, whoever tries again.
+                localId: _o.id,
+                amount: _cost!,
+                kind: 'GOODS',
+                day: ghanaDay(ref.read(azClockProvider)()),
+                note: _note(_o),
+              ),
+            );
+      } catch (e) {
+        unwritten = plainError(e);
+      }
+    }
+    if (!mounted) return;
+    readStockAgain(ref, widget.businessId);
+    if (_isPaid == true) readMoneyAgain(ref);
+    unwritten == null ? AzamanHaptics.confirm() : AzamanHaptics.warn();
+    say(
+      context,
+      unwritten == null
+          ? 'It is on the shelf.'
+          : 'It is on the shelf. The payment was not written down: $unwritten '
+                'Write it down under Money.',
+      problem: unwritten != null,
+    );
+    Navigator.of(context).pop(true);
+  }
+
+  static String _note(GoodsOrder o) {
+    final words = '${o.number}, ${o.from}';
+    return words.length > 200 ? words.substring(0, 200) : words;
+  }
+
+  Future<bool> _cameAlready(StockApi api) async {
+    try {
+      return (await api.orders()).any(
+        (o) => o.id == _o.id && o.state == OrderState.came,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(handsProvider(widget.businessId));
+    final asks = _asks;
+    final at = _at.clamp(0, asks.length - 1);
+    final ask = asks[at];
+    return PopScope(
+      canPop: !_busy && at == 0,
+      onPopInvokedWithResult: (left, _) {
+        if (!left && !_busy) _go(at - 1);
+      },
+      child: SettingsPage(
+        title: _o.from,
+        lower: (context, tone, look) => StepSlider(
+          step: at,
+          child: switch (ask.kind) {
+            'all' => _allPage(tone, look),
+            'short' => _shortPage(tone, look),
+            'sizes' => _sizesPage(tone, look, ask.line!),
+            _ => _paidPage(tone, look),
+          },
+        ),
+      ),
+    );
+  }
+
+  StepQuestion _question(String text, SettingsLook look, {String? under}) =>
+      StepQuestion(
+        text,
+        look: look,
+        under: under,
+        error: _error,
+        errorKey: const ValueKey('receive-error'),
+      );
+
+  Widget _buttons(SettingsLook look, {bool ready = true}) => StepButtons(
+    nextKey: const ValueKey('receive-next'),
+    look: look,
+    label: _at + 1 < _asks.length ? 'Next' : 'Put it on the shelf',
+    busy: _busy,
+    onBack: _at == 0 ? null : () => _go(_at - 1),
+    onNext: ready ? _next : null,
+  );
+
+  Widget _allPage(AzTwoTone tone, SettingsLook look) => Column(
+    key: const ValueKey('receive-all'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _question('Did everything come?', look),
+      SettingsCard(
+        tone: tone,
+        children: [
+          for (final l in _o.lines)
+            SettingsRow(
+              look: look,
+              icon: HugeIconsStroke.package,
+              title: l.name,
+              value: countWords(l.count, l.inPack),
+            ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      SettingsButton(
+        key: const ValueKey('receive-everything'),
+        look: look,
+        solid: true,
+        busy: _busy,
+        label: 'Yes, everything',
+        onTap: () {
+          _missing = false;
+          _next();
+        },
+      ),
+      const SizedBox(height: 10),
+      SettingsButton(
+        key: const ValueKey('receive-missing'),
+        look: look,
+        label: 'Something is missing',
+        onTap: _busy
+            ? null
+            : () {
+                _missing = true;
+                _go(1);
+              },
+      ),
+    ],
+  );
+
+  Future<void> _howMany(OrderLine l) async {
+    final n = await pushWithHorizontalTransition<int>(
+      context,
+      _HowManyCame(line: l, now: _of(l)),
+    );
+    if (n != null && mounted) setState(() => _came[l.id] = n);
+  }
+
+  Widget _shortPage(AzTwoTone tone, SettingsLook look) {
+    final none = _o.lines.every((l) => _of(l) == 0);
+    final same = _o.lines.every((l) => _of(l) == l.count);
+    return Column(
+      key: const ValueKey('receive-short'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _question(
+          'What came short?',
+          look,
+          under: none
+              ? 'Nothing came at all? Then cancel the order instead.'
+              : 'Tap it and say how many came. The order is closed after '
+                    'this: order again what is missing.',
+        ),
+        SettingsCard(
+          tone: tone,
+          children: [
+            for (final l in _o.lines)
+              SettingsRow(
+                key: ValueKey('came-${l.id}'),
+                look: look,
+                icon: HugeIconsStroke.package,
+                title: l.name,
+                value: _of(l) == l.count
+                    ? 'All ${countWords(l.count, l.inPack)}'
+                    : '${_of(l)} of ${countWords(l.count, l.inPack)}',
+                onTap: _busy ? null : () => _howMany(l),
+              ),
+          ],
+        ),
+        _buttons(look, ready: !none && !same),
+      ],
+    );
+  }
+
+  Widget _sizesPage(AzTwoTone tone, SettingsLook look, OrderLine l) {
+    final units = l.units(_of(l)), shared = _shared(l), left = units - shared;
+    return Column(
+      key: ValueKey('receive-sizes-${l.id}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _question(
+          'Which sizes of ${l.name} came?',
+          look,
+          under: left == 0
+              ? 'All $units are shared out.'
+              : left > 0
+              ? '$units came. $left still to share out.'
+              : 'That is ${-left} too many: $units came.',
+        ),
+        for (final MapEntry(key: size, value: field) in _fields(l).entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: StepField(
+              key: ValueKey('size-${l.id}-$size'),
+              tone: tone,
+              look: look,
+              controller: field,
+              label: size,
+              keyboard: TextInputType.number,
+              only: _whole,
+              onChanged: () => setState(() {}),
+            ),
+          ),
+        _buttons(look, ready: left == 0),
+      ],
+    );
+  }
+
+  Widget _paidPage(AzTwoTone tone, SettingsLook look) => Column(
+    key: const ValueKey('receive-paid'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _question(
+        'Did you pay for it?',
+        look,
+        under: 'Paid is written down as an expense, under Money.',
+      ),
+      ChoiceCard(
+        key: const ValueKey('paid-yes'),
+        tone: tone,
+        title: 'Yes, ${cedis(_cost)}',
+        chosen: _isPaid == true,
+        onTap: () => setState(() => _isPaid = true),
+      ),
+      ChoiceCard(
+        key: const ValueKey('paid-no'),
+        tone: tone,
+        title: 'Not yet, or another amount',
+        words: 'Write it down under Money when you do',
+        chosen: _isPaid == false,
+        onTap: () => setState(() => _isPaid = false),
+      ),
+      _buttons(look, ready: _isPaid != null),
+    ],
+  );
+}
+
+final _whole = [
+  FilteringTextInputFormatter.digitsOnly,
+  LengthLimitingTextInputFormatter(7),
+];
+
+/// How many of one line came. Leaves with the number.
+class _HowManyCame extends StatefulWidget {
+  const _HowManyCame({required this.line, required this.now});
+
+  final OrderLine line;
+  final int now;
+
+  @override
+  State<_HowManyCame> createState() => _HowManyCameState();
+}
+
+class _HowManyCameState extends State<_HowManyCame> {
+  late final _text = TextEditingController(
+    text: widget.now == widget.line.count ? '' : '${widget.now}',
+  );
+  OrderLine get _l => widget.line;
+  int? get _n => int.tryParse(_text.text);
+  bool get _ready => _n != null && _n! <= _l.count;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    if (_ready) Navigator.of(context).pop(_n);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsPage(
+    title: _l.name,
+    lower: (context, tone, look) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StepQuestion(
+          _l.inPack == null ? 'How many came?' : 'How many packs came?',
+          look: look,
+          under: 'You ordered ${countWords(_l.count, _l.inPack)}.',
+          error: _n != null && _n! > _l.count
+              ? 'That is more than you ordered. Put the rest in with a count.'
+              : null,
+        ),
+        StepField(
+          key: const ValueKey('came-many'),
+          tone: tone,
+          look: look,
+          controller: _text,
+          label: 'How many',
+          size: 24,
+          autofocus: true,
+          keyboard: TextInputType.number,
+          only: _whole,
+          onChanged: () => setState(() {}),
+          onDone: _done,
+        ),
+        StepButtons(
+          nextKey: const ValueKey('came-save'),
+          look: look,
+          label: 'Done',
+          onNext: _ready ? _done : null,
+        ),
+      ],
+    ),
+  );
+}
+
+// ── Before ───────────────────────────────────────────────────────────────────
+
+class PastOrdersScreen extends ConsumerWidget {
+  const PastOrdersScreen({super.key, required this.businessId});
+
+  final String businessId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(goodsOrdersProvider(businessId));
+    final all = [
+      for (final o in read.valueOrNull ?? const <GoodsOrder>[])
+        if (!o.open) o,
+    ];
+    return SettingsPage(
+      title: 'Orders before',
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 16),
+          if (read.hasError && !read.hasValue)
+            SettingsProblem(
+              tone: tone,
+              text: plainError(read.error),
+              onRetry: () => ref.invalidate(goodsOrdersProvider(businessId)),
+            )
+          else if (!read.hasValue)
+            const Center(child: AzTurning(size: 26))
+          else if (all.isEmpty)
+            SettingsNote('Nothing came yet.', look: look)
+          else
+            SettingsCard(
+              tone: tone,
+              children: [
+                for (final o in all)
+                  PastOrderRow(
+                    businessId: businessId,
+                    order: o,
+                    look: look,
+                    showFrom: true,
+                  ),
+              ],
+            ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}

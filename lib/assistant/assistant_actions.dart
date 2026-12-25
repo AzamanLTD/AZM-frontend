@@ -627,6 +627,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'back are written down by themselves.',
         [_work, _notifications],
       );
+    case 'business-stock':
+      return AssistantPage._(
+        'Stock',
+        'What runs low, what is on its way, and counting the shelves. Tap '
+            'something that runs low to order more. When an order comes, open '
+            'it and say so: it goes on the shelf.',
+        [_work, _notifications],
+      );
     case 'business-chats':
       return AssistantPage._(
         'Customer chats',

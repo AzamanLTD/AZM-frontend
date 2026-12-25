@@ -625,6 +625,8 @@ abstract final class NotificationActionDispatcher {
     '/business-people',
     '/business-shifts',
     '/business-sales',
+    '/business-money',
+    '/business-stock',
     '/business-chats',
     '/business-vehicles',
     '/business-trips',

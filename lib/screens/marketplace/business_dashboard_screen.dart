@@ -745,7 +745,6 @@ class _BusinessDashboardScreenState
         HugeIconsStroke.message01,
         () => context.push(AzRoutes.businessChats(profile.id)),
       ),
-      ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
       if (eat)
         (
           'Tables and kitchen',
@@ -790,6 +789,12 @@ class _BusinessDashboardScreenState
         ),
       if (profile.category == 'RETAIL')
         (
+          'Stock',
+          HugeIconsStroke.deliveryTruck01,
+          () => context.push(AzRoutes.businessStock(profile.id)),
+        ),
+      if (profile.category == 'RETAIL')
+        (
           'Stock history',
           HugeIconsStroke.package,
           () => AzamanSheet.showPanel<void>(
@@ -817,6 +822,7 @@ class _BusinessDashboardScreenState
         HugeIconsStroke.star,
         () => context.push(AzRoutes.businessReviews(profile.id)),
       ),
+      ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
       (
         'People',
         HugeIconsStroke.userGroup,
