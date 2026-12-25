@@ -27,6 +27,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 String arrivalRoomLabel(String? status) => switch (status) {
   'AVAILABLE' => 'Ready',
@@ -219,7 +221,7 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
         child: day.when(
           loading: () => const Padding(
             padding: EdgeInsets.all(AzSpace.xxl),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           ),
           error: (e, _) => StaffEmpty(
             tone: tone,
@@ -339,26 +341,13 @@ class _StayCardState extends ConsumerState<_StayCard> {
 
   Future<void> _checkOut() async {
     final s = widget.stay;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(40),
-        ),
-        title: Text('Check out ${s.guest}?'),
-        content: Text('${s.roomLabel}. The room goes to housekeeping.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: const Text('Not yet'),
-          ),
-          FilledButton(
-            key: const Key('checkout-confirm'),
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: const Text('Check out'),
-          ),
-        ],
-      ),
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: 'Check out ${s.guest}?',
+      message: '${s.roomLabel}. The room goes to housekeeping.',
+      confirmLabel: 'Check out',
+      cancelLabel: 'Not yet',
+      confirmKey: const Key('checkout-confirm'),
     );
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
@@ -725,7 +714,7 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
               if (snap.connectionState != ConnectionState.done) {
                 return const Padding(
                   padding: EdgeInsets.all(AzSpace.lg),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: AzLoadingRows(rows: 3),
                 );
               }
               if (snap.hasError) {

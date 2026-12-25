@@ -17,6 +17,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ChatMessageList extends StatefulWidget {
   const ChatMessageList({
@@ -307,9 +308,7 @@ class _ChatMessageListState extends State<ChatMessageList>
                     itemBuilder: (context, i) => i == older
                         ? const Padding(
                             padding: EdgeInsets.all(12),
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
+                            child: Center(child: AzTurning(size: 28)),
                           )
                         : _row(context, newer + i, newestStored),
                   ),

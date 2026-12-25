@@ -34,6 +34,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Whether a stay can have a room bill to show: from check-in on.
 bool stayMayHaveRoomBill(ReservationSummary r) =>
@@ -112,17 +113,13 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
       await ref
           .read(roomBillServiceProvider)
           .addCompanion(widget.stay.id, friend.userId);
-      messenger.showSnackBar(
-        SnackBar(content: Text('${friend.name} is on your room bill.')),
-      );
+      messenger.showSnackBar(azMessage('${friend.name} is on your room bill.'));
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            e is ApiException && e.message.isNotEmpty
-                ? e.message
-                : 'Could not add ${friend.name}.',
-          ),
+        azMessage(
+          e is ApiException && e.message.isNotEmpty
+              ? e.message
+              : 'Could not add ${friend.name}.',
         ),
       );
     }

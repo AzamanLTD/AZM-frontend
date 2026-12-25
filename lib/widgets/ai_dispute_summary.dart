@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/theme/az_motion.dart';
 
 class AiDisputeSummary extends ConsumerStatefulWidget {
@@ -163,13 +164,9 @@ class _AiDisputeSummaryState extends ConsumerState<AiDisputeSummary>
         GestureDetector(
           onTap: () {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'AI confidence: ${widget.confidence.toStringAsFixed(0)}% '
-                  'based on historical resolution data',
-                ),
-                backgroundColor: colors.surface,
-                behavior: SnackBarBehavior.floating,
+              azMessage(
+                'AI confidence: ${widget.confidence.toStringAsFixed(0)}% '
+                'based on historical resolution data',
               ),
             );
           },

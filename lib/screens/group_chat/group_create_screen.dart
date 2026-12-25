@@ -14,6 +14,7 @@ import 'package:azaman/screens/group_chat/group_people_picker.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class GroupCreateScreen extends ConsumerStatefulWidget {
   const GroupCreateScreen({super.key});
@@ -187,12 +188,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
         width: 84,
         height: 84,
         child: _uploading
-            ? Center(
-                child: CircularProgressIndicator(
-                  color: colors.accent,
-                  strokeWidth: 2,
-                ),
-              )
+            ? Center(child: AzTurning(color: colors.accent))
             : _pictureUrl != null
             ? ChatAvatar(imageUrl: _pictureUrl, name: _name.text, size: 84)
             : DecoratedBox(

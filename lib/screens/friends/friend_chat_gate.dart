@@ -15,6 +15,7 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class FriendChatGate extends ConsumerStatefulWidget {
   const FriendChatGate({super.key, required this.friendshipId});
@@ -81,10 +82,7 @@ class _FriendChatGateState extends ConsumerState<FriendChatGate> {
         child: _searching
             ? Semantics(
                 label: 'Opening the chat',
-                child: CircularProgressIndicator(
-                  color: colors.accent,
-                  strokeWidth: 2,
-                ),
+                child: AzTurning(size: 28, color: colors.accent),
               )
             : Padding(
                 padding: const EdgeInsets.all(24),

@@ -17,6 +17,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Adds the picked workplace to a worker path, as the other worker reads do.
 String workplacePath(String path, String? workplaceId) => workplaceId == null
@@ -250,7 +251,7 @@ String shiftCoverError(Object error) {
 void showShiftCoverMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(azMessage(message));
 }
 
 /// A line that says something could not be read, with a way to try again.

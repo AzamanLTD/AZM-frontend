@@ -27,6 +27,8 @@ import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class WaiterTableScreen extends ConsumerStatefulWidget {
   const WaiterTableScreen({super.key, required this.tabId, this.clock});
@@ -74,9 +76,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
       AzamanHaptics.success();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(floorErrorText(e))));
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(floorErrorText(e)));
       unawaited(_load());
     } finally {
       if (mounted) setState(() => _busy = null);
@@ -151,7 +151,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
       body: t == null
           ? Center(
               child: _error == null
-                  ? CircularProgressIndicator(color: lower.textPrimary)
+                  ? AzTurning(size: 28, color: lower.textPrimary)
                   : Padding(
                       padding: const EdgeInsets.all(28),
                       child: Text(
@@ -311,14 +311,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     child: busy
-        ? SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: strong ? c.surface : c.textPrimary,
-            ),
-          )
+        ? AzTurning(size: 14, color: strong ? c.surface : c.textPrimary)
         : Text(
             label,
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),

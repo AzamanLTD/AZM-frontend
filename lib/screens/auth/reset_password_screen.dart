@@ -23,6 +23,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/utils/support_contact.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class ResetPasswordScreen extends ConsumerStatefulWidget {
   const ResetPasswordScreen({super.key});
@@ -393,17 +394,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     if (options == null) {
       return [
         const SizedBox(height: 24),
-        Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: tone.lowerInk,
-              semanticsLabel: 'Loading',
-            ),
-          ),
-        ),
+        Center(child: AzTurning(size: 24, color: tone.lowerInk)),
       ];
     }
     if (_nothingToSend) {
@@ -556,15 +547,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
           elevation: 0,
         ),
         child: _busy
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: tone.lowerFill,
-                  semanticsLabel: 'One moment',
-                ),
-              )
+            ? AzTurning(color: tone.lowerFill, label: 'One moment')
             : Text(
                 label,
                 textAlign: TextAlign.center,

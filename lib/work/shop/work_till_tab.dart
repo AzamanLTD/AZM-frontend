@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 final workShelfProvider = FutureProvider.autoDispose
     .family<List<TillProduct>, ({String bizId, String? workplaceId})>(
@@ -281,7 +282,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         if (shelf.isLoading && !shelf.hasValue)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
+            child: AzLoadingRows(rows: 3),
           )
         else if (shelf.hasError && !shelf.hasValue)
           const WorkNote(

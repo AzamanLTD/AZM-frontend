@@ -23,6 +23,7 @@ import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class DemoFuelScreen extends ConsumerStatefulWidget {
   const DemoFuelScreen({super.key, required this.isDark, required this.tier});
@@ -142,7 +143,7 @@ class _DemoFuelScreenState extends ConsumerState<DemoFuelScreen> {
                     else if (_stations == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 40),
-                        child: Center(child: CircularProgressIndicator()),
+                        child: AzLoadingRows(rows: 3),
                       )
                     else
                       for (final s in _stations!)

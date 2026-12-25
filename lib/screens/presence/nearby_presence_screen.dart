@@ -23,6 +23,7 @@ import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/presence/nearby_selector_sheet.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class NearbyPresenceScreen extends ConsumerStatefulWidget {
   const NearbyPresenceScreen({super.key});
@@ -355,11 +356,7 @@ class _NearbyPresenceScreenState extends ConsumerState<NearbyPresenceScreen> {
     padding: const EdgeInsets.symmetric(vertical: 28),
     child: Row(
       children: [
-        const SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        const AzTurning(size: 16),
         const SizedBox(width: 12),
         Expanded(child: Text(text)),
       ],

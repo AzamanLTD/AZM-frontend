@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 // =============================================================================
 // AZAMAN — FORCE UPDATE SCREEN (Phase Q15-FE)
@@ -139,12 +140,8 @@ class ForceUpdateScreen extends ConsumerWidget {
     } else {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not open update link. Please visit your app store manually.',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            backgroundColor: colors.card,
+          azMessage(
+            'Could not open update link. Please visit your app store manually.',
           ),
         );
       }

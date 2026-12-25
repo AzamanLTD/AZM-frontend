@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// The public privacy policy and terms.
 abstract final class LegalLinks {
@@ -22,11 +23,9 @@ abstract final class LegalLinks {
     }
     if (opened) return;
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Could not open the page. Visit ${uri.host}${uri.path} in your '
-          'browser.',
-        ),
+      azMessage(
+        'Could not open the page. Visit ${uri.host}${uri.path} in your '
+        'browser.',
       ),
     );
   }

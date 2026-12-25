@@ -47,6 +47,8 @@ import 'package:azaman/widgets/momo_network.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
@@ -224,7 +226,6 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
   Future<void> _delete(dynamic w) async {
     HapticFeedback.mediumImpact();
     final rawId = w['id'].toString();
-    final colors = ref.read(themeProvider).colors;
     try {
       // Master Sprint v2: route to the right backend depending on which
       // table the row came from. Synthetic 'momo:UUID' ids point at the
@@ -236,23 +237,15 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
       if (res.statusCode == 200) {
         await _fetchSavedWallets();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Removed'),
-              backgroundColor: colors.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(azMessage('Removed', kind: AzMessageKind.done));
         }
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Not removed. ${plainError(e)}'),
-          backgroundColor: colors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
+        azMessage('Not removed. ${plainError(e)}', kind: AzMessageKind.problem),
       );
     }
   }
@@ -310,7 +303,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
           const SizedBox(height: 4),
           Expanded(
             child: _isLoading
-                ? Center(child: CircularProgressIndicator(color: colors.accent))
+                ? AzLoadingRows()
                 : _loadError != null && _wallets.isEmpty
                 ? LoadFailedState(
                     title: "Couldn't load your payout destinations",
@@ -606,7 +599,6 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
   }
 
   Future<void> _submit() async {
-    final colors = ref.read(themeProvider).colors;
     if (_submitting) return;
 
     Map<String, dynamic> payload;
@@ -655,11 +647,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           Navigator.of(context).pop();
           widget.onSaved();
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Payout destination saved'),
-              backgroundColor: colors.success,
-              behavior: SnackBarBehavior.floating,
-            ),
+            azMessage('Payout destination saved', kind: AzMessageKind.done),
           );
         }
       } else {
@@ -674,14 +662,9 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
   }
 
   void _showError(String msg) {
-    final colors = ref.read(themeProvider).colors;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: colors.danger,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(azMessage(msg, kind: AzMessageKind.problem));
   }
 
   /// Master Sprint v2: inline password prompt for the security gate. The
@@ -908,14 +891,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   elevation: 0,
                 ),
                 child: _submitting
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.black,
-                        ),
-                      )
+                    ? const AzTurning(size: 18, color: Colors.black)
                     : const Text(
                         'Save',
                         style: TextStyle(fontWeight: FontWeight.w800),
@@ -1086,7 +1062,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                   if (context.mounted) {
                     ScaffoldMessenger.of(
                       context,
-                    ).showSnackBar(SnackBar(content: Text(plainError(e))));
+                    ).showSnackBar(azMessage(plainError(e)));
                   }
                 }
               },
