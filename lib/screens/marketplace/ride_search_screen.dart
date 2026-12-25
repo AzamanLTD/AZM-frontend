@@ -24,6 +24,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/ride_recent_searches.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class RideSearchScreen extends ConsumerStatefulWidget {
   /// One operator's departures (its own page), or null for every operator.
@@ -304,10 +305,8 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                               .clear();
                           if (!cleared && context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Could not clear your routes. Try again.',
-                                ),
+                              azMessage(
+                                'Could not clear your routes. Try again.',
                               ),
                             );
                           }

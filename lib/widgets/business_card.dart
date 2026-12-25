@@ -30,6 +30,8 @@ import 'package:azaman/utils/business_hours.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class BusinessCard extends ConsumerWidget {
   final BusinessProfile business;
@@ -119,7 +121,10 @@ class BusinessCard extends ConsumerWidget {
             child: Row(
               children: [
                 if (_isOpenNow()) _chip('Open Now', const Color(0xFF1e8449)),
-                if (business.isVerified) ...[
+                if (business.isTesting) ...[
+                  if (_isOpenNow()) const SizedBox(width: 6),
+                  const TestingTag(ink: Colors.white, fill: Color(0xCC15181C)),
+                ] else if (business.isVerified) ...[
                   if (_isOpenNow()) const SizedBox(width: 6),
                   _chip('Verified', const Color(0xFF1a6b8a)),
                 ],
@@ -143,32 +148,46 @@ class BusinessCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  business.businessName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      business.businessName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      business.categoryLabel,
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 12,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              _BookmarkButton(business: business),
+              _BookmarkButton(
+                business: business,
+                alignment: Alignment.topRight,
+              ),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            business.categoryLabel,
-            style: TextStyle(color: colors.textTertiary, fontSize: 12),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              RatingStars(rating: business.averageRating, size: 14),
+              RatingStars(
+                rating: business.averageRating,
+                size: 14,
+                showNumber: false,
+              ),
               const SizedBox(width: 6),
               Text(
                 business.averageRating.toStringAsFixed(1),
@@ -299,7 +318,10 @@ class BusinessCard extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (business.isVerified) ...[
+                      if (business.isTesting) ...[
+                        const SizedBox(width: 6),
+                        TestingTag(ink: colors.textPrimary),
+                      ] else if (business.isVerified) ...[
                         const SizedBox(width: 5),
                         Icon(
                           Icons.check_circle_outline,
@@ -319,7 +341,11 @@ class BusinessCard extends ConsumerWidget {
                   const SizedBox(height: 5),
                   Row(
                     children: [
-                      RatingStars(rating: business.averageRating, size: 12),
+                      RatingStars(
+                        rating: business.averageRating,
+                        size: 12,
+                        showNumber: false,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         business.averageRating.toStringAsFixed(1),
@@ -443,13 +469,21 @@ class BusinessCard extends ConsumerWidget {
 class _BookmarkButton extends ConsumerWidget {
   final BusinessProfile business;
   final double size;
-  const _BookmarkButton({required this.business, this.size = 20});
+  final Alignment alignment;
+  const _BookmarkButton({
+    required this.business,
+    this.size = 20,
+    this.alignment = Alignment.center,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isSaved = isBusinessSaved(ref, business);
     final colors = ref.watch(themeProvider).colors;
-    return GestureDetector(
+    return AzIconTap(
+      label: 'Save ${business.businessName}',
+      selected: isSaved,
+      alignment: alignment,
       onTap: () {
         AzamanHaptics.toggle();
         toggleBusinessSaved(context, ref, business);
@@ -457,7 +491,7 @@ class _BookmarkButton extends ConsumerWidget {
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
         child: Icon(
-          isSaved ? Icons.bookmark_outline : Icons.bookmark_outline,
+          isSaved ? Icons.bookmark : Icons.bookmark_outline,
           key: ValueKey(isSaved),
           size: size,
           color: isSaved ? colors.accent : colors.textTertiary,

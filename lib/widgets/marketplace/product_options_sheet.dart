@@ -192,6 +192,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                 Row(
                   children: [
                     IconButton(
+                      tooltip: 'One fewer',
                       key: const ValueKey('option-qty-minus'),
                       onPressed: _quantity > 1
                           ? () => setState(() => _quantity--)
@@ -203,6 +204,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                       style: AzText.title.copyWith(color: colors.textPrimary),
                     ),
                     IconButton(
+                      tooltip: 'One more',
                       key: const ValueKey('option-qty-plus'),
                       onPressed: _quantity < 99
                           ? () => setState(() => _quantity++)

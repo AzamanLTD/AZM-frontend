@@ -64,6 +64,7 @@ import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart'
     show HotelFloor, hotelFloors;
+import 'package:azaman/widgets/az_message.dart';
 
 part 'stay_presentation.dart';
 
@@ -358,9 +359,9 @@ mixin _StayPlanning<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final from = DateUtils.dateOnly(picked.start);
     final to = DateUtils.dateOnly(picked.end);
     if (!to.isAfter(from)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pick a check-out day after check-in.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(azMessage('Pick a check-out day after check-in.'));
       return;
     }
     _decision.state = _decision.state.copyWith(checkIn: from, checkOut: to);
@@ -489,9 +490,9 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
           )
           .firstOrNull;
       if (room == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This room is no longer listed.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('This room is no longer listed.'));
         return;
       }
       _lookIn(room);

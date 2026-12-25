@@ -19,6 +19,9 @@ import 'package:azaman/services/webrtc_service.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -59,12 +62,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
 
     _ringController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat();
+    );
 
     _webrtc = ref.read(webrtcServiceProvider);
     _webrtc.setSocket(ref.read(socketServiceProvider));
@@ -98,6 +101,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (widget.isCaller) {
       _startCall();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseController.loopInMotion(context, reverse: true);
+    _ringController.loopInMotion(context, rest: 0.35);
   }
 
   void _startCall() async {
@@ -292,11 +302,13 @@ class _AvatarRings extends StatelessWidget {
                   return Container(
                     width: size,
                     height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: opacity),
-                        width: 2,
+                    decoration: ShapeDecoration(
+                      shape: azSquircle(
+                        size,
+                        border: BorderSide(
+                          color: Colors.white.withValues(alpha: opacity),
+                          width: 2,
+                        ),
                       ),
                     ),
                   );
@@ -312,26 +324,15 @@ class _AvatarRings extends StatelessWidget {
                 child: Container(
                   width: 130,
                   height: 130,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: ShapeDecoration(
+                    shape: azSquircle(130),
                     gradient: const LinearGradient(
                       colors: [Color(0xFF6C5CE7), Color(0xFF4834D4)],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6C5CE7).withValues(alpha: 0.4),
-                        blurRadius: 30,
-                        spreadRadius: 2,
-                      ),
-                    ],
                   ),
                   child: avatar != null
-                      ? ClipOval(
-                          child: AzamanNetworkImage(
-                            imageUrl: avatar!,
-                            fit: BoxFit.cover,
-                          ),
-                        )
+                      ? AzamanNetworkImage(imageUrl: avatar!, fit: BoxFit.cover)
                       : Center(
                           child: Text(
                             name.isNotEmpty ? name[0].toUpperCase() : '?',
@@ -375,7 +376,7 @@ class _VideoCallView extends StatelessWidget {
               );
             }
             return const Center(
-              child: CircularProgressIndicator(color: Colors.white),
+              child: AzTurning(size: 28, color: Colors.white),
             );
           },
         ),
@@ -533,6 +534,7 @@ class _ControlButton extends StatelessWidget {
             border: Border.all(color: Colors.white24, width: 1),
           ),
           child: IconButton(
+            tooltip: label,
             icon: Icon(
               icon,
               color: active ? Colors.black : color,

@@ -78,30 +78,16 @@ class _PaymentDetailState extends State<_PaymentDetail>
 
   Future<void> _decide(ShopQuote quote, bool accept) async {
     if (_loading || _deciding || _quote != quote) return;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          accept
-              ? 'Accept quote ${quote.version}?'
-              : 'Decline quote ${quote.version}?',
-        ),
-        content: Text(
-          accept
-              ? 'Agree to GH\u20b5 ${quote.total} for ${quote.reference}. No money moves when you accept.'
-              : 'This offer will close. You can still ask the shop for a new quote.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Go back'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(accept ? 'Accept quote' : 'Decline offer'),
-          ),
-        ],
-      ),
+    final confirm = await AzamanConfirmSheet.show(
+      context,
+      title: accept
+          ? 'Accept quote ${quote.version}?'
+          : 'Decline quote ${quote.version}?',
+      message: accept
+          ? 'Agree to GH\u20b5 ${quote.total} for ${quote.reference}. No money moves when you accept.'
+          : 'This offer will close. You can still ask the shop for a new quote.',
+      confirmLabel: accept ? 'Accept quote' : 'Decline offer',
+      cancelLabel: 'Go back',
     );
     if (!mounted ||
         confirm != true ||
@@ -232,8 +218,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
               ),
             ],
           ),
-        if (_loading && record == null)
-          const Center(child: CircularProgressIndicator()),
+        if (_loading && record == null) const AzLoadingRows(rows: 3),
         if (_error != null) ...[
           _PaymentError(_error!),
           OutlinedButton(onPressed: _load, child: const Text('Retry')),
@@ -481,7 +466,7 @@ class _PrivateReceiptState extends State<_PrivateReceipt> {
     title: 'Private receipt',
     upper: (context, tone) => const SizedBox.shrink(),
     lower: (context, tone) => _paymentContent([
-      if (_loading) const Center(child: CircularProgressIndicator()),
+      if (_loading) const AzLoadingRows(rows: 3),
       if (_error != null) ...[
         _PaymentError(_error!),
         OutlinedButton(onPressed: _load, child: const Text('Retry')),

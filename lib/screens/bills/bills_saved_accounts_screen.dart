@@ -24,6 +24,9 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 class BillsSavedAccountsScreen extends ConsumerWidget {
   const BillsSavedAccountsScreen({super.key});
@@ -38,6 +41,7 @@ class BillsSavedAccountsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
@@ -116,12 +120,10 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is BillsUnavailableException
-                ? (e.message ?? 'That change was not saved.')
-                : "We couldn't save that change just now.",
-          ),
+        azMessage(
+          e is BillsUnavailableException
+              ? (e.message ?? 'That change was not saved.')
+              : "We couldn't save that change just now.",
         ),
       );
     }
@@ -190,26 +192,17 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     ),
   );
 
-  Future<bool?> _confirmDelete(SavedBillAccount account) => showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Remove this bill?'),
-      content: Text(
-        '${account.displayName} stops appearing here. Nothing is paid or '
-        'cancelled, and you can save it again later.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Keep it'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Remove'),
-        ),
-      ],
-    ),
-  );
+  Future<bool?> _confirmDelete(SavedBillAccount account) =>
+      AzamanConfirmSheet.show(
+        context,
+        title: 'Remove this bill?',
+        message:
+            '${account.displayName} stops appearing here. Nothing is paid or '
+            'cancelled, and you can save it again later.',
+        confirmLabel: 'Remove',
+        cancelLabel: 'Keep it',
+        destructive: true,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +218,7 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
         loading: () => const Center(
           child: Padding(
             padding: EdgeInsets.all(32),
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: AzTurning(size: 28),
           ),
         ),
         // An unavailable list is stated, never rendered as an empty one: "you

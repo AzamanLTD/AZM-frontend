@@ -154,6 +154,7 @@ class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
               child: NavigationToolbar(
                 leading: Navigator.of(context).canPop()
                     ? IconButton(
+                        tooltip: 'Back',
                         icon: Icon(
                           Icons.arrow_back_ios_new_rounded,
                           size: 18,

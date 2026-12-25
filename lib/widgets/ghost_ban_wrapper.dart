@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 enum BanStatus { active, warned, restricted, banned }
 
@@ -221,11 +222,17 @@ class _AppealButtonState extends State<_AppealButton>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
+    );
     _pulseAnim = Tween<double>(
       begin: 1.0,
       end: 1.06,
     ).animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pulseCtrl.loopInMotion(context, reverse: true);
   }
 
   @override

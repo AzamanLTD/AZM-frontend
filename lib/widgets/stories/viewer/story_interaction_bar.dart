@@ -20,6 +20,9 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_icon_tap.dart';
 
 class StoryInteractionBar extends ConsumerStatefulWidget {
   const StoryInteractionBar({
@@ -90,9 +93,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 1)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
   }
 
   @override
@@ -156,7 +157,9 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
             const SizedBox(width: AzSpace.sm),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _replyController,
-              builder: (context, value, _) => GestureDetector(
+              builder: (context, value, _) => AzIconTap(
+                label: _sending ? 'Sending' : 'Send reply',
+                minSize: null,
                 onTap: _sendReply,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
@@ -174,14 +177,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
                   ),
                   alignment: Alignment.center,
                   child: _sending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.black,
-                          ),
-                        )
+                      ? const AzTurning(size: 18, color: Colors.black)
                       : Icon(
                           Icons.send,
                           color: value.text.trim().isEmpty

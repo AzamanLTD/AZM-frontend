@@ -15,6 +15,8 @@ import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 class StarredMessagesScreen extends ConsumerStatefulWidget {
   const StarredMessagesScreen({super.key});
@@ -71,9 +73,9 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
       // Revert on failure, and say so: the star came back.
       if (!mounted) return;
       setState(() => _starred.insert(index.clamp(0, _starred.length), msg));
-      ScaffoldMessenger.of(this.context).showSnackBar(
-        SnackBar(content: Text('Still starred. ${plainError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        this.context,
+      ).showSnackBar(azMessage('Still starred. ${plainError(e)}'));
     }
   }
 
@@ -84,7 +86,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
       body: AzPullToRefresh(
         onRefresh: _loadStarred,
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const AzLoadingRows()
             : _starred.isEmpty && _error != null
             ? ListView(
                 children: [
@@ -158,7 +160,7 @@ class _StarredItem extends StatelessWidget {
     final isMedia = messageType != 'TEXT' || mediaUrl != null;
 
     return ListTile(
-      leading: AzAvatar(circular: true, name: senderName, size: 40),
+      leading: AzAvatar(name: senderName, size: 40),
       title: Row(
         children: [
           Expanded(

@@ -15,6 +15,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_loading.dart';
 
 Map<String, dynamic> _task(
   String id,
@@ -295,7 +296,7 @@ void main() {
 
   testWidgets('loading shows progress', (tester) async {
     await _pump(tester, _Fake([]), rooms: const AsyncValue.loading());
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(AzLoadingRows), findsOneWidget);
   });
 
   testWidgets('an error says how to try again', (tester) async {

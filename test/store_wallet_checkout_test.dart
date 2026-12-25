@@ -65,7 +65,10 @@ class _FakeStorefront extends StorefrontService {
     this.shortBalance = false,
     this.orders = const [],
     this.cediOff = false,
+    this.testingStore = false,
   });
+  // The server's refusal for one of Azaman's own testing businesses.
+  final bool testingStore;
   Completer<void>? checkoutGate;
   final bool escrowRefused;
   // The admin has not switched cedi payment on.
@@ -95,6 +98,13 @@ class _FakeStorefront extends StorefrontService {
     modes.add(paymentMode);
     await checkoutGate?.future;
     currencies.add(currency);
+    if (testingStore && paymentMode == 'ESCROW') {
+      throw ApiException(
+        message: 'This is a testing business. Nothing was charged.',
+        statusCode: 403,
+        code: 'TESTING_BUSINESS_NO_MONEY',
+      );
+    }
     if (currency == 'GHS' && cediOff) {
       throw ApiException(
         message:
@@ -437,6 +447,41 @@ void main() {
         expect(find.textContaining('Your order is unpaid'), findsOneWidget);
       },
     );
+
+    for (final marked in [true, false]) {
+      testWidgets('a testing store takes the order and no money '
+          '(${marked ? 'known from the store page' : 'told by the server'})', (
+        tester,
+      ) async {
+        final svc = await pumpCart(
+          tester,
+          _FakeStorefront(testingStore: true),
+          unitPriceGhs: '75.50',
+        );
+        if (marked) {
+          final container = ProviderScope.containerOf(
+            tester.element(find.byType(CartScreen)),
+            listen: false,
+          );
+          container
+              .read(cartProvider.notifier)
+              .markTestingStore(
+                container.read(cartProvider).businessProfileId!,
+                true,
+              );
+          await tester.pump();
+          expect(find.text('Testing'), findsOneWidget);
+        }
+        await checkout(tester);
+        expect(svc.modes, marked ? isEmpty : ['ESCROW']);
+        expect(find.text('Send a test order?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('cart-send-direct')));
+        await tester.pumpAndSettle();
+        expect(svc.modes.last, 'DIRECT');
+        expect(svc.funded, isEmpty);
+        expect(find.textContaining('nothing to pay'), findsOneWidget);
+      });
+    }
 
     for (final replace in [true, false]) {
       testWidgets(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class GradientHeroWidget extends StatefulWidget {
   final Map<String, dynamic> props;
@@ -28,8 +29,13 @@ class _GradientHeroWidgetState extends State<GradientHeroWidget>
       'fast' => const Duration(seconds: 2),
       _ => const Duration(seconds: 4),
     };
-    _controller = AnimationController(duration: duration, vsync: this)
-      ..repeat();
+    _controller = AnimationController(duration: duration, vsync: this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.loopInMotion(context, rest: 0.5);
   }
 
   @override

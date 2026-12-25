@@ -76,6 +76,7 @@ class _AzStaggeredRevealState extends State<AzStaggeredReveal> {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return AnimatedOpacity(
       opacity: _visible ? 1 : 0,
       duration: MotionTokens.microInteraction,

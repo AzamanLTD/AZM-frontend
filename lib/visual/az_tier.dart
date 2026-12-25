@@ -7,11 +7,14 @@
 //
 // The tier is a pure function of four inputs, see [resolveAzTier]:
 //   1. the user's override (Appearance), stored in SharedPreferences
-//   2. a one-off first-launch benchmark, stored so it runs once
+//   2. a one-off first-launch benchmark, stored so it runs once. It is only a
+//      first guess: each launch then watches its own frames, and a phone that
+//      draws them late on two launches is Lite from then on
 //   3. reduced motion (OS setting or the Settings override) -> always Still
 //   4. low power / battery saver -> Full becomes Lite
 // =============================================================================
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/visual/az_frame_watch.dart';
 
 enum AzTier { full, lite, still }
 
@@ -92,8 +96,12 @@ AzTier azTierFromBenchmark(Duration elapsed) =>
 /// reports an instant result (Full) instead of misclassifying every dev run.
 Future<Duration> azDefaultBenchmark() async {
   if (kDebugMode) return Duration.zero;
-  // Let the first frame go out before measuring.
-  await Future<void>.delayed(Duration.zero);
+  // Away from the thread that builds the page: it is the first launch, and the
+  // Welcome page is moving.
+  return Duration(microseconds: await compute(_timeWorkload, null));
+}
+
+int _timeWorkload(void _) {
   const chunk = 50000;
   const chunks = 30; // 1.5M iterations in total
   final sw = Stopwatch()..start();
@@ -106,8 +114,8 @@ Future<Duration> azDefaultBenchmark() async {
   }
   sw.stop();
   // Keep the loop from being optimised away.
-  if (acc.isNaN) return azBenchmarkBudget;
-  return sw.elapsed;
+  if (acc.isNaN) return azBenchmarkBudget.inMicroseconds;
+  return sw.elapsedMicroseconds;
 }
 
 // ── Persistence ─────────────────────────────────────────────────────────────
@@ -117,6 +125,7 @@ class AzTierStore {
 
   static const overrideKey = 'azaman_visual_tier_override';
   static const benchmarkKey = 'azaman_visual_tier_benchmark';
+  static const slowLaunchesKey = 'azaman_visual_tier_slow_launches';
 
   Future<AzTierOverride> readOverride() async {
     final p = await SharedPreferences.getInstance();
@@ -141,6 +150,17 @@ class AzTierStore {
   Future<void> writeBenchmark(AzTier tier) async {
     final p = await SharedPreferences.getInstance();
     await p.setString(benchmarkKey, tier.name);
+  }
+
+  /// How many launches in a row drew their frames late.
+  Future<int> readSlowLaunches() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getInt(slowLaunchesKey) ?? 0;
+  }
+
+  Future<void> writeSlowLaunches(int count) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt(slowLaunchesKey, count);
   }
 }
 
@@ -176,6 +196,22 @@ class AzTierState {
 /// Injectable benchmark function (tests replace it).
 final azBenchmarkProvider = Provider<AzBenchmark>((ref) => azDefaultBenchmark);
 
+/// Watches this launch's real frames and reports once. Null where frame times
+/// say nothing about the phone: a debug build. Tests replace it.
+typedef AzFrameWatcher = void Function(void Function(AzFrameVerdict) report);
+
+final azFrameWatcherProvider = Provider<AzFrameWatcher?>((ref) {
+  if (kDebugMode) return null;
+  return (report) {
+    final watch = AzFrameWatch(report)..start();
+    ref.onDispose(watch.stop);
+  };
+});
+
+/// Launches in a row that must be slow before a phone is Lite for good. One
+/// may only have been a bad moment: an update installing, a hot phone.
+const int azSlowLaunchesForLite = 2;
+
 /// Low power / battery saver signal.
 ///
 /// Plain Flutter cannot read this without native code or a new plugin, and
@@ -195,8 +231,12 @@ class AzTierController extends Notifier<AzTierState> {
   Future<void> _init() async {
     final override = await _store.readOverride();
     var bench = await _store.readBenchmark();
+    AzSensory.stillChosen = override == AzTierOverride.still;
     state = state.copyWith(override: override, benchmark: bench, loaded: true);
-    if (bench != null) return; // runs once per install
+    if (bench != null) {
+      _watchFrames();
+      return; // runs once per install
+    }
     try {
       final elapsed = await ref.read(azBenchmarkProvider)();
       bench = azTierFromBenchmark(elapsed);
@@ -205,9 +245,31 @@ class AzTierController extends Notifier<AzTierState> {
     }
     await _store.writeBenchmark(bench);
     state = state.copyWith(benchmark: bench);
+    _watchFrames();
+  }
+
+  /// A phone may count quickly and still draw slowly, so the frames decide
+  /// whether Full stays. A look picked by hand is never changed.
+  void _watchFrames() {
+    if (state.benchmark != AzTier.full) return;
+    ref.read(azFrameWatcherProvider)?.call((v) => unawaited(_judged(v)));
+  }
+
+  Future<void> _judged(AzFrameVerdict verdict) async {
+    if (verdict == AzFrameVerdict.smooth) {
+      await _store.writeSlowLaunches(0);
+      return;
+    }
+    state = state.copyWith(benchmark: AzTier.lite);
+    final slow = await _store.readSlowLaunches() + 1;
+    await _store.writeSlowLaunches(slow);
+    if (slow >= azSlowLaunchesForLite) {
+      await _store.writeBenchmark(AzTier.lite);
+    }
   }
 
   Future<void> setOverride(AzTierOverride value) async {
+    AzSensory.stillChosen = value == AzTierOverride.still;
     state = state.copyWith(override: value);
     await _store.writeOverride(value);
   }
@@ -228,14 +290,11 @@ final azBaseTierProvider = Provider<AzTier>((ref) {
   );
 });
 
-/// Reduced motion as the app already defines it: the Settings override if the
-/// user set one, else the OS flag.
-bool azReducedMotion(BuildContext context) {
-  if (AzSensory.reduceMotionOverrideIsSet) {
-    return AzSensory.reduceMotionOverride;
-  }
-  return MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-}
+/// Reduced motion as the app already defines it: the Still look or the
+/// Settings override if the user set one, else the OS flag.
+bool azReducedMotion(BuildContext context) => AzSensory.reducesMotion(
+  MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+);
 
 /// The final tier for this context (reduced motion applied).
 AzTier azTierOf(BuildContext context, WidgetRef ref) {

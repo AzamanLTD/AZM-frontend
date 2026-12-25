@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
@@ -103,6 +104,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     implements StoryPageHandle {
   late final StoryPlaybackController _playback;
   final Map<int, StoryMediaController> _media = {};
+
+  /// Videos not fetched yet: they wait for a tap on mobile data.
+  final Set<int> _waiting = {};
+  bool _holdingForTap = false;
   double _zoom = 1;
 
   /// A story can be pinched larger, so it is asked for at twice the screen.
@@ -187,13 +192,32 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       if ((e.key - i).abs() > 1) {
         e.value.dispose();
         _media.remove(e.key);
+        _waiting.remove(e.key);
       }
     }
+    _holdWhileWaiting();
     if (_isActive) {
       _media[i]?.play();
       _markViewed();
     }
     setState(() {}); // page-local rebuild: media/caption/header swap only
+  }
+
+  /// The story stands still while its video waits for a tap.
+  void _holdWhileWaiting() {
+    final waits = _waiting.contains(_playback.index);
+    if (waits == _holdingForTap) return;
+    _holdingForTap = waits;
+    waits
+        ? _playback.hold(PauseReason.waitingForTap)
+        : _playback.release(PauseReason.waitingForTap);
+  }
+
+  void _playWaiting() {
+    final i = _playback.index;
+    if (_waiting.remove(i)) _prepare(i, _media[i]!);
+    _holdWhileWaiting();
+    setState(() {});
   }
 
   /// A story that needs the member's decision does not run past them.
@@ -222,8 +246,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     if (i < 0 || i >= widget.group.stories.length || _media.containsKey(i)) {
       return;
     }
+    final less = ref.read(fetchLessProvider);
     final controller = StoryMediaController(
       widget.group.stories[i],
+      less: less,
       onVideoReady: (duration) {
         if (i == _playback.index) _playback.setDuration(duration);
       },
@@ -235,6 +261,14 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       },
     );
     _media[i] = controller;
+    if (less && controller.isVideo) {
+      _waiting.add(i);
+      return;
+    }
+    _prepare(i, controller);
+  }
+
+  void _prepare(int i, StoryMediaController controller) {
     controller.prepare().then((_) {
       if (!mounted) return;
       if (i == _playback.index &&
@@ -374,6 +408,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
             child: Center(
               child: media == null
                   ? const _MediaLoadingState()
+                  : _waiting.contains(_playback.index)
+                  ? _TapToPlay(onTap: _playWaiting)
                   : media.hasError
                   ? const _MediaErrorState()
                   : !media.ready
@@ -708,6 +744,44 @@ class _MediaLoadingState extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       const Center(child: CircularProgressIndicator(color: Colors.white70));
+}
+
+/// In place of a video that is not fetched until it is asked for.
+class _TapToPlay extends StatelessWidget {
+  const _TapToPlay({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Play video. It uses mobile data.',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: GestureDetector(
+      key: const ValueKey('story-tap-to-play'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: const Padding(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(HugeIconsSolid.play, color: Colors.white, size: 52),
+            SizedBox(height: 10),
+            Text(
+              'Tap to play',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _MediaErrorState extends StatelessWidget {
