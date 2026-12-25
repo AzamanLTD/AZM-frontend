@@ -59,10 +59,7 @@ class _Hotel extends BusinessServer {
 
   @override
   Answer read(String path, Map<String, String> query) => switch (path) {
-    '/hotel/rooms' => (
-      200,
-      {'success': true, 'rooms': rooms.values.toList()},
-    ),
+    '/hotel/rooms' => (200, {'success': true, 'rooms': rooms.values.toList()}),
     '/hotel/settings' => (200, {'success': true, 'settings': choices}),
     '/hotel/rate-calendar' => (
       200,
@@ -317,6 +314,142 @@ void main() {
     expect(byKey('room-back'), findsOneWidget);
     await tapKey(tester, 'room-back');
     expect(hotel.last.path, '/hotel/rooms/r1/bring-back');
+  });
+
+  testWidgets('one price for every room asks which price, then how much', (
+    tester,
+  ) async {
+    final hotel = _Hotel()
+      ..choices = {
+        'weekendPriceOn': false,
+        'weekendNights': [5, 6],
+        'checkInTime': '14:00',
+        'checkOutTime': '11:00',
+        'dayStayOn': true,
+        'dayStayFrom': '12:00',
+        'dayStayUntil': '13:30',
+      };
+    await _show(tester, hotel);
+    await tapKey(tester, 'rooms-prices');
+    // The day fits between check-out and check-in, so nothing is said.
+    expect(byKey('price-clash'), findsNothing);
+    await tapKey(tester, 'price-every');
+    expect(byKey('price-kind-WEEKEND'), findsNothing);
+    await tapKey(tester, 'price-kind-DAY');
+    await typeIn(tester, 'price-typed', '180');
+    await tester.tap(byKey('price-save'));
+    await tester.tap(byKey('price-save'), warnIfMissed: false);
+    await settle(tester);
+    expect(hotel.said, hasLength(1));
+    expect(hotel.last.path, '/hotel/room-price');
+    expect(hotel.last.body, {
+      'kind': 'DAY',
+      'allRooms': true,
+      'priceGhs': '180.00',
+    });
+  });
+
+  testWidgets('hours that touch the night are said in a plain sentence', (
+    tester,
+  ) async {
+    final hotel = _Hotel()
+      ..choices = {
+        'weekendPriceOn': false,
+        'weekendNights': [5, 6],
+        'checkInTime': '14:00',
+        'checkOutTime': '11:00',
+        'dayStayOn': true,
+        'dayStayFrom': '11:00',
+        'dayStayUntil': '17:00',
+      };
+    await _show(tester, hotel);
+    await tapKey(tester, 'rooms-prices');
+    const why =
+        'A room let for the day cannot be let for that night too: the day '
+        'ends at 17:00 and night guests come from 14:00.';
+    expect(find.text(why), findsOneWidget);
+    await tapKey(tester, 'price-day-hours');
+    expect(find.text(why), findsOneWidget);
+  });
+
+  testWidgets('who may only price sets one room’s price', (tester) async {
+    final hotel = _Hotel(owner: false, rights: const ['hotel.rates.manage']);
+    await _show(tester, hotel);
+    await tapKey(tester, 'room-r1');
+    expect(byKey('room-close'), findsNothing);
+    await tapKey(tester, 'room-price');
+    await typeIn(tester, 'price-typed', '480');
+    await tapKey(tester, 'price-save');
+    expect(hotel.last.path, '/hotel/room-price');
+    expect(hotel.last.body, {
+      'kind': 'NIGHT',
+      'roomId': 'r1',
+      'priceGhs': '480.00',
+    });
+  });
+
+  testWidgets('a night priced for every room is one line and clears as one', (
+    tester,
+  ) async {
+    Json cell(String whose) => {
+      'hasOverride': true,
+      'overrideFor': whose,
+      'overrideNote': whose == 'ALL' ? 'Christmas' : null,
+      'samePrice': true,
+      'priceGhs': whose == 'ALL' ? '900.00' : '650.00',
+    };
+    final hotel = _Hotel()
+      ..calendar = [
+        {
+          'date': '2027-12-24',
+          'cells': {'DELUXE': cell('ALL'), 'STANDARD': cell('ALL')},
+        },
+        {
+          'date': '2027-12-25',
+          'cells': {'DELUXE': cell('ALL'), 'STANDARD': cell('TYPE')},
+        },
+      ];
+    await _show(tester, hotel);
+    await tapKey(tester, 'rooms-prices');
+    expect(find.text('Every room · Christmas'), findsOneWidget);
+    expect(byKey('special-STANDARD-2027-12-25'), findsOneWidget);
+    await tapKey(tester, 'special-all-2027-12-24');
+    expect(
+      find.textContaining('Prices of single types for those nights go too.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Usual price'));
+    await settle(tester);
+    expect(hotel.last.path, '/hotel/rates');
+    expect(hotel.last.body, {
+      'from': '2027-12-24',
+      'to': '2027-12-25',
+      'allRooms': true,
+      'clear': true,
+    });
+    await tapKey(tester, 'special-STANDARD-2027-12-25');
+    await tester.tap(find.text('Usual price'));
+    await settle(tester);
+    expect(hotel.last.body['roomType'], 'STANDARD');
+  });
+
+  test('a price of single rooms is said so and clears with their type', () {
+    final all = SpecialNights.of([
+      {
+        'date': '2027-01-01',
+        'cells': {
+          'DELUXE': {
+            'hasOverride': false,
+            'overrideFor': 'ROOM',
+            'samePrice': false,
+            'priceGhs': '450.00',
+          },
+        },
+      },
+    ]);
+    expect(all.single.name, 'Some rooms of Deluxe');
+    expect(all.single.price, isNull);
+    expect(all.single.meant.sent, {'roomType': 'DELUXE'});
   });
 
   testWidgets('large words fit on a small phone', (tester) async {

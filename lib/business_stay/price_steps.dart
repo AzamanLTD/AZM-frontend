@@ -2,7 +2,7 @@
 // =============================================================================
 // THE QUESTIONS BEHIND THE PRICES PAGE, one at a time:
 //
-//   PriceStep           one price for one type of room
+//   PriceStep           one price for one room, one type or every room
 //   WeekendNightsStep   which nights have the weekend price
 //   DayHoursSteps       from when until when a room is let for the day, and,
 //                       when the hotel never said, when night guests come and
@@ -103,26 +103,36 @@ class PriceStep extends ConsumerStatefulWidget {
     super.key,
     required this.businessId,
     required this.type,
-    required this.kind,
+    required this.kinds,
   });
 
   final String businessId;
   final RoomType type;
-  final PriceKind kind;
+
+  /// The prices it may be for; with more than one, which is asked first.
+  final List<PriceKind> kinds;
 
   @override
   ConsumerState<PriceStep> createState() => _PriceStepState();
 }
 
 class _PriceStepState extends ConsumerState<PriceStep> with _Saves {
+  late PriceKind? _kind = widget.kinds.length == 1 ? widget.kinds.single : null;
   late final _price = TextEditingController(
-    text: widget.type.price(widget.kind),
+    text: _kind == null ? null : widget.type.price(_kind!),
   );
 
   bool get _empty => _price.text.trim().isEmpty;
   bool get _mayClear =>
-      widget.kind != PriceKind.night &&
-      widget.type.rooms.any((r) => widget.kind.of(r) != null);
+      _kind != PriceKind.night &&
+      widget.type.rooms.any((r) => _kind!.of(r) != null);
+  bool get _asksKind => widget.kinds.length > 1;
+
+  void _choose(PriceKind? kind) => setState(() {
+    error = null;
+    _kind = kind;
+    _price.text = kind == null ? '' : widget.type.price(kind) ?? '';
+  });
 
   @override
   void dispose() {
@@ -135,56 +145,92 @@ class _PriceStepState extends ConsumerState<PriceStep> with _Saves {
     if (price == null && !(_empty && _mayClear)) return;
     save(
       widget.businessId,
-      (api) =>
-          api.setPrice(widget.kind, RoomsMeant.type(widget.type.type), price),
+      (api) => api.setPrice(_kind!, widget.type.meant, price),
       'Saved. Bookings already made keep their price.',
     );
   }
 
   @override
-  Widget build(BuildContext context) => SettingsPage(
-    title: widget.type.name,
-    lower: (context, tone, look) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StepQuestion(
-          switch (widget.kind) {
-            PriceKind.night => 'What does a night cost?',
-            PriceKind.weekend => 'What does a weekend night cost?',
-            PriceKind.day => 'What does a room cost for the day?',
-          },
-          look: look,
-          under: widget.type.differ(widget.kind)
-              ? 'Your rooms of this type have different prices now. This one '
-                    'price takes their place.'
-              : switch (widget.kind) {
-                  PriceKind.night => null,
-                  PriceKind.weekend =>
-                    'Leave it empty for the same price as other nights.',
-                  PriceKind.day =>
-                    'Leave it empty if you do not let this type for the day.',
-                },
-          error: error,
-          errorKey: const ValueKey('price-error'),
-        ),
-        _PriceField(
-          tone: tone,
-          look: look,
-          price: _price,
-          onChanged: () => setState(() => error = null),
-          onDone: _save,
-        ),
-        StepButtons(
-          nextKey: const ValueKey('price-save'),
-          look: look,
-          label: _empty && _mayClear ? 'Take the price away' : 'Save',
-          busy: busy,
-          onNext: _typed(_price) != null || (_empty && _mayClear)
-              ? _save
-              : null,
-        ),
-      ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy && (!_asksKind || _kind == null),
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && !busy) _choose(null);
+    },
+    child: SettingsPage(
+      title: widget.type.name,
+      lower: (context, tone, look) => StepSlider(
+        step: _asksKind && _kind != null ? 1 : 0,
+        child: switch (_kind) {
+          null => _whichPrice(tone, look),
+          final kind => _howMuch(tone, look, kind),
+        },
+      ),
     ),
+  );
+
+  Widget _whichPrice(AzTwoTone tone, SettingsLook look) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      StepQuestion('Which price?', look: look),
+      for (final k in widget.kinds)
+        ChoiceCard(
+          key: ValueKey('price-kind-${k.sent}'),
+          tone: tone,
+          title: switch (k) {
+            PriceKind.night => 'A night',
+            PriceKind.weekend => 'A weekend night',
+            PriceKind.day => 'For the day',
+          },
+          chosen: false,
+          onTap: () => _choose(k),
+        ),
+    ],
+  );
+
+  Widget _howMuch(AzTwoTone tone, SettingsLook look, PriceKind kind) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      StepQuestion(
+        switch (kind) {
+          PriceKind.night => 'What does a night cost?',
+          PriceKind.weekend => 'What does a weekend night cost?',
+          PriceKind.day => 'What does a room cost for the day?',
+        },
+        look: look,
+        under: widget.type.differ(kind)
+            ? '${widget.type.isEvery ? 'Your rooms' : 'Your rooms of this type'} '
+                  'have different prices now. This one price takes their '
+                  'place.'
+            : switch (kind) {
+                PriceKind.night => null,
+                PriceKind.weekend =>
+                  'Leave it empty for the same price as other nights.',
+                PriceKind.day =>
+                  'Leave it empty if you do not let ${widget.type.isOne
+                      ? 'this room'
+                      : widget.type.isEvery
+                      ? 'rooms'
+                      : 'this type'} for the day.',
+              },
+        error: error,
+        errorKey: const ValueKey('price-error'),
+      ),
+      _PriceField(
+        tone: tone,
+        look: look,
+        price: _price,
+        onChanged: () => setState(() => error = null),
+        onDone: _save,
+      ),
+      StepButtons(
+        nextKey: const ValueKey('price-save'),
+        look: look,
+        label: _empty && _mayClear ? 'Take the price away' : 'Save',
+        busy: busy,
+        onBack: _asksKind ? () => _choose(null) : null,
+        onNext: _typed(_price) != null || (_empty && _mayClear) ? _save : null,
+      ),
+    ],
   );
 }
 
@@ -375,6 +421,22 @@ class _DayHoursStepsState extends ConsumerState<DayHoursSteps> with _Saves {
                         }),
                       ],
               ),
+              if (wrong
+                      ? null
+                      : HotelChoices.clash(
+                          from: widget.onlyNightTimes && !widget.choices.dayOn
+                              ? null
+                              : _from,
+                          until: _until,
+                          checkIn: _in,
+                          checkOut: _out,
+                        )
+                  case final why?)
+                Padding(
+                  key: const ValueKey('price-clash'),
+                  padding: const EdgeInsets.only(top: 6),
+                  child: SettingsNote(why, look: look),
+                ),
               StepButtons(
                 nextKey: const ValueKey('price-save'),
                 look: look,

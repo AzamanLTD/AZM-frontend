@@ -76,13 +76,15 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
       ? _go(DayHoursSteps(businessId: _id, choices: c))
       : _choose('day', {'dayStayOn': false});
 
-  Future<void> _backToUsual(SpecialNights s) async {
+  Future<void> _backToUsual(SpecialNights s, List<SpecialNights> all) async {
+    final more = s.type == null && all.any((o) => o != s && o.touches(s));
     final yes = await AzamanConfirmSheet.show(
       context,
       title: 'Back to the usual price?',
       message:
-          '${typeName(s.type)}, ${s.nights}. Bookings already made keep '
-          'their price.',
+          '${s.name}, ${s.nights}. '
+          '${more ? 'Prices of single types for those nights go too. ' : ''}'
+          'Bookings already made keep their price.',
       confirmLabel: 'Usual price',
       cancelLabel: 'Keep it',
     );
@@ -90,7 +92,7 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
     try {
       await ref
           .read(roomApiProvider(_id))
-          .setNights(RoomsMeant.type(s.type), first: s.first, last: s.last);
+          .setNights(s.meant, first: s.first, last: s.last);
       if (mounted) say(context, 'Those nights cost the usual price again.');
     } catch (e) {
       if (mounted) say(context, plainError(e), problem: true);
@@ -132,6 +134,7 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
                   )
           else ...[
             ..._switches(tone, look, c),
+            ..._every(tone, look, c, all),
             ..._types(tone, look, c, RoomType.of(all)),
             ..._special(tone, look, RoomType.of(all)),
           ],
@@ -201,8 +204,57 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
         ),
       ],
     ),
+    if (c.dayOn)
+      if (HotelChoices.clash(
+            from: c.dayFrom,
+            until: c.dayUntil,
+            checkIn: c.checkIn,
+            checkOut: c.checkOut,
+          )
+          case final why?)
+        Padding(
+          key: const ValueKey('price-clash'),
+          padding: const EdgeInsets.only(top: 6),
+          child: SettingsNote(why, look: look),
+        ),
     const SizedBox(height: 14),
   ];
+
+  /// One price for the whole hotel, when it has more than one type of room.
+  List<Widget> _every(
+    AzTwoTone tone,
+    SettingsLook look,
+    HotelChoices c,
+    List<Room> rooms,
+  ) {
+    final types = RoomType.of(rooms);
+    if (types.length < 2) return const [];
+    return [
+      SettingsCard(
+        tone: tone,
+        children: [
+          SettingsRow(
+            key: const ValueKey('price-every'),
+            look: look,
+            icon: HugeIconsStroke.bed,
+            title: 'One price for every room',
+            onTap: () => _go(
+              PriceStep(
+                businessId: _id,
+                type: RoomType.every([for (final t in types) ...t.rooms]),
+                kinds: [
+                  PriceKind.night,
+                  if (c.weekendOn) PriceKind.weekend,
+                  if (c.dayOn) PriceKind.day,
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+    ];
+  }
 
   List<Widget> _types(
     AzTwoTone tone,
@@ -253,7 +305,7 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
           : price == null
           ? none
           : cedis(price),
-      onTap: () => _go(PriceStep(businessId: _id, type: t, kind: kind)),
+      onTap: () => _go(PriceStep(businessId: _id, type: t, kinds: [kind])),
     );
   }
 
@@ -280,13 +332,15 @@ class _PricesScreenState extends ConsumerState<PricesScreen> {
             ),
           for (final s in nights ?? const <SpecialNights>[])
             SettingsRow(
-              key: ValueKey('special-${s.type}-${sentDay.format(s.first)}'),
+              key: ValueKey(
+                'special-${s.type ?? 'all'}-${sentDay.format(s.first)}',
+              ),
               look: look,
               icon: HugeIconsStroke.star,
               title: s.nights,
-              subtitle: [typeName(s.type), ?s.note].join(' · '),
+              subtitle: [s.name, ?s.note].join(' · '),
               value: s.price == null ? 'Differs by room' : cedis(s.price),
-              onTap: () => _backToUsual(s),
+              onTap: () => _backToUsual(s, nights!),
             ),
           SettingsRow(
             key: const ValueKey('special-add'),
