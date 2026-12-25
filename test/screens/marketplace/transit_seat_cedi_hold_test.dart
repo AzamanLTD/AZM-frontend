@@ -463,9 +463,13 @@ void main() {
       );
       await _settle(tester);
       expect(find.text('Seats reserved'), findsOneWidget);
-      expect(find.textContaining('Pay the operator directly'), findsOneWidget);
+      expect(
+        find.textContaining('Pay the operator from your own MoMo or bank'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Held until 5:38'), findsOneWidget);
       expect(find.textContaining('Not paid yet'), findsOneWidget);
+      expect(find.text('To pay'), findsOneWidget);
       expect(find.text('Pay the operator'), findsOneWidget);
       expect(find.text('GH₵${_nb}150.00'), findsWidgets);
       expect(find.textContaining('USDC'), findsNothing);

@@ -290,7 +290,7 @@ class BookingSuccessSheet extends ConsumerWidget {
             paidTotalGhs != null || paidTotalUsdc != null
                 ? 'Paid from wallet'
                 : payOperator
-                ? 'Pay the operator'
+                ? 'To pay'
                 : 'Total',
             payOperator
                 ? (AzMoney.ghsExact(fareGhs) ?? '—')
