@@ -55,6 +55,7 @@ class VerticalEntranceHero extends StatefulWidget {
     required this.mutedInk,
     this.onExplore,
     this.categoryHome = false,
+    this.height = kEntranceHeroHeight,
   });
 
   final PortholeVertical vertical;
@@ -64,6 +65,9 @@ class VerticalEntranceHero extends StatefulWidget {
   final Color mutedInk;
   final VoidCallback? onExplore;
   final bool categoryHome;
+
+  /// Of the category's own page. The rest are always [kEntranceHeroHeight].
+  final double height;
 
   @override
   State<VerticalEntranceHero> createState() => _VerticalEntranceHeroState();
@@ -124,7 +128,7 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
     if (widget.categoryHome) {
       return SizedBox(
         key: ValueKey('entrance-hero-${v.name}'),
-        height: kEntranceHeroHeight,
+        height: widget.height,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(

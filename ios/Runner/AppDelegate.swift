@@ -27,6 +27,18 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // The phone's own time zone, for quiet hours: lib/services/phone_notices.dart.
+    let phone = FlutterMethodChannel(
+      name: "azaman/phone",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    phone.setMethodCallHandler { call, result in
+      if call.method == "timeZone" {
+        result(TimeZone.current.identifier)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
   }
 }

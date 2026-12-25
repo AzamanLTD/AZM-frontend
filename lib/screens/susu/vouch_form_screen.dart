@@ -17,6 +17,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class VouchFormScreen extends ConsumerStatefulWidget {
   final PendingVouch vouch;
@@ -79,34 +81,14 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
   );
 
   Widget _page(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final inviteeLabel =
         widget.vouch.inviteeUsername ??
         widget.vouch.inviteePhone ??
         'this user';
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Text(
-          'Vouch Form',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Vouch Form',
+      doodles: DoodlePage.susu,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
         children: [
@@ -139,7 +121,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
           _input(colors, _relationship, hint: 'cousin, co-worker, neighbour…'),
           const SizedBox(height: 12),
           _label(colors, 'How Long You\'ve Known Them'),
-          _input(colors, _duration, hint: '3 years'),
+          _input(colors, _duration, hint: 'e.g. 3 years'),
           const SizedBox(height: 12),
           _label(colors, 'Why You Trust Them'),
           _input(
@@ -171,7 +153,7 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
               onPressed: _busy ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.warning,
-                foregroundColor: Colors.black,
+                foregroundColor: AzTwoTone.inkOn(colors.warning),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -228,6 +210,8 @@ class _VouchFormScreenState extends ConsumerState<VouchFormScreen> {
         ),
         decoration: InputDecoration(
           border: InputBorder.none,
+          // The box around the field is the fill.
+          filled: false,
           hintText: hint,
           hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
         ),

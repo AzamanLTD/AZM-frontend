@@ -26,6 +26,8 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class CheckInQrScreen extends ConsumerStatefulWidget {
   final String reservationId;
@@ -72,16 +74,12 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final tokenAsync = ref.watch(checkInTokenProvider(widget.reservationId));
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        title: Text('Check-In QR', style: TextStyle(color: colors.textPrimary)),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+    return AzTwoTonePage(
+      title: 'Check-In QR',
+      doodles: DoodlePage.stay,
       body: Center(
         child: tokenAsync.when(
           loading: () => Column(
@@ -100,7 +98,11 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(HugeIconsStroke.alertCircle, size: 64, color: colors.danger),
+                Icon(
+                  HugeIconsStroke.alertCircle,
+                  size: 64,
+                  color: colors.danger,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   'Could not generate QR',
@@ -203,7 +205,11 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(HugeIconsStroke.timer02, size: 16, color: colors.textSecondary),
+                Icon(
+                  HugeIconsStroke.timer02,
+                  size: 16,
+                  color: colors.textSecondary,
+                ),
                 const SizedBox(width: 4),
                 Text(
                   'Valid until ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(token.expiresAt.toLocal()))}',

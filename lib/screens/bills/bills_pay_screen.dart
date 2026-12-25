@@ -20,6 +20,8 @@ import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class BillsPayScreen extends ConsumerStatefulWidget {
   const BillsPayScreen({super.key, required this.accountId});
@@ -152,20 +154,13 @@ class _BillsPayScreenState extends ConsumerState<BillsPayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final account = _account;
     final receipt = _receipt;
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: colors.scaffoldBackground,
-        elevation: 0,
-        title: Text(
-          receipt != null ? 'Result' : 'Pay a bill',
-          style: AzText.title.copyWith(color: colors.textPrimary),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: receipt != null ? 'Result' : 'Pay a bill',
+      doodles: DoodlePage.bills,
       body: _loading
           ? Center(child: AzTurning(size: 28, color: colors.mutedAccent))
           : ListView(

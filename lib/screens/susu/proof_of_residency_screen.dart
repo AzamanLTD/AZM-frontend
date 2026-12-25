@@ -36,6 +36,8 @@ import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 class ProofOfResidencyScreen extends ConsumerStatefulWidget {
   const ProofOfResidencyScreen({super.key});
@@ -122,32 +124,12 @@ class _ProofOfResidencyScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
     final porAsync = ref.watch(proofOfResidencyProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            HugeIconsStroke.arrowLeft01,
-            color: colors.textPrimary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          'Proof of Residency',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+    return AzTwoTonePage(
+      title: 'Proof of Residency',
+      doodles: DoodlePage.susu,
       body: SafeArea(
         child: AzPullToRefresh(
           color: colors.warning,
@@ -188,7 +170,10 @@ class _ProofOfResidencyScreenState
                           ? null
                           : _upload,
                       icon: _uploading
-                          ? const AzTurning(size: 16, color: Colors.black)
+                          ? AzTurning(
+                              size: 16,
+                              color: AzTwoTone.inkOn(colors.warning),
+                            )
                           : const Icon(HugeIconsStroke.cloudUpload, size: 16),
                       label: Text(
                         _uploading ? 'Uploading…' : 'Submit document',
@@ -199,7 +184,7 @@ class _ProofOfResidencyScreenState
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.warning,
-                        foregroundColor: Colors.black,
+                        foregroundColor: AzTwoTone.inkOn(colors.warning),
                         disabledBackgroundColor: colors.warning.withValues(
                           alpha: 0.30,
                         ),
