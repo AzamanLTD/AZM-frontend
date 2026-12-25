@@ -13,6 +13,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/az_leave_guard.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class SmartRouteCreateScreen extends ConsumerStatefulWidget {
   const SmartRouteCreateScreen({super.key});
@@ -103,7 +104,11 @@ class _SmartRouteCreateScreenState
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
@@ -133,7 +138,7 @@ class _SmartRouteCreateScreenState
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.bolt_outlined, size: 18, color: colors.accent),
+                  Icon(HugeIconsStroke.flash, size: 18, color: colors.accent),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

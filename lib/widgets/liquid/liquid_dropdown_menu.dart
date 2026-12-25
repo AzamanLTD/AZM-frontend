@@ -5,6 +5,7 @@ import 'package:azaman/widgets/glass/az_glass.dart';
 import 'liquid_engine.dart';
 import 'liquid_placement.dart';
 import 'package:azaman/router/back_layers.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LiquidDropdownItem {
   final IconData icon;
@@ -183,7 +184,7 @@ Widget _triggerFace(
   double t, {
   required bool glass,
 }) {
-  final icon = Icon(Icons.add, color: c.textPrimary, size: 22);
+  final icon = Icon(HugeIconsStroke.add01, color: c.textPrimary, size: 22);
   return Transform.rotate(
     angle: t * 0.785398,
     child: glass

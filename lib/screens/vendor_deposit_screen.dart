@@ -10,6 +10,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VendorDepositScreen extends ConsumerStatefulWidget {
   const VendorDepositScreen({super.key});
@@ -92,7 +93,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -139,7 +140,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                 ),
                               ),
                               Icon(
-                                Icons.shield_outlined,
+                                HugeIconsStroke.shield01,
                                 color: colors.accent.withValues(alpha: 0.5),
                                 size: 18,
                               ),
@@ -181,7 +182,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.error_outline,
+                              HugeIconsStroke.alertCircle,
                               color: colors.warning,
                               size: 20,
                             ),
@@ -267,7 +268,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                                   IconButton(
                                     tooltip: 'Copy address',
                                     icon: Icon(
-                                      Icons.copy_outlined,
+                                      HugeIconsStroke.copy01,
                                       color: colors.accent,
                                       size: 20,
                                     ),
@@ -308,7 +309,7 @@ class _VendorDepositScreenState extends ConsumerState<VendorDepositScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(
-                              Icons.info_outline,
+                              HugeIconsStroke.informationCircle,
                               color: colors.warning,
                               size: 18,
                             ),

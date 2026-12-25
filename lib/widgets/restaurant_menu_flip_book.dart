@@ -25,6 +25,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/book/book.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _paperEven = Color(0xFFFDF6E3);
 const _paperOdd = Color(0xFFF5EDE0);
@@ -189,7 +190,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.menu_book_outlined,
+                HugeIconsStroke.menuRestaurant,
                 size: 40,
                 color: colors.textTertiary,
               ),
@@ -249,7 +250,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           _navButton(
-            icon: Icons.chevron_left_rounded,
+            icon: HugeIconsStroke.arrowLeft01,
             enabled: _page > 0,
             onTap: () => _bookKey.currentState?.turnBackward(),
             fg: fg,
@@ -270,7 +271,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
           ),
           const SizedBox(width: 18),
           _navButton(
-            icon: Icons.chevron_right_rounded,
+            icon: HugeIconsStroke.arrowRight01,
             enabled: _page < pageCount - 1,
             onTap: () => _bookKey.currentState?.turnForward(),
             fg: fg,
@@ -286,7 +287,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
     required VoidCallback onTap,
     required Color fg,
   }) {
-    final label = icon == Icons.chevron_left_rounded
+    final label = icon == HugeIconsStroke.arrowLeft01
         ? 'Previous page'
         : 'Next page';
     return Semantics(
@@ -375,7 +376,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                 height: 120,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Icon(
-                  Icons.restaurant_menu_rounded,
+                  HugeIconsStroke.menuRestaurant,
                   size: 64,
                   color: colors.accent,
                 ),
@@ -417,7 +418,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.swipe_left_rounded, size: 16, color: _inkSoft),
+                Icon(HugeIconsStroke.touchInteraction01, size: 16, color: _inkSoft),
                 SizedBox(width: 6),
                 Flexible(
                   child: Text(
@@ -527,7 +528,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                     height: 46,
                     color: colors.softSurface,
                     child: Icon(
-                      Icons.restaurant_rounded,
+                      HugeIconsStroke.restaurant01,
                       size: 20,
                       color: colors.textTertiary,
                     ),
@@ -610,7 +611,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                     if (isSpicy) ...[
                       const SizedBox(width: 6),
                       const Icon(
-                        Icons.local_fire_department_outlined,
+                        HugeIconsStroke.fire,
                         size: 13,
                         color: Color(0xFFE05A33),
                       ),
@@ -682,7 +683,7 @@ class _RestaurantMenuFlipBookState extends State<RestaurantMenuFlipBook> {
                                 height: 170,
                                 color: colors.softSurface,
                                 child: Icon(
-                                  Icons.restaurant_rounded,
+                                  HugeIconsStroke.restaurant01,
                                   size: 48,
                                   color: colors.textTertiary,
                                 ),

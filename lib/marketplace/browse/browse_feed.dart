@@ -292,7 +292,7 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
     child: state.failed
         ? AzamanEmptyState(
             key: const ValueKey('browse-failed'),
-            icon: Icons.wifi_off_outlined,
+            icon: HugeIconsStroke.wifiDisconnected01,
             title: 'Could not load this',
             subtitle: 'Check your connection and try again.',
             actionLabel: 'Try again',
@@ -301,8 +301,8 @@ class _BrowseFeedState extends ConsumerState<BrowseFeed>
         : AzamanEmptyState(
             key: const ValueKey('browse-empty'),
             icon: state.savedOnly
-                ? Icons.favorite_border_rounded
-                : Icons.search_off_rounded,
+                ? HugeIconsStroke.favourite
+                : HugeIconsStroke.searchRemove,
             title: state.savedOnly ? 'Nothing saved yet' : 'Nothing here yet',
             subtitle: state.savedOnly
                 ? 'Tap the heart on a picture to keep it here.'
@@ -355,8 +355,8 @@ class _Kinds extends ConsumerWidget {
             state.savedOnly,
             state.savedOnly ? () => onKind(null) : onSaved,
             icon: state.savedOnly
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
+                ? HugeIconsSolid.favourite
+                : HugeIconsStroke.favourite,
           ),
           ?leading,
           for (final kind in kinds)
@@ -625,7 +625,7 @@ class _TileState extends State<_Tile> {
               child: SizedBox.square(
                 dimension: 44,
                 child: Icon(
-                  Icons.more_horiz_rounded,
+                  HugeIconsStroke.moreHorizontal,
                   size: 20,
                   color: colors.textSecondary,
                 ),
@@ -764,7 +764,7 @@ class _RoundButton extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: Icon(
-              on ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              on ? HugeIconsSolid.favourite : HugeIconsStroke.favourite,
               size: 19,
               color: on ? const Color(0xffd6304a) : const Color(0xff17181c),
             ),
@@ -899,7 +899,7 @@ class _MoreSheet extends ConsumerWidget {
           ),
           row(
             _Act.save,
-            card.saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            card.saved ? HugeIconsSolid.favourite : HugeIconsStroke.favourite,
             card.saved ? 'Take out of Saved' : 'Save',
           ),
           row(_Act.shop, HugeIconsStroke.store01, 'Visit ${card.businessName}'),

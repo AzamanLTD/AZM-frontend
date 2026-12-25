@@ -70,6 +70,7 @@ import 'package:azaman/widgets/marketplace/business_result_card.dart'
     show kBusinessAvatarCornerRatio;
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
     show storefrontCoverHeroTag, storefrontLogoHeroTag;
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Layout rhythm ────────────────────────────────────────────────────────────
 
@@ -579,7 +580,7 @@ class _BookmarkButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final saved = isBusinessSaved(ref, business);
     final icon = Icon(
-      saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+      saved ? HugeIconsSolid.bookmark01 : HugeIconsStroke.bookmark01,
       size: size * 0.5,
       color: ink,
     );
@@ -642,7 +643,7 @@ class _Stats extends StatelessWidget {
       if (rating != null)
         _StatItem(
           key: ValueKey('business-grid-rating-${business.bizId}'),
-          icon: Icons.star_rounded,
+          icon: HugeIconsSolid.star,
           iconColor: const Color(0xFFF5B301),
           value: rating,
           caption: business.reviewCount == 1
@@ -654,7 +655,7 @@ class _Stats extends StatelessWidget {
       if (open != null)
         _StatItem(
           key: ValueKey('business-grid-open-${business.bizId}'),
-          icon: Icons.schedule_rounded,
+          icon: HugeIconsStroke.clock01,
           iconColor: muted,
           value: open.value,
           caption: open.caption,
@@ -904,7 +905,7 @@ class BusinessGridCard extends ConsumerWidget {
                       children: [
                         if (rating != null) ...[
                           const Icon(
-                            Icons.star_rounded,
+                            HugeIconsSolid.star,
                             size: 15,
                             color: Color(0xFFF5B301),
                           ),

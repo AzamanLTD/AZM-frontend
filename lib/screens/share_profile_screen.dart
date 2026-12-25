@@ -22,6 +22,7 @@ import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class ShareProfileScreen extends ConsumerWidget {
   const ShareProfileScreen({super.key});
@@ -56,7 +57,7 @@ class ShareProfileScreen extends ConsumerWidget {
         },
         backgroundColor: colors.accent,
         foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(Icons.qr_code_outlined, size: 20),
+        icon: const Icon(HugeIconsStroke.qrCode, size: 20),
         label: const Text(
           'Scan',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -153,7 +154,7 @@ class ShareProfileScreen extends ConsumerWidget {
                     ).showSnackBar(azMessage('Username copied: @$username'));
                   },
                   icon: Icon(
-                    Icons.copy_outlined,
+                    HugeIconsStroke.copy01,
                     color: colors.accent,
                     size: 18,
                   ),
@@ -195,7 +196,7 @@ class ShareProfileScreen extends ConsumerWidget {
                       azMessage('Share text copied to clipboard!'),
                     );
                   },
-                  icon: const Icon(Icons.share_outlined, size: 18),
+                  icon: const Icon(HugeIconsStroke.share01, size: 18),
                   label: const Text(
                     'Share Invite Link',
                     style: TextStyle(fontWeight: FontWeight.w600),
@@ -228,7 +229,7 @@ class ShareProfileScreen extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: colors.accent, size: 18),
+                    Icon(HugeIconsStroke.informationCircle, color: colors.accent, size: 18),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(

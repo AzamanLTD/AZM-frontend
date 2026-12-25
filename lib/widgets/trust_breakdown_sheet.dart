@@ -27,6 +27,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Public entry point — opens the breakdown as a modal bottom sheet.
 Future<void> showTrustBreakdownSheet(
@@ -123,7 +124,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                         if (isVerifiedVendor) ...[
                           const SizedBox(width: 5),
                           Icon(
-                            Icons.check_circle_outline,
+                            HugeIconsStroke.checkmarkCircle02,
                             color: colors.accent,
                             size: 14,
                           ),
@@ -198,7 +199,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
                       Row(
                         children: [
                           Icon(
-                            Icons.star_outline,
+                            HugeIconsStroke.star,
                             color: colors.warning,
                             size: 18,
                           ),
@@ -248,7 +249,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
           // Per-category rows
           _CategoryRow(
             colors: colors,
-            icon: Icons.swap_horiz,
+            icon: HugeIconsStroke.arrowDataTransferHorizontal,
             iconTint: colors.success,
             label: 'P2P Trades',
             description: 'Escrow-backed buy/sell trades on the marketplace',
@@ -257,7 +258,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
           const SizedBox(height: 8),
           _CategoryRow(
             colors: colors,
-            icon: Icons.account_balance_wallet_outlined,
+            icon: HugeIconsStroke.wallet01,
             iconTint: colors.accent,
             label: 'Peer Transfers',
             description: 'Direct money transfers between friends',
@@ -266,7 +267,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
           const SizedBox(height: 8),
           _CategoryRow(
             colors: colors,
-            icon: Icons.confirmation_number_outlined,
+            icon: HugeIconsStroke.ticket01,
             iconTint: colors.warning,
             label: 'Tickets Closed',
             description: 'Deal-tracking workspaces marked complete',
@@ -286,7 +287,7 @@ class _TrustBreakdownSheet extends ConsumerWidget {
               child: Row(
                 children: [
                   Icon(
-                    Icons.check_circle_outline,
+                    HugeIconsStroke.checkmarkCircle02,
                     color: colors.accent,
                     size: 16,
                   ),

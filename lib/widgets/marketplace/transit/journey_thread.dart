@@ -15,6 +15,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 enum JourneyStage { search, trip, seat, booking, boarded }
 
@@ -130,7 +131,7 @@ class JourneyThread extends ConsumerWidget {
                   ),
                 ),
                 Icon(
-                  Icons.arrow_forward_rounded,
+                  HugeIconsStroke.arrowRight02,
                   size: 14,
                   color: colors.textTertiary,
                 ),

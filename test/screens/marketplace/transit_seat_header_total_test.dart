@@ -11,6 +11,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 TransitTrip _trip({required bool cedi}) => TransitTrip(
   id: 't1',
@@ -132,6 +133,7 @@ void main() {
     expect(find.textContaining('Kumasi'), findsOneWidget);
     expect(find.textContaining('Adom Express'), findsOneWidget);
     expect(find.byIcon(Icons.directions_bus_rounded), findsNothing);
+    expect(find.byIcon(HugeIconsStroke.bus01), findsNothing);
     // Two prices on this coach, so the header says which one it shows.
     expect(find.text('lowest fare'), findsOneWidget);
     for (final id in ['1A', '1E']) {

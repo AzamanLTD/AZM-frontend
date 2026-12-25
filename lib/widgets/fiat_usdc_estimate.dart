@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/rate_refresh_indicator.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Shows an approximate USDC value for a local-fiat amount.
 ///
@@ -76,7 +77,7 @@ class FiatUsdcEstimate extends ConsumerWidget {
           const RateRefreshIndicator(),
           if (metadata.stale) ...[
             const SizedBox(width: 6),
-            Icon(Icons.warning_amber_rounded, color: colors.warning, size: 16),
+            Icon(HugeIconsStroke.alert02, color: colors.warning, size: 16),
           ],
         ],
       ),

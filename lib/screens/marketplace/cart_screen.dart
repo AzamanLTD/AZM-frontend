@@ -696,7 +696,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           key: const ValueKey('order-step-approve'),
           tone: tone,
           mark: OrderStateMark(
-            icon: Icons.account_balance_wallet_outlined,
+            icon: HugeIconsStroke.wallet01,
             color: colors.textPrimary,
           ),
           title: 'Check and pay',
@@ -718,7 +718,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           tone: tone,
           mark: OrderStateMark(
             icon: unknown
-                ? Icons.help_outline_rounded
+                ? HugeIconsStroke.helpCircle
                 : HugeIconsStroke.cancel01,
             color: unknown ? colors.warning : colors.danger,
           ),
@@ -751,13 +751,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           if (p.message?.isNotEmpty ?? false) p.message!,
           'Pay it from My orders before the countdown ends, or it is cancelled.',
         ].join(' '),
-        Icons.schedule_rounded,
+        HugeIconsStroke.clock01,
         colors.warning,
       ),
       _OrderOutcome.shortBalance => (
         'Not enough in your wallet',
         'Your order is saved. Add money, then pay it from My orders before the countdown ends.',
-        Icons.account_balance_wallet_outlined,
+        HugeIconsStroke.wallet01,
         colors.warning,
       ),
       _OrderOutcome.direct => (
@@ -773,7 +773,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       _OrderOutcome.payUnknown => (
         'Payment not confirmed',
         'Your order is saved, but no answer came about the payment. It may have gone through. Check My orders before paying again.',
-        Icons.help_outline_rounded,
+        HugeIconsStroke.helpCircle,
         colors.warning,
       ),
     };
@@ -1724,8 +1724,8 @@ class _CartPresentation {
           emptyBody:
               'Pick a dish from the menu and it will land here before you send the order.',
           successTitle: 'Order sent!',
-          icon: Icons.restaurant_menu_outlined,
-          checkoutIcon: Icons.restaurant_rounded,
+          icon: HugeIconsStroke.menuRestaurant,
+          checkoutIcon: HugeIconsStroke.restaurant01,
         );
       case 'SHOP_FLOOR':
         return const _CartPresentation(
@@ -1739,8 +1739,8 @@ class _CartPresentation {
           emptyTitle: 'Your bag is empty',
           emptyBody: 'Explore the store and add something worth taking home.',
           successTitle: 'Purchase confirmed!',
-          icon: Icons.shopping_bag_outlined,
-          checkoutIcon: Icons.lock_rounded,
+          icon: HugeIconsStroke.shoppingBag01,
+          checkoutIcon: HugeIconsStroke.lockKey,
         );
       default:
         return const _CartPresentation(
@@ -1755,7 +1755,7 @@ class _CartPresentation {
           emptyBody: 'Browse the marketplace and add items to get started.',
           successTitle: 'Order placed!',
           icon: HugeIconsStroke.shoppingBag01,
-          checkoutIcon: Icons.arrow_forward_rounded,
+          checkoutIcon: HugeIconsStroke.arrowRight02,
         );
     }
   }

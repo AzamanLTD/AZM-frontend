@@ -142,25 +142,25 @@ class BizNotificationCard extends ConsumerWidget {
   (IconData, Color) _iconFor(String type, AzamanColors colors) {
     switch (type.toUpperCase()) {
       case 'NEW_ORDER':
-        return (Icons.shopping_bag_outlined, colors.accent);
+        return (HugeIconsStroke.shoppingBag01, colors.accent);
       case 'ORDER_FUNDED':
-        return (Icons.account_balance_wallet_outlined, colors.success);
+        return (HugeIconsStroke.wallet01, colors.success);
       case 'ORDER_SATISFIED':
       case 'ORDER_SETTLED':
-        return (Icons.check_circle_outline, colors.success);
+        return (HugeIconsStroke.checkmarkCircle02, colors.success);
       case 'ORDER_DISPUTED':
-        return (Icons.error_outline, colors.danger);
+        return (HugeIconsStroke.alertCircle, colors.danger);
       case 'ORDER_CANCELLED':
       case 'ORDER_REFUNDED':
-        return (Icons.cancel_outlined, colors.textTertiary);
+        return (HugeIconsStroke.cancelCircle, colors.textTertiary);
       case 'KYB_STATUS_CHANGED':
-        return (Icons.shield_outlined, colors.warning);
+        return (HugeIconsStroke.shield01, colors.warning);
       case 'TRANSIT_BOOKING_NEW':
         return (HugeIconsStroke.bus01, colors.warning);
       case 'INVOICE_PAID':
-        return (Icons.receipt_outlined, colors.success);
+        return (HugeIconsStroke.invoice01, colors.success);
       default:
-        return (Icons.notifications_outlined, colors.accent);
+        return (HugeIconsStroke.notification01, colors.accent);
     }
   }
 
