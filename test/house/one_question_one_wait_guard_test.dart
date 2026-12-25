@@ -64,7 +64,7 @@ const _boxes = <String, int>{
   'lib/screens/marketplace/business_checkin_screen.dart': 1,
   'lib/screens/marketplace/cart_screen.dart': 1,
   'lib/screens/marketplace/dinein_tab_screen.dart': 1,
-  'lib/screens/marketplace/orders_bookings_hub_screen.dart': 2,
+  'lib/screens/marketplace/orders_bookings_hub_screen.dart': 1,
   'lib/widgets/chat/chat_link_text.dart': 1,
   'lib/widgets/home/balance_card_fx.dart': 1,
   'lib/widgets/marketplace/retail_tray_commit.dart': 1,

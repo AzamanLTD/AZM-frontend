@@ -22,6 +22,8 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 /// What saying no to other dates leaves behind.
 String keptWithoutOtherDates(ReservationSummary r) =>
@@ -86,23 +88,14 @@ class _CancelBookingButtonState extends ConsumerState<CancelBookingButton> {
   Future<void> _cancel() async {
     if (_busy) return;
     final r = widget.booking;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(r.isStay ? 'Cancel this stay?' : 'Cancel this booking?'),
-        content: Text(cancelWords(r, widget.now)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            key: ValueKey('reservation-cancel-confirm-${r.id}'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Cancel it'),
-          ),
-        ],
-      ),
+    final ok = await AzamanConfirmSheet.show(
+      context,
+      title: r.isStay ? 'Cancel this stay?' : 'Cancel this booking?',
+      message: cancelWords(r, widget.now),
+      confirmLabel: 'Cancel it',
+      cancelLabel: 'Keep it',
+      destructive: true,
+      confirmKey: ValueKey('reservation-cancel-confirm-${r.id}'),
     );
     if (ok != true || !mounted || _busy) return;
     // A paid booking is money: the person proves it is them.
@@ -121,20 +114,15 @@ class _CancelBookingButtonState extends ConsumerState<CancelBookingButton> {
       final back =
           r.isPaidHeld && r.cancellationSplit(widget.now)?.back != null;
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            back
-                ? 'Cancelled. The money is back in your wallet.'
-                : 'Cancelled.',
-          ),
+        azMessage(
+          back ? 'Cancelled. The money is back in your wallet.' : 'Cancelled.',
         ),
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            plainError(e, fallback: 'Could not cancel. Try again.'),
-          ),
+        azMessage(
+          plainError(e, fallback: 'Could not cancel. Try again.'),
+          kind: AzMessageKind.problem,
         ),
       );
     }
@@ -202,10 +190,8 @@ class _OtherDatesCardState extends ConsumerState<OtherDatesCard> {
           .read(marketplaceBookingServiceProvider)
           .answerOtherDates(r.id, accept: yes);
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            yes ? 'Booked: ${offer.when.words}.' : keptWithoutOtherDates(r),
-          ),
+        azMessage(
+          yes ? 'Booked: ${offer.when.words}.' : keptWithoutOtherDates(r),
         ),
       );
     } catch (e) {
