@@ -40,6 +40,7 @@ import 'package:azaman/screens/withdrawal_screen.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _storageChannel = MethodChannel(
   'plugins.it_nomands.com/flutter_secure_storage',
@@ -177,9 +178,9 @@ void main() {
       await _pumpSurface(tester);
 
       expect(find.text('Withdraw'), findsOneWidget);
-      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.cancel01), findsOneWidget);
       // No back arrow — the X is the ONE close affordance.
-      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.arrowLeft01), findsNothing);
       expect(
         find.bySemanticsLabel('Close Withdraw'),
         findsOneWidget,
@@ -192,7 +193,7 @@ void main() {
     ) async {
       await _pumpSurface(tester);
 
-      await tester.tap(find.byIcon(Icons.close), warnIfMissed: false);
+      await tester.tap(find.byIcon(HugeIconsStroke.cancel01), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(
@@ -457,7 +458,7 @@ void main() {
       await tester.tap(find.text('Kwame Mensah').first, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(find.text('Payout account'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close).last, warnIfMissed: false);
+      await tester.tap(find.byIcon(HugeIconsStroke.cancel01).last, warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(find.text('Payout account'), findsNothing);

@@ -19,6 +19,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/image_lightbox.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
 
 class ProductCard extends ConsumerWidget {
@@ -108,7 +109,7 @@ class ProductCard extends ConsumerWidget {
                   Row(
                     children: [
                       Icon(
-                        Icons.access_time,
+                        HugeIconsStroke.clock01,
                         size: 11,
                         color: colors.textTertiary,
                       ),
@@ -187,7 +188,7 @@ class ProductCard extends ConsumerWidget {
     return Container(
       color: colors.softSurface,
       alignment: Alignment.center,
-      child: Icon(Icons.image_outlined, color: colors.textTertiary, size: 28),
+      child: Icon(HugeIconsStroke.image01, color: colors.textTertiary, size: 28),
     );
   }
 }

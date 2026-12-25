@@ -19,6 +19,7 @@ import 'package:azaman/utils/held_until.dart';
 import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BookingSuccessSheet extends ConsumerWidget {
   final String bookingRef;
@@ -202,7 +203,7 @@ class BookingSuccessSheet extends ConsumerWidget {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                pending ? Icons.schedule_rounded : Icons.check_circle_rounded,
+                pending ? HugeIconsStroke.clock01 : HugeIconsSolid.checkmarkCircle02,
                 color: pending ? colors.accent : colors.success,
                 size: 40,
               ),
@@ -256,23 +257,23 @@ class BookingSuccessSheet extends ConsumerWidget {
           if (keepsake != null) ...[keepsake!, const SizedBox(height: 24)],
 
           // Detail rows
-          _detailRow(colors, Icons.route_rounded, 'Route', route),
+          _detailRow(colors, HugeIconsStroke.route01, 'Route', route),
           _detailRow(
             colors,
-            Icons.event_seat_rounded,
+            HugeIconsStroke.seatSelector,
             'Seats',
             '$seatCount seat${seatCount == 1 ? '' : 's'}',
           ),
           _detailRow(
             colors,
-            Icons.calendar_today_rounded,
+            HugeIconsStroke.calendar03,
             'Departure',
             '${departureTime.toLocal().day}/${departureTime.toLocal().month} · '
                 '${TimeOfDay.fromDateTime(departureTime.toLocal()).format(context)}',
           ),
           _detailRow(
             colors,
-            Icons.payments_rounded,
+            HugeIconsStroke.money01,
             paidTotalGhs != null || paidTotalUsdc != null
                 ? 'Paid from wallet'
                 : payOperator

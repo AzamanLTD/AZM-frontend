@@ -7,6 +7,7 @@ import '../widgets/azaman_confirm_sheet.dart';
 import '../widgets/captured_media.dart';
 import 'package:image_picker/image_picker.dart';
 import 'story_publish.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Posts a photo or video with a caption. It offers only what the server
 /// accepts here; boosting happens on a story that is already posted.
@@ -124,7 +125,7 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
                   alignment: Alignment.centerLeft,
                   child: IconButton(
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close, color: Colors.white),
+                    icon: const Icon(HugeIconsStroke.cancel01, color: Colors.white),
                     onPressed: _leave,
                   ),
                 ),

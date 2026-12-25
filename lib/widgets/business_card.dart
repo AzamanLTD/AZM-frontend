@@ -32,6 +32,7 @@ import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class BusinessCard extends ConsumerWidget {
   final BusinessProfile business;
@@ -199,7 +200,7 @@ class BusinessCard extends ConsumerWidget {
               ),
               const SizedBox(width: 10),
               Icon(
-                Icons.shopping_bag_outlined,
+                HugeIconsStroke.shoppingBag01,
                 size: 12,
                 color: colors.textTertiary,
               ),
@@ -267,7 +268,7 @@ class BusinessCard extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.shield_outlined, size: 10, color: colors.success),
+          Icon(HugeIconsStroke.shield01, size: 10, color: colors.success),
           const SizedBox(width: 3),
           Text(
             "Escrow Protected",
@@ -324,7 +325,7 @@ class BusinessCard extends ConsumerWidget {
                       ] else if (business.isVerified) ...[
                         const SizedBox(width: 5),
                         Icon(
-                          Icons.check_circle_outline,
+                          HugeIconsStroke.checkmarkCircle02,
                           size: 13,
                           color: colors.success,
                         ),
@@ -363,7 +364,11 @@ class BusinessCard extends ConsumerWidget {
             const SizedBox(width: 8),
             _BookmarkButton(business: business, size: 18),
             const SizedBox(width: 4),
-            Icon(Icons.arrow_forward, size: 14, color: colors.textTertiary),
+            Icon(
+              HugeIconsStroke.arrowRight02,
+              size: 14,
+              color: colors.textTertiary,
+            ),
           ],
         ),
       ),
@@ -491,7 +496,7 @@ class _BookmarkButton extends ConsumerWidget {
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
         child: Icon(
-          isSaved ? Icons.bookmark : Icons.bookmark_outline,
+          isSaved ? HugeIconsSolid.bookmark01 : HugeIconsStroke.bookmark01,
           key: ValueKey(isSaved),
           size: size,
           color: isSaved ? colors.accent : colors.textTertiary,

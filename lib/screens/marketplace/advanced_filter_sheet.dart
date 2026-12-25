@@ -18,6 +18,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MarketplaceFilters {
   final int minRating; // 0 = any
@@ -172,7 +173,7 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
               const SizedBox(height: 16),
               _premiumToggleRow(
                 'Verified businesses only',
-                Icons.verified_rounded,
+                HugeIconsSolid.checkmarkBadge01,
                 _verifiedOnly,
                 (v) => setState(() => _verifiedOnly = v),
                 colors,
@@ -180,7 +181,7 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
               const SizedBox(height: 12),
               _premiumToggleRow(
                 'Delivery available',
-                Icons.local_shipping_rounded,
+                HugeIconsStroke.deliveryTruck01,
                 _delivery,
                 (v) => setState(() => _delivery = v),
                 colors,
@@ -188,7 +189,7 @@ class _AdvancedFilterSheetState extends ConsumerState<AdvancedFilterSheet> {
               const SizedBox(height: 12),
               _premiumToggleRow(
                 'Has physical location',
-                Icons.storefront_rounded,
+                HugeIconsStroke.store01,
                 _location,
                 (v) => setState(() => _location = v),
                 colors,

@@ -30,6 +30,7 @@ import 'package:azaman/widgets/staggered_item.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MyOrdersScreen extends ConsumerStatefulWidget {
   const MyOrdersScreen({super.key});
@@ -145,7 +146,7 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
           ? const SkeletonList(itemHeight: 72, count: 5)
           : orders.isEmpty
           ? const AzamanEmptyState(
-              icon: Icons.shopping_bag_outlined,
+              icon: HugeIconsStroke.shoppingBag01,
               title: 'No orders here',
               subtitle: 'Your marketplace orders will appear here.',
             )
@@ -347,7 +348,7 @@ class _OrderCard extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.lock_outline,
+                                HugeIconsStroke.lockKey,
                                 size: 12,
                                 color: colors.warning,
                               ),
@@ -388,7 +389,7 @@ class _OrderCard extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.delivery_dining,
+                                HugeIconsStroke.scooter01,
                                 size: 12,
                                 color: colors.accent,
                               ),
@@ -436,7 +437,7 @@ class _OrderCard extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.replay_rounded,
+                                HugeIconsStroke.replay,
                                 size: 12,
                                 color: colors.accent,
                               ),
@@ -455,7 +456,7 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ] else
                       Icon(
-                        Icons.chevron_right_rounded,
+                        HugeIconsStroke.arrowRight01,
                         size: 18,
                         color: colors.textTertiary,
                       ),

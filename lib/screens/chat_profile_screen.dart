@@ -257,7 +257,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       onBack: () => Navigator.of(context).maybePop(),
       trailing: AzStageRoundButton(
         key: const ValueKey('profile-more'),
-        icon: Icons.more_horiz_rounded,
+        icon: HugeIconsStroke.moreHorizontal,
         onTap: () => _openMore(profile),
         semanticsLabel: 'More',
       ),
@@ -269,24 +269,24 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
             tone: colors.danger,
           ),
         AzProfileChip(
-          icon: Icons.handshake_outlined,
+          icon: HugeIconsStroke.agreement01,
           label: 'Friends since ${_monthYear(profile.friendSince)}',
         ),
         if (f.isVerifiedVendor)
           AzProfileChip(
-            icon: Icons.storefront_outlined,
+            icon: HugeIconsStroke.store01,
             label: 'Verified vendor',
             tone: colors.accent,
           )
         else if (kycVerified)
           AzProfileChip(
-            icon: Icons.verified_outlined,
+            icon: HugeIconsStroke.checkmarkBadge01,
             label: 'Verified',
             tone: colors.success,
           ),
         if (f.loyaltyTier != null && f.loyaltyTier!.isNotEmpty)
           AzProfileChip(
-            icon: Icons.workspace_premium_outlined,
+            icon: HugeIconsStroke.award02,
             label: _title(f.loyaltyTier!),
           ),
       ],
@@ -311,14 +311,14 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           AzProfileAction(
             key: const ValueKey('profile-send'),
             label: 'Send',
-            icon: Icons.arrow_upward_rounded,
+            icon: HugeIconsStroke.arrowUp02,
             primary: true,
             onTap: () => _send(profile),
           ),
         AzProfileAction(
           key: const ValueKey('profile-message'),
           label: 'Message',
-          icon: Icons.chat_bubble_outline_rounded,
+          icon: HugeIconsStroke.message01,
           primary: sendWaits,
           onTap: () {
             AzamanHaptics.nav();
@@ -378,7 +378,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           children: [
             const SizedBox(height: 8),
             ListTile(
-              leading: Icon(Icons.edit_outlined, color: colors.textPrimary),
+              leading: Icon(HugeIconsStroke.pencilEdit02, color: colors.textPrimary),
               title: Text(
                 'Set nickname',
                 style: TextStyle(color: colors.textPrimary),
@@ -386,7 +386,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               onTap: () => Navigator.pop(sheet, 'nickname'),
             ),
             ListTile(
-              leading: Icon(Icons.task_alt_outlined, color: colors.textPrimary),
+              leading: Icon(HugeIconsStroke.checkmarkCircle02, color: colors.textPrimary),
               title: Text(
                 'How trust is counted',
                 style: TextStyle(color: colors.textPrimary),
@@ -427,7 +427,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               ),
             ListTile(
               key: const ValueKey('profile-remove-friend'),
-              leading: Icon(Icons.person_remove_outlined, color: colors.danger),
+              leading: Icon(HugeIconsStroke.userRemove01, color: colors.danger),
               title: Text(
                 'Remove friend',
                 style: TextStyle(color: colors.danger),
@@ -645,7 +645,7 @@ class _MediaTab extends ConsumerWidget {
     }
     if (state.mediaItems.isEmpty) {
       return _EmptyVault(
-        icon: Icons.image_outlined,
+        icon: HugeIconsStroke.image01,
         label: 'No shared media yet.',
         colors: colors,
         onRefresh: notifier.refreshMedia,
@@ -710,7 +710,7 @@ class _MediaTile extends StatelessWidget {
                   color: colors.card,
                   alignment: Alignment.center,
                   child: Icon(
-                    Icons.image_outlined,
+                    HugeIconsStroke.image01,
                     color: colors.textTertiary,
                     size: 22,
                   ),
@@ -722,8 +722,8 @@ class _MediaTile extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Icon(
                   item.type == 'VIDEO'
-                      ? Icons.play_circle_outline
-                      : Icons.image_outlined,
+                      ? HugeIconsStroke.playCircle
+                      : HugeIconsStroke.image01,
                   color: colors.textTertiary,
                   size: 28,
                 ),
@@ -737,7 +737,7 @@ class _MediaTile extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
-                    Icons.play_circle_outline,
+                    HugeIconsStroke.playCircle,
                     color: Colors.white,
                     size: 18,
                   ),
@@ -792,7 +792,7 @@ class _DocsLinksTab extends ConsumerWidget {
     }
     if (state.docsLinkItems.isEmpty) {
       return _EmptyVault(
-        icon: Icons.link,
+        icon: HugeIconsStroke.link01,
         label: 'No shared documents or links yet.',
         colors: colors,
         onRefresh: notifier.refreshDocsLinks,
@@ -851,7 +851,7 @@ class _DocLinkRow extends StatelessWidget {
                   color: colors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(Icons.link, color: colors.accent, size: 18),
+                child: Icon(HugeIconsStroke.link01, color: colors.accent, size: 18),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -885,7 +885,7 @@ class _DocLinkRow extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.share_outlined, color: colors.textTertiary, size: 16),
+              Icon(HugeIconsStroke.share01, color: colors.textTertiary, size: 16),
             ],
           ),
         ),
@@ -949,7 +949,7 @@ class _DocLinkRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.download_outlined, color: colors.textTertiary, size: 16),
+            Icon(HugeIconsStroke.download04, color: colors.textTertiary, size: 16),
           ],
         ),
       ),
@@ -988,17 +988,17 @@ class _DocLinkRow extends StatelessWidget {
   }
 
   IconData _iconForMime(String? mime) {
-    if (mime == null) return Icons.insert_drive_file_outlined;
-    if (mime.contains('pdf')) return Icons.picture_as_pdf_outlined;
+    if (mime == null) return HugeIconsStroke.file01;
+    if (mime.contains('pdf')) return HugeIconsStroke.pdf01;
     if (mime.contains('word') || mime.contains('msword')) {
-      return Icons.note_outlined;
+      return HugeIconsStroke.note01;
     }
     if (mime.contains('excel') || mime.contains('spreadsheet')) {
-      return Icons.grid_on_outlined;
+      return HugeIconsStroke.grid;
     }
-    if (mime.contains('presentation')) return Icons.movie_outlined;
-    if (mime.startsWith('text')) return Icons.note_outlined;
-    return Icons.insert_drive_file_outlined;
+    if (mime.contains('presentation')) return HugeIconsStroke.film01;
+    if (mime.startsWith('text')) return HugeIconsStroke.note01;
+    return HugeIconsStroke.file01;
   }
 
   String _formatBytes(int bytes) {
@@ -1039,7 +1039,7 @@ class _TicketsTab extends ConsumerWidget {
     }
     if (all.isEmpty) {
       return _EmptyVault(
-        icon: Icons.confirmation_number_outlined,
+        icon: HugeIconsStroke.ticket01,
         label: 'No tickets between you yet.',
         colors: colors,
         onRefresh: notifier.refresh,
@@ -1115,7 +1115,7 @@ class _TicketRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
-                Icons.confirmation_number_outlined,
+                HugeIconsStroke.ticket01,
                 color: colors.accent,
                 size: 18,
               ),
@@ -1169,7 +1169,7 @@ class _TicketRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward, color: colors.textTertiary, size: 18),
+            Icon(HugeIconsStroke.arrowRight02, color: colors.textTertiary, size: 18),
           ],
         ),
       ),
@@ -1232,7 +1232,7 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     }
     if (state.receiptItems.isEmpty) {
       return _EmptyVault(
-        icon: Icons.receipt_long_outlined,
+        icon: HugeIconsStroke.invoice01,
         label: 'No P2P transfers between you yet.',
         sublabel:
             'Casual money transfers (with a tracking reason) appear here as immutable receipts.',
@@ -1321,7 +1321,7 @@ class _ReceiptRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
-              isSent ? Icons.arrow_upward : Icons.arrow_downward,
+              isSent ? HugeIconsStroke.arrowUp02 : HugeIconsStroke.arrowDown02,
               color: isSent ? colors.warning : colors.success,
               size: 18,
             ),
@@ -1396,7 +1396,7 @@ class _ReceiptRow extends StatelessWidget {
               icon: isDownloading
                   ? AzTurning(size: 16, color: colors.accent)
                   : Icon(
-                      Icons.download_outlined,
+                      HugeIconsStroke.download04,
                       color: colors.accent,
                       size: 18,
                     ),
@@ -1507,7 +1507,7 @@ class _ErrorRetry extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, color: colors.danger, size: 36),
+            Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 36),
             const SizedBox(height: 10),
             Text(
               'Could not load profile',

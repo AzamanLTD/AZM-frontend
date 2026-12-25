@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class FallbackWidget extends StatelessWidget {
   final String widgetType;
@@ -20,7 +21,7 @@ class FallbackWidget extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.extension,
+            HugeIconsStroke.puzzle,
             size: 32,
             color: Theme.of(context).colorScheme.error.withValues(alpha: 0.4),
           ),

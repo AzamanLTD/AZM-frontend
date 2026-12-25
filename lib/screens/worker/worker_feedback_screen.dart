@@ -4,6 +4,7 @@ import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class WorkerFeedbackScreen extends ConsumerWidget {
   const WorkerFeedbackScreen({super.key});
@@ -38,7 +39,7 @@ class WorkerFeedbackScreen extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.rate_review_outlined,
+                    HugeIconsStroke.messageEdit01,
                     size: 48,
                     color: colors.textTertiary,
                   ),
@@ -86,8 +87,8 @@ class WorkerFeedbackScreen extends ConsumerWidget {
                             5,
                             (i) => Icon(
                               i < avgRating.round()
-                                  ? Icons.star
-                                  : Icons.star_border,
+                                  ? HugeIconsSolid.star
+                                  : HugeIconsStroke.star,
                               size: 16,
                               color: Colors.amber,
                             ),
@@ -124,7 +125,7 @@ class WorkerFeedbackScreen extends ConsumerWidget {
                             children: List.generate(
                               5,
                               (i) => Icon(
-                                i < f.rating ? Icons.star : Icons.star_border,
+                                i < f.rating ? HugeIconsSolid.star : HugeIconsStroke.star,
                                 size: 14,
                                 color: Colors.amber,
                               ),

@@ -14,6 +14,7 @@ import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 
 import '../../support/fixed_tier_support.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 ChatMessage _msg({
   String id = 'm1',
@@ -239,7 +240,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 3));
       // Nothing moves on its own: a sending bubble stays on the clock.
-      expect(find.byIcon(Icons.access_time_rounded), findsOneWidget);
+      expect(find.byIcon(HugeIconsStroke.clock01), findsOneWidget);
       expect(tester.hasRunningAnimations, isFalse);
 
       await tester.pumpWidget(
@@ -248,7 +249,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
       // The pop is under way, then it is over.
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byIcon(Icons.access_time_rounded), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.clock01), findsNothing);
       expect(tester.hasRunningAnimations, isFalse);
     });
 
@@ -260,7 +261,7 @@ void main() {
         _host(AzTier.still, ticks(MessageStatus.read, AzTier.still)),
       );
       await tester.pump();
-      expect(find.byIcon(Icons.access_time_rounded), findsNothing);
+      expect(find.byIcon(HugeIconsStroke.clock01), findsNothing);
     });
   });
 

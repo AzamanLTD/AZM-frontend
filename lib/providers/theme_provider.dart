@@ -13,6 +13,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_page_transitions.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ============================================================
 // AZAMAN THEME ENGINE — V5
@@ -743,7 +744,7 @@ class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
   static const AzamanColors _paletteDefaults = AzamanColors(
     isDark: false,
     name: "Light",
-    icon: Icons.wb_sunny_outlined,
+    icon: HugeIconsStroke.sun03,
     background: Color(0xFFF2F3F5),
     surface: Color(0xFFFCFCFD),
     card: Color(0xFFFFFFFF),
@@ -780,7 +781,7 @@ class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
         return _paletteDefaults.copyWith(
           isDark: true,
           name: "Dark",
-          icon: Icons.dark_mode_outlined,
+          icon: HugeIconsStroke.moon02,
           background: const Color(0xFF000000),
           surface: const Color(0xFF0A0A0A),
           card: const Color(0xFF161616),

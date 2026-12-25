@@ -30,6 +30,7 @@ import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 export 'package:azaman/services/second_factor_gate.dart'
     show
@@ -267,8 +268,8 @@ class _SecondFactorPromptState extends State<SecondFactorPrompt> {
                   tooltip: _obscured ? 'Show password' : 'Hide password',
                   icon: Icon(
                     _obscured
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                        ? HugeIconsStroke.view
+                        : HugeIconsStroke.viewOff,
                   ),
                   onPressed: () => setState(() => _obscured = !_obscured),
                 ),

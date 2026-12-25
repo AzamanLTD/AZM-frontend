@@ -25,6 +25,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// One horizontal band of the building section: a floor and its rooms.
 class HotelFloorBand {
@@ -183,7 +184,7 @@ class _BuildingCrossSectionState extends State<BuildingCrossSection> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.hotel_outlined,
+              HugeIconsStroke.hotel01,
               size: 44,
               color: widget.colors.textTertiary,
             ),
@@ -228,7 +229,7 @@ class _FloorBand extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.apartment_outlined,
+                HugeIconsStroke.building03,
                 size: 15,
                 color: colors.textTertiary,
               ),
@@ -316,7 +317,7 @@ class _RoomFootprint extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Icon(
-                bookable ? Icons.bed_outlined : Icons.lock_outline,
+                bookable ? HugeIconsStroke.bed : HugeIconsStroke.lockKey,
                 size: 18,
                 color: selected ? colors.accent : colors.textTertiary,
               ),

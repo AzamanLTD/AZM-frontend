@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class MessageStatusTicks extends StatelessWidget {
   final MessageStatus status;
@@ -24,14 +25,14 @@ class MessageStatusTicks extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, color) = switch (status) {
       MessageStatus.waiting ||
-      MessageStatus.sending => (Icons.access_time_rounded, Colors.white38),
-      MessageStatus.sent => (Icons.done_rounded, Colors.white54),
-      MessageStatus.delivered => (Icons.done_all_rounded, Colors.white54),
+      MessageStatus.sending => (HugeIconsStroke.clock01, Colors.white38),
+      MessageStatus.sent => (HugeIconsStroke.tick02, Colors.white54),
+      MessageStatus.delivered => (HugeIconsStroke.tickDouble02, Colors.white54),
       MessageStatus.read => (
-        Icons.done_all_rounded,
+        HugeIconsStroke.tickDouble02,
         accentColor ?? const Color(0xFF4FC3F7),
       ),
-      _ => (Icons.done_rounded, Colors.white38),
+      _ => (HugeIconsStroke.tick02, Colors.white38),
     };
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 150),

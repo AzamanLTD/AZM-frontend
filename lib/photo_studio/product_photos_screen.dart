@@ -20,6 +20,7 @@ import 'photo_studio.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The rights that let someone change product pictures.
 const productPhotoRights = [
@@ -404,12 +405,12 @@ class _ProductPhotoCard extends StatelessWidget {
                       AzamanNetworkImage(
                         imageUrl: image,
                         errorWidget: (_, _, _) => _empty(
-                          Icons.broken_image_outlined,
+                          HugeIconsStroke.imageNotFound01,
                           'Photo missing',
                         ),
                       )
                     else
-                      _empty(Icons.add_a_photo_outlined, 'No photo yet'),
+                      _empty(HugeIconsStroke.cameraAdd01, 'No photo yet'),
                     if (unsaved && !saving)
                       Align(
                         alignment: Alignment.bottomCenter,

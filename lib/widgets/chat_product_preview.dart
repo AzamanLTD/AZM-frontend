@@ -244,7 +244,7 @@ class _UnavailableState extends StatelessWidget {
             borderRadius: AzRadius.brLg,
           ),
           child: Icon(
-            Icons.inventory_2_outlined,
+            HugeIconsStroke.package,
             color: colors.textTertiary,
             size: 26,
           ),
@@ -495,7 +495,7 @@ class _PhotoSwiperState extends State<_PhotoSwiper> {
                 color: colors.softSurface,
                 alignment: Alignment.center,
                 child: Icon(
-                  Icons.image_outlined,
+                  HugeIconsStroke.image01,
                   color: colors.textTertiary,
                   size: 34,
                 ),

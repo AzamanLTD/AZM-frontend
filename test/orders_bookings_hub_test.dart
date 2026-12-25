@@ -227,6 +227,14 @@ Future<void> _loadFonts() async {
   for (final (family, path) in [
     ('Inter', 'assets/fonts/Inter-Variable.ttf'),
     ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
+    (
+      'packages/hugeicons_pro/HugeIconsStroke',
+      'test/goldens/fonts/hugeicons-stroke.ttf',
+    ),
+    (
+      'packages/hugeicons_pro/HugeIconsSolid',
+      'test/goldens/fonts/hugeicons-solid.ttf',
+    ),
   ]) {
     final bytes = await File(path).readAsBytes();
     await (FontLoader(family)..addFont(
