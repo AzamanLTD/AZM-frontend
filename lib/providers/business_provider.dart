@@ -467,18 +467,20 @@ final featuredBusinessesProvider = Provider.autoDispose<List<BusinessProfile>>((
 // One-shot family providers (reviews + products by bizId)
 // ─────────────────────────────────────────────────────────────────────────────
 
-final businessReviewsProvider = FutureProvider.family<ReviewPage, String>((
-  ref,
-  bizId,
-) {
-  return BusinessService().getReviews(bizId);
-});
+/// What customers said about a business: the newest ones, or those that
+/// follow [cursor].
+final businessReviewsProvider = FutureProvider.autoDispose
+    .family<ReviewPage, ({String bizId, String? cursor})>(
+      (ref, of) => ref
+          .watch(businessServiceProvider)
+          .getReviews(of.bizId, cursor: of.cursor),
+    );
 
 final businessProductsProvider = FutureProvider.family<ProductPage, String>((
   ref,
   bizId,
 ) {
-  return BusinessService().getBusinessProducts(bizId);
+  return ref.watch(businessServiceProvider).getBusinessProducts(bizId);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

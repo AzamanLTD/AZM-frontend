@@ -13,11 +13,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/business_kit/step_kit.dart' show say;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/business_notice_pages.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/biz_notification_card.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -37,12 +40,17 @@ class BusinessNotificationsScreen extends ConsumerStatefulWidget {
 
 class _BusinessNotificationsScreenState
     extends ConsumerState<BusinessNotificationsScreen> {
-  final _service = BusinessService();
+  BusinessService get _service => ref.read(businessServiceProvider);
   final _scrollCtrl = ScrollController();
 
   final List<BizNotification> _items = [];
   bool _loading = true;
   bool _loadingMore = false;
+  bool _moreFailed = false;
+  bool _markingAll = false;
+
+  /// Why the list did not come, while there is nothing to show.
+  String? _problem;
   bool _hasMore = false;
   bool _listenForUnreadChanges = false;
   String? _cursor;
@@ -64,7 +72,8 @@ class _BusinessNotificationsScreenState
 
   void _onScroll() {
     if (_scrollCtrl.position.pixels >=
-        _scrollCtrl.position.maxScrollExtent - 300) {
+            _scrollCtrl.position.maxScrollExtent - 300 &&
+        !_moreFailed) {
       _loadMore();
     }
   }
@@ -78,6 +87,8 @@ class _BusinessNotificationsScreenState
       );
     _hasMore = feed.hasMore;
     _cursor = feed.nextCursor;
+    _moreFailed = false;
+    _problem = null;
   }
 
   void _appendUnique(List<BizNotification> notifications) {
@@ -98,14 +109,27 @@ class _BusinessNotificationsScreenState
       });
       _listenForUnreadChanges = true;
       ref.read(bizUnreadCountProvider.notifier).state = feed.unreadCount;
-    } catch (_) {
+    } catch (e) {
       if (mounted && generation == _refreshGeneration) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _problem = plainError(e);
+        });
       }
     }
   }
 
-  Future<void> _refresh() async {
+  void _tryAgain() {
+    setState(() {
+      _loading = true;
+      _problem = null;
+    });
+    _load();
+  }
+
+  /// [asked] when the person pulled the list down: they are told when it did
+  /// not work. A quiet read that fails leaves the list as it was.
+  Future<void> _refresh({bool asked = false}) async {
     final generation = ++_refreshGeneration;
     try {
       final feed = await _service.getNotifications();
@@ -115,15 +139,20 @@ class _BusinessNotificationsScreenState
         _loading = false;
       });
       ref.read(bizUnreadCountProvider.notifier).state = feed.unreadCount;
-    } catch (_) {
-      // Realtime refresh is best-effort; the existing feed remains usable.
+    } catch (e) {
+      if (asked && mounted && generation == _refreshGeneration) {
+        say(context, plainError(e), problem: true);
+      }
     }
   }
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _cursor == null) return;
     final generation = _refreshGeneration;
-    setState(() => _loadingMore = true);
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
     try {
       final feed = await _service.getNotifications(cursor: _cursor);
       if (!mounted) return;
@@ -138,68 +167,61 @@ class _BusinessNotificationsScreenState
         _loadingMore = false;
       });
     } catch (_) {
-      if (mounted && generation == _refreshGeneration) {
-        setState(() => _loadingMore = false);
+      if (mounted) {
+        setState(() {
+          _loadingMore = false;
+          _moreFailed = generation == _refreshGeneration;
+        });
       }
     }
   }
 
   Future<void> _markAllRead() async {
+    if (_markingAll || _items.every((n) => n.isRead)) return;
+    _markingAll = true;
     try {
       await _service.markAllNotificationsRead();
       if (!mounted) return;
       setState(() {
         for (var i = 0; i < _items.length; i++) {
-          final n = _items[i];
-          _items[i] = BizNotification(
-            id: n.id,
-            type: n.type,
-            title: n.title,
-            body: n.body,
-            metadata: n.metadata,
-            isRead: true,
-            createdAt: n.createdAt,
-          );
+          _items[i] = _items[i].asRead;
         }
       });
       ref.read(bizUnreadCountProvider.notifier).state = 0;
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) say(context, plainError(e), problem: true);
+    } finally {
+      _markingAll = false;
+    }
   }
 
+  /// The page a notice is about, or null when it names none.
+  String? _pageOf(BizNotification n) => n.type == 'PAYMENT_TO_CHECK'
+      ? NotificationActionDispatcher.paymentToCheck(n.metadata)
+      : ownerNoticePage(
+          n.type,
+          n.metadata,
+          business: n.businessId ?? ref.read(myBusinessProvider).profile?.id,
+        );
+
   Future<void> _onTap(BizNotification n) async {
-    if (n.type == 'PAYMENT_TO_CHECK') {
-      final page = NotificationActionDispatcher.paymentToCheck(n.metadata);
-      if (page != null) unawaited(context.push(page));
-    } else {
-      final page = NotificationActionDispatcher.requestToAnswer(
-        n.metadata,
-        business: ref.read(myBusinessProvider).profile?.id,
-      );
-      if (page != null) unawaited(context.push(page));
+    final page = _pageOf(n);
+    if (page != null) {
+      AzamanHaptics.nav();
+      unawaited(context.push(page));
     }
-    if (!n.isRead) {
-      try {
-        await _service.markNotificationRead(n.id);
-        final idx = _items.indexWhere((x) => x.id == n.id);
-        if (idx != -1 && mounted) {
-          setState(() {
-            _items[idx] = BizNotification(
-              id: n.id,
-              type: n.type,
-              title: n.title,
-              body: n.body,
-              metadata: n.metadata,
-              isRead: true,
-              createdAt: n.createdAt,
-            );
-          });
-          final count = ref.read(bizUnreadCountProvider);
-          ref.read(bizUnreadCountProvider.notifier).state = count > 0
-              ? count - 1
-              : 0;
-        }
-      } catch (_) {}
+    if (n.isRead) return;
+    try {
+      await _service.markNotificationRead(n.id);
+    } catch (_) {
+      // It stays unread here, as it does on the server.
+      return;
     }
+    final at = _items.indexWhere((x) => x.id == n.id);
+    if (at == -1 || !mounted || _items[at].isRead) return;
+    setState(() => _items[at] = _items[at].asRead);
+    final count = ref.read(bizUnreadCountProvider);
+    ref.read(bizUnreadCountProvider.notifier).state = count > 0 ? count - 1 : 0;
   }
 
   @override
@@ -212,10 +234,8 @@ class _BusinessNotificationsScreenState
       }
     });
 
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
-
     return AzTwoTonePage(
-      title: 'Business Alerts',
+      title: 'Business notices',
       doodles: DoodlePage.marketplace,
       actions: [
         AzFrameIconButton(
@@ -226,20 +246,39 @@ class _BusinessNotificationsScreenState
       ],
       body: _loading
           ? const SkeletonList(itemHeight: 64, count: 6)
+          : _problem != null && _items.isEmpty
+          ? AzamanEmptyState(
+              icon: HugeIconsStroke.wifiDisconnected01,
+              title: 'Your notices did not come',
+              subtitle: _problem,
+              actionLabel: 'Try again',
+              onAction: _tryAgain,
+            )
           : _items.isEmpty
           ? const AzamanEmptyState(
               icon: HugeIconsStroke.notification01,
-              title: 'No notifications yet',
-              subtitle: 'Order and payment alerts will appear here.',
+              title: 'No notices yet',
+              subtitle:
+                  'New orders, bookings, payments and what your people ask '
+                  'for come here.',
             )
           : AzPullToRefresh(
-              onRefresh: _refresh,
+              onRefresh: () => _refresh(asked: true),
               child: ListView.separated(
                 controller: _scrollCtrl,
                 padding: const EdgeInsets.all(16),
                 itemCount: _items.length + (_hasMore ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (_, i) {
+                  if (i >= _items.length && _moreFailed) {
+                    return AzamanEmptyState(
+                      compact: true,
+                      icon: HugeIconsStroke.wifiDisconnected01,
+                      title: 'The rest did not come',
+                      actionLabel: 'Try again',
+                      onAction: _loadMore,
+                    );
+                  }
                   if (i >= _items.length) {
                     return const Center(
                       child: Padding(

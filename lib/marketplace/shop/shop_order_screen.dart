@@ -12,12 +12,12 @@
 /// customer who thinks someone else has seen it.
 library;
 
-import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'package:azaman/marketplace/shop/my_order_body.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -119,7 +119,7 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
         ),
       ),
       lower: (context, tone) => order.maybeWhen(
-        data: (o) => _Lower(order: o, tone: tone),
+        data: (o) => MyOrderBody(order: o, tone: tone),
         orElse: () => const SizedBox(height: 120),
       ),
     );
@@ -195,10 +195,23 @@ class _Upper extends StatelessWidget {
           ],
           const SizedBox(height: 4),
           Text(
-            shopStageWord(order.stage),
+            order.isCancelled ? 'Cancelled' : shopStageWord(order.stage),
             key: const ValueKey('shop-order-stage'),
             style: AzText.display.copyWith(color: ink, fontSize: 30),
           ),
+          if (order.cancelled case final c?)
+            Text(
+              [
+                switch (c.by) {
+                  'CUSTOMER' => 'You cancelled it',
+                  'SHOP' => 'The shop cancelled it',
+                  _ => 'It was not paid or accepted in time',
+                },
+                ?c.reason,
+              ].join(': '),
+              key: const ValueKey('shop-order-cancelled'),
+              style: AzText.body.copyWith(color: ink),
+            ),
           if (code != null && order.pickupLocked) ...[
             const SizedBox(height: 18),
             Text(
@@ -309,188 +322,4 @@ class _NewCodeButton extends StatelessWidget {
     onTap: busy ? null : onTap,
     primary: primary,
   );
-}
-
-class _Lower extends StatelessWidget {
-  const _Lower({required this.order, required this.tone});
-  final ShopOrderView order;
-  final AzTwoTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = tone.lowerInk;
-    final soft = tone.lowerSecondaryInk;
-    final card = ShapeDecoration(
-      color: tone.lowerCard,
-      shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(32)),
-    );
-    final steps = order.steps.isEmpty
-        ? const [ShopStep('PLACED', true)]
-        : order.steps;
-    final payment = switch (order.payment) {
-      'PAID' => 'Paid · held until you have it',
-      'AT_STORE' when order.currency == 'GHS' => 'External payment',
-      'AT_STORE' =>
-        order.isDelivery ? 'Pay the rider or the store' : 'Pay at the store',
-      _ => 'Not paid yet',
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            key: const ValueKey('shop-order-steps'),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-            decoration: card,
-            child: Column(
-              children: [
-                for (var i = 0; i < steps.length; i++)
-                  _StepRow(
-                    step: steps[i],
-                    last: i == steps.length - 1,
-                    current:
-                        steps[i].done &&
-                        (i == steps.length - 1 || !steps[i + 1].done),
-                    ink: ink,
-                    soft: soft,
-                    track: tone.lowerTrack,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: card,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final line in order.lines)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      '${line.quantity} × ${line.name}',
-                      style: AzText.body.copyWith(color: ink),
-                    ),
-                  ),
-                if (order.moneyLabel != null)
-                  Text(
-                    order.moneyLabel!,
-                    style: AzText.titleL.copyWith(color: ink),
-                  ),
-                const SizedBox(height: 4),
-                Text(payment, style: AzText.bodyS.copyWith(color: soft)),
-                if (order.currency == 'GHS' && order.payment == 'AT_STORE')
-                  ShopReceiptButton(orderId: order.id),
-              ],
-            ),
-          ),
-          if (order.deliveryAddress != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: card,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(HugeIconsStroke.location01, size: 20, color: ink),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          order.deliveryAddress!.oneLine,
-                          style: AzText.body.copyWith(color: ink),
-                        ),
-                        if (order.deliveryAddress!.landmark != null)
-                          Text(
-                            order.deliveryAddress!.landmark!,
-                            style: AzText.bodyS.copyWith(color: soft),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _StepRow extends StatelessWidget {
-  const _StepRow({
-    required this.step,
-    required this.last,
-    required this.current,
-    required this.ink,
-    required this.soft,
-    required this.track,
-  });
-  final ShopStep step;
-  final bool last;
-  final bool current;
-  final Color ink;
-  final Color soft;
-  final Color track;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: '${shopStageWord(step.stage)}, ${step.done ? 'done' : 'not yet'}',
-      excludeSemantics: true,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 22,
-              child: Column(
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    margin: const EdgeInsets.only(top: 3),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: step.done ? ink : Colors.transparent,
-                      border: Border.all(
-                        color: step.done ? ink : track,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                  if (!last)
-                    Expanded(
-                      child: Container(
-                        width: 2,
-                        margin: const EdgeInsets.symmetric(vertical: 2),
-                        color: step.done ? ink : track,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Text(
-                  shopStageWord(step.stage),
-                  style: AzText.body.copyWith(
-                    color: step.done ? ink : soft,
-                    fontWeight: current ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

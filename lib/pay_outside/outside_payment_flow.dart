@@ -17,6 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/external_payments/external_payments_screen.dart'
+    show openShopPrice;
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/pay_outside/check_receipt_page.dart';
 import 'package:azaman/pay_outside/how_to_pay_page.dart';
@@ -427,7 +429,20 @@ class _OutsidePaymentFlowState extends ConsumerState<OutsidePaymentFlow>
             ? 'This bill is closed'
             : 'Not to be paid here',
         text: payment.refusal ?? 'There is nothing to pay on this bill.',
-        button: payment.instead == null
+        button: payment.newPrice
+            ? AzPaperButton(
+                key: const ValueKey('pay-new-price'),
+                label: 'See the new price',
+                icon: HugeIconsStroke.invoice01,
+                colour: look.onGround,
+                solid: true,
+                height: 54,
+                onTap: () async {
+                  await openShopPrice(context, payment.id);
+                  if (mounted) await _load();
+                },
+              )
+            : payment.instead == null
             ? null
             : AzPaperButton(
                 key: const ValueKey('pay-instead'),

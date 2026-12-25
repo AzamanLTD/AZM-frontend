@@ -31,8 +31,9 @@ class StorePrice {
 
   static const String unavailable = 'Price unavailable';
 
+  /// What it costs now, with an offer that changes the price.
   factory StorePrice.of(BusinessProduct product) => StorePrice.fromParts(
-    priceGhs: product.priceGhs,
+    priceGhs: product.priceNow,
     priceUsdc: kReleaseMode ? null : product.priceUsdc,
   );
 
@@ -98,8 +99,9 @@ String cataloguePriceLabel(BusinessProduct product) {
   if (!product.hasOptions || !base.isKnown) return base.label();
   final minimum = startingPesewas(product);
   if (minimum == null) return 'Base ${base.label()}';
+  final least = pesewasToGhsString(minimum);
   return StorePrice.fromParts(
-    priceGhs: pesewasToGhsString(minimum),
+    priceGhs: product.offerNow?.priceFor(least) ?? least,
   ).label(from: true);
 }
 

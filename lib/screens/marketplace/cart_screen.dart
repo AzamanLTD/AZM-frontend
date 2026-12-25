@@ -23,6 +23,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +53,10 @@ import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/marketplace/shop/basket_parts.dart';
+import 'package:azaman/marketplace/shop/basket_price.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show storeFulfilmentOptionsProvider;
 import 'package:azaman/marketplace/shop/shop_fulfilment_picker.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -101,6 +106,7 @@ class _OrderProgress {
     this.payment,
     this.notice,
     this.round = 0,
+    this.payShop = false,
   });
 
   final _OrderStep step;
@@ -120,6 +126,9 @@ class _OrderProgress {
   final String? receipt;
   final StoreOrderPayment? payment;
   final String? notice;
+
+  /// The customer pays the shop themselves: the way there is on this page.
+  final bool payShop;
 
   /// Counts the times a payment was put to the buyer (its price can move).
   final int round;
@@ -231,6 +240,87 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       _picked ??
       (cart.items.any((i) => i.notes == 'Delivery') ? 'DELIVERY' : 'PICKUP');
 
+  /// The branch, when the shop has several to choose from.
+  String? _branchId;
+
+  // What the server says the basket costs (basket_price.dart).
+  /// The code somebody typed, used or refused.
+  String? _code;
+
+  /// The last answer, and the shop it is of: what is on the page while a
+  /// changed basket is asked about again.
+  (String, BasketPrice)? _counted;
+
+  /// The button was pressed while the basket was still being counted.
+  bool _waitsForCount = false;
+
+  /// The question for this basket. Null when there is none to ask: nobody is
+  /// signed in, or it is not paid in cedis.
+  BasketAsk? _askFor(CartState cart) {
+    final shop = cart.businessProfileId;
+    if (shop == null || !cart.paysInCedi || !ref.read(basketOwnerProvider)) {
+      return null;
+    }
+    return (
+      shop: shop,
+      items: jsonEncode([
+        for (final i in cart.items)
+          {
+            'productId': i.productId,
+            'quantity': i.quantity,
+            if (i.variants.isNotEmpty) 'variants': i.variants,
+          },
+      ]),
+      code: _code,
+    );
+  }
+
+  /// The server's answer for the basket as it is now, or null.
+  BasketPrice? _priceOf(CartState cart) {
+    final ask = _askFor(cart);
+    if (ask == null) return null;
+    final read = ref.read(basketPriceProvider(ask));
+    return read.hasError || read.isLoading ? null : read.valueOrNull;
+  }
+
+  /// The basket is being counted again and the last count had an offer: the
+  /// app's own sum would show the price without it.
+  bool _countingOffer(CartState cart) {
+    final ask = _askFor(cart);
+    return ask != null &&
+        ref.read(basketPriceProvider(ask)).isLoading &&
+        _counted?.$1 == cart.businessProfileId &&
+        (_counted!.$2.hasOffer || !_counted!.$2.canOrder);
+  }
+
+  /// Waits for the count when the button was faster. Goes on only when the
+  /// total is the one that was on the page.
+  Future<void> _checkoutOnceCounted(BasketAsk ask, String? receipt) async {
+    if (_waitsForCount) return;
+    final cart = ref.read(cartProvider);
+    final shown = _countingOffer(cart) ? null : _displayTotal(cart);
+    setState(() => _waitsForCount = true);
+    BasketPrice? price;
+    try {
+      price = await ref.read(basketPriceProvider(ask).future);
+    } catch (_) {
+      // The page says that it was not counted.
+    }
+    if (!mounted) return;
+    setState(() => _waitsForCount = false);
+    final now = AzMoney.ghsExact(price?.total);
+    if (price == null || !price.canOrder) return;
+    if (now == shown) {
+      _checkout(receipt);
+    } else {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('The total is $now. Tap again to order.')),
+        );
+    }
+  }
+
   @override
   void dispose() {
     _answerPayment(false);
@@ -279,6 +369,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ? e.message
         : (e is StorefrontApiException ? e.message : null);
     if (message == null || message.trim().isEmpty) return null;
+    if (e is ApiException &&
+        e.code != null &&
+        StorefrontService.leftNoOrder(e)) {
+      return message;
+    }
     return switch (code) {
       'NATIVE_GHS_PURCHASE_DISABLED' => message,
       'STORE_CLOSED' => message,
@@ -290,7 +385,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   String? _displayTotal(CartState cart) =>
       widget.external && cart.checkoutCurrency != 'GHS'
       ? null
-      : cart.totalLabel;
+      : switch (_priceOf(cart)) {
+          null => _countingOffer(cart) ? null : cart.totalLabel,
+          final price => AzMoney.ghsExact(price.total),
+        };
 
   /// The payment the server set up, shown on this page; completes with what
   /// the buyer decides.
@@ -369,6 +467,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// note beside the button that sends it; so does an order at one of Azaman's
   /// own testing stores, which takes no payment at all.
   void _checkout(String? receipt) {
+    final ask = _askFor(ref.read(cartProvider));
+    if (ask != null && ref.read(basketPriceProvider(ask)).isLoading) {
+      _checkoutOnceCounted(ask, receipt);
+      return;
+    }
     if (!widget.external && !ref.read(cartProvider).isTesting) {
       _placeOrder(receipt);
       return;
@@ -392,15 +495,47 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ).showSnackBar(const SnackBar(content: Text('Choose where to deliver.')));
       return false;
     }
+    if (_asksBranch(cart) && _branchFor(cart) == null) {
+      AzamanHaptics.warn();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Choose a branch.')));
+      return false;
+    }
     return true;
   }
+
+  bool _asksBranch(CartState cart) =>
+      ref
+          .read(storeFulfilmentOptionsProvider(cart.businessProfileId ?? ''))
+          .valueOrNull
+          ?.askBranch ??
+      false;
+
+  /// The branch chosen, while the shop still has it.
+  String? _branchFor(CartState cart) => ref
+      .read(storeFulfilmentOptionsProvider(cart.businessProfileId ?? ''))
+      .valueOrNull
+      ?.branches
+      .where((b) => b.id == _branchId)
+      .firstOrNull
+      ?.id;
 
   Future<void> _placeOrder(String? receipt, {bool direct = false}) async {
     if (_isPlacingOrder || !_readyToSend()) return;
     final cart = ref.read(cartProvider);
     final fulfilment = _fulfilmentOf(cart);
+    final ask = _askFor(cart);
+    if (ask != null && ref.read(basketPriceProvider(ask)).isLoading) {
+      return _checkoutOnceCounted(ask, receipt);
+    }
     final notifier = ref.read(cartProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
+    // What the customer sees and agrees to. A change since then is refused
+    // by the server, with the new total.
+    final price = _priceOf(cart);
+    if (price != null && !price.canOrder) return;
+    final branch = _asksBranch(cart) ? _branchFor(cart) : null;
     final snapshot = notifier.beginCheckout();
     if (snapshot == null) return;
     AzamanHaptics.confirm();
@@ -430,24 +565,59 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       // line again and refuses one it cannot price in cedis).
       var currency = cart.checkoutCurrency;
       if (currency == null) return;
-      Future<Map<String, dynamic>> checkoutIn(
-        String mode,
-      ) => service.checkoutCart(
-        currency: currency,
-        businessProfileId: cart.businessProfileId!,
-        items: itemsJson,
-        customerNotes: combinedNotes.isNotEmpty ? combinedNotes : null,
-        deliveryNotes: combinedDelivery.isNotEmpty ? combinedDelivery : null,
-        operationType: mode == 'ESCROW'
-            ? _checkoutActionId
-            : '$_checkoutActionId.direct',
-        ref: currency == 'USDC' && cart.checkoutCurrency == 'GHS'
-            ? (mode == 'ESCROW' ? _usdcCheckoutRef : _usdcDirectCheckoutRef)
-            : (mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef),
-        paymentMode: mode,
-        fulfilment: fulfilment,
-        addressId: fulfilment == 'DELIVERY' ? _addressId : null,
-      );
+      Future<Map<String, dynamic>> checkoutIn(String mode) {
+        final agreed = {
+          if (currency == 'GHS') ...{
+            'expectedTotalGhs': ?price?.total,
+            if (price?.code case (:final code, applied: true, message: _))
+              'promotionCode': code,
+          },
+          'locationId': ?branch,
+        };
+        final send = agreed.isEmpty
+            ? service.checkoutCart
+            : ({
+                required String businessProfileId,
+                required List<Map<String, dynamic>> items,
+                String? customerNotes,
+                String? deliveryNotes,
+                String? operationType,
+                FinancialOperationRef? ref,
+                String paymentMode = 'DIRECT',
+                String? currency,
+                String? fulfilment,
+                String? addressId,
+              }) => service.checkoutAgreedCart(
+                agreed: agreed,
+                businessProfileId: businessProfileId,
+                items: items,
+                customerNotes: customerNotes,
+                deliveryNotes: deliveryNotes,
+                operationType: operationType,
+                ref: ref,
+                paymentMode: paymentMode,
+                currency: currency,
+                fulfilment: fulfilment,
+                addressId: addressId,
+              );
+        return send(
+          currency: currency,
+          businessProfileId: cart.businessProfileId!,
+          items: itemsJson,
+          customerNotes: combinedNotes.isNotEmpty ? combinedNotes : null,
+          deliveryNotes: combinedDelivery.isNotEmpty ? combinedDelivery : null,
+          operationType: mode == 'ESCROW'
+              ? _checkoutActionId
+              : '$_checkoutActionId.direct',
+          ref: currency == 'USDC' && cart.checkoutCurrency == 'GHS'
+              ? (mode == 'ESCROW' ? _usdcCheckoutRef : _usdcDirectCheckoutRef)
+              : (mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef),
+          paymentMode: mode,
+          fulfilment: fulfilment,
+          addressId: fulfilment == 'DELIVERY' ? _addressId : null,
+        );
+      }
+
       // Cedi payment not switched on yet: a cart that also has a USDC price
       // on every line is paid in USDC, as before (the pay sheet shows the
       // USDC amount before anything moves). A cedi-only cart is told why.
@@ -577,6 +747,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             message: payRefusal,
             orderRef: orderData?['orderRef'] as String?,
             orderId: (orderData?['id'])?.toString(),
+            payShop:
+                paidDirectly && !cart.isTesting && orderData?['id'] != null,
             total: paid == null
                 ? totalLabel
                 : paid.inCedi
@@ -603,7 +775,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         final (step, title) = switch (failure) {
           StorefrontFailureClass.definitivePreEconomic => (
             _OrderStep.refused,
-            'Your order was not placed',
+            e is ApiException && e.code == 'TOTAL_CHANGED'
+                ? 'The total has changed'
+                : 'Your order was not placed',
           ),
           StorefrontFailureClass.authenticationRequired => (
             _OrderStep.refused,
@@ -751,9 +925,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         'Order sent',
         p.basket.isTesting
             ? '$store is a testing store. Nothing was charged and there is nothing to pay.'
-            : widget.external
-            ? 'Your order is unpaid. Wait for $store to confirm the total before paying outside Azaman. Keep your receipt.'
-            : '$store takes payment directly. Pay them when you collect your order.',
+            : p.payShop
+            ? 'Your order is unpaid. Pay $store now, then send a picture of the payment.'
+            : 'Your order is unpaid. $store takes the payment itself.',
         HugeIconsSolid.checkmarkCircle02,
         colors.success,
       ),
@@ -876,8 +1050,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ),
       ],
       _OrderStep.placed => [
+        if (p.payShop)
+          _surfaceButton(
+            tone,
+            key: 'order-pay-shop',
+            label: 'Pay the shop',
+            onPressed: () => _leaveTo(AzRoutes.payOutside('ORDER', p.orderId!)),
+          ),
         _surfaceButton(
           tone,
+          quiet: p.payShop,
           key: 'order-outcome-view',
           label: switch (outcome) {
             _OrderOutcome.saved => 'Pay from My orders',
@@ -1002,6 +1184,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.watch(cartProvider);
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final forms = _design(cart)?.forms;
+    ref.watch(basketOwnerProvider);
+    final ask = _progress == null && !cart.isEmpty ? _askFor(cart) : null;
+    if (ask != null) {
+      ref.watch(basketPriceProvider(ask));
+      if (_priceOf(cart) case final price?) _counted = (ask.shop, price);
+    }
     final presentation = _CartPresentation.fromPreset(
       cart.experiencePreset,
       delivery: _fulfilmentOf(cart) == 'DELIVERY',
@@ -1169,7 +1357,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           AnimatedSwitcher(
             duration: motion,
             child: AzFitText(
-              _displayTotal(cart) ?? '—',
+              _displayTotal(cart) ?? (_countingOffer(cart) ? 'Counting…' : '—'),
               largeLines: 1,
               key: ValueKey('cart-upper-total:${_displayTotal(cart)}'),
               style: AzText.display.copyWith(color: ink, fontSize: 32),
@@ -1276,8 +1464,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ...cart.items.map(
-            (item) => _CartTile(
+          for (final (i, item) in cart.items.indexed)
+            _CartTile(
+              price: _lineAt(cart, i),
+              onTake: (n) {
+                ref
+                    .read(cartProvider.notifier)
+                    .updateLineQuantity(item.lineKey, n);
+              },
               basket: basket,
               external: widget.external,
               item: item,
@@ -1292,7 +1486,6 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               },
               onRemove: () => _removeWithUndo(cart, item),
             ),
-          ),
           const SizedBox(height: 16),
           _SectionHeader(title: presentation.detailsTitle, colors: colors),
           const SizedBox(height: 8),
@@ -1306,6 +1499,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               onAddress: (id) => setState(() => _addressId = id),
             ),
             const SizedBox(height: 12),
+            if (ref
+                    .watch(
+                      storeFulfilmentOptionsProvider(cart.businessProfileId!),
+                    )
+                    .valueOrNull
+                case final options? when options.askBranch) ...[
+              BasketBranches(
+                branches: options.branches,
+                chosen: _branchFor(cart),
+                delivery: _fulfilmentOf(cart) == 'DELIVERY',
+                colors: colors,
+                onBranch: (id) => setState(() => _branchId = id),
+              ),
+              const SizedBox(height: 12),
+            ],
           ],
           if (_fulfilmentOf(cart) == 'DELIVERY') ...[
             Container(
@@ -1392,7 +1600,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               children: [
                 _SummaryRow(
                   label: 'Subtotal',
-                  value: _displayTotal(cart) ?? '—',
+                  value: widget.external && !cart.paysInCedi
+                      ? '—'
+                      : AzMoney.ghsExact(_priceOf(cart)?.subtotal) ??
+                            (_priceOf(cart)?.canOrder == false
+                                ? '—'
+                                : cart.totalLabel ?? '—'),
                   colors: colors,
                 ),
                 const SizedBox(height: 8),
@@ -1402,6 +1615,30 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       '${cart.itemCount} ${cart.itemCount == 1 ? "item" : "items"}',
                   colors: colors,
                 ),
+                for (final offer
+                    in _priceOf(cart)?.offers ?? const <BasketOffer>[]) ...[
+                  const SizedBox(height: 8),
+                  _SummaryRow(
+                    key: const ValueKey('cart-offer'),
+                    label: offer.name,
+                    value: switch (AzMoney.ghsExact(offer.off)) {
+                      null => '—',
+                      final off => '− $off',
+                    },
+                    colors: colors,
+                  ),
+                ],
+                if (_askFor(cart) case final ask?) ...[
+                  const SizedBox(height: 4),
+                  BasketCodeField(
+                    key: ValueKey('basket-code-of-${ask.shop}'),
+                    colors: colors,
+                    code: _code,
+                    answer: _priceOf(cart)?.code,
+                    asking: ref.read(basketPriceProvider(ask)).isLoading,
+                    onCode: (code) => setState(() => _code = code),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Divider(color: colors.divider, height: 1),
                 const SizedBox(height: 10),
@@ -1422,6 +1659,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     isBold: true,
                   ),
                 ),
+                if (_askFor(cart) case final ask?
+                    when ref.read(basketPriceProvider(ask)).hasError &&
+                        !ref.read(basketPriceProvider(ask)).isLoading)
+                  _NotCounted(
+                    colors: colors,
+                    onRetry: () => ref.invalidate(basketPriceProvider(ask)),
+                  ),
+                if (_priceOf(cart)?.canOrder == false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Change or take out what is marked above. Then you see '
+                      'the total.',
+                      key: const ValueKey('cart-put-right'),
+                      style: TextStyle(fontSize: 13, color: colors.danger),
+                    ),
+                  ),
                 if (widget.external && cart.checkoutCurrency != 'GHS')
                   const Text(
                     'Every item needs a confirmed cedi price before you can order.',
@@ -1453,6 +1707,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ],
       ),
     );
+  }
+
+  BasketLine? _lineAt(CartState cart, int i) {
+    final counting = _countingOffer(cart);
+    final lines = (counting ? _counted!.$2 : _priceOf(cart))?.lines;
+    if (lines == null || lines.length != cart.items.length) return null;
+    return counting ? lines[i].uncounted : lines[i];
   }
 
   /// The "pay the store directly" note, beside the button that sends the
@@ -1494,7 +1755,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       cart.isTesting
                           ? '${cart.businessName ?? 'This store'} belongs to Azaman and is for testing. Nothing is charged and nothing will be delivered.'
                           : widget.external
-                          ? 'Wait for the store to accept the order and confirm the total before paying outside Azaman. Keep your receipt.'
+                          ? 'You pay ${cart.businessName ?? 'the shop'} yourself after this, by mobile money or bank, and send a picture of the payment.'
                           : '${cart.businessName ?? 'This store'} does not take payment in Azaman. '
                                 'You can still send the order and pay them when you collect it.',
                       style: TextStyle(
@@ -1587,6 +1848,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   onPressed:
                       _isPlacingOrder ||
                           cart.isCheckingOut ||
+                          _waitsForCount ||
                           _displayTotal(cart) == null
                       ? null
                       : () => _checkout(forms?['receipt']),
@@ -1605,7 +1867,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   ),
                   icon: AnimatedSwitcher(
                     duration: duration,
-                    child: _isPlacingOrder
+                    child: _isPlacingOrder || _waitsForCount
                         ? SizedBox(
                             key: const ValueKey('loading'),
                             width: 20,
@@ -1684,10 +1946,7 @@ class _CartPresentation {
     required this.checkoutIcon,
   });
 
-  static _CartPresentation fromPreset(
-    String? preset, {
-    bool delivery = false,
-  }) {
+  static _CartPresentation fromPreset(String? preset, {bool delivery = false}) {
     switch (preset) {
       case 'DINING_JOURNEY':
         return _CartPresentation(
@@ -1750,7 +2009,13 @@ class _CartTile extends StatelessWidget {
 
   final bool external;
   final String? basket;
+
+  /// What the server says of this line.
+  final BasketLine? price;
+  final ValueChanged<int> onTake;
   const _CartTile({
+    this.price,
+    required this.onTake,
     this.basket,
     required this.external,
     required this.item,
@@ -1824,14 +2089,24 @@ class _CartTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    item.unitPriceGhs != null
-                        ? '${AzMoney.ghsExact(item.unitPriceGhs)} each'
-                        : !external && item.unitPrice != null
-                        ? '${AzMoney.amount(item.unitPrice!)} USDC each'
-                        : 'Price unavailable',
-                    style: TextStyle(fontSize: 13, color: colors.textTertiary),
-                  ),
+                  if (price case final price?)
+                    BasketUnitPrice(
+                      line: price,
+                      was: item.unitPriceGhs,
+                      colors: colors,
+                    )
+                  else
+                    Text(
+                      item.unitPriceGhs != null
+                          ? '${AzMoney.ghsExact(item.unitPriceGhs)} each'
+                          : !external && item.unitPrice != null
+                          ? '${AzMoney.amount(item.unitPrice!)} USDC each'
+                          : 'Price unavailable',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.textTertiary,
+                      ),
+                    ),
                   if (item.variants.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -1927,7 +2202,9 @@ class _CartTile extends StatelessWidget {
                       ),
                       Text(
                         key: Key('cart-line-total-${item.lineKey}'),
-                        item.lineTotalGhs != null
+                        price != null
+                            ? AzMoney.ghsExact(price!.line) ?? '—'
+                            : item.lineTotalGhs != null
                             ? AzMoney.ghsExact(item.lineTotalGhs)!
                             : !external && item.lineTotal != null
                             ? '${AzMoney.amount(item.lineTotal!)} USDC'
@@ -1954,6 +2231,13 @@ class _CartTile extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (price case final price? when price.problem != null)
+                    BasketLineProblem(
+                      key: Key('cart-problem-${item.lineKey}'),
+                      line: price,
+                      colors: colors,
+                      onTake: onTake,
+                    ),
                 ],
               ),
             ),
@@ -2105,6 +2389,34 @@ class _SavedBasketTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The basket could not be counted: the total on the page is without offers.
+class _NotCounted extends StatelessWidget {
+  const _NotCounted({required this.colors, required this.onRetry});
+
+  final AzamanColors colors;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    key: const ValueKey('cart-not-counted'),
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Text(
+        'We could not check offers and what is left.',
+        style: TextStyle(fontSize: 13, color: colors.textSecondary),
+      ),
+      TextButton(
+        onPressed: onRetry,
+        style: TextButton.styleFrom(
+          foregroundColor: colors.textPrimary,
+          minimumSize: const Size(48, 48),
+        ),
+        child: const Text('Try again'),
+      ),
+    ],
+  );
 }
 
 class _SectionHeader extends StatelessWidget {

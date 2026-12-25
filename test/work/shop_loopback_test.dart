@@ -36,8 +36,7 @@ void main() {
         query: request.url.hasQuery ? request.url.query : null,
       );
       final staff = uri.path.startsWith('/api/business-os/');
-      // The shelf is a public read of the store its path names.
-      if (!staff) expect(uri.path, '/api/business/BIZ-SHOP-LAB/products');
+      expect(staff, isTrue);
       expect(request.headers['x-azaman-business'], staff ? 'shop-lab' : null);
       final outgoing = http.Request(request.method, uri)
         ..followRedirects = false
@@ -58,8 +57,7 @@ void main() {
         .having((e) => e.statusCode, 'statusCode', status)
         .having((e) => e.code, 'code', code ?? anything),
   );
-  Future<TillProduct> onShelf() async =>
-      (await till.shelf('BIZ-SHOP-LAB')).single;
+  Future<TillProduct> onShelf() async => (await till.shelf()).single;
   Future<StockItem> scan() async => (await till.lookup(_barcode))!;
 
   test('sell three of what the portal stocked', () async {

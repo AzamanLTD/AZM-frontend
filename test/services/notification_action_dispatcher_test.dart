@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'package:azaman/router/app_router.dart' show createAppRouter;
+import 'package:azaman/services/business_notice_pages.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -870,22 +871,18 @@ void main() {
     });
 
     test('opens for the business that is reading when the notice names none, '
-        'and nothing without a request', () {
+        'and never a page of nothing without a request', () {
+      String? page(Map<String, dynamic> about, String? business) =>
+          businessNoticePage(about, business: business, who: NoticeFor.owner);
       final unnamed = {...about}..remove('businessId');
       expect(
-        NotificationActionDispatcher.requestToAnswer(unnamed, business: 'b2'),
+        page(unnamed, 'b2'),
         '/business-request?business=b2&request=res-1',
       );
+      expect(page(unnamed, null), '/business-market/dashboard');
       expect(
-        NotificationActionDispatcher.requestToAnswer(unnamed, business: null),
-        isNull,
-      );
-      expect(
-        NotificationActionDispatcher.requestToAnswer(const {
-          'opens': 'RESERVATION',
-          'reservationId': '../bills',
-        }, business: 'b2'),
-        isNull,
+        page(const {'opens': 'RESERVATION', 'reservationId': '../bills'}, 'b2'),
+        '/business-market/dashboard',
       );
     });
   });

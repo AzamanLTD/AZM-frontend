@@ -72,6 +72,7 @@ class OutsidePayment {
     this.payAtShop = false,
     this.refusal,
     this.instead,
+    this.newPrice = false,
     this.next = const {},
     this.sentAt,
     this.problem,
@@ -102,6 +103,7 @@ class OutsidePayment {
       revision: account?['revision'] as String?,
       payAtShop: json['payAtBusiness'] == true,
       refusal: blocked?['message'] as String?,
+      newPrice: blocked?['code'] == 'PRICE_OFFERED',
       instead: insteadKind == null
           ? null
           : (insteadKind, instead!['id'] as String),
@@ -155,6 +157,9 @@ class OutsidePayment {
 
   /// Why it cannot be paid here now, in the server's words.
   final String? refusal;
+
+  /// The shop offered another price, which the customer answers first.
+  final bool newPrice;
 
   /// The bill to pay in its place, such as the whole table's.
   final (BillKind, String)? instead;

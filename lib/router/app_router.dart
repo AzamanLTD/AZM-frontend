@@ -135,7 +135,9 @@ import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/business_ride/fleet_screen.dart';
 import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
+import 'package:azaman/business_orders/orders_page.dart';
 import 'package:azaman/business_place/place_screen.dart';
+import 'package:azaman/business_reviews/reviews_screen.dart';
 import 'package:azaman/business_stay/request_screen.dart';
 import 'package:azaman/business_stay/rooms_screen.dart';
 import 'package:azaman/work/eat/service_screen.dart';
@@ -1206,6 +1208,30 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           PlaceScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-orders',
+      name: AzRouteNames.businessOrders,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => BusinessOrdersPage(
+        businessId: state.uri.queryParameters['business']!,
+        orderId: state.uri.queryParameters['order'],
+      ),
+    ),
+    GoRoute(
+      path: '/business-reviews',
+      name: AzRouteNames.businessReviews,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) => ReviewsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        reviewId: state.uri.queryParameters['review'],
+      ),
     ),
     GoRoute(
       path: '/business-market/dashboard',

@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import '../../models/business_models.dart';
+import '../../models/store_offer.dart';
 import '../share/shop_share_button.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -50,7 +51,7 @@ import 'shop_shelves.dart';
 /// The cedi price a shelf prints, or "—" when the shop has not priced the
 /// product. Never a conversion, never USDC.
 String shopPriceLabel(BusinessProduct product) {
-  final ghs = product.priceGhs;
+  final ghs = product.priceNow;
   if ((cediPesewas(ghs) ?? 0) <= 0) return '—';
   return AzMoney.ghsExact(ghs) ?? '—';
 }
@@ -521,6 +522,12 @@ class ShopSlot extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
         ),
+        if (product.offerNow case final offer? when off == null)
+          OfferNote(
+            offer,
+            key: Key('shop-slot-offer-${product.id}'),
+            color: colors.textSecondary,
+          ),
         if (off == null && low)
           Padding(
             padding: const EdgeInsets.only(top: AzSpace.xs),
@@ -535,7 +542,12 @@ class ShopSlot extends StatelessWidget {
 
     final tappable = Semantics(
       button: true,
-      label: '${product.name}, $price${off == null ? '' : ', $off'}',
+      label: [
+        product.name,
+        price,
+        ?off,
+        if (off == null) ?product.offerNow?.line(),
+      ].join(', '),
       customSemanticsActions: {
         if (canTote) const CustomSemanticsAction(label: 'Add to tote'): onAdd,
       },
@@ -915,6 +927,8 @@ class ShopProductSheet extends ConsumerWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
+          if (product.offerNow case final offer?)
+            OfferNote(offer, color: colors.textSecondary, fontSize: 13),
           if (off == null &&
               product.stock.state == StockState.low &&
               product.stock.left != null &&
