@@ -156,6 +156,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
           onPressed: () => Navigator.maybePop(context),
         ),

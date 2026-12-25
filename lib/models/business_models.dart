@@ -1470,6 +1470,12 @@ class BusinessInvoice {
   final String? locationAddress;
   final String? tableLabel;
 
+  /// The shop's own colour ("#14513F"), or null when it has none.
+  final String? businessAccent;
+
+  /// Who is billed: the customer's @name.
+  final String? customerName;
+
   /// 'GHS' on a bill in cedis: then the *Ghs figures carry the money and the
   /// *Usdc ones are zero. Null or 'USDC' on an older bill.
   final String? currency;
@@ -1509,6 +1515,8 @@ class BusinessInvoice {
     this.locationLabel,
     this.locationAddress,
     this.tableLabel,
+    this.businessAccent,
+    this.customerName,
     this.currency,
     this.subtotalGhs,
     this.tipGhs,
@@ -1519,6 +1527,9 @@ class BusinessInvoice {
   factory BusinessInvoice.fromJson(Map<String, dynamic> json) {
     final biz = json['businessProfile'] is Map<String, dynamic>
         ? json['businessProfile'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final customer = json['customer'] is Map<String, dynamic>
+        ? json['customer'] as Map<String, dynamic>
         : const <String, dynamic>{};
     final loc = json['location'] is Map<String, dynamic>
         ? json['location'] as Map<String, dynamic>
@@ -1563,6 +1574,8 @@ class BusinessInvoice {
       locationLabel: loc['label']?.toString(),
       locationAddress: loc['address']?.toString(),
       tableLabel: table['label']?.toString(),
+      businessAccent: biz['accentColor']?.toString(),
+      customerName: customer['username']?.toString(),
       currency: json['currency']?.toString().toUpperCase(),
       subtotalGhs: _ghs2dp(json['subtotalGhs']),
       tipGhs: _ghs2dp(json['tipGhs']),

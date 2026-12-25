@@ -1051,6 +1051,7 @@ class _InputBarState extends State<_InputBar> {
                 color: colors.accent,
               ),
               child: IconButton(
+                tooltip: widget.isSending ? 'Sending' : 'Send',
                 icon: widget.isSending
                     ? SizedBox(
                         width: 18,

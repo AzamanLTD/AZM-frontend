@@ -7,6 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var photoStudio: PhotoStudioChannel? = null
+    private var readText: ReadTextChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A phone starts upright. A tablet (and an open foldable) turns freely.
@@ -20,11 +21,14 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         photoStudio = PhotoStudioChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         photoStudio?.dispose()
         photoStudio = null
+        readText?.dispose()
+        readText = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

@@ -13,7 +13,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -149,26 +148,6 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     if (mounted) await _ask();
   }
 
-  static Future<void> _write(
-    BuildContext context, {
-    String? subject,
-    String? body,
-  }) async {
-    if (await writeToSupport(subject: subject, body: body) ||
-        !context.mounted) {
-      return;
-    }
-    await _copy(context, 'No mail app on this phone. Address copied.');
-  }
-
-  static Future<void> _copy(BuildContext context, String said) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(const ClipboardData(text: kSupportEmail));
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(said)));
-  }
-
   @override
   Widget build(BuildContext context) {
     final desk = _desk;
@@ -191,7 +170,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               : HugeIconsStroke.bubbleChat,
           solid: true,
           onTap: desk == null
-              ? () => _write(context)
+              ? () => writeToSupportOrCopy(context)
               : () => _go(() => writeToAzaman(context)),
         );
         final other = desk != null
@@ -201,7 +180,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                 icon: HugeIconsStroke.mail01,
                 fill: tone.chipFill,
                 ink: tone.upper.textPrimary,
-                onTap: () => _write(context),
+                onTap: () => writeToSupportOrCopy(context),
               )
             : Tooltip(
                 message: 'Copy the address',
@@ -211,7 +190,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   icon: HugeIconsStroke.copy01,
                   fill: tone.chipFill,
                   ink: tone.upper.textPrimary,
-                  onTap: () => _copy(context, 'Address copied.'),
+                  onTap: () => copySupportAddress(context, 'Address copied.'),
                 ),
               );
         return Column(
@@ -298,7 +277,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   icon: SettingsDestination.reportProblem.icon,
                   title: SettingsDestination.reportProblem.title,
                   subtitle: SettingsDestination.reportProblem.subtitle,
-                  onTap: () => _write(
+                  onTap: () => writeToSupportOrCopy(
                     context,
                     subject: 'A problem in the Azaman app',
                     body:

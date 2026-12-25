@@ -179,6 +179,12 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       'CODE_INVALID' => 'That code is not right.$tail',
       'CHALLENGE_REQUIRED' || 'CODE_REQUIRED' => 'Ask for a code first.',
       'CHALLENGE_INVALID' => 'That challenge is no longer valid.',
+      // The server could not check the proof at all. Nothing was wrong with
+      // what the member typed, and saying "that did not work" would send them
+      // hunting for a PIN they already know.
+      'APP_UNLOCK_STATE_UNAVAILABLE' =>
+        'We could not check that just now. Your code may be right: try again '
+            'in a minute.',
       'CAPABILITIES_UNAVAILABLE' ||
       'UNLOCK_UNAVAILABLE' ||
       'UNLOCK_CHALLENGE_FAILED' =>
@@ -444,7 +450,11 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       setState(() {
         _busy = false;
         _challenge = challenge;
+        // Whatever was typed before the text went out is not the code.
+        _input.clear();
       });
+      // The next thing the member does is type the code.
+      _inputFocus.requestFocus();
     } on AppUnlockRefusal catch (refusal) {
       if (!mounted) return;
       setState(() {

@@ -54,6 +54,7 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
         title: const Text('Calls'),
         actions: [
           IconButton(
+            tooltip: 'New call',
             icon: const Icon(Icons.call_rounded),
             onPressed: () => _showNewCallDialog(context),
           ),
@@ -307,6 +308,7 @@ class _CallHistoryItem extends StatelessWidget {
         ],
       ),
       trailing: IconButton(
+        tooltip: isVideo ? 'Video call $name' : 'Call $name',
         icon: Icon(
           isVideo ? Icons.videocam_rounded : Icons.call_rounded,
           color: Theme.of(context).colorScheme.primary,

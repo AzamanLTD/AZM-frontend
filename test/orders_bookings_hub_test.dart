@@ -28,6 +28,7 @@ import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
@@ -633,6 +634,46 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
       expect(find.byKey(const ValueKey('order-got-it-got')), findsOneWidget);
+    });
+
+    // The strip was a fixed 84 high, so a two-line task was cut off as soon as
+    // the reader chose larger text. Which tasks appear depends on the hour.
+    testWidgets('a two-line task fits at larger text', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final scale in [1.0, 1.3, 1.5, 2.0]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(360, 640),
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: Scaffold(
+                  body: Consumer(
+                    builder: (_, ref, _) => NeedsYouStrip(
+                      tasks: const [
+                        HubTask(
+                          kind: HubTaskKind.answerBoarding,
+                          title: 'Was this you?',
+                          detail:
+                              'Boarded by ID check · Kumasi Asafo → Accra Circle',
+                          tab: HubTab.trips,
+                        ),
+                      ],
+                      tone: AzTwoTone.of(ref.watch(themeProvider)),
+                      onOpen: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'at $scale');
+      }
     });
 
     testWidgets('nothing waiting: no Needs you strip', (tester) async {

@@ -21,6 +21,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/widgets/az_choice.dart';
 
 class WorkKitchenTab extends ConsumerStatefulWidget {
   const WorkKitchenTab({
@@ -82,24 +83,27 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
       final on = _seg == key;
       final n = board.tickets.hasValue ? '${counts[key]}' : '—';
       return Expanded(
-        child: GestureDetector(
-          key: ValueKey('kitchen-seg-${label.toLowerCase()}'),
-          onTap: () => setState(() => _seg = key),
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: duration,
-            height: 48,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? widget.tone.seed : Colors.transparent,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Text(
-              '$label $n',
-              style: TextStyle(
-                color: on ? Colors.white : colors.textSecondary,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
+        child: AzChoice(
+          selected: on,
+          child: GestureDetector(
+            key: ValueKey('kitchen-seg-${label.toLowerCase()}'),
+            onTap: () => setState(() => _seg = key),
+            behavior: HitTestBehavior.opaque,
+            child: AnimatedContainer(
+              duration: duration,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? widget.tone.seed : Colors.transparent,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Text(
+                '$label $n',
+                style: TextStyle(
+                  color: on ? Colors.white : colors.textSecondary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),

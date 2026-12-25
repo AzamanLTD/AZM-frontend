@@ -19,6 +19,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/work_card.dart';
+import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 import '../golden_harness.dart';
@@ -117,6 +119,15 @@ Future<void> pumpSettingsGolden(
           WorkEntry(name: 'Adom Kitchen', owner: false, workplaceId: 'a'),
           WorkEntry(name: 'Osu Hotel', owner: false, workplaceId: 'b'),
         ]),
+        phoneStorageProvider.overrideWith(
+          (ref) async => const PhoneStorage(
+            chat: 214 << 20,
+            stories: 61 << 20,
+            pictures: 280 << 20,
+            total: 312 << 20,
+          ),
+        ),
+        azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         ...overrides,
       ],
       child: MaterialApp(

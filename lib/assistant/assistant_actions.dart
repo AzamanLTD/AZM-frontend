@@ -441,6 +441,12 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'code, not even with us.',
         [_orders, _paymentRecords, _settings],
       );
+    case 'reset-password':
+      return _setup(
+        'Reset your password',
+        'Ask for a link or a code on this page, then choose a new password. '
+            'Never share the link or the code with anyone.',
+      );
     case 'verify-phone':
       return _setup(
         'Verify your phone',
@@ -579,7 +585,8 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'dispute':
       return AssistantPage._(
         'Dispute',
-        'This page shows that your dispute is being reviewed.',
+        'See what the dispute is about, what is held and what was decided. '
+            'Write to Azaman from here if you have more to show.',
         [_notifications, _orders, _settings],
       );
 

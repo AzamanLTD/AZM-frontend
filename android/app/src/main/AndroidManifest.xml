@@ -74,7 +74,8 @@
             </intent-filter>
             <!-- App links on azaman.tech (verified by
                  https://azaman.tech/.well-known/assetlinks.json): a business, a trip, a
-                 storefront, an invite, a person, a table, a payment request. It is the only
+                 storefront, an invite, a person, a table, a payment request, a password
+                 reset. It is the only
                  address in this filter on purpose: up to Android 11, one address that cannot
                  be verified stops all of them, and the others send visitors on. -->
             <intent-filter android:autoVerify="true">
@@ -83,6 +84,7 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https"/>
                 <data android:host="azaman.tech"/>
+                <data android:pathPrefix="/reset-password"/>
                 <data android:pathPrefix="/business/"/>
                 <data android:pathPrefix="/ride/"/>
                 <data android:pathPrefix="/storefront/"/>
@@ -119,7 +121,7 @@
              wait for a download. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="subject_segment" />
+            android:value="subject_segment,ocr" />
 
         <meta-data
             android:name="flutterEmbedding"

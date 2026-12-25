@@ -37,6 +37,8 @@ class _FakeGateway implements AppUnlockGateway {
   final AppUnlockCapabilities? refreshCaps;
 
   String? seenPin;
+  String? seenSmsCode;
+  String? seenChallenge;
   int smsSends = 0;
   int capsCalls = 0;
 
@@ -70,6 +72,8 @@ class _FakeGateway implements AppUnlockGateway {
     required String challengeId,
     required String code,
   }) async {
+    seenSmsCode = code;
+    seenChallenge = challengeId;
     if (code == '123456') return;
     throw const AppUnlockRefusal('CODE_INVALID', attemptsLeft: 2);
   }
@@ -268,6 +272,62 @@ void main() {
 
     expect(gateway.smsSends, 1);
     expect(find.text('Code sent to +233 •• •• 1234'), findsOneWidget);
+  });
+
+  testWidgets('the text message code can be typed as soon as it is sent', (
+    tester,
+  ) async {
+    // Typed through the keyboard the phone has open, not by handing the field
+    // its text: the fault was that the keyboard was connected to nothing.
+    final gateway = _FakeGateway(
+      acceptedPin: '1234',
+      challenge: const AppUnlockSmsChallenge(
+        challengeId: 'ch_9',
+        maskedPhone: '+233 •• •• 1234',
+      ),
+    );
+    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
+    await tester.tap(find.text('Text message code'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '123456',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(gateway.seenSmsCode, '123456');
+    expect(gateway.seenChallenge, 'ch_9');
+    expect(find.byKey(const ValueKey('money-unlock-sheet')), findsNothing);
+  });
+
+  testWidgets('a server that cannot check does not blame the code', (
+    tester,
+  ) async {
+    await _openSheet(
+      tester,
+      gateway: _FakeGateway(
+        refusal: const AppUnlockRefusal('APP_UNLOCK_STATE_UNAVAILABLE'),
+      ),
+      capabilities: _pinOnly(),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('money-unlock-input')),
+      '1234',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('could not check that just now'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('money-unlock-sheet')), findsOneWidget);
   });
 
   testWidgets('filling the boxes never asks for a text before it is asked', (
