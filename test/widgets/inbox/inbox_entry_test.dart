@@ -125,6 +125,58 @@ void main() {
     );
   });
 
+  group('a group\'s newest message', () {
+    InboxEntry row(Object? latest, {Object? unread = 3}) =>
+        InboxEntry.fromGroup(
+          GroupSummary.fromJson({
+            'id': 'g1',
+            'name': 'Market Mamas',
+            'description': 'Weekly savings',
+            'updatedAt': '2026-10-01T00:00:00Z',
+            'latestMessage': latest,
+            'unreadCount': unread,
+          }),
+          currentUsername: 'esi',
+        );
+    Map<String, dynamic> said(Map<String, dynamic> over) => {
+      'id': 'm1',
+      'messageType': 'TEXT',
+      'content': 'hello',
+      'createdAt': '2026-10-05T10:00:00Z',
+      'senderId': 2,
+      'senderUsername': 'ama',
+      'isFromMe': false,
+      ...over,
+    };
+
+    test('is shown with who wrote it, its time and the unread count', () {
+      final e = row(said({'content': 'hello @esi'}));
+      expect(e.preview, 'ama: hello @esi');
+      expect(e.lastAt, DateTime.utc(2026, 10, 5, 10));
+      expect(e.unread, 3);
+      expect(e.mentioned, isTrue);
+    });
+
+    test(
+      'mine says You; media is named; a nameless sender is not invented',
+      () {
+        expect(row(said({'isFromMe': true})).preview, 'You: hello');
+        expect(
+          row(said({'messageType': 'IMAGE', 'content': ''})).preview,
+          'ama: Photo',
+        );
+        expect(row(said({'senderUsername': null})).preview, 'hello');
+      },
+    );
+
+    test('nobody wrote yet, or an older server: the description stays', () {
+      final e = row(null, unread: null);
+      expect(e.preview, 'Weekly savings');
+      expect(e.unread, 0);
+      expect(e.lastAt, DateTime.utc(2026, 10));
+    });
+  });
+
   test('compare: pinned first, then recency, undated last', () {
     final a = InboxEntry(
       kind: InboxKind.friend,

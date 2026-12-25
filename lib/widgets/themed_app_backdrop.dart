@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_still.dart';
 
 class ThemedAppBackdrop extends ConsumerWidget {
   final Widget child;
@@ -30,6 +31,19 @@ class ThemedAppBackdrop extends ConsumerWidget {
     // Granular: only repaint when colors swap (theme switch), not on
     // unrelated provider notifies.
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    // Four full-screen gradients under every page of the app. They never move,
+    // so they are blended once and shown as one picture. Half the screen's
+    // sharpness is plenty for a gradient and a quarter of the memory.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AzStill(sharpness: 0.5, child: _halos(colors)),
+        child,
+      ],
+    );
+  }
+
+  Widget _halos(AzamanColors colors) {
     return Container(
       decoration: BoxDecoration(
         color: colors.background,
@@ -100,7 +114,6 @@ class ThemedAppBackdrop extends ConsumerWidget {
                 ),
               ),
             ),
-          child,
         ],
       ),
     );

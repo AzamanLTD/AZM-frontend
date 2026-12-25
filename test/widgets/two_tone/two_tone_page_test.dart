@@ -146,9 +146,25 @@ void main() {
         ]) {
           for (final ground in [tone.lowerFill, tone.lowerCard]) {
             expect(
-              _contrast(ink, ground),
+              // As it lands on the ground, not as if it were solid.
+              _contrast(Color.alphaBlend(ink, ground), ground),
               greaterThanOrEqualTo(4.5),
               reason: '$name, ${card.name}, ${mode.name}',
+            );
+          }
+        }
+        for (final (name, ink) in [
+          ('accent', c.accent),
+          ('danger', c.danger),
+          ('warning', c.warning),
+          ('success', c.success),
+        ]) {
+          for (final ground in [tone.lowerFill, tone.lowerCard]) {
+            final strip = Color.alphaBlend(ink.withValues(alpha: 0.12), ground);
+            expect(
+              _contrast(ink, strip),
+              greaterThanOrEqualTo(4.5),
+              reason: '$name on its own tint, ${card.name}, ${mode.name}',
             );
           }
         }

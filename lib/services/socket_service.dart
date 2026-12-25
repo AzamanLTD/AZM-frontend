@@ -92,6 +92,10 @@ class SocketService {
       <void Function(String, Map<String, dynamic>)>{};
   bool _kitchenJoined = false;
 
+  // outside_payment_updated: a bill paid outside Azaman moved on. The payload
+  // names the bill and its state, never an amount or an account.
+  final _outsidePaymentListeners = <void Function(Map<String, dynamic>)>{};
+
   // Store orders: shop_order_new (staff, in the store's orders room) and
   // shop_order_updated (staff, and the customer through their user room).
   // Each listener gets the payload and the event name.
@@ -230,6 +234,11 @@ class SocketService {
 
   @visibleForTesting
   bool get kitchenJoinedForTesting => _kitchenJoined;
+
+  void onOutsidePayment(void Function(Map<String, dynamic>) cb) =>
+      _outsidePaymentListeners.add(cb);
+  void removeOutsidePaymentListener(void Function(Map<String, dynamic>) cb) =>
+      _outsidePaymentListeners.remove(cb);
 
   /// shop_order_new { orderId, orderRef, itemCount, fulfilment, currency,
   /// amount } and shop_order_updated { orderId, orderRef, fulfilment, stage,
@@ -590,6 +599,14 @@ class SocketService {
       socket.on(event, (data) => _dispatchFloor(event, data));
     }
     socket.on(
+      'outside_payment_updated',
+      (data) => _dispatchMapListeners(
+        _outsidePaymentListeners,
+        data,
+        'outside_payment_updated',
+      ),
+    );
+    socket.on(
       'shop_order_new',
       (data) => _dispatchShopOrder(data, 'shop_order_new'),
     );
@@ -916,6 +933,7 @@ class SocketService {
     _onBizNotification = null;
     _onBizNotificationsUpdated = null;
     _dineInTabEventListeners.clear();
+    _outsidePaymentListeners.clear();
     _tabKitchenListeners.clear();
     _floorListeners.clear();
     _onBusinessOrderDelivered = null;

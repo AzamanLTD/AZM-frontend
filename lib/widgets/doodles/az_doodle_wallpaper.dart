@@ -15,8 +15,8 @@
 //     Day, Halloween), chosen by date.
 //
 // Drawing rules: one deterministic scatter per page (it never jumps between
-// frames or rebuilds), very low ink (about 7%), painted once and cached by
-// the raster cache (static painter inside a RepaintBoundary). Off when the
+// frames or rebuilds), very low ink (about 7%), drawn once and shown as a
+// picture until its size or theme changes ([AzStill]). Off when the
 // member turns ambient effects off, or the platform asks for high contrast.
 // It never takes pointer input.
 // =============================================================================
@@ -29,6 +29,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
 /// Which page's pack to draw.
@@ -274,7 +275,7 @@ class AzDoodleWallpaper extends StatelessWidget {
     if (!AzSensory.ambientEnabled || MediaQuery.highContrastOf(context)) {
       return const SizedBox.shrink();
     }
-    Widget paint = CustomPaint(
+    final paint = CustomPaint(
       key: ValueKey('doodles-${page.name}'),
       isComplex: true,
       painter: DoodlePainter(
@@ -288,29 +289,8 @@ class AzDoodleWallpaper extends StatelessWidget {
       ),
       child: const SizedBox.expand(),
     );
-    if (fadeBottom > 0) {
-      paint = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final start = rect.height <= fadeBottom
-              ? 0.0
-              : (rect.height - fadeBottom) / rect.height;
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: const [
-              Color(0xFFFFFFFF),
-              Color(0xFFFFFFFF),
-              Color(0x00FFFFFF),
-            ],
-            stops: [0, start, 1],
-          ).createShader(rect);
-        },
-        child: paint,
-      );
-    }
     return IgnorePointer(
-      child: ExcludeSemantics(child: RepaintBoundary(child: paint)),
+      child: ExcludeSemantics(child: AzStill(child: paint)),
     );
   }
 }
@@ -353,6 +333,36 @@ class DoodlePainter extends CustomPainter {
     // Glyphs near an edge are turned and nudged; never let them draw over
     // whatever sits above or beside the wallpaper.
     canvas.clipRect(Offset.zero & size);
+    if (thinBottom <= 0) {
+      _scatter(canvas, size);
+      return;
+    }
+    // The last [thinBottom] pixels also fade out.
+    final rect = Offset.zero & size;
+    final start = size.height <= thinBottom
+        ? 0.0
+        : (size.height - thinBottom) / size.height;
+    canvas.saveLayer(rect, Paint());
+    _scatter(canvas, size);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Color(0xFFFFFFFF),
+            Color(0xFFFFFFFF),
+            Color(0x00FFFFFF),
+          ],
+          stops: [0, start, 1],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  void _scatter(Canvas canvas, Size size) {
     final pack = doodlePack(page, cediOnly: cediOnly);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
@@ -411,7 +421,8 @@ class DoodlePainter extends CustomPainter {
       old.season != season ||
       old.color != color ||
       old.thinBottom != thinBottom ||
-      old.originY != originY;
+      old.originY != originY ||
+      old.cediOnly != cediOnly;
 }
 
 final Path _doodleMark = azLogoPath();

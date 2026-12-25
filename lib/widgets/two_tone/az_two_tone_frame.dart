@@ -80,12 +80,15 @@ class AzTwoTone {
   static final Expando<AzamanColors> _pages = Expando<AzamanColors>();
 
   AzamanColors _readable() {
-    Color ink(Color c) => readableOn(c, [lowerFill, lowerCard, lower.surface]);
+    final grounds = [lowerFill, lowerCard, lower.surface];
+    Color ink(Color c) => readableOn(c, grounds);
+    // These also stand on a pale tint of themselves: a status strip, a label.
+    Color status(Color c) => readableOn(c, grounds, tint: 0.12);
     return lower.copyWith(
-      accent: ink(lower.accent),
-      danger: ink(lower.danger),
-      warning: ink(lower.warning),
-      success: ink(lower.success),
+      accent: status(lower.accent),
+      danger: status(lower.danger),
+      warning: status(lower.warning),
+      success: status(lower.success),
       textSecondary: ink(lower.textSecondary),
       textTertiary: ink(lower.textTertiary),
     );
@@ -99,17 +102,28 @@ class AzTwoTone {
       : const Color(0xFFFFFFFF);
 
   /// [ink], darkened or lightened until it stands 4.5 to 1 from every ground.
-  static Color readableOn(Color ink, List<Color> grounds) {
+  /// With a [tint] it also stands on a ground that carries that much of itself.
+  static Color readableOn(Color ink, List<Color> grounds, {double tint = 0}) {
     double contrast(Color a, Color b) {
       final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
       return x > y ? x / y : y / x;
     }
 
+    // A see-through ink is judged as it lands: its own luminance ignores how
+    // much of the ground comes through.
+    final solid = Color.alphaBlend(ink, grounds.first);
     final light = grounds.first.computeLuminance() > 0.179;
     final end = light ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
     for (var step = 0; step < 20; step++) {
-      final c = Color.lerp(ink, end, step / 20)!;
-      if (grounds.every((g) => contrast(c, g) >= 4.5)) return c;
+      final c = Color.lerp(solid, end, step / 20)!;
+      final veil = c.withValues(alpha: tint);
+      if (grounds.every(
+        (g) =>
+            contrast(c, g) >= 4.5 &&
+            contrast(c, Color.alphaBlend(veil, g)) >= 4.5,
+      )) {
+        return c;
+      }
     }
     return end;
   }

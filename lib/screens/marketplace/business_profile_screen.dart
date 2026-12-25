@@ -725,42 +725,36 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     switch (category) {
       case 'FOOD_BEVERAGE':
         return (
-          icon: Icons.restaurant_outlined,
+          icon: HugeIconsStroke.restaurant01,
           text: 'Menu not yet available',
         );
       case 'RETAIL':
       case 'TECHNOLOGY':
         return (
-          icon: Icons.shopping_bag_outlined,
+          icon: HugeIconsStroke.shoppingBag01,
           text: 'No products listed yet',
         );
       case 'HEALTH_WELLNESS':
       case 'FREELANCE_SERVICES':
       case 'FINANCIAL_SERVICES':
-        return (
-          icon: Icons.design_services_outlined,
-          text: 'No services listed yet',
-        );
+        return (icon: HugeIconsStroke.ruler, text: 'No services listed yet');
       case 'EDUCATION':
-        return (icon: Icons.school_outlined, text: 'No courses listed yet');
+        return (
+          icon: HugeIconsStroke.mortarboard01,
+          text: 'No courses listed yet',
+        );
       case 'ENTERTAINMENT':
         return (
-          icon: Icons.confirmation_number_outlined,
+          icon: HugeIconsStroke.ticket01,
           text: 'No experiences listed yet',
         );
       case 'HOSPITALITY':
       case 'REAL_ESTATE':
-        return (
-          icon: Icons.holiday_village_outlined,
-          text: 'No amenities listed yet',
-        );
+        return (icon: HugeIconsStroke.house03, text: 'No amenities listed yet');
       case 'LOGISTICS':
-        return (
-          icon: Icons.directions_bus_outlined,
-          text: 'No add-ons listed yet',
-        );
+        return (icon: HugeIconsStroke.bus01, text: 'No add-ons listed yet');
       default:
-        return (icon: Icons.storefront_outlined, text: 'Nothing listed yet');
+        return (icon: HugeIconsStroke.store01, text: 'Nothing listed yet');
     }
   }
 
@@ -902,6 +896,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           bizId: business.bizId.isNotEmpty ? business.bizId : business.id,
           businessName: business.businessName,
           businessProfileId: business.id,
+          isTesting: business.isTesting,
         ),
       ),
     );
@@ -1199,8 +1194,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ? 'Book a room'
               : 'See trips',
           icon: business.category == 'HOSPITALITY'
-              ? Icons.hotel_rounded
-              : Icons.directions_bus_rounded,
+              ? HugeIconsStroke.hotel01
+              : HugeIconsStroke.bus01,
           primary: true,
           onTap: () => context.push(route),
         ),
@@ -1209,13 +1204,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           label: _unpaidInvoices == 1
               ? '1 bill to pay'
               : '$_unpaidInvoices bills to pay',
-          icon: Icons.receipt_long_rounded,
+          icon: HugeIconsStroke.invoice01,
           alert: true,
           onTap: _openBills,
         ),
       StorefrontAction(
         label: 'Reviews',
-        icon: Icons.star_rounded,
+        icon: HugeIconsSolid.star,
         onTap: _openReviews,
       ),
     ];
@@ -1301,7 +1296,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       : ColoredBox(
                           color: colors.softSurface,
                           child: Icon(
-                            Icons.local_mall_outlined,
+                            HugeIconsStroke.shoppingBag01,
                             size: 22,
                             color: colors.textSecondary,
                           ),
@@ -1379,7 +1374,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     child: Icon(
                       _experience == StorefrontExperience.retail
                           ? HugeIconsStroke.arrowRight01
-                          : Icons.add_rounded,
+                          : HugeIconsStroke.add01,
                       size: 20,
                       color: price.isKnown
                           ? (colors.isDark ? Colors.black : Colors.white)
@@ -1412,7 +1407,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ),
         child: Row(
           children: [
-            Icon(Icons.menu_book_rounded, size: 18, color: colors.accent),
+            Icon(
+              HugeIconsStroke.menuRestaurant,
+              size: 18,
+              color: colors.accent,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1426,7 +1425,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 ),
               ),
             ),
-            Icon(Icons.chevron_right_rounded, size: 18, color: colors.accent),
+            Icon(HugeIconsStroke.arrowRight01, size: 18, color: colors.accent),
           ],
         ),
       ),
@@ -1463,7 +1462,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       children: [
         Row(
           children: [
-            Icon(Icons.receipt_long_rounded, size: 18, color: colors.accent),
+            Icon(HugeIconsStroke.invoice01, size: 18, color: colors.accent),
             const SizedBox(width: 6),
             Text(
               'Outstanding Bills',
@@ -1542,7 +1541,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Icon(
-                      Icons.receipt_outlined,
+                      HugeIconsStroke.invoice01,
                       size: 16,
                       color: colors.accent,
                     ),
@@ -1556,7 +1555,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Icon(
-                      Icons.receipt_outlined,
+                      HugeIconsStroke.invoice01,
                       size: 16,
                       color: colors.accent,
                     ),
@@ -1809,7 +1808,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.location_on_outlined, size: 18, color: colors.accent),
+              Icon(HugeIconsStroke.location01, size: 18, color: colors.accent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1858,7 +1857,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               },
               child: Row(
                 children: [
-                  Icon(Icons.widgets_outlined, size: 15, color: colors.accent),
+                  Icon(
+                    HugeIconsStroke.dashboardSquare01,
+                    size: 15,
+                    color: colors.accent,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     'Get directions',
@@ -2036,7 +2039,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  Icons.storefront_outlined,
+                  HugeIconsStroke.store01,
                   size: 48,
                   color: colors.textTertiary,
                 ),
@@ -2412,13 +2415,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         if (isEat && custom) ...[
           StorefrontAction(
             label: 'Full menu book',
-            icon: Icons.menu_book_rounded,
+            icon: HugeIconsStroke.menuRestaurant,
             onTap: _openMenuBook,
           ),
           if (!eatConfig(colors).data.isEmpty)
             StorefrontAction(
               label: 'Serve yourself',
-              icon: Icons.restaurant_rounded,
+              icon: HugeIconsStroke.restaurant01,
               onTap: () => openEatServeYourself(context, eatConfig(colors)),
             ),
         ],
@@ -2438,8 +2441,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         StorefrontExperience.generic => 'Cart',
       },
       trayIcon: experience == StorefrontExperience.restaurant
-          ? Icons.restaurant_rounded
-          : Icons.shopping_bag_rounded,
+          ? HugeIconsStroke.restaurant01
+          : HugeIconsStroke.shoppingBag01,
       onOpenCart: () => context.push(AzRoutes.cart),
       onBack: () => Navigator.maybePop(context),
       onToggleFollow: _toggleFollow,

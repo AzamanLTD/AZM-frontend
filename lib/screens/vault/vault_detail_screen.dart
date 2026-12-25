@@ -497,6 +497,7 @@ class _DepositCard extends StatelessWidget {
               ),
               decoration: InputDecoration(
                 border: InputBorder.none,
+                filled: false,
                 hintText: 'Add to vault',
                 prefixText: '\$ ',
                 hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),

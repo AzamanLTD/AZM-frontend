@@ -32,6 +32,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/visual/az_second_clock.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // Paper palette shared with the restaurant build sheet (TASK-013).
 const _paperTop = Color(0xFFF3E9D2);
@@ -283,7 +284,7 @@ class _TransitBoardingPassCardState extends State<TransitBoardingPassCard>
                 child: Column(
                   children: [
                     const Icon(
-                      Icons.arrow_forward_rounded,
+                      HugeIconsStroke.arrowRight02,
                       size: 18,
                       color: _inkMuted,
                     ),

@@ -57,6 +57,7 @@ import 'package:azaman/widgets/marketplace/restaurant_tray_rail.dart';
 import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart'
     show NavScrollCompression;
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
 
 /// The two tones of the store page, from the member's mode and card colour
@@ -181,7 +182,7 @@ class StorefrontFrame extends ConsumerWidget {
     this.loyalty,
     this.showTray = true,
     this.trayLabel = 'Cart',
-    this.trayIcon = Icons.shopping_bag_rounded,
+    this.trayIcon = HugeIconsStroke.shoppingBag01,
     this.onBack,
     this.onToggleFollow,
     this.onToggleBookmark,
@@ -225,7 +226,7 @@ class StorefrontFrame extends ConsumerWidget {
             lowerFill: paper,
             palette: base.palette,
           );
-    if (showTray && trayIcon == Icons.restaurant_rounded) {
+    if (showTray && trayIcon == HugeIconsStroke.restaurant01) {
       ref.watch(latestDishProvider);
     }
     final cart = ref.watch(cartProvider);
@@ -235,7 +236,7 @@ class StorefrontFrame extends ConsumerWidget {
         cart.businessProfileId == business.id &&
         onOpenCart != null;
     final clearance = bandClearance(context);
-    final floating = trayIcon == Icons.restaurant_rounded;
+    final floating = trayIcon == HugeIconsStroke.restaurant01;
     final bottomPad =
         clearance + (trayVisible ? (floating ? 114.0 : trayReserve) : 0.0);
 
@@ -346,7 +347,7 @@ class _Header extends ConsumerWidget {
       ...frame.actions,
       StorefrontAction(
         label: 'Info',
-        icon: Icons.info_outline_rounded,
+        icon: HugeIconsStroke.informationCircle,
         onTap: onOpenInfo,
       ),
     ];
@@ -366,7 +367,7 @@ class _Header extends ConsumerWidget {
                   _BarIcon(
                     key: const Key('storefront-back'),
                     colors: colors,
-                    icon: Icons.arrow_back_rounded,
+                    icon: HugeIconsStroke.arrowLeft01,
                     label: 'Back',
                     onTap: frame.onBack ?? () => Navigator.maybePop(context),
                   ),
@@ -378,8 +379,8 @@ class _Header extends ConsumerWidget {
                       key: const Key('storefront-follow'),
                       colors: colors,
                       icon: frame.isFollowing
-                          ? Icons.check_rounded
-                          : Icons.person_add_alt_1_rounded,
+                          ? HugeIconsStroke.tick02
+                          : HugeIconsStroke.userAdd01,
                       label: frame.isFollowing ? 'Following' : 'Follow',
                       onTap: frame.onToggleFollow!,
                     ),
@@ -387,7 +388,7 @@ class _Header extends ConsumerWidget {
                     _BarIcon(
                       key: const Key('storefront-share'),
                       colors: colors,
-                      icon: Icons.ios_share_rounded,
+                      icon: HugeIconsStroke.share03,
                       label: 'Share',
                       onTap: frame.onShare!,
                     ),
@@ -418,7 +419,7 @@ class _Header extends ConsumerWidget {
                     left: AzSpace.md + 10,
                     child: _GlassButton(
                       key: const Key('storefront-back'),
-                      icon: Icons.arrow_back_rounded,
+                      icon: HugeIconsStroke.arrowLeft01,
                       label: 'Back',
                       onTap: frame.onBack ?? () => Navigator.maybePop(context),
                     ),
@@ -432,8 +433,8 @@ class _Header extends ConsumerWidget {
                           _GlassButton(
                             key: const Key('storefront-follow'),
                             icon: frame.isFollowing
-                                ? Icons.check_rounded
-                                : Icons.person_add_alt_1_rounded,
+                                ? HugeIconsStroke.tick02
+                                : HugeIconsStroke.userAdd01,
                             label: frame.isFollowing ? 'Following' : 'Follow',
                             onTap: frame.onToggleFollow!,
                           ),
@@ -441,7 +442,7 @@ class _Header extends ConsumerWidget {
                           const SizedBox(width: AzSpace.sm),
                           _GlassButton(
                             key: const Key('storefront-share'),
-                            icon: Icons.ios_share_rounded,
+                            icon: HugeIconsStroke.share03,
                             label: 'Share',
                             onTap: frame.onShare!,
                           ),
@@ -575,13 +576,13 @@ class _Header extends ConsumerWidget {
           'right to save, left to show less. Hold for store info.',
       actions: ProfileJoystickActions(
         menu: ProfileJoystickAction(
-          icon: Icons.menu_book_rounded,
+          icon: HugeIconsStroke.menuRestaurant,
           label: frame.catalogLabel,
           onRelease: frame.hasCatalog ? frame.onOpenCatalog : null,
           unavailableLabel: 'No catalog yet',
         ),
         story: ProfileJoystickAction(
-          icon: Icons.play_circle_outline_rounded,
+          icon: HugeIconsStroke.playCircle,
           label: 'Story',
           onRelease: hasActiveStory
               ? () => openJoystickStory(context, ref, business)
@@ -590,14 +591,14 @@ class _Header extends ConsumerWidget {
         ),
         bookmark: ProfileJoystickAction(
           icon: frame.isBookmarked
-              ? Icons.bookmark_rounded
-              : Icons.bookmark_border_rounded,
+              ? HugeIconsSolid.bookmark01
+              : HugeIconsStroke.bookmark01,
           label: frame.isBookmarked ? 'Saved' : 'Save',
           onRelease: frame.onToggleBookmark,
           unavailableLabel: 'Unavailable',
         ),
         showLess: ProfileJoystickAction(
-          icon: Icons.visibility_off_outlined,
+          icon: HugeIconsStroke.viewOff,
           label: 'Show less',
           onRelease: () => openJoystickShowLessConfirm(context, ref, business),
         ),
@@ -650,7 +651,11 @@ class _Header extends ConsumerWidget {
               ),
               if (business.isVerified) ...[
                 const SizedBox(width: AzSpace.xs),
-                Icon(Icons.verified_rounded, size: 16, color: colors.accent),
+                Icon(
+                  HugeIconsSolid.checkmarkBadge01,
+                  size: 16,
+                  color: colors.accent,
+                ),
               ],
             ],
           ),
@@ -660,9 +665,10 @@ class _Header extends ConsumerWidget {
           runSpacing: AzSpace.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (business.isTesting) TestingTag(ink: colors.textPrimary),
             if (frame.componentHeader && business.isVerified)
               Icon(
-                Icons.verified_rounded,
+                HugeIconsSolid.checkmarkBadge01,
                 size: 16,
                 color: colors.accent,
                 semanticLabel: 'Verified',
@@ -739,11 +745,11 @@ String storefrontCoverHeroTag(String businessId) => 'biz-cover-$businessId';
 String storefrontLogoHeroTag(String businessId) => 'biz-logo-$businessId';
 
 IconData _verticalGlyph(String? category) => switch (category) {
-  'FOOD_BEVERAGE' || 'RESTAURANT' => Icons.restaurant_rounded,
-  'RETAIL' || 'TECHNOLOGY' => Icons.shopping_bag_rounded,
-  'HOSPITALITY' || 'HOTEL' || 'REAL_ESTATE' => Icons.hotel_rounded,
-  'LOGISTICS' || 'TRANSIT' => Icons.directions_bus_rounded,
-  _ => Icons.storefront_rounded,
+  'FOOD_BEVERAGE' || 'RESTAURANT' => HugeIconsStroke.restaurant01,
+  'RETAIL' || 'TECHNOLOGY' => HugeIconsStroke.shoppingBag01,
+  'HOSPITALITY' || 'HOTEL' || 'REAL_ESTATE' => HugeIconsStroke.hotel01,
+  'LOGISTICS' || 'TRANSIT' => HugeIconsStroke.bus01,
+  _ => HugeIconsStroke.store01,
 };
 
 class _GlassButton extends StatelessWidget {
@@ -921,7 +927,7 @@ class _InfoSheet extends StatelessWidget {
       final directions = primaryLocation?.directionsUrl;
       rows.add(
         _row(
-          Icons.place_outlined,
+          HugeIconsStroke.location01,
           address,
           directions == null || frame.onLaunch == null
               ? null
@@ -933,7 +939,7 @@ class _InfoSheet extends StatelessWidget {
     if (frame.onOpenLocations != null && frame.locations.length > 1) {
       rows.add(
         _row(
-          Icons.storefront_outlined,
+          HugeIconsStroke.store01,
           '${frame.locations.length} locations',
           () => _closeThen(context, frame.onOpenLocations!),
         ),
@@ -943,7 +949,7 @@ class _InfoSheet extends StatelessWidget {
     if (phone != null && phone.isNotEmpty && frame.onLaunch != null) {
       rows.add(
         _row(
-          Icons.call_outlined,
+          HugeIconsStroke.call,
           phone,
           () => _closeThen(context, () => frame.onLaunch!('tel:$phone')),
         ),
@@ -953,7 +959,7 @@ class _InfoSheet extends StatelessWidget {
     if (email != null && email.isNotEmpty && frame.onLaunch != null) {
       rows.add(
         _row(
-          Icons.mail_outline_rounded,
+          HugeIconsStroke.mail01,
           email,
           () => _closeThen(context, () => frame.onLaunch!('mailto:$email')),
         ),
@@ -963,7 +969,7 @@ class _InfoSheet extends StatelessWidget {
     if (website != null && website.isNotEmpty && frame.onLaunch != null) {
       rows.add(
         _row(
-          Icons.language_rounded,
+          HugeIconsStroke.globe02,
           website,
           () => _closeThen(
             context,
@@ -977,7 +983,7 @@ class _InfoSheet extends StatelessWidget {
     if (frame.onOpenReviews != null) {
       rows.add(
         _row(
-          Icons.star_outline_rounded,
+          HugeIconsStroke.star,
           business.reviewCount > 0
               ? 'Reviews · ★ ${business.averageRating.toStringAsFixed(1)} '
                     '(${business.reviewCount})'
@@ -990,8 +996,8 @@ class _InfoSheet extends StatelessWidget {
       rows.add(
         _row(
           frame.isBookmarked
-              ? Icons.bookmark_rounded
-              : Icons.bookmark_border_rounded,
+              ? HugeIconsSolid.bookmark01
+              : HugeIconsStroke.bookmark01,
           frame.isBookmarked ? 'Saved' : 'Save this store',
           () => _closeThen(context, frame.onToggleBookmark!),
         ),
@@ -999,7 +1005,7 @@ class _InfoSheet extends StatelessWidget {
     }
     rows.add(
       _row(
-        Icons.visibility_off_outlined,
+        HugeIconsStroke.viewOff,
         'Show less of this store',
         () => _closeThen(context, onShowLess),
       ),
@@ -1073,7 +1079,7 @@ class _InfoSheet extends StatelessWidget {
               )
             else if (onTap != null)
               Icon(
-                Icons.chevron_right_rounded,
+                HugeIconsStroke.arrowRight01,
                 size: 18,
                 color: colors.textTertiary,
               ),
@@ -1384,7 +1390,7 @@ class _CompactBar extends StatelessWidget {
       child: Row(
         children: [
           _BarIcon(
-            icon: Icons.arrow_back_rounded,
+            icon: HugeIconsStroke.arrowLeft01,
             label: 'Back',
             colors: colors,
             onTap: frame.onBack ?? () => Navigator.maybePop(context),
@@ -1403,7 +1409,7 @@ class _CompactBar extends StatelessWidget {
             const SizedBox(width: 48)
           else
             _BarIcon(
-              icon: Icons.ios_share_rounded,
+              icon: HugeIconsStroke.share03,
               label: 'Share',
               colors: colors,
               onTap: frame.onShare!,

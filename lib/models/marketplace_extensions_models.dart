@@ -105,6 +105,9 @@ class DineInTab {
   /// When the customer asked for the bill on this open tab (null: not yet).
   final DateTime? billRequestedAt;
 
+  /// The restaurant is one of Azaman's own testing businesses (shown with its tag).
+  final bool isTesting;
+
   bool get isGhs => currency == 'GHS';
 
   /// An amount of this tab, in its own currency.
@@ -131,6 +134,7 @@ class DineInTab {
     required this.items,
     this.currency = 'USDC',
     this.billRequestedAt,
+    this.isTesting = false,
   });
 
   /// This tab with its lines replaced (kitchen states updated live).
@@ -153,6 +157,7 @@ class DineInTab {
     items: next,
     currency: currency,
     billRequestedAt: billRequestedAt,
+    isTesting: isTesting,
   );
 
   factory DineInTab.fromJson(Map<String, dynamic> json) {
@@ -176,6 +181,7 @@ class DineInTab {
       currency: ghs ? 'GHS' : 'USDC',
       invoiceRef: json['invoice']?['invoiceRef'],
       businessName: business['businessName'] ?? '',
+      isTesting: business['isTesting'] == true,
       businessProfileId: business['id']?.toString(),
       businessBizId: business['bizId']?.toString(),
       businessLogoUrl: business['logoUrl'],

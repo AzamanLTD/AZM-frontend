@@ -31,6 +31,7 @@ import '../providers/theme_provider.dart';
 import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
+import '../widgets/marketplace/testing_tag.dart';
 import 'marketplace/cart_screen.dart';
 
 import 'package:azaman/utils/plain_error.dart';
@@ -40,6 +41,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StorefrontScreen extends ConsumerStatefulWidget {
   final String businessProfileId;
@@ -190,6 +192,10 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     if (!mounted) return;
 
     if (added) {
+      final store = ref.read(storefrontRenderProvider(bizId)).valueOrNull;
+      ref
+          .read(cartProvider.notifier)
+          .markTestingStore(bizId, store?.business.isTesting == true);
       AzamanHaptics.confirm();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -248,12 +254,16 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
-        title: Text(
-          widget.businessName ?? 'Storefront',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+        title: NameWithTestingTag(
+          isTesting: rendered?.business.isTesting == true,
+          ink: colors.textPrimary,
+          name: Text(
+            widget.businessName ?? 'Storefront',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         backgroundColor: colors.surface,
@@ -262,7 +272,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
         actions: [
           IconButton(
             tooltip: 'Share this store',
-            icon: Icon(Icons.share, color: colors.textSecondary),
+            icon: Icon(HugeIconsStroke.share01, color: colors.textSecondary),
             onPressed: _shareStorefront,
           ),
         ],
@@ -390,7 +400,7 @@ class _ProductsSection extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    Icons.shopping_bag_outlined,
+                    HugeIconsStroke.shoppingBag01,
                     size: 20,
                     color: colors.accent,
                   ),
@@ -618,7 +628,11 @@ class _ProductCard extends StatelessWidget {
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.add, size: 14, color: Colors.white),
+                            Icon(
+                              HugeIconsStroke.add01,
+                              size: 14,
+                              color: Colors.white,
+                            ),
                             SizedBox(width: 2),
                             Text(
                               'Add',
@@ -679,7 +693,7 @@ class _ProductImageFallback extends StatelessWidget {
       color: colors.background,
       child: Center(
         child: Icon(
-          Icons.inventory_2_outlined,
+          HugeIconsStroke.package,
           size: 32,
           color: colors.textSecondary,
         ),
@@ -709,7 +723,11 @@ class _ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off, size: 48, color: colors.textSecondary),
+            Icon(
+              HugeIconsStroke.wifiOff01,
+              size: 48,
+              color: colors.textSecondary,
+            ),
             const SizedBox(height: 16),
             Text(
               'Could not load storefront',
@@ -755,7 +773,7 @@ class _NoStorefrontState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.storefront_outlined,
+              HugeIconsStroke.store01,
               size: 48,
               color: colors.textSecondary,
             ),

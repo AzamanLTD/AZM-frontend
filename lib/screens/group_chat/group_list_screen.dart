@@ -15,6 +15,9 @@ import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class GroupListScreen extends ConsumerWidget {
   const GroupListScreen({super.key});
@@ -29,7 +32,11 @@ class GroupListScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -58,7 +65,7 @@ class GroupListScreen extends ConsumerWidget {
                 children: [
                   const SizedBox(height: 80),
                   Icon(
-                    Icons.person_add_outlined,
+                    HugeIconsStroke.userAdd01,
                     size: 56,
                     color: colors.textTertiary,
                   ),
@@ -129,7 +136,7 @@ class GroupListScreen extends ConsumerWidget {
         },
         backgroundColor: colors.accent,
         foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(Icons.person_add_outlined, size: 18),
+        icon: const Icon(HugeIconsStroke.userAdd01, size: 18),
         label: const Text(
           'New Group',
           style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
@@ -169,19 +176,14 @@ class _GroupTile extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [
-                          colors.accent.withValues(alpha: 0.30),
-                          colors.accent.withValues(alpha: 0.10),
-                        ],
-                      ),
+                  AzSquircle(
+                    side: 40,
+                    gradient: LinearGradient(
+                      colors: [
+                        colors.accent.withValues(alpha: 0.30),
+                        colors.accent.withValues(alpha: 0.10),
+                      ],
                     ),
-                    alignment: Alignment.center,
                     child: Text(
                       group.name.isEmpty ? 'G' : group.name[0].toUpperCase(),
                       style: TextStyle(
@@ -219,7 +221,10 @@ class _GroupTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${group.members.length} members',
+                          switch (InboxEntry.activeMemberCount(group)) {
+                            1 => '1 member',
+                            final n => '$n members',
+                          },
                           style: TextStyle(
                             color: colors.textTertiary,
                             fontSize: 11,
@@ -229,7 +234,7 @@ class _GroupTile extends StatelessWidget {
                     ),
                   ),
                   Icon(
-                    Icons.arrow_forward,
+                    HugeIconsStroke.arrowRight02,
                     color: colors.textTertiary,
                     size: 16,
                   ),
@@ -281,7 +286,7 @@ class _SusuChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (configuring) ...[
-            Icon(Icons.access_time, color: color, size: 8),
+            Icon(HugeIconsStroke.clock01, color: color, size: 8),
             const SizedBox(width: 3),
           ],
           Text(

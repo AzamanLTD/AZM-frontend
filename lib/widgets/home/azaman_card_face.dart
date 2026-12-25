@@ -31,6 +31,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/visual/az_still.dart';
 
 /// The measured layout contract, in one place, so the painter and the money
 /// content can never disagree about where the chip and the logo live.
@@ -501,12 +502,15 @@ class AzamanCardSurface extends StatelessWidget {
           return Stack(
             fit: StackFit.expand,
             children: [
-              CustomPaint(
-                painter: AzamanCardPainter(
-                  palette: palette,
-                  radius: radius,
-                  isBack: isBack,
-                  showChip: showChip,
+              // A thousand print dots: drawn once, then a picture.
+              AzStill(
+                child: CustomPaint(
+                  painter: AzamanCardPainter(
+                    palette: palette,
+                    radius: radius,
+                    isBack: isBack,
+                    showChip: showChip,
+                  ),
                 ),
               ),
               // THE BRAND BLOCK. The genuine bundled Azaman mark (the same

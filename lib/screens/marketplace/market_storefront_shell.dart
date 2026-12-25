@@ -57,7 +57,9 @@ import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart'
     show OpenStatus, currentOpenStatus;
+import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Sheet extents as a fraction of the available height. Design-tunable;
 /// the contract is that these are DELIBERATE locked states, not free float.
@@ -462,7 +464,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                       children: [
                         _circleButton(
                           colors,
-                          Icons.arrow_back_rounded,
+                          HugeIconsStroke.arrowLeft01,
                           'Back',
                           widget.onBack ?? () => Navigator.maybePop(context),
                         ),
@@ -470,8 +472,8 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                         _circleButton(
                           colors,
                           widget.isFollowing
-                              ? Icons.check_circle_outline_rounded
-                              : Icons.person_add_outlined,
+                              ? HugeIconsStroke.checkmarkCircle02
+                              : HugeIconsStroke.userAdd01,
                           widget.isFollowing ? 'Stop following' : 'Follow',
                           widget.onToggleFollow,
                           tint: widget.isFollowing ? colors.success : null,
@@ -479,7 +481,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
                         const SizedBox(width: AzSpace.sm),
                         _circleButton(
                           colors,
-                          Icons.ios_share_rounded,
+                          HugeIconsStroke.share03,
                           'Share this store',
                           widget.onShare,
                         ),
@@ -560,7 +562,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
         ),
         child: Center(
           child: Icon(
-            Icons.storefront_outlined,
+            HugeIconsStroke.store01,
             size: 72,
             color: Colors.white.withValues(alpha: 0.35),
           ),
@@ -661,6 +663,10 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
             shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
           ),
         ),
+        if (business.isTesting) ...[
+          const SizedBox(height: AzSpace.xs + 2),
+          const TestingTag(ink: Colors.white, fill: Color(0xCC15181C)),
+        ],
         const SizedBox(height: AzSpace.xs + 2),
         // One minimal meta line — the current screen's metadata dump is
         // deliberately NOT carried into the hero.
@@ -768,7 +774,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
     final hasActiveStory = business.storyState?.hasActiveStory == true;
     return ProfileJoystickActions(
       menu: ProfileJoystickAction(
-        icon: Icons.menu_book_rounded,
+        icon: HugeIconsStroke.menuRestaurant,
         label: widget.catalogLabel,
         onRelease: widget.hasCatalog && widget.onOpenCatalog != null
             ? widget.onOpenCatalog
@@ -776,7 +782,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
         unavailableLabel: 'No catalog yet',
       ),
       story: ProfileJoystickAction(
-        icon: Icons.play_circle_outline_rounded,
+        icon: HugeIconsStroke.playCircle,
         label: 'Story',
         onRelease: hasActiveStory
             ? () => openJoystickStory(context, ref, business)
@@ -785,14 +791,14 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       ),
       bookmark: ProfileJoystickAction(
         icon: widget.isBookmarked
-            ? Icons.bookmark_rounded
-            : Icons.bookmark_border_rounded,
+            ? HugeIconsSolid.bookmark01
+            : HugeIconsStroke.bookmark01,
         label: widget.isBookmarked ? 'Saved' : 'Save',
         onRelease: widget.onToggleBookmark,
         unavailableLabel: 'Unavailable',
       ),
       showLess: ProfileJoystickAction(
-        icon: Icons.visibility_off_outlined,
+        icon: HugeIconsStroke.viewOff,
         label: 'Show less',
         // The release only OPENS the mandatory confirmation; the real
         // service call happens after an explicit confirm.
@@ -819,24 +825,24 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
     if (widget.onToggleBookmark != null) {
       add(
         widget.isBookmarked
-            ? Icons.bookmark_rounded
-            : Icons.bookmark_border_rounded,
+            ? HugeIconsSolid.bookmark01
+            : HugeIconsStroke.bookmark01,
         widget.isBookmarked ? 'Saved' : 'Save',
         widget.onToggleBookmark!,
       );
     }
     if (widget.onShare != null) {
-      add(Icons.ios_share_rounded, 'Share', widget.onShare!);
+      add(HugeIconsStroke.share03, 'Share', widget.onShare!);
     }
     if (widget.onToggleFollow != null) {
       add(
-        widget.isFollowing ? Icons.check_rounded : Icons.person_add_outlined,
+        widget.isFollowing ? HugeIconsStroke.tick02 : HugeIconsStroke.userAdd01,
         widget.isFollowing ? 'Following' : 'Follow',
         widget.onToggleFollow!,
       );
     }
     if (widget.onOpenReviews != null) {
-      add(Icons.star_rounded, 'Reviews', widget.onOpenReviews!);
+      add(HugeIconsSolid.star, 'Reviews', widget.onOpenReviews!);
     }
     return items;
   }
@@ -915,11 +921,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
     return CircleAvatar(
       radius: radius,
       backgroundColor: colors.card,
-      child: Icon(
-        Icons.storefront_outlined,
-        size: radius,
-        color: colors.accent,
-      ),
+      child: Icon(HugeIconsStroke.store01, size: radius, color: colors.accent),
     );
   }
 
@@ -1013,7 +1015,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(
-              Icons.location_on_outlined,
+              HugeIconsStroke.location01,
               size: 16,
               color: colors.textTertiary,
             ),
@@ -1032,7 +1034,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
         children.add(
           _infoActionRow(
             colors,
-            Icons.place_rounded,
+            HugeIconsStroke.location01,
             'All locations (${widget.locations.length})',
             widget.onOpenLocations,
           ),
@@ -1046,7 +1048,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       contacts.add(
         _infoActionRow(
           colors,
-          Icons.call_outlined,
+          HugeIconsStroke.call,
           business.phoneNumber!,
           () => widget.onLaunch?.call('tel:${business.phoneNumber}'),
         ),
@@ -1056,7 +1058,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       contacts.add(
         _infoActionRow(
           colors,
-          Icons.mail_outline,
+          HugeIconsStroke.mail01,
           business.contactEmail!,
           () => widget.onLaunch?.call('mailto:${business.contactEmail}'),
         ),
@@ -1066,7 +1068,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       contacts.add(
         _infoActionRow(
           colors,
-          Icons.link_rounded,
+          HugeIconsStroke.link01,
           business.website!,
           () => widget.onLaunch?.call(business.website!),
         ),
@@ -1083,7 +1085,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       children.add(
         _infoActionRow(
           colors,
-          Icons.star_rounded,
+          HugeIconsSolid.star,
           '★ ${business.averageRating.toStringAsFixed(1)} · '
           '${business.reviewCount} reviews',
           widget.onOpenReviews,
@@ -1309,13 +1311,18 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
             const SizedBox(width: AzSpace.sm),
             _iconAction(
               colors,
-              Icons.menu_book_rounded,
+              HugeIconsStroke.menuRestaurant,
               widget.catalogLabel,
               widget.onOpenCatalog,
             ),
           ],
           const SizedBox(width: AzSpace.sm),
-          _iconAction(colors, Icons.more_horiz_rounded, 'More', _openMoreSheet),
+          _iconAction(
+            colors,
+            HugeIconsStroke.moreHorizontal,
+            'More',
+            _openMoreSheet,
+          ),
         ],
       ),
     );
@@ -1408,7 +1415,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
 
     if ((business.phoneNumber ?? '').isNotEmpty) {
       rows.add(
-        _moreRow(colors, Icons.call_outlined, 'Call', () {
+        _moreRow(colors, HugeIconsStroke.call, 'Call', () {
           Navigator.pop(context);
           widget.onLaunch?.call('tel:${business.phoneNumber}');
         }),
@@ -1416,7 +1423,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
     }
     if ((business.address ?? '').isNotEmpty) {
       rows.add(
-        _moreRow(colors, Icons.directions_outlined, 'Directions', () {
+        _moreRow(colors, HugeIconsStroke.route01, 'Directions', () {
           Navigator.pop(context);
           widget.onLaunch?.call(
             'https://maps.google.com/?q=${Uri.encodeComponent(business.address!)}',
@@ -1425,14 +1432,14 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       );
     }
     rows.add(
-      _moreRow(colors, Icons.share_rounded, 'Share', () {
+      _moreRow(colors, HugeIconsStroke.share01, 'Share', () {
         Navigator.pop(context);
         widget.onShare?.call();
       }),
     );
     if (widget.onOpenReviews != null) {
       rows.add(
-        _moreRow(colors, Icons.star_rounded, 'Reviews', () {
+        _moreRow(colors, HugeIconsSolid.star, 'Reviews', () {
           Navigator.pop(context);
           widget.onOpenReviews!();
         }),
@@ -1442,7 +1449,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       rows.add(
         _moreRow(
           colors,
-          Icons.place_rounded,
+          HugeIconsStroke.location01,
           'All locations (${widget.locations.length})',
           () {
             Navigator.pop(context);
@@ -1455,7 +1462,7 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
       rows.add(
         _moreRow(
           colors,
-          Icons.receipt_long_rounded,
+          HugeIconsStroke.invoice01,
           'Pay invoice (${widget.unpaidInvoices})',
           () {
             Navigator.pop(context);
@@ -1566,27 +1573,27 @@ class _MarketStorefrontShellState extends ConsumerState<MarketStorefrontShell> {
   static IconData _ctaIcon(BusinessProfile business) {
     switch (business.category) {
       case 'FOOD_BEVERAGE':
-        return Icons.restaurant_outlined;
+        return HugeIconsStroke.restaurant01;
       case 'REAL_ESTATE':
-        return Icons.home_work_outlined;
+        return HugeIconsStroke.building03;
       case 'HOSPITALITY':
-        return Icons.hotel_outlined;
+        return HugeIconsStroke.hotel01;
       case 'LOGISTICS':
-        return Icons.directions_bus_outlined;
+        return HugeIconsStroke.bus01;
       case 'RETAIL':
       case 'TECHNOLOGY':
-        return Icons.shopping_bag_outlined;
+        return HugeIconsStroke.shoppingBag01;
       case 'HEALTH_WELLNESS':
       case 'FREELANCE_SERVICES':
-        return Icons.design_services_outlined;
+        return HugeIconsStroke.ruler;
       case 'EDUCATION':
-        return Icons.school_outlined;
+        return HugeIconsStroke.mortarboard01;
       case 'ENTERTAINMENT':
-        return Icons.confirmation_number_outlined;
+        return HugeIconsStroke.ticket01;
       case 'FINANCIAL_SERVICES':
-        return Icons.account_balance_outlined;
+        return HugeIconsStroke.bank;
       default:
-        return Icons.local_mall_outlined;
+        return HugeIconsStroke.shoppingBag01;
     }
   }
 }

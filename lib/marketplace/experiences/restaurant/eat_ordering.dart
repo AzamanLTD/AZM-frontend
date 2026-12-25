@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 
@@ -30,6 +31,7 @@ import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The cart preset the restaurant tray uses.
 const String eatTrayPreset = 'DINING_JOURNEY';
@@ -108,7 +110,7 @@ class EatOrdering {
   void chooseOptions(
     BuildContext context,
     BusinessProduct product, {
-    IconData icon = Icons.restaurant_rounded,
+    IconData icon = HugeIconsStroke.restaurant01,
     String? unavailableReason,
     String? unavailableTag,
     String? detailStyle,
@@ -196,22 +198,25 @@ class EatOrdering {
       return;
     }
 
-    bool put() => ref
-        .read(cartProvider.notifier)
-        .addItem(
-          businessProfileId: business.id,
-          businessName: business.businessName,
-          productId: product.id,
-          name: product.name,
-          unitPrice: unitPrice,
-          unitPriceGhs: unitPriceGhs,
-          imageUrl: product.primaryImage,
-          category: product.category,
-          experiencePreset: eatTrayPreset,
-          quantity: quantity,
-          variants: selections,
-          notes: mode.cartNote,
-        );
+    final tray = ref.read(cartProvider.notifier);
+    bool put() {
+      final added = tray.addItem(
+        businessProfileId: business.id,
+        businessName: business.businessName,
+        productId: product.id,
+        name: product.name,
+        unitPrice: unitPrice,
+        unitPriceGhs: unitPriceGhs,
+        imageUrl: product.primaryImage,
+        category: product.category,
+        experiencePreset: eatTrayPreset,
+        quantity: quantity,
+        variants: selections,
+        notes: mode.cartNote,
+      );
+      if (added) tray.markTestingStore(business.id, business.isTesting);
+      return added;
+    }
 
     if (put()) {
       AzamanHaptics.selection();

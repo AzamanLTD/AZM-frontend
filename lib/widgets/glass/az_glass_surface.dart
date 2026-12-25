@@ -176,7 +176,9 @@ class AzGlassSurface extends ConsumerWidget {
   final double opacity;
 
   /// False for glass drawn ON another glass surface (the nav's active
-  /// capsule): it keeps the tint, rim and sheen but does not blur again.
+  /// capsule), and for glass that sits in the page itself: it keeps the tint,
+  /// rim and sheen but does not blur again. A page affords one live blur, and
+  /// none on anything that scrolls (test/performance/live_blur_test.dart).
   final bool backdrop;
 
   final bool castShadow;
@@ -230,7 +232,8 @@ class AzGlassSurface extends ConsumerWidget {
       AzGlassTier.solid => 0.0,
     };
     if (backdrop && blur > 0) {
-      body = BackdropFilter(
+      // Panes inside one BackdropGroup share a single blur of the page.
+      body = BackdropFilter.grouped(
         filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: body,
       );
