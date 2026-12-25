@@ -1,0 +1,609 @@
+// lib/business_chats/customer_chat_screen.dart
+// =============================================================================
+// ONE CHAT of a business with a customer.
+//
+// The customer stands on the left, the business on the right, and an answer of
+// a colleague carries their name, so nobody answers twice. The customer only
+// ever sees the business.
+//
+// A message stands in the chat as "Sending…" until the server has it. One that
+// did not go stays, says so, and goes again with a tap: the same message, never
+// a second one.
+// =============================================================================
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
+
+import 'package:azaman/business_chats/customer_chats_data.dart';
+import 'package:azaman/business_people/people_bits.dart' show PersonPicture;
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/visual/az_light.dart' show azClockProvider;
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+/// Written here and not yet confirmed by the server.
+class _Draft {
+  _Draft(this.text, this.at) : localId = const Uuid().v4();
+
+  final String text;
+  final DateTime at;
+  final String localId;
+
+  /// Null while it is on its way.
+  String? problem;
+}
+
+class CustomerChatScreen extends ConsumerStatefulWidget {
+  const CustomerChatScreen({
+    super.key,
+    required this.businessId,
+    required this.customerId,
+  });
+
+  final String businessId;
+  final String customerId;
+
+  @override
+  ConsumerState<CustomerChatScreen> createState() => _CustomerChatScreenState();
+}
+
+class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
+    with WidgetsBindingObserver {
+  final _text = TextEditingController();
+  final _scroll = ScrollController();
+  final _going = <_Draft>[];
+  StreamSubscription<void>? _signals;
+  Timer? _timer;
+
+  /// Null until the server answered. Oldest first.
+  List<ChatLine>? _lines;
+  bool _more = false;
+  bool _loadingOlder = false;
+  bool _asking = false;
+  bool _askAgain = false;
+  Object? _problem;
+
+  CustomerChatsApi get _api =>
+      ref.read(customerChatsApiProvider(widget.businessId));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _signals = ref.read(customerChatSignalsProvider).listen((_) => _load());
+    // The signal can be missed: a phone that lost its line looks for itself.
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _load();
+      }
+    });
+    _scroll.addListener(_onScroll);
+    _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _signals?.cancel();
+    _timer?.cancel();
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scroll.position.extentAfter < 300) unawaited(_older());
+  }
+
+  /// [found] and what is known already, each message once, oldest first.
+  List<ChatLine> _joined(List<ChatLine> found) {
+    final all = {
+      for (final l in _lines ?? const <ChatLine>[]) l.id: l,
+      for (final l in found) l.id: l,
+    }.values.toList();
+    return all..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    if (_asking) {
+      _askAgain = true;
+      return;
+    }
+    _asking = true;
+    try {
+      final part = await _api.lines(widget.customerId);
+      if (!mounted) return;
+      setState(() {
+        final known = _lines;
+        // After a long time away there may be a hole between what is known and
+        // what came: then only the newest part stands.
+        final joins =
+            known != null &&
+            (!part.more ||
+                part.lines.any((l) => known.any((k) => k.id == l.id)));
+        if (joins) {
+          _lines = _joined(part.lines);
+        } else {
+          _lines = part.lines;
+          _more = part.more;
+        }
+        _problem = null;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _problem = e;
+          // Somebody who may not read this any more keeps nothing of it.
+          if (e is ApiException &&
+              (e.statusCode == 401 || e.statusCode == 403)) {
+            _lines = null;
+          }
+        });
+      }
+    } finally {
+      _asking = false;
+      if (_askAgain) {
+        _askAgain = false;
+        unawaited(_load());
+      }
+    }
+  }
+
+  Future<void> _older() async {
+    final lines = _lines;
+    if (!_more || _loadingOlder || lines == null || lines.isEmpty) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final part = await _api.lines(widget.customerId, before: lines.first.at);
+      if (!mounted) return;
+      setState(() {
+        _lines = _joined(part.lines);
+        _more = part.more;
+      });
+    } catch (_) {
+      // Scrolling again asks again.
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  void _write() {
+    final text = _text.text.trim();
+    if (text.isEmpty || _lines == null) return;
+    AzamanHaptics.nav();
+    final draft = _Draft(text, ref.read(azClockProvider)());
+    setState(() => _going.add(draft));
+    _text.clear();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    unawaited(_send(draft));
+  }
+
+  Future<void> _send(_Draft draft) async {
+    setState(() => draft.problem = null);
+    try {
+      final line = await _api.send(
+        widget.customerId,
+        draft.text,
+        draft.localId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _going.remove(draft);
+        _lines = _joined([line]);
+      });
+    } catch (e) {
+      if (mounted) setState(() => draft.problem = plainError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final look = SettingsLook.of(tone);
+    final chat = ref
+        .watch(customerChatsProvider(widget.businessId))
+        .valueOrNull
+        ?.where((c) => c.customerId == widget.customerId)
+        .firstOrNull;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value:
+          (tone.upper.isDark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: tone.lowerFill,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Top(tone: tone, name: chat?.name, picture: chat?.picture),
+            SizedBox(
+              height: AzTwoToneFrame.blendHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [tone.upperFill, tone.lowerFill],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: _body(tone, look)),
+            if (_lines != null)
+              _Writer(tone: tone, look: look, text: _text, onSend: _write),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(AzTwoTone tone, SettingsLook look) {
+    final lines = _lines;
+    if (lines == null) {
+      return _problem == null
+          ? const Center(child: AzTurning(size: 26))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SettingsProblem(
+                  tone: tone,
+                  text: plainError(_problem!),
+                  onRetry: _load,
+                ),
+              ],
+            );
+    }
+    final today = ref.watch(azClockProvider)().toLocal();
+    final all = lines.length + _going.length;
+    if (all == 0) {
+      return Center(
+        child: SettingsNote('No messages in this chat yet.', look: look),
+      );
+    }
+    return ListView.builder(
+      controller: _scroll,
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      itemCount: all + (_more ? 1 : 0),
+      itemBuilder: (context, i) {
+        if (i == all) {
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: AzTurning(size: 20)),
+          );
+        }
+        if (i < _going.length) {
+          final draft = _going[_going.length - 1 - i];
+          return _Bubble(
+            key: ValueKey('draft-${draft.localId}'),
+            tone: tone,
+            look: look,
+            ours: true,
+            text: draft.text,
+            under: draft.problem == null
+                ? 'Sending…'
+                : 'Not sent. ${draft.problem} Tap to try again.',
+            trouble: draft.problem != null,
+            onTap: draft.problem == null ? null : () => _send(draft),
+          );
+        }
+        final at = lines.length - 1 - (i - _going.length);
+        final line = lines[at];
+        final before = at == 0 ? null : lines[at - 1];
+        final newDay = before == null
+            ? !_more
+            : !DateUtils.isSameDay(before.at, line.at);
+        final sameHand =
+            !newDay && before?.ours == line.ours && before?.by == line.by;
+        return Column(
+          key: ValueKey('line-${line.id}'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (newDay) _DayWords(line.at, today: today, look: look),
+            _Bubble(
+              tone: tone,
+              look: look,
+              ours: line.ours,
+              by: sameHand ? null : line.by,
+              text: line.text,
+              under: DateFormat('HH:mm').format(line.at),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Top extends StatelessWidget {
+  const _Top({required this.tone, required this.name, required this.picture});
+
+  final AzTwoTone tone;
+
+  /// Null until it is known.
+  final String? name;
+  final String? picture;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = tone.upper.textPrimary;
+    return ColoredBox(
+      color: tone.upperFill,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('chat-back'),
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
+              ),
+              PersonPicture(
+                name: name ?? 'Customer',
+                picture: picture,
+                size: 40,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    name ?? 'Customer',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DayWords extends StatelessWidget {
+  const _DayWords(this.day, {required this.today, required this.look});
+
+  final DateTime day;
+  final DateTime today;
+  final SettingsLook look;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = DateUtils.dateOnly(
+      today,
+    ).difference(DateUtils.dateOnly(day)).inDays;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+      child: Text(
+        switch (days) {
+          0 => 'Today',
+          1 => 'Yesterday',
+          _ => DateFormat(
+            day.year == today.year ? 'EEEE d MMMM' : 'd MMMM y',
+          ).format(day),
+        },
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: look.groundInk,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    super.key,
+    required this.tone,
+    required this.look,
+    required this.ours,
+    required this.text,
+    required this.under,
+    this.by,
+    this.trouble = false,
+    this.onTap,
+  });
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final bool ours;
+  final String text;
+  final String under;
+  final String? by;
+  final bool trouble;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = ours ? look.onSolid : look.ink;
+    final quiet = ours ? look.onSolidQuiet : look.quietInk;
+    return Align(
+      alignment: ours ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            crossAxisAlignment: ours
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            children: [
+              if (by != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 3),
+                  child: Text(
+                    by!,
+                    style: TextStyle(
+                      color: look.groundInk,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              MergeSemantics(
+                child: Semantics(
+                  button: onTap != null,
+                  child: Material(
+                    color: ours ? look.solid : tone.lowerCard,
+                    shape: settingsShape(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onTap,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 9, 14, 8),
+                        child: Column(
+                          crossAxisAlignment: ours
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              text,
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: 15.5,
+                                height: 1.35,
+                              ),
+                            ),
+                            if (!trouble)
+                              Text(
+                                under,
+                                style: TextStyle(color: quiet, fontSize: 11.5),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (trouble)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                  child: Text(
+                    under,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: readableInk(look.danger, tone.lowerFill),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Writer extends StatelessWidget {
+  const _Writer({
+    required this.tone,
+    required this.look,
+    required this.text,
+    required this.onSend,
+  });
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final TextEditingController text;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Material(
+              color: tone.lowerCard,
+              shape: settingsShape(24),
+              child: TextField(
+                key: const ValueKey('chat-text'),
+                controller: text,
+                minLines: 1,
+                maxLines: 5,
+                maxLength: 4000,
+                textCapitalization: TextCapitalization.sentences,
+                style: TextStyle(color: look.ink, fontSize: 15.5),
+                decoration: InputDecoration(
+                  hintText: 'Write an answer',
+                  hintStyle: TextStyle(color: look.quietInk),
+                  counterText: '',
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 13,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ValueListenableBuilder(
+            valueListenable: text,
+            builder: (context, value, _) {
+              final can = value.text.trim().isNotEmpty;
+              return Material(
+                color: can ? look.solid : tone.lowerCard,
+                shape: settingsShape(20),
+                clipBehavior: Clip.antiAlias,
+                child: IconButton(
+                  key: const ValueKey('chat-send'),
+                  tooltip: 'Send',
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  onPressed: can ? onSend : null,
+                  icon: Icon(
+                    HugeIconsStroke.sent,
+                    size: 21,
+                    color: can ? look.onSolid : look.quietInk,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+}

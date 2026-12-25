@@ -76,6 +76,11 @@ class SocketService {
   final _supportUpdates = StreamController<void>.broadcast();
   Stream<void> get supportUpdates => _supportUpdates.stream;
 
+  /// Somebody wrote in a customer chat of a business this person may answer
+  /// for: the customer, or a colleague. Only a hint to look again.
+  final _customerChatChanges = StreamController<void>.broadcast();
+  Stream<void> get customerChatChanges => _customerChatChanges.stream;
+
   /// What this person may do at a job changed: the business paused them,
   /// brought them back, or gave them another job or other rights.
   final _workAccessChanges = StreamController<void>.broadcast();
@@ -565,6 +570,7 @@ class SocketService {
           _dispatchMapListeners(_tradeUpdateListeners, data, 'trade_update'),
     );
     socket.on('biz_new_message', (_) => _supportUpdates.add(null));
+    socket.on('customer_chat_changed', (_) => _customerChatChanges.add(null));
     socket.on('work_access_changed', (_) => _workAccessChanges.add(null));
     socket.on('story_deleted', (data) {
       if (data is Map && data['storyId'] != null) {

@@ -54,8 +54,10 @@ String? businessNoticePage(
       id('shiftId') == null ? AzRoutes.workerHub : AzRoutes.workerShifts,
     'TIME_OFF' when mine => AzRoutes.workerTimeOff,
     'SWAP' when mine => AzRoutes.workerSwaps,
-    // The person, their days off and their swaps are answered among the people.
-    'PERSON' || 'TIME_OFF' || 'SWAP' => of(AzRoutes.businessPeople),
+    // The person and their days off are answered among the people, a change
+    // between two of them among the shifts.
+    'PERSON' || 'TIME_OFF' => of(AzRoutes.businessPeople),
+    'SWAP' => of(AzRoutes.businessShifts),
     // Somebody asks for a room or a time: the page where it is answered.
     'RESERVATION' => switch (id('reservationId')) {
       final request? => of((b) => AzRoutes.businessRequest(b, request)),
@@ -66,7 +68,9 @@ String? businessNoticePage(
     // What a guest asks for in a room: the rooms. Staff have theirs in Work.
     'ROOM_TASK' when who == NoticeFor.owner => of(AzRoutes.businessRooms),
     'TABLE_BOOKING' || 'ROOM_TASK' => nearest,
-    'CUSTOMER_CHAT' => AzRoutes.messages,
+    'CUSTOMER_CHAT' => of(
+      (b) => AzRoutes.businessChats(b, customer: id('customerId')),
+    ),
     _ => null,
   };
 }

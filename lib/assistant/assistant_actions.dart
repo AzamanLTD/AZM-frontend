@@ -603,6 +603,37 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'is said in words before it is made, and the person is told.',
         [_work, _notifications],
       );
+    case 'business-shifts':
+      return AssistantPage._(
+        'Shifts',
+        'Choose a day to see who works. Plan a shift for one person or '
+            'several, or plan an empty week like the one before. The people '
+            'are told.',
+        [_work, _notifications],
+      );
+    case 'business-sales':
+      return AssistantPage._(
+        'Sales',
+        'What came in on a day or in seven, beside the same time a week '
+            'before. Tap a bar to see that hour. Below stands what was sold '
+            'and how it was paid.',
+        [_work, _notifications],
+      );
+    case 'business-money':
+      return AssistantPage._(
+        'Money',
+        'One month: what came in, what went out and what is left. Write down '
+            'an expense with a picture of its paper. A restock and money given '
+            'back are written down by themselves.',
+        [_work, _notifications],
+      );
+    case 'business-chats':
+      return AssistantPage._(
+        'Customer chats',
+        'Customers who wait for an answer stand first. Everybody here who may '
+            'answer sees the same chats, and one answer settles it for all.',
+        [_work, _notifications],
+      );
     case 'business-vehicles':
       return AssistantPage._(
         'Vehicles',
