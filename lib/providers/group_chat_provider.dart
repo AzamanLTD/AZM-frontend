@@ -93,6 +93,9 @@ class GroupSummary {
   final String name;
   final String? description;
   final String? avatarUrl;
+
+  /// Who made the group. Null when the server did not say.
+  final int? createdById;
   final String status;
   final String? susuGroupId;
   final String?
@@ -122,6 +125,7 @@ class GroupSummary {
     required this.name,
     this.description,
     this.avatarUrl,
+    this.createdById,
     required this.status,
     this.susuGroupId,
     this.susuStatus,
@@ -145,6 +149,7 @@ class GroupSummary {
     name: name,
     description: description,
     avatarUrl: avatarUrl,
+    createdById: createdById,
     status: status,
     susuGroupId: susuGroupId,
     susuStatus: susuStatus,
@@ -172,11 +177,18 @@ class GroupSummary {
   bool get isSusuConfiguring => susuStatus == 'CONFIGURING';
   bool get isSusuActive => susuStatus == 'ACTIVE';
 
+  /// The people in the group now. An older server also lists those who left.
+  List<GroupMember> get activeMembers => [
+    for (final m in members)
+      if (m.removedAt == null) m,
+  ];
+
   factory GroupSummary.fromJson(Map<String, dynamic> j) => GroupSummary(
     id: j['id']?.toString() ?? '',
     name: j['name']?.toString() ?? 'Group',
     description: j['description']?.toString(),
     avatarUrl: j['avatarUrl']?.toString(),
+    createdById: (j['createdById'] as num?)?.toInt(),
     status: j['status']?.toString() ?? 'ACTIVE',
     susuGroupId: j['susuGroupId']?.toString(),
     susuStatus: j['susuGroup']?['status']?.toString(),
@@ -466,7 +478,52 @@ class GroupActions {
     if (res.statusCode != 201) {
       throw Exception(_msg(res.body));
     }
+    // An older server also answers "added" when it found nobody.
+    final body = jsonDecode(res.body);
+    if (body is Map && body.containsKey('member') && body['member'] == null) {
+      throw Exception('Nobody on Azaman can be found with that number.');
+    }
+    _changed(groupId);
+  }
+
+  /// Changes the name or the picture. An empty [avatarUrl] takes the picture
+  /// away.
+  Future<void> update(String groupId, {String? name, String? avatarUrl}) async {
+    await apiClient.patch(
+      '/group-chats/$groupId',
+      body: {'name': ?name, 'avatarUrl': ?avatarUrl},
+    );
+    _changed(groupId);
+  }
+
+  Future<void> removeMember(String groupId, int userId) async {
+    await apiClient.delete('/group-chats/$groupId/members/$userId');
+    _changed(groupId);
+  }
+
+  Future<void> setAdmin(String groupId, int userId, bool admin) async {
+    await apiClient.put('/group-chats/$groupId/members/$userId/role', {
+      'role': admin ? 'ADMIN' : 'MEMBER',
+    });
+    _changed(groupId);
+  }
+
+  Future<void> leave(String groupId) async {
+    try {
+      await apiClient.post('/group-chats/$groupId/leave', const {});
+    } on ApiException catch (e) {
+      // A server from before there was a way to leave.
+      if (e.statusCode == 404) {
+        throw Exception("You can't leave a group yet. Try again later.");
+      }
+      rethrow;
+    }
+    unawaited(ref.read(groupListProvider.notifier).catchUp());
+  }
+
+  void _changed(String groupId) {
     ref.invalidate(groupDetailProvider(groupId));
+    unawaited(ref.read(groupListProvider.notifier).catchUp());
   }
 
   String _msg(String body) {
