@@ -570,13 +570,7 @@ class _StoryProductSheetState extends ConsumerState<StoryProductSheet> {
       ),
       onPressed: _checking ? null : onPressed,
       child: _checking
-          ? SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: tones.paperInk,
-              ),
-            )
+          ? AzTurning(color: tones.paperInk, label: 'Checking with the shop')
           : Text(label, textAlign: TextAlign.center),
     ),
   );
