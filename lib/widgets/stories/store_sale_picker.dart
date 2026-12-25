@@ -14,6 +14,7 @@ import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 
@@ -145,10 +146,7 @@ class _PickerState extends ConsumerState<_Picker> {
                     again: () => ref.invalidate(storeShelfProvider(key)),
                   )
                 else if (!shelf.hasValue)
-                  const Padding(
-                    padding: EdgeInsets.all(AzSpace.xl),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
+                  const AzLoadingRows()
                 else if (shelf.requireValue.isEmpty)
                   message('There is nothing on your public shelf yet.')
                 else if (shown.isEmpty)
