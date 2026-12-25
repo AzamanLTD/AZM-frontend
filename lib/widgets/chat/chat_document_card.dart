@@ -48,6 +48,7 @@ import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart'
     show kAzamanMarkAspect;
 import 'package:azaman/widgets/seal/az_seal.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Who issued it ───────────────────────────────────────────────────────────
 
@@ -547,7 +548,7 @@ class _Band extends StatelessWidget {
                           child: Tooltip(
                             message: 'Hidden, tap to reveal',
                             child: Icon(
-                              Icons.visibility_off_outlined,
+                              HugeIconsStroke.viewOff,
                               size: 20,
                               color: ink,
                             ),

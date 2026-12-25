@@ -38,6 +38,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 // ── Pure helpers (unit-tested) ────────────────────────────────────────────────
 
@@ -172,7 +173,7 @@ Widget _twelveOClockIndicator(AzamanColors colors) {
     // the wheel, so its rect is the wheel's rect and cannot prove
     // placement — the indicator element itself is what must be measured.
     child: Icon(
-      Icons.arrow_drop_down,
+      HugeIconsStroke.arrowDown01,
       key: const ValueKey('susu-12-oclock-indicator'),
       color: colors.accent,
       size: 22,
@@ -999,7 +1000,7 @@ class _SusuPositionWheelState extends ConsumerState<SusuPositionWheel>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  enabled ? Icons.check_circle : Icons.touch_app,
+                  enabled ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.touch01,
                   color: enabled ? colors.accent : colors.textTertiary,
                   size: 22,
                 ),
@@ -1110,7 +1111,7 @@ class _PickerSlotDot extends StatelessWidget {
               left: 0,
               right: 0,
               child: Icon(
-                Icons.workspace_premium,
+                HugeIconsStroke.award02,
                 size: 16,
                 color: Color(0xFFFFD700),
               ),

@@ -49,6 +49,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_choice.dart';
 
 class SavedWalletsScreen extends ConsumerStatefulWidget {
@@ -264,7 +265,11 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         centerTitle: true,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -278,7 +283,7 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
         actions: [
           IconButton(
             tooltip: 'Add an account',
-            icon: Icon(Icons.add, color: colors.accent, size: 24),
+            icon: Icon(HugeIconsStroke.add01, color: colors.accent, size: 24),
             onPressed: () => _showAddSheet(colors),
           ),
         ],
@@ -336,7 +341,9 @@ class _SavedWalletsScreenState extends ConsumerState<SavedWalletsScreen>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                isCrypto ? Icons.currency_bitcoin : Icons.smartphone_outlined,
+                isCrypto
+                    ? HugeIconsStroke.bitcoin01
+                    : HugeIconsStroke.smartPhone01,
                 size: 44,
                 color: colors.textTertiary,
               ),
@@ -478,7 +485,7 @@ class _WalletTile extends StatelessWidget {
                 color: accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.currency_bitcoin, color: accent, size: 20),
+              child: Icon(HugeIconsStroke.bitcoin01, color: accent, size: 20),
             ),
           const SizedBox(width: 12),
           Expanded(
@@ -509,7 +516,11 @@ class _WalletTile extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Remove ${label.isEmpty ? provider : label}',
-            icon: Icon(Icons.delete_outline, color: colors.danger, size: 18),
+            icon: Icon(
+              HugeIconsStroke.delete02,
+              color: colors.danger,
+              size: 18,
+            ),
             onPressed: onDelete,
           ),
         ],
@@ -684,7 +695,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           ),
           title: Row(
             children: [
-              Icon(Icons.lock_outline, color: colors.warning, size: 18),
+              Icon(HugeIconsStroke.lockKey, color: colors.warning, size: 18),
               const SizedBox(width: 8),
               Text(
                 'Confirm with Password',
@@ -806,7 +817,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
-                    Icons.account_balance_wallet_outlined,
+                    HugeIconsStroke.wallet01,
                     color: colors.accent,
                     size: 22,
                   ),
@@ -839,7 +850,11 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
                 IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(Icons.close, color: colors.textTertiary, size: 20),
+                  icon: Icon(
+                    HugeIconsStroke.cancel01,
+                    color: colors.textTertiary,
+                    size: 20,
+                  ),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -1031,7 +1046,7 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
               label: _accountNameCtrl.text.isEmpty
                   ? 'Verify Account Holder'
                   : 'Re-verify',
-              icon: Icons.search,
+              icon: HugeIconsStroke.search01,
               variant: AzamanButtonVariant.secondary,
               onPressed: () async {
                 final phone = _phoneCtrl.text.trim();
@@ -1081,7 +1096,11 @@ class _AddPayoutSheetState extends ConsumerState<AddPayoutSheet> {
           ),
           child: Row(
             children: [
-              Icon(Icons.check_circle_outline, color: colors.success, size: 16),
+              Icon(
+                HugeIconsStroke.checkmarkCircle02,
+                color: colors.success,
+                size: 16,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/story_model.dart';
 import '../providers/theme_provider.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class StoryRing extends ConsumerWidget {
   final String? avatarUrl;
@@ -99,7 +100,7 @@ class StoryRing extends ConsumerWidget {
                   color: colors.accent,
                   border: Border.all(color: colors.surface, width: 2),
                 ),
-                child: Icon(Icons.check, size: size * 0.13, color: colors.surface),
+                child: Icon(HugeIconsStroke.tick02, size: size * 0.13, color: colors.surface),
               ),
             ),
         ],
@@ -109,7 +110,7 @@ class StoryRing extends ConsumerWidget {
 
   Widget _placeholder(AzamanColors colors) => Container(
         color: colors.softSurface,
-        child: Icon(Icons.person, color: colors.textTertiary, size: size * 0.42),
+        child: Icon(HugeIconsStroke.user, color: colors.textTertiary, size: size * 0.42),
       );
 }
 

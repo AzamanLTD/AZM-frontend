@@ -36,6 +36,7 @@ import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_squircle.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -411,7 +412,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                       ),
                 actions: [
                   ChatHeaderAction(
-                    icon: Icons.search_rounded,
+                    icon: HugeIconsStroke.search01,
                     tooltip: 'Search messages',
                     onTap: () => pushWithVerticalTransition(
                       context,
@@ -422,7 +423,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                     ),
                   ),
                   ChatHeaderAction(
-                    icon: Icons.timer_outlined,
+                    icon: HugeIconsStroke.timer02,
                     tooltip: headerState.disappearAfterSeconds != null
                         ? 'Disappearing: ${headerState.disappearLabel}'
                         : 'Disappearing messages',
@@ -1006,7 +1007,7 @@ class _SusuBanner extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           child: Row(
             children: [
-              Icon(Icons.volunteer_activism, color: colors.accent, size: 16),
+              Icon(HugeIconsStroke.charity, color: colors.accent, size: 16),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1018,7 +1019,11 @@ class _SusuBanner extends ConsumerWidget {
                   ),
                 ),
               ),
-              Icon(Icons.chevron_right, color: colors.accent, size: 16),
+              Icon(
+                HugeIconsStroke.arrowRight01,
+                color: colors.accent,
+                size: 16,
+              ),
             ],
           ),
         ),

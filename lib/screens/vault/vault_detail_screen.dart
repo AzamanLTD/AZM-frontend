@@ -22,6 +22,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class VaultDetailScreen extends ConsumerStatefulWidget {
   final String vaultId;
@@ -137,7 +138,11 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -188,7 +193,9 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 children: [
                   Expanded(
                     child: _ActionChip(
-                      icon: v.yieldEnabled ? Icons.flash_on : Icons.flash_off,
+                      icon: v.yieldEnabled
+                          ? HugeIconsStroke.flash
+                          : HugeIconsStroke.flashOff,
                       label: v.yieldEnabled
                           ? 'Yield ${v.yieldApr.toStringAsFixed(2)}%'
                           : 'DeFi Yield',
@@ -202,7 +209,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _ActionChip(
-                      icon: Icons.wallet,
+                      icon: HugeIconsStroke.wallet01,
                       label: 'Wallet Pass',
                       onTap: () => pushWithVerticalTransition(
                         context,
@@ -262,7 +269,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _confirmBreak(v, colors),
                   icon: Icon(
-                    Icons.key_outlined,
+                    HugeIconsStroke.key01,
                     color: colors.danger,
                     size: 16,
                   ),
@@ -328,7 +335,7 @@ class _Hero extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.lock_outline, color: colors.accent, size: 18),
+              Icon(HugeIconsStroke.lockKey, color: colors.accent, size: 18),
               const SizedBox(width: 8),
               Text(
                 v.name,
@@ -411,28 +418,18 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (
-        'Streak',
-        '${v.streakCount}',
-        Icons.local_fire_department_outlined,
-        colors.warning,
-      ),
-      (
-        'Best',
-        '${v.longestStreak}',
-        Icons.emoji_events_outlined,
-        colors.accent,
-      ),
+      ('Streak', '${v.streakCount}', HugeIconsStroke.fire, colors.warning),
+      ('Best', '${v.longestStreak}', HugeIconsStroke.award01, colors.accent),
       (
         'AZM',
         v.totalAzmEarned.toStringAsFixed(0),
-        Icons.bolt_outlined,
+        HugeIconsStroke.flash,
         colors.accentSecondary,
       ),
       (
         'Score',
         '${v.consistencyScore.toStringAsFixed(0)}%',
-        Icons.analytics_outlined,
+        HugeIconsStroke.analytics01,
         colors.success,
       ),
     ];
@@ -560,9 +557,9 @@ class _DepositTile extends StatelessWidget {
   const _DepositTile({required this.d, required this.colors, this.nowFn});
 
   IconData get _icon => switch (d.type) {
-    'AUTO_RULE' => Icons.refresh,
-    'BONUS' => Icons.card_giftcard_outlined,
-    _ => Icons.arrow_downward,
+    'AUTO_RULE' => HugeIconsStroke.refresh,
+    'BONUS' => HugeIconsStroke.giftCard,
+    _ => HugeIconsStroke.arrowDown02,
   };
 
   Color get _color => switch (d.status) {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class DraggableTimerPill extends StatefulWidget {
   final int secondsRemaining;
@@ -68,8 +69,8 @@ class _DraggableTimerPillState extends State<DraggableTimerPill> {
             children: [
               Icon(
                 widget.isExpired || widget.isDisputed
-                    ? Icons.access_time
-                    : Icons.access_time,
+                    ? HugeIconsSolid.clock01
+                    : HugeIconsStroke.clock01,
                 size: 14,
                 color: accent,
               ),

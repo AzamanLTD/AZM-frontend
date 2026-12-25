@@ -35,6 +35,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The order's amount in its own currency (GH₵ for a cedi order, the USDC
 /// line otherwise), or a dash when it cannot be read: never a made-up 0.
@@ -91,7 +92,7 @@ class _StorefrontOrderHistoryScreenState
         title: const Text('My Orders'),
         actions: [
           PopupMenuButton<String?>(
-            icon: const Icon(Icons.filter_list),
+            icon: const Icon(HugeIconsStroke.filterHorizontal),
             onSelected: (value) => setState(() => _statusFilter = value),
             itemBuilder: (ctx) => [
               const PopupMenuItem(value: null, child: Text('All Orders')),
@@ -864,7 +865,7 @@ class _OrderDetailSheet extends StatelessWidget {
           if (status == 'COMPLETED' || status == 'FULFILLED')
             FilledButton.icon(
               onPressed: onReorder,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(HugeIconsStroke.refresh),
               label: const Text('Reorder'),
             ),
         ],

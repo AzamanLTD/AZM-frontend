@@ -479,10 +479,10 @@ class _State extends ConsumerState<NotificationOverlay>
   };
 
   IconData _draftIcon(LauncherSurface surface) => switch (surface) {
-    LauncherSurface.send => Icons.send_rounded,
-    LauncherSurface.withdraw => Icons.south_west_rounded,
-    LauncherSurface.addCash => Icons.add_card_rounded,
-    LauncherSurface.convert => Icons.swap_vert_circle_rounded,
+    LauncherSurface.send => HugeIconsStroke.sent,
+    LauncherSurface.withdraw => HugeIconsStroke.arrowDownLeft01,
+    LauncherSurface.addCash => HugeIconsStroke.creditCardAdd,
+    LauncherSurface.convert => HugeIconsStroke.arrowDataTransferVertical,
   };
 
   /// §C.3 Resume — dismiss the panel FIRST (the same guard-and-order the
@@ -551,7 +551,7 @@ class _State extends ConsumerState<NotificationOverlay>
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        Icons.add_card_rounded,
+                        HugeIconsStroke.creditCardAdd,
                         size: 19,
                         color: colors.accent,
                       ),
@@ -680,7 +680,7 @@ class _State extends ConsumerState<NotificationOverlay>
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: const Icon(
-                    Icons.delete_outline_rounded,
+                    HugeIconsStroke.delete02,
                     color: Colors.white,
                   ),
                 ),
@@ -692,7 +692,7 @@ class _State extends ConsumerState<NotificationOverlay>
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: const Icon(
-                    Icons.delete_outline_rounded,
+                    HugeIconsStroke.delete02,
                     color: Colors.white,
                   ),
                 ),
@@ -1346,7 +1346,7 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
                             ),
                             const SizedBox(width: 8),
                             Icon(
-                              Icons.chevron_right_rounded,
+                              HugeIconsStroke.arrowRight01,
                               size: 20,
                               color: colors.textTertiary,
                             ),
@@ -1406,7 +1406,7 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
                             ),
                             const SizedBox(width: 8),
                             Icon(
-                              Icons.chevron_right_rounded,
+                              HugeIconsStroke.arrowRight01,
                               size: 20,
                               color: colors.textTertiary,
                             ),

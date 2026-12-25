@@ -28,6 +28,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/susu_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class InviteLandingScreen extends ConsumerStatefulWidget {
   final String token;
@@ -88,7 +89,11 @@ class _InviteLandingScreenState extends ConsumerState<InviteLandingScreen> {
         elevation: 0,
         leading: IconButton(
           tooltip: 'Back',
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
+          icon: Icon(
+            HugeIconsStroke.arrowLeft01,
+            color: colors.textPrimary,
+            size: 18,
+          ),
           onPressed: () {
             if (context.canPop()) {
               context.pop();
@@ -170,11 +175,7 @@ class _PreviewBody extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    Icons.account_balance_outlined,
-                    color: colors.warning,
-                    size: 18,
-                  ),
+                  Icon(HugeIconsStroke.bank, color: colors.warning, size: 18),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -240,28 +241,28 @@ class _PreviewBody extends StatelessWidget {
               const SizedBox(height: 6),
               _BulletRow(
                 colors: colors,
-                icon: Icons.shield_outlined,
+                icon: HugeIconsStroke.shield01,
                 text:
                     'You will need a verified ID (KYC) and proof of '
                     'residency before joining.',
               ),
               _BulletRow(
                 colors: colors,
-                icon: Icons.gavel,
+                icon: HugeIconsStroke.legalHammer,
                 text:
                     'A liability contract authorises automatic seizure '
                     'of contributions on cycle days.',
               ),
               _BulletRow(
                 colors: colors,
-                icon: Icons.shield_outlined,
+                icon: HugeIconsStroke.shield01,
                 text:
                     'Your inviter loses AZM and trust rating if you '
                     'default — vouching is permanent.',
               ),
               _BulletRow(
                 colors: colors,
-                icon: Icons.access_time,
+                icon: HugeIconsStroke.clock01,
                 text:
                     'This invite expires '
                     '${exp.year}-${exp.month.toString().padLeft(2, '0')}-${exp.day.toString().padLeft(2, '0')} '
@@ -277,7 +278,7 @@ class _PreviewBody extends StatelessWidget {
             onPressed: redeeming ? null : onRedeem,
             icon: redeeming
                 ? const AzTurning(size: 16, color: Colors.black)
-                : const Icon(Icons.check_circle_outline, size: 16),
+                : const Icon(HugeIconsStroke.checkmarkCircle02, size: 16),
             label: Text(
               redeeming
                   ? 'Accepting…'
@@ -357,7 +358,7 @@ class _ErrorView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              expired ? Icons.access_time : Icons.error_outline,
+              expired ? HugeIconsStroke.clock01 : HugeIconsStroke.alertCircle,
               size: 48,
               color: expired ? colors.warning : colors.danger,
             ),

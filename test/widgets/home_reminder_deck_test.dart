@@ -25,6 +25,7 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/home_deck_separator.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 const _surfaceSize = Size(400, 900);
 
@@ -199,7 +200,7 @@ void main() {
       findsNWidgets(2),
     );
     // Informational, not a destination: no chevron anywhere.
-    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    expect(find.byIcon(HugeIconsStroke.arrowRight01), findsNothing);
     // Static: no advance semantics (nothing to shuffle yet).
     final sem = tester.widgetList<Semantics>(
       find.descendant(
@@ -238,7 +239,7 @@ void main() {
     );
     expect(find.text('Coastline Suites'), findsNothing);
     expect(_dotKeys(tester).length, 7);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+    expect(find.byIcon(HugeIconsStroke.arrowRight01), findsNWidgets(2));
   });
 
   testWidgets('§4 — demo build WITH a real susu signal still seeds the other '

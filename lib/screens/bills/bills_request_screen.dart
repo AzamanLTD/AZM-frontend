@@ -217,7 +217,7 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
                 subtitle: account.billerName,
                 maskedIdentifier: account.identifierMasked,
                 trailing: _account?.id == account.id
-                    ? Icon(Icons.check_rounded, size: 18, color: colors.success)
+                    ? Icon(HugeIconsStroke.tick02, size: 18, color: colors.success)
                     : null,
                 onTap: () => setState(() => _account = account),
               ),

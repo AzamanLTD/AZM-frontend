@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/storefront_models.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 class LiveStatsWidget extends StatelessWidget {
   final Map<String, dynamic> props;
@@ -20,11 +21,11 @@ class LiveStatsWidget extends StatelessWidget {
 
     final stats = <_StatItem>[];
     if (showFollowers)
-      stats.add(const _StatItem(Icons.people, '1.2K', 'Followers'));
-    if (showReviews) stats.add(const _StatItem(Icons.star, '348', 'Reviews'));
+      stats.add(const _StatItem(HugeIconsStroke.userMultiple, '1.2K', 'Followers'));
+    if (showReviews) stats.add(const _StatItem(HugeIconsSolid.star, '348', 'Reviews'));
     if (showOrders)
-      stats.add(const _StatItem(Icons.shopping_bag, '5.4K', 'Orders'));
-    if (showRating) stats.add(const _StatItem(Icons.thumb_up, '4.5', 'Rating'));
+      stats.add(const _StatItem(HugeIconsStroke.shoppingBag01, '5.4K', 'Orders'));
+    if (showRating) stats.add(const _StatItem(HugeIconsStroke.thumbsUp, '4.5', 'Rating'));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
