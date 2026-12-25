@@ -152,6 +152,7 @@ void main() {
       'taskId': 'a1',
       'customerId': '9',
       'vehicleId': 'v1',
+      'invoiceId': 'i1',
     };
 
     for (final (word, owner, staff, self) in const [
@@ -171,6 +172,12 @@ void main() {
         'VEHICLE',
         '/business-vehicles?business=b1',
         '/business-vehicles?business=b1',
+        null,
+      ),
+      (
+        'INVOICE',
+        '/business-invoices?business=b1&invoice=i1',
+        '/business-invoices?business=b1&invoice=i1',
         null,
       ),
       (

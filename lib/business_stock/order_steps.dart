@@ -21,8 +21,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/business_goods/goods_data.dart';
+import 'package:azaman/business_goods/pick_good.dart';
 import 'package:azaman/business_kit/business_api.dart';
-import 'package:azaman/business_kit/picture_row.dart' show OnePicture;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
@@ -81,11 +81,12 @@ class _OrderStepsState extends ConsumerState<OrderSteps> {
   }
 
   Future<void> _add() async {
-    final good = await pushWithHorizontalTransition<FirstGood>(
+    final good = await pushWithHorizontalTransition<Good>(
       context,
-      _PickGood(businessId: _id),
+      PickGood(businessId: _id),
     );
-    if (good != null && mounted) await _howMany(good);
+    if (good == null || !mounted) return;
+    await _howMany((id: good.id, name: good.name, picture: good.picture));
   }
 
   /// The same good twice is one line, put right.
@@ -357,131 +358,6 @@ class _OrderStepsState extends ConsumerState<OrderSteps> {
       ),
     ],
   );
-}
-
-/// Something we sell, found by a word.
-class _PickGood extends ConsumerStatefulWidget {
-  const _PickGood({required this.businessId});
-
-  final String businessId;
-
-  @override
-  ConsumerState<_PickGood> createState() => _PickGoodState();
-}
-
-class _PickGoodState extends ConsumerState<_PickGood> {
-  final _word = TextEditingController();
-  Timer? _typing;
-  Look _look = const Look();
-
-  @override
-  void dispose() {
-    _typing?.cancel();
-    _word.dispose();
-    super.dispose();
-  }
-
-  void _typed() {
-    _typing?.cancel();
-    _typing = Timer(const Duration(milliseconds: 350), () {
-      if (mounted) setState(() => _look = Look(word: _word.text.trim()));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final key = (widget.businessId, _look);
-    final read = ref.watch(goodsProvider(key));
-    return SettingsPage(
-      title: 'Choose a product',
-      lower: (context, tone, look) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          StepField(
-            key: const ValueKey('good-word'),
-            tone: tone,
-            look: look,
-            controller: _word,
-            label: 'Its name or code',
-            onChanged: _typed,
-            onDone: () => FocusScope.of(context).unfocus(),
-          ),
-          const SizedBox(height: 14),
-          ...read.when(
-            skipLoadingOnReload: true,
-            loading: () => const [
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: AzTurning(size: 26)),
-              ),
-            ],
-            error: (e, _) => [
-              SettingsProblem(
-                tone: tone,
-                text: plainError(e),
-                onRetry: () => ref.invalidate(goodsProvider(key)),
-              ),
-            ],
-            data: (list) => [
-              if (list.goods.isEmpty)
-                SettingsNote(
-                  _look.word.isEmpty
-                      ? 'You sell nothing here yet. Add it under Products '
-                            'first.'
-                      : 'Nothing is called “${_look.word}”.',
-                  look: look,
-                )
-              else
-                SettingsCard(
-                  tone: tone,
-                  children: [
-                    for (final g in list.goods)
-                      ListTile(
-                        key: ValueKey('pick-${g.id}'),
-                        minTileHeight: 60,
-                        leading: OnePicture(
-                          url: g.picture,
-                          look: look,
-                          side: 44,
-                        ),
-                        title: Text(
-                          g.name,
-                          style: TextStyle(
-                            color: look.ink,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: !g.counted || g.left == null
-                            ? null
-                            : Text(
-                                '${g.left} left',
-                                style: TextStyle(
-                                  color: look.quietInk,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                        onTap: () => Navigator.of(context).pop<FirstGood>((
-                          id: g.id,
-                          name: g.name,
-                          picture: g.picture,
-                        )),
-                      ),
-                  ],
-                ),
-              if (list.next != null)
-                SettingsNote(
-                  'There are more. Type a word to find it.',
-                  look: look,
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
-    );
-  }
 }
 
 /// How many of one good, and what one costs. Leaves with the [Wanted]; a

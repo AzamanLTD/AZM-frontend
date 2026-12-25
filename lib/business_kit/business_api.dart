@@ -102,8 +102,11 @@ class BusinessApi {
   Future<Json> read(String path) async =>
       confirmed(await client.get(path, headers: headers));
 
-  Future<Json> post(String path, [Json body = const {}]) async =>
-      confirmed(await client.post(path, body, headers: headers));
+  /// [once] is the same for every try of one thing, so the server does it once.
+  Future<Json> post(String path, [Json body = const {}, String? once]) async =>
+      confirmed(
+        await client.post(path, body, headers: headers, idempotencyKey: once),
+      );
 
   Future<Json> patch(String path, Json body) async =>
       confirmed(await client.patch(path, body: body, headers: headers));

@@ -822,6 +822,11 @@ class _BusinessDashboardScreenState
         HugeIconsStroke.star,
         () => context.push(AzRoutes.businessReviews(profile.id)),
       ),
+      (
+        'Invoices',
+        HugeIconsStroke.invoice01,
+        () => context.push(AzRoutes.businessInvoices(profile.id)),
+      ),
       ('Your place', HugeIconsStroke.location01, () => _openPlace(profile.id)),
       (
         'People',

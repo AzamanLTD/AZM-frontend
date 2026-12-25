@@ -622,9 +622,10 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
     case 'business-money':
       return AssistantPage._(
         'Money',
-        'One month: what came in, what went out and what is left. Write down '
-            'an expense with a picture of its paper. A restock and money given '
-            'back are written down by themselves.',
+        'One month of what was written down here: takings, expenses and what '
+            'is left. Azaman does not hold this money. Write down an expense '
+            'with a picture of its paper. A restock and money given back are '
+            'written down by themselves.',
         [_work, _notifications],
       );
     case 'business-stock':
@@ -633,6 +634,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'What runs low, what is on its way, and counting the shelves. Tap '
             'something that runs low to order more. When an order comes, open '
             'it and say so: it goes on the shelf.',
+        [_work, _notifications],
+      );
+    case 'business-invoices':
+      return AssistantPage._(
+        'Invoices',
+        'Who still has to pay and by when. New invoice asks who it is for, '
+            'what it is for and when they should pay; you look at it before it '
+            'is sent. Open one to remind them, or to say that they paid.',
         [_work, _notifications],
       );
     case 'business-chats':

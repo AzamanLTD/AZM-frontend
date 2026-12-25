@@ -279,6 +279,59 @@ class _SalesTile extends ConsumerWidget {
   }
 }
 
+/// The way to what people owe, for those who look after the invoices.
+class _InvoicesTile extends ConsumerWidget {
+  const _InvoicesTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !(access.can('invoices.view') || access.can('invoices.manage'))) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-invoices'),
+      icon: HugeIconsStroke.invoice01,
+      title: 'Invoices',
+      body: 'Who still has to pay, and by when',
+      onTap: () => context.push(AzRoutes.businessInvoices(access.business.id)),
+    );
+  }
+}
+
+/// The way to what runs low and what is on its way, for a shop's own people.
+class _StockTile extends ConsumerWidget {
+  const _StockTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !_isA(access, const ['RETAIL']) ||
+        !access.can('retail.manage')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-stock'),
+      icon: HugeIconsStroke.deliveryTruck01,
+      title: 'Stock',
+      body: 'What runs low, what is on its way, counting',
+      onTap: () => context.push(AzRoutes.businessStock(access.business.id)),
+    );
+  }
+}
+
 /// The way to everybody's shifts, for those who plan them. Whoever only works
 /// them has their own above.
 class _ShiftsTile extends ConsumerWidget {
@@ -1122,6 +1175,7 @@ class WorkToolsTab extends ConsumerWidget {
         _RoomsTile(colors: colors, tone: tone),
         _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
+        _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
@@ -1195,6 +1249,7 @@ class WorkTeamTab extends ConsumerWidget {
         ),
         _ChatsTile(colors: colors, tone: tone),
         _SalesTile(colors: colors, tone: tone),
+        _InvoicesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         if (people.isNotEmpty && !people.first.canChat)
@@ -1779,6 +1834,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         ),
         _ChatsTile(colors: colors, tone: tone),
         _SalesTile(colors: colors, tone: tone),
+        _InvoicesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         _TripsTile(colors: colors, tone: tone),
@@ -1786,6 +1842,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _RoomsTile(colors: colors, tone: tone),
         _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
+        _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),

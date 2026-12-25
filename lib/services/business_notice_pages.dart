@@ -47,6 +47,9 @@ String? businessNoticePage(
     'ORDER' => of((b) => AzRoutes.businessOrders(b, order: id('orderId'))),
     'REVIEW' => of((b) => AzRoutes.businessReviews(b, review: id('reviewId'))),
     'VEHICLE' => of(AzRoutes.businessVehicles),
+    'INVOICE' => of(
+      (b) => AzRoutes.businessInvoices(b, invoice: id('invoiceId')),
+    ),
     // The crew's own journeys are in Work; who runs them sees all of one.
     'TRIP' when mine => AzRoutes.workerHub,
     'TRIP' => of((b) => AzRoutes.businessTrips(b, trip: id('tripId'))),
