@@ -107,6 +107,8 @@ abstract final class AzRouteNames {
   static const paymentsToCheck = 'payments-to-check';
   static const paymentToCheck = 'payment-to-check';
   static const businessPeople = 'business-people';
+  static const businessVehicles = 'business-vehicles';
+  static const businessRooms = 'business-rooms';
   static const businessMarketDashboard = 'business-market-dashboard';
   static const businessSearch = 'business-search';
   static const savedBusinesses = 'saved-businesses';
@@ -315,6 +317,14 @@ abstract final class AzRoutes {
   /// The people who work for a business, for those who may see them.
   static String businessPeople(String business) =>
       '/business-people?business=${_encode(business)}';
+
+  /// The vehicles of a transport business.
+  static String businessVehicles(String business) =>
+      '/business-vehicles?business=${_encode(business)}';
+
+  /// The rooms of a hotel, and what they cost.
+  static String businessRooms(String business) =>
+      '/business-rooms?business=${_encode(business)}';
   static const businessSearch = '/business/search';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.

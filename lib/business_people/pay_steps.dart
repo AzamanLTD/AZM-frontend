@@ -6,7 +6,6 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_people/people_bits.dart';
@@ -91,21 +90,8 @@ class _PayStepsState extends ConsumerState<PaySteps> {
     child: SettingsPage(
       title: 'Pay',
       lower: (context, tone, look) {
-        Widget title(String text) => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 18, 4, 14),
-          child: Semantics(
-            header: true,
-            child: Text(
-              text,
-              style: TextStyle(
-                color: look.ink,
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-        );
+        Widget title(String text) =>
+            StepQuestion(text, look: look, error: _error);
         return StepSlider(
           step: _asksAmount ? 1 : 0,
           child: Column(
@@ -113,40 +99,21 @@ class _PayStepsState extends ConsumerState<PaySteps> {
             children: _asksAmount
                 ? [
                     title('How much ${_hourly ? 'an hour' : 'a month'}?'),
-                    TextField(
+                    StepField(
                       key: const ValueKey('pay-amount'),
+                      tone: tone,
+                      look: look,
                       controller: _amount,
                       autofocus: true,
-                      keyboardType: const TextInputType.numberWithOptions(
+                      size: 26,
+                      prefix: 'GH₵ ',
+                      label: 'Amount',
+                      keyboard: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'^\d{0,9}(\.\d{0,2})?'),
-                        ),
-                      ],
-                      onChanged: (_) => setState(() => _error = null),
-                      style: TextStyle(
-                        color: look.ink,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      cursorColor: look.ink,
-                      decoration: InputDecoration(
-                        prefixText: 'GH₵ ',
-                        prefixStyle: TextStyle(
-                          color: look.quietInk,
-                          fontSize: 26,
-                        ),
-                        errorText: _error,
-                        errorMaxLines: 3,
-                        filled: true,
-                        fillColor: tone.lowerCard,
-                        border: const OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(24)),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
+                      only: [cedisTyped],
+                      onChanged: () => setState(() => _error = null),
+                      onDone: _save,
                     ),
                     SettingsNote(
                       'This is what you agreed. You pay it yourself; Azaman '

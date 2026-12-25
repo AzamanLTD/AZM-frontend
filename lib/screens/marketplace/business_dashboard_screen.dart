@@ -4,8 +4,6 @@ import 'owner_routes.dart';
 import 'package:azaman/screens/store_story_screen.dart';
 import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/utils/plain_error.dart';
-import 'package:azaman/work/ride/ride_live_section.dart' show RideFleetView;
-import 'package:azaman/work/ride/ride_live_data.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -757,35 +755,15 @@ class _BusinessDashboardScreenState
         ),
       if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
         (
-          'Fleet',
-          HugeIconsStroke.wrench01,
-          () => AzamanSheet.showPanel<void>(
-            context,
-            builder: (_, scroll) => ProviderScope(
-              overrides: [
-                rideLiveServiceProvider.overrideWith(
-                  (ref) => RideLiveService(
-                    ref.watch(apiClientProvider),
-                    workplaceId: profile.id,
-                  ),
-                ),
-                rideFleetProvider.overrideWith(
-                  (ref) => ref.watch(rideLiveServiceProvider).fleet(),
-                ),
-              ],
-              child: ListView(
-                controller: scroll,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    'Fleet \u00b7 ${profile.businessName}',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const RideFleetView(mayMaintain: true),
-                ],
-              ),
-            ),
-          ),
+          'Vehicles',
+          HugeIconsStroke.bus01,
+          () => context.push(AzRoutes.businessVehicles(profile.id)),
+        ),
+      if (profile.category == 'HOSPITALITY' || profile.category == 'HOTEL')
+        (
+          'Rooms',
+          HugeIconsStroke.bed,
+          () => context.push(AzRoutes.businessRooms(profile.id)),
         ),
       if (!serviceDesk)
         (

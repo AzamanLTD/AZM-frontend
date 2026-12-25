@@ -228,6 +228,58 @@ class _PeopleTile extends ConsumerWidget {
   }
 }
 
+/// The way to the vehicles, for those who look after them.
+class _VehiclesTile extends ConsumerWidget {
+  const _VehiclesTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('transit.fleet.manage')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-vehicles'),
+      icon: HugeIconsStroke.bus01,
+      title: 'Vehicles',
+      body: 'Details, papers, on or off the road',
+      onTap: () => context.push(AzRoutes.businessVehicles(access.business.id)),
+    );
+  }
+}
+
+/// The way to the rooms and their prices, for those who look after them.
+class _RoomsTile extends ConsumerWidget {
+  const _RoomsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !(access.can('hotel.rooms.manage') ||
+            access.can('hotel.rates.manage'))) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-rooms'),
+      icon: HugeIconsStroke.bed,
+      title: 'Rooms and prices',
+      body: 'Pictures, prices, closed days',
+      onTap: () => context.push(AzRoutes.businessRooms(access.business.id)),
+    );
+  }
+}
+
 String _dayLabel(DateTime t) {
   final now = DateTime.now();
   final d = DateTime(t.year, t.month, t.day);
@@ -823,6 +875,8 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           ),
+        _VehiclesTile(colors: colors, tone: tone),
+        _RoomsTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!hasTask && !hasExtras)
           _Plain(
@@ -1474,6 +1528,8 @@ class WorkMyBusinessTab extends ConsumerWidget {
           onTap: openTeam,
         ),
         _PeopleTile(colors: colors, tone: tone),
+        _VehiclesTile(colors: colors, tone: tone),
+        _RoomsTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[
           _RowTile(

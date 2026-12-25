@@ -603,6 +603,21 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'is said in words before it is made, and the person is told.',
         [_work, _notifications],
       );
+    case 'business-vehicles':
+      return AssistantPage._(
+        'Vehicles',
+        'Choose a vehicle to see its next trips, its papers and its repairs, '
+            'to correct it or to take it off the road.',
+        [_work, _notifications],
+      );
+    case 'business-rooms':
+      return AssistantPage._(
+        'Rooms',
+        'Choose a room to correct it, to change its pictures or to close it '
+            'for some days. Prices has the weekend price, the day price and '
+            'special nights.',
+        [_work, _notifications],
+      );
     case 'payments-to-check':
       return AssistantPage._(
         'Payments to check',

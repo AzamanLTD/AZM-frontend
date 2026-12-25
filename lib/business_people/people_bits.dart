@@ -1,5 +1,6 @@
 // lib/business_people/people_bits.dart
-// Small pieces the People pages share.
+// Small pieces the People pages share. What every business page shares is in
+// business_kit/step_kit.dart.
 
 import 'package:flutter/material.dart';
 
@@ -7,10 +8,11 @@ import 'package:azaman/business_people/people_data.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+export 'package:azaman/business_kit/step_kit.dart';
 
 /// "At work", "Off now", "Paused", "Left", or null when the server did not say.
 String? stateWords(Person p) => switch (p.state) {
@@ -26,13 +28,6 @@ String? stateWords(Person p) => switch (p.state) {
 
 String article(String job) =>
     RegExp(r'^[AEIOU]', caseSensitive: false).hasMatch(job) ? 'an' : 'a';
-
-/// "1800" and "15.5" as "1800.00" and "15.50", digit for digit. Null for
-/// anything that is not an amount.
-String? twoPlaces(String? amount) {
-  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(amount?.trim() ?? '');
-  return m == null ? null : '${m[1]}.${(m[2] ?? '').padRight(2, '0')}';
-}
 
 class PersonPicture extends StatelessWidget {
   const PersonPicture({
@@ -145,117 +140,6 @@ class PersonRow extends StatelessWidget {
   }
 }
 
-/// A choice that asks for one answer: a title, a sentence, and a tick.
-class ChoiceCard extends StatelessWidget {
-  const ChoiceCard({
-    super.key,
-    required this.tone,
-    required this.title,
-    required this.chosen,
-    required this.onTap,
-    this.words = '',
-    this.note,
-  });
-
-  final AzTwoTone tone;
-  final String title;
-  final String words;
-
-  /// A short word at the end: "Now".
-  final String? note;
-  final bool chosen;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = SettingsLook.of(tone);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: MergeSemantics(
-        child: Semantics(
-          button: true,
-          selected: chosen,
-          child: Material(
-            color: tone.lowerCard,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(
-                color: chosen ? look.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                AzamanHaptics.toggle();
-                onTap();
-              },
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 58),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              title,
-                              style: TextStyle(
-                                color: look.ink,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (words.isNotEmpty)
-                              Text(
-                                words,
-                                style: TextStyle(
-                                  color: look.quietInk,
-                                  fontSize: 13.5,
-                                  height: 1.35,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (note != null)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 10),
-                          child: Text(
-                            note!,
-                            style: TextStyle(
-                              color: look.quietInk,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      if (chosen)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 10),
-                          child: ExcludeSemantics(
-                            child: Icon(
-                              HugeIconsStroke.tick02,
-                              size: 20,
-                              color: look.accent,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// What somebody gains and loses, in words, before it is saved.
 class ChangesView extends StatefulWidget {
   const ChangesView({
@@ -325,62 +209,3 @@ class _ChangesViewState extends State<ChangesView> {
     );
   }
 }
-
-/// The two buttons at the end of a step.
-class StepButtons extends StatelessWidget {
-  const StepButtons({
-    super.key,
-    required this.look,
-    required this.label,
-    required this.onNext,
-    this.onBack,
-    this.busy = false,
-    this.nextKey,
-  });
-
-  final SettingsLook look;
-  final String label;
-  final VoidCallback? onNext;
-  final VoidCallback? onBack;
-  final bool busy;
-  final Key? nextKey;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 18, bottom: 12),
-    child: Row(
-      children: [
-        if (onBack != null) ...[
-          SettingsButton(
-            look: look,
-            label: 'Back',
-            onTap: busy ? null : onBack,
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Opacity(
-            opacity: onNext == null && !busy ? 0.45 : 1,
-            child: SettingsButton(
-              key: nextKey,
-              look: look,
-              solid: true,
-              label: label,
-              busy: busy,
-              onTap: onNext,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// One line at the foot of the page after something was done.
-void say(BuildContext context, String words, {bool problem = false}) =>
-    ScaffoldMessenger.of(context).showSnackBar(
-      azMessage(
-        words,
-        kind: problem ? AzMessageKind.problem : AzMessageKind.plain,
-      ),
-    );

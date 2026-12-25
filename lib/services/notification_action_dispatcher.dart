@@ -587,6 +587,8 @@ abstract final class NotificationActionDispatcher {
     '/pay-outside/:id/:id',
     '/payment-requests',
     '/business-people',
+    '/business-vehicles',
+    '/business-rooms',
     '/payments-to-check',
     '/payments-to-check/:id/:id',
     '/profile',

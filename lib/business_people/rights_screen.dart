@@ -192,41 +192,11 @@ class _RightsScreenState extends ConsumerState<RightsScreen> {
     );
   }
 
-  Widget _title(SettingsLook look, String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 18, 4, 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            text,
-            style: TextStyle(
-              color: look.ink,
-              fontSize: 21,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
-            ),
-          ),
-        ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                _error!,
-                key: const ValueKey('rights-error'),
-                style: TextStyle(
-                  color: look.danger,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
+  Widget _title(SettingsLook look, String text) => StepQuestion(
+    text,
+    look: look,
+    error: _error,
+    errorKey: const ValueKey('rights-error'),
   );
 
   Widget _bar(SettingsLook look, Person p, TeamWords words) {

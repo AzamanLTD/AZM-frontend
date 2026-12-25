@@ -114,20 +114,11 @@ class _LeaveStepsState extends ConsumerState<LeaveSteps> {
     ),
   );
 
-  Widget _title(SettingsLook look, String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 18, 4, 14),
-    child: Semantics(
-      header: true,
-      child: Text(
-        text,
-        style: TextStyle(
-          color: look.ink,
-          fontSize: 21,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
-        ),
-      ),
-    ),
+  Widget _title(SettingsLook look, String text) => StepQuestion(
+    text,
+    look: look,
+    error: _error,
+    errorKey: const ValueKey('leave-error'),
   );
 
   List<Widget> _choose(AzTwoTone tone, SettingsLook look) => [
@@ -221,23 +212,6 @@ class _LeaveStepsState extends ConsumerState<LeaveSteps> {
               ),
             ),
           ],
-        ),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              _error!,
-              key: const ValueKey('leave-error'),
-              style: TextStyle(
-                color: look.danger,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                height: 1.4,
-              ),
-            ),
-          ),
         ),
       StepButtons(
         nextKey: const ValueKey('leave-do'),

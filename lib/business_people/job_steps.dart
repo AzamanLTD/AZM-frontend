@@ -178,55 +178,14 @@ class _JobStepsState extends ConsumerState<JobSteps> {
     );
   }
 
-  Widget _question(SettingsLook look, String text, [String? under]) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 18, 4, 14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            text,
-            style: TextStyle(
-              color: look.ink,
-              fontSize: 21,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
-            ),
-          ),
-        ),
-        if (under != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: Text(
-              under,
-              style: TextStyle(
-                color: look.groundInk,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                _error!,
-                key: const ValueKey('job-error'),
-                style: TextStyle(
-                  color: look.danger,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
+  Widget _question(SettingsLook look, String text, [String? under]) =>
+      StepQuestion(
+        text,
+        look: look,
+        under: under,
+        error: _error,
+        errorKey: const ValueKey('job-error'),
+      );
 
   Widget _whoStep(AzTwoTone tone, SettingsLook look) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -236,30 +195,19 @@ class _JobStepsState extends ConsumerState<JobSteps> {
         'Who is it?',
         'Their Azaman name, the one after the @. They need an account first.',
       ),
-      TextField(
+      StepField(
         key: const ValueKey('job-name'),
+        tone: tone,
+        look: look,
         controller: _name,
         autofocus: true,
-        autocorrect: false,
-        textInputAction: TextInputAction.next,
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (v) {
-          if (v.trim().isNotEmpty) _go(_Step.job);
+        capitals: TextCapitalization.none,
+        prefix: '@ ',
+        label: 'Azaman name',
+        onChanged: () => setState(() => _error = null),
+        onDone: () {
+          if (_name.text.trim().isNotEmpty) _go(_Step.job);
         },
-        style: TextStyle(color: look.ink, fontSize: 17),
-        cursorColor: look.ink,
-        decoration: InputDecoration(
-          prefixText: '@ ',
-          prefixStyle: TextStyle(color: look.quietInk, fontSize: 17),
-          labelText: 'Azaman name',
-          labelStyle: TextStyle(color: look.quietInk),
-          filled: true,
-          fillColor: tone.lowerCard,
-          border: const OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(24)),
-            borderSide: BorderSide.none,
-          ),
-        ),
       ),
       StepButtons(
         nextKey: const ValueKey('job-next'),
