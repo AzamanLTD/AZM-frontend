@@ -27,8 +27,9 @@ class _Api extends ApiClient {
   @override
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) async {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     if (endpoint.endsWith('/correction')) {
       expect(endpoint, endsWith('/r/journal/1/receipt/correction'));
       expect(request.fields, {

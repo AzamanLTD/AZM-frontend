@@ -24,8 +24,9 @@ class _Upload extends ApiClient {
   @override
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) async {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     uploads.add(request);
     final next = answer;
     if (next is http.Response) return next;
