@@ -903,14 +903,6 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
 
   // ── Stories ──────────────────────────────────────────────────────────────
   _r(
-    'story-highlights',
-    'Story highlights',
-    DemoGroups.stories,
-    AzRoutes.storyHighlights,
-    AzRoutes.storyHighlights,
-    files: ['story_highlights_screen.dart'],
-  ),
-  _r(
     'close-friends',
     'Close friends',
     DemoGroups.stories,

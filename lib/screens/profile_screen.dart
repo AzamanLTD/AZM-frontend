@@ -9,7 +9,7 @@
 //          the tap target), name and handle, the Azaman ID with copy and a QR
 //          that opens the ID card, real figures, and the actions that matter
 //          (Edit profile, Share);
-//   lower  Highlights, then your activity (orders, bookings, saved, rewards),
+//   lower  your activity (orders, bookings, saved, rewards),
 //          account, preferences and a door to every setting.
 //
 // Rules held here:
@@ -44,9 +44,6 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/settings/choose_username_sheet.dart';
 import 'package:azaman/screens/settings_screen.dart';
-import 'package:azaman/screens/story_highlights_screen.dart';
-import 'package:azaman/services/story_highlights.dart';
-import 'package:azaman/widgets/stories/highlights/highlight_tiles.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -155,7 +152,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _refresh() async {
     ref.invalidate(azamanIdProvider);
-    ref.invalidate(storyHighlightsProvider(null));
     await Future.wait([_fetchProfile(), _fetchFriends()]);
   }
 
@@ -1243,8 +1239,6 @@ class _Lower extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AzRowGroupTitle('Highlights', tone: tone),
-          _Highlights(tone: tone),
           AzRowGroupTitle('Your activity', tone: tone),
           AzRowGroup(
             tone: tone,
@@ -1349,91 +1343,6 @@ class _Lower extends ConsumerWidget {
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Highlights: a "New" tile first, then each collection as a squircle cover.
-class _Highlights extends ConsumerWidget {
-  const _Highlights({required this.tone});
-  final AzTwoTone tone;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ink = tone.lower.textPrimary;
-    final async = ref.watch(storyHighlightsProvider(null));
-    final list = async.valueOrNull ?? const <StoryHighlight>[];
-    final owner = ref.watch(myHighlightOwnerProvider);
-
-    // Grows with the letters, so a large size never cuts a name off.
-    return SingleChildScrollView(
-      key: const ValueKey('profile-highlights'),
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          HighlightTile(
-            key: const ValueKey('profile-highlight-new'),
-            label: 'New',
-            ink: ink,
-            onTap: () => newHighlight(context),
-            cover: HighlightCover(
-              size: 68,
-              fill: tone.lowerCard,
-              ink: ink,
-              icon: HugeIconsStroke.add01,
-            ),
-          ),
-          if (list.isEmpty && (async.hasValue || async.hasError))
-            Padding(
-              padding: const EdgeInsets.only(left: 14, right: 8, top: 14),
-              child: SizedBox(
-                width: 200,
-                child: Text(
-                  async.hasError
-                      ? 'Your highlights did not load. Pull down to try again.'
-                      : 'Keep your best stories on your profile.',
-                  style: TextStyle(
-                    color: tone.lowerSecondaryInk,
-                    fontSize: 13,
-                    height: 1.35,
-                  ),
-                ),
-              ),
-            ),
-          for (final h in list) ...[
-            const SizedBox(width: 12),
-            OpeningHighlightTile(
-              key: ValueKey('highlight-${h.id}'),
-              highlight: h,
-              owner: owner,
-              size: 68,
-              fill: tone.lowerCard,
-              ink: ink,
-              softInk: tone.lowerSecondaryInk,
-            ),
-          ],
-          if (list.isNotEmpty) ...[
-            const SizedBox(width: 12),
-            HighlightTile(
-              key: const ValueKey('profile-highlights-all'),
-              label: 'See all',
-              ink: ink,
-              onTap: () {
-                AzamanHaptics.nav();
-                context.push(AzRoutes.storyHighlights);
-              },
-              cover: HighlightCover(
-                size: 68,
-                fill: tone.lowerCard,
-                ink: ink,
-                icon: HugeIconsStroke.arrowRight01,
-              ),
-            ),
-          ],
         ],
       ),
     );

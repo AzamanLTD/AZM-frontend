@@ -677,7 +677,6 @@ abstract final class NotificationActionDispatcher {
     '/storefront/:id',
     '/storefront/staking',
     '/story-analytics/:id',
-    '/story-highlights',
     '/support',
     '/support/:id',
     '/susu',
