@@ -22,6 +22,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 
 /// One button behind a swiped row.
@@ -133,10 +134,13 @@ class _AzSwipeRowState extends State<AzSwipeRow>
     if (widget.openRow?.value != widget.rowId && _dx.value != 0) _settle(0);
   }
 
-  void _settle(double target) {
+  /// [speed], in points per second, is what a finger left behind.
+  void _settle(double target, [double? speed]) {
     if (!mounted) return;
     if (!AzMotion.of(context).travel) {
       _dx.value = target;
+    } else if (speed != null) {
+      _dx.release(target, velocity: speed, response: .36, damping: .94);
     } else {
       _dx.animateTo(
         target,
@@ -175,26 +179,27 @@ class _AzSwipeRowState extends State<AzSwipeRow>
     _armedFull = false;
     if (x > 0) {
       if (x >= _fullSwipe || v > 1400) {
-        _settle(0);
+        _settle(0, v);
         widget.start?.onTap();
-      } else if (x > AzSwipeRow.startWidth / 2 || v > 400) {
-        _settle(AzSwipeRow.startWidth);
+      } else if (v >= -400 && (x > AzSwipeRow.startWidth / 2 || v > 400)) {
+        _settle(AzSwipeRow.startWidth, v);
       } else {
-        _settle(0);
+        _settle(0, v);
       }
       return;
     }
     if (!_canEnd) {
-      _settle(0);
+      _settle(0, v);
       return;
     }
     if (-x >= _fullSwipe || v < -1400) {
-      _settle(0);
+      _settle(0, v);
       widget.end.last.onTap();
-    } else if (-x > -_endOpen / 2 || v < -400) {
-      _settle(_endOpen);
+    } else if (v <= 400 && (-x > -_endOpen / 2 || v < -400)) {
+      // A flick back shuts an open row, however far it still is.
+      _settle(_endOpen, v);
     } else {
-      _settle(0);
+      _settle(0, v);
     }
   }
 

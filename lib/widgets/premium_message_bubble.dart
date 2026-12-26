@@ -10,6 +10,7 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
@@ -89,9 +90,10 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<PremiumMessageBubble>
     with SingleTickerProviderStateMixin {
-  double _swipeDx = 0;
-  bool _swipeTriggered = false;
-  late AnimationController _replyCtrl;
+  /// How far the bubble is pulled aside to answer it. Made at the first pull:
+  /// most bubbles are never touched.
+  AnimationController? _pull;
+  static const double _answersAt = 38;
 
   /// Decided once: a bubble built the moment its message was sent or
   /// received plays its arrival; history and scroll-backs never do.
@@ -105,18 +107,39 @@ class _State extends ConsumerState<PremiumMessageBubble>
   late final Set<String> _seenReactions = widget.message.reactions.keys.toSet();
 
   @override
-  void initState() {
-    super.initState();
-    _replyCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
+  void dispose() {
+    _pull?.dispose();
+    super.dispose();
   }
 
-  @override
-  void dispose() {
-    _replyCtrl.dispose();
-    super.dispose();
+  void _onPull(DragUpdateDetails d) {
+    if (widget.onReply == null || widget.message.isDeleted) return;
+    final pull = _pull;
+    if (pull == null) {
+      setState(() => _pull = AnimationController.unbounded(vsync: this));
+      return _onPull(d);
+    }
+    final before = pull.value;
+    final by = (d.primaryDelta ?? 0) * (_isMe ? -1 : 1);
+    // Past the point where it answers, the bubble gives way only a little.
+    final next = before + by * (by > 0 && before > _answersAt ? .4 : 1);
+    pull.value = next.clamp(0.0, 64.0);
+    if (before <= _answersAt && pull.value > _answersAt) {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _onPullEnd([DragEndDetails? d]) {
+    final pull = _pull;
+    if (pull == null || pull.value == 0) return;
+    if (d != null && pull.value > _answersAt) {
+      widget.onReply?.call(widget.message);
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pull.value = 0;
+    } else {
+      pull.release(0, response: .34, damping: .8);
+    }
   }
 
   bool get _isMe => widget.message.isMe;
@@ -652,32 +675,14 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
     // Swipe-to-reply wrapper (Telegram-style)
     return GestureDetector(
-      onHorizontalDragUpdate: (d) {
-        final dir = _isMe ? -1.0 : 1.0;
-        final delta = d.primaryDelta ?? 0;
-        if (widget.onReply != null && !msg.isDeleted) {
-          setState(() {
-            _swipeDx = (_swipeDx + delta * dir).clamp(0.0, 60.0);
-          });
-        }
-      },
-      onHorizontalDragCancel: () => setState(() => _swipeDx = 0),
-      onHorizontalDragEnd: (_) {
-        if (_swipeDx > 38 && !_swipeTriggered) {
-          _swipeTriggered = true;
-          HapticFeedback.mediumImpact();
-          widget.onReply?.call(msg);
-          _replyCtrl.forward(from: 0).then((_) => _replyCtrl.reverse());
-        }
-        setState(() {
-          _swipeDx = 0;
-          _swipeTriggered = false;
-        });
-      },
-      child: Transform.translate(
-        offset: MediaQuery.disableAnimationsOf(context)
-            ? Offset.zero
-            : Offset(_isMe ? -_swipeDx : _swipeDx, 0),
+      onHorizontalDragUpdate: _onPull,
+      onHorizontalDragCancel: _onPullEnd,
+      onHorizontalDragEnd: _onPullEnd,
+      child: _PulledAside(
+        pull: _pull,
+        toLeft: _isMe,
+        answersAt: _answersAt,
+        color: tone.groundInk,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           child: Row(
@@ -697,19 +702,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
               ] else if (!_isMe && widget.showAvatar) ...[
                 const SizedBox(width: 34),
               ],
-
-              // Reply arrow icon (shows at the left of a right-swipe)
-              if (_swipeDx > 12)
-                AnimatedOpacity(
-                  opacity: (_swipeDx / 60).clamp(0.0, 1.0),
-                  duration: const Duration(milliseconds: 80),
-                  child: Icon(
-                    HugeIconsSolid.arrowTurnBackward,
-                    size: 18,
-                    color: c.accent,
-                  ),
-                ),
-              if (_swipeDx > 12) const SizedBox(width: 6),
 
               // MAIN BUBBLE
               Flexible(
@@ -1042,6 +1034,61 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
 // ── AVATAR CHIP ─────────────────────────────────────────────────────────────
 // The sender's small squircle beside an incoming group bubble.
+/// A bubble pulled aside, with the answer arrow in the room it leaves. Only
+/// the place changes while it is pulled; the bubble itself is not built again.
+class _PulledAside extends StatelessWidget {
+  const _PulledAside({
+    required this.pull,
+    required this.toLeft,
+    required this.answersAt,
+    required this.color,
+    required this.child,
+  });
+
+  final AnimationController? pull;
+  final bool toLeft;
+  final double answersAt;
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: pull ?? kAlwaysDismissedAnimation,
+    child: child,
+    builder: (context, child) {
+      final x = pull?.value ?? 0;
+      final ready = (x / answersAt).clamp(0.0, 1.0);
+      return Stack(
+        children: [
+          if (x > 4)
+            Positioned.fill(
+              child: Align(
+                alignment: toLeft
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Opacity(
+                    opacity: ready,
+                    child: Transform.scale(
+                      scale: .5 + .5 * ready,
+                      child: Icon(
+                        HugeIconsSolid.arrowTurnBackward,
+                        size: 18,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(toLeft ? -x : x, 0), child: child),
+        ],
+      );
+    },
+  );
+}
+
 class _AvatarChip extends StatelessWidget {
   final String username;
   final String? avatarUrl;

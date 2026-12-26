@@ -33,6 +33,7 @@ import 'package:azaman/screens/intro/intro_art.dart';
 import 'package:azaman/screens/intro/intro_liquid_turn.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
@@ -209,26 +210,35 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     _runTurn(1);
   }
 
-  void _runTurn(double to) {
+  /// [speed], in pages per second, is what a finger left behind; without it the
+  /// page turns by the button.
+  void _runTurn(double to, {double? speed, double width = 1}) {
     final tokens = AzMotion.tokens(context);
     final distance = (to - _turn.value).abs();
     final duration = _travel
         ? tokens.page * math.max(distance, 0.25)
         : MotionTokens.control;
-    _turn
-        .animateTo(
-          to,
-          duration: duration,
-          curve: _travel ? tokens.standard : Curves.linear,
-        )
-        .then((_) {
-          if (!mounted) return;
-          if (to >= 1) {
-            _commit();
-          } else {
-            setState(() => _target = null);
-          }
-        });
+    final turning = speed != null && _travel
+        ? _turn.release(
+            to,
+            velocity: speed,
+            response: .56,
+            damping: 1,
+            point: 1 / width,
+          )
+        : _turn.animateTo(
+            to,
+            duration: duration,
+            curve: _travel ? tokens.standard : Curves.linear,
+          );
+    turning.then((_) {
+      if (!mounted) return;
+      if (to >= 1) {
+        _commit();
+      } else {
+        setState(() => _target = null);
+      }
+    });
   }
 
   void _commit() {
@@ -276,10 +286,11 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     final v = d.velocity.pixelsPerSecond.dx;
     final flung = _forward ? v < -600 : v > 600;
     final along = (_forward ? -_dragDx : _dragDx) / width;
+    final speed = (_forward ? -v : v) / width;
     if (along > 0.3 || (flung && along > 0)) {
-      _runTurn(1);
+      _runTurn(1, speed: speed, width: width);
     } else if (_travel) {
-      _runTurn(0);
+      _runTurn(0, speed: speed, width: width);
     } else {
       setState(() => _target = null);
     }

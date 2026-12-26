@@ -141,7 +141,8 @@ class SlideToConfirmState extends State<SlideToConfirm>
   }
 
   void _onDragStart(DragStartDetails details) {
-    if (!widget.enabled || widget.isLoading || _confirmed) return;
+    // Caught on its way back: the finger has it, the spring lets go.
+    _resetController.stop();
   }
 
   void _onDragUpdate(DragUpdateDetails details) {

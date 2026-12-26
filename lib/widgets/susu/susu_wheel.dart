@@ -35,6 +35,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
@@ -841,18 +842,19 @@ class _SusuPositionWheelState extends ConsumerState<SusuPositionWheel>
 
   void _onDragEnd(DragEndDetails d) {
     _dragStartPoint = null;
-    _snapToNearest();
+    _snapToNearest(
+      _wheelRadius > 0 ? (d.primaryVelocity ?? 0) / _wheelRadius : 0,
+    );
   }
 
-  void _snapToNearest() {
-    final nearest = susuNearestFreeSlot(
-      _rot.value,
-      widget.totalPositions,
-      _taken,
-    );
+  /// The wheel turns on with the finger's [speed], in radians per second, and
+  /// stops at the free place nearest to where it was heading.
+  void _snapToNearest([double speed = 0]) {
+    final heading = azLanding(_rot.value, speed.clamp(-20.0, 20.0));
+    final nearest = susuNearestFreeSlot(heading, widget.totalPositions, _taken);
     if (nearest == null) return;
     final target = susuSnapRotation(
-      _rot.value,
+      heading,
       nearest.slot,
       widget.totalPositions,
     );
@@ -860,8 +862,14 @@ class _SusuPositionWheelState extends ConsumerState<SusuPositionWheel>
       _rot.value = target;
       return;
     }
-    _rot.stop();
-    _rot.animateTo(target, curve: kHouseSpring).then((_) {
+    final turning = _rot.release(
+      target,
+      velocity: speed,
+      response: .5,
+      damping: .82,
+      point: _wheelRadius > 0 ? 1 / _wheelRadius : .01,
+    );
+    turning.then((_) {
       if (mounted) AzamanHaptics.selection();
     });
   }

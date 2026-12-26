@@ -171,6 +171,28 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('caught on its way back it stays under the finger', (
+      tester,
+    ) async {
+      var confirmed = 0;
+      await _pump(tester, slider(onConfirmed: () => confirmed++));
+      final bar = tester.getRect(find.byType(SlideToConfirm));
+      final thumb = find.descendant(
+        of: find.byType(SlideToConfirm),
+        matching: find.byType(Icon),
+      );
+      await tester.drag(thumb, Offset(bar.width * .6, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final finger = await tester.startGesture(tester.getCenter(thumb));
+      await finger.moveBy(const Offset(20, 0));
+      await finger.moveBy(Offset(bar.width, 0));
+      await tester.pump(const Duration(milliseconds: 400));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(confirmed, 1);
+    });
+
     testWidgets('a plain touch still does not confirm', (tester) async {
       var confirmed = 0;
       await _pump(tester, slider(onConfirmed: () => confirmed++));

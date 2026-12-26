@@ -324,6 +324,70 @@ void main() {
       expect(container.read(entryCardProvider), isNull);
     });
 
+    final mark = find.byKey(const Key('login-brand-mark'));
+
+    testWidgets('goes with the finger, and back when let go of too soon', (
+      tester,
+    ) async {
+      await _pump(tester, _page);
+      final container = ProviderScope.containerOf(tester.element(_deck));
+      final rest = tester.getCenter(mark).dx;
+      final finger = await tester.startGesture(tester.getCenter(_deck));
+      await finger.moveBy(const Offset(-20, 0));
+      final from = tester.getCenter(mark).dx;
+      await finger.moveBy(const Offset(-26, 0));
+      await tester.pump(const Duration(milliseconds: 600));
+      // Point for point on the screen, whatever size the deck is drawn at.
+      expect(tester.getCenter(mark).dx, closeTo(rest - 26, 1.5));
+      expect(from, closeTo(rest, 6));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(mark).dx, closeTo(rest, .5));
+      expect(container.read(entryCardProvider), isNull);
+    });
+
+    testWidgets('a quick flick throws it off, and the next one is in its '
+        'place', (tester) async {
+      await _pump(tester, _page);
+      final container = ProviderScope.containerOf(tester.element(_deck));
+      final rest = tester.getCenter(mark);
+      final finger = await tester.startGesture(tester.getCenter(_deck));
+      for (var ms = 8; ms <= 40; ms += 8) {
+        await finger.moveBy(
+          const Offset(-8, 0),
+          timeStamp: Duration(milliseconds: ms),
+        );
+      }
+      await finger.up(timeStamp: const Duration(milliseconds: 42));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(container.read(entryCardProvider), isNotNull);
+      final prints = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is WelcomePrintPainter,
+      );
+      expect(prints, findsNWidgets(2));
+      await tester.pumpAndSettle();
+      expect(prints, findsOneWidget);
+      expect((tester.getCenter(mark) - rest).distance, lessThan(.5));
+    });
+
+    testWidgets('in Still a swipe changes it and nothing travels', (
+      tester,
+    ) async {
+      await _pump(tester, _page, tier: AzTier.still);
+      final container = ProviderScope.containerOf(tester.element(_deck));
+      final rest = tester.getCenter(mark);
+      final finger = await tester.startGesture(tester.getCenter(_deck));
+      await finger.moveBy(const Offset(-30, 0));
+      await finger.moveBy(const Offset(-60, 0));
+      await tester.pump();
+      expect(tester.getCenter(mark), rest);
+      await finger.up();
+      await tester.pump();
+      expect(container.read(entryCardProvider), isNotNull);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
     testWidgets('a page about something else does not change it', (
       tester,
     ) async {

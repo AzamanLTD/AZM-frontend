@@ -1,8 +1,8 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/widgets/image_lightbox.dart'; // existing lightbox — reused as-is
 import 'package:azaman/widgets/azaman_network_image.dart';
 
@@ -23,9 +23,14 @@ class StackedGalleryCards extends ConsumerStatefulWidget {
       _StackedGalleryCardsState();
 }
 
-class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards> {
+class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards>
+    with SingleTickerProviderStateMixin {
   late List<String> _order; // mutable stacking order, front = index 0
-  double _dragDx = 0;
+
+  /// How far the picture in hand is from the pile. It keeps its place while it
+  /// goes under the others, so it slides in there instead of jumping.
+  late final _aside = AnimationController.unbounded(vsync: this);
+  String? _inHand;
 
   // Cap how many cards physically render behind the front one
   static const int _maxVisibleStack = 4;
@@ -33,14 +38,32 @@ class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards> {
   @override
   void initState() {
     super.initState();
-    _order = List.of(widget.urls);
+    _order = widget.urls.toSet().toList();
   }
 
   @override
   void didUpdateWidget(covariant StackedGalleryCards oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.urls != widget.urls) {
-      _order = List.of(widget.urls);
+      _order = widget.urls.toSet().toList();
+    }
+  }
+
+  @override
+  void dispose() {
+    _aside.dispose();
+    super.dispose();
+  }
+
+  void _letGo(DragEndDetails d) {
+    final speed = d.primaryVelocity ?? 0;
+    if (azLanding(_aside.value, speed).abs() > 90 && _order.length > 1) {
+      setState(() => _order.add(_order.removeAt(0)));
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _aside.value = 0;
+    } else {
+      _aside.release(0, velocity: speed, response: .42, damping: .86);
     }
   }
 
@@ -73,6 +96,7 @@ class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards> {
         children: [
           for (int i = visible.length - 1; i >= 0; i--)
             AnimatedPositioned(
+              key: ValueKey(visible[i]),
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               top: i * 8.0,
@@ -83,50 +107,51 @@ class _StackedGalleryCardsState extends ConsumerState<StackedGalleryCards> {
                     : () => _bringToFront(
                         i,
                       ), // tap a peeking card -> bring it forward
+                onHorizontalDragStart: i == 0
+                    ? (_) => setState(() {
+                        if (_inHand != _order.first) _aside.value = 0;
+                        _aside.stop();
+                        _inHand = _order.first;
+                      })
+                    : null,
                 onHorizontalDragUpdate: i == 0
-                    ? (d) => setState(() => _dragDx += d.delta.dx)
+                    ? (d) => _aside.value += d.delta.dx
                     : null,
-                onHorizontalDragEnd: i == 0
-                    ? (d) {
-                        if (_dragDx.abs() > 90 && _order.length > 1) {
-                          setState(() {
-                            final front = _order.removeAt(0);
-                            _order.add(front);
-                          });
-                        }
-                        setState(() => _dragDx = 0);
-                      }
-                    : null,
-                child: Transform.translate(
-                  offset: Offset(i == 0 ? _dragDx : 0, 0),
-                  child: Transform.rotate(
-                    angle: i == 0 ? (_dragDx / 900).clamp(-0.12, 0.12) : 0,
-                    child: Hero(
-                      tag: 'lightbox_${_order[i]}',
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: colors.divider,
-                              width: 0.6,
-                            ),
-                          ),
-                          child: AzamanNetworkImage(
-                            imageUrl: _order[i],
+                onHorizontalDragEnd: i == 0 ? _letGo : null,
+                child: AnimatedBuilder(
+                  animation: _aside,
+                  builder: (context, child) {
+                    final x = _order[i] == _inHand ? _aside.value : 0.0;
+                    return Transform.translate(
+                      offset: Offset(x, 0),
+                      child: Transform.rotate(
+                        angle: (x / 900).clamp(-0.12, 0.12),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Hero(
+                    tag: 'lightbox_${_order[i]}',
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: colors.divider, width: 0.6),
+                        ),
+                        child: AzamanNetworkImage(
+                          imageUrl: _order[i],
+                          width: widget.width,
+                          height: widget.height,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(
                             width: widget.width,
                             height: widget.height,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(
-                              width: widget.width,
-                              height: widget.height,
-                              color: colors.softSurface,
-                            ),
-                            errorWidget: (_, __, ___) => Container(
-                              width: widget.width,
-                              height: widget.height,
-                              color: colors.softSurface,
-                            ),
+                            color: colors.softSurface,
+                          ),
+                          errorWidget: (_, __, ___) => Container(
+                            width: widget.width,
+                            height: widget.height,
+                            color: colors.softSurface,
                           ),
                         ),
                       ),
