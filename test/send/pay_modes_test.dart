@@ -56,11 +56,11 @@ class _Friends extends FriendProvider {
     friends = [
       {
         'friendshipId': 'fs-1',
-        'friend': {'id': 101, 'username': 'ama', 'fullName': 'Ama Mensah'},
+        'friend': {'id': 101, 'username': 'ama', 'displayName': 'Ama Mensah'},
       },
       {
         'friendshipId': 'fs-2',
-        'friend': {'id': 102, 'username': 'kojo', 'fullName': 'Kojo Annan'},
+        'friend': {'id': 102, 'username': 'kojo', 'displayName': 'Kojo Annan'},
       },
     ];
     isLoading = false;
