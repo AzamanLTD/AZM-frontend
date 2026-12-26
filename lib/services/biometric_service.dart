@@ -1,5 +1,19 @@
+import 'package:flutter/services.dart';
+import 'package:local_auth/error_codes.dart' as codes;
 import 'package:local_auth/local_auth.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// The phone could not ask. Not the same as somebody who said no, and [message]
+/// tells the person what to do.
+class PhoneLockFault implements Exception {
+  const PhoneLockFault(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
 
 class BiometricService {
   static final BiometricService _instance = BiometricService._internal();
@@ -88,6 +102,10 @@ class BiometricService {
   ///    of throwing them back to the slide-to-confirm with no feedback.
   ///  - `sensorOnly` was removed in `local_auth` 2.3+; the `useErrorDialogs`
   ///    default (true) gives the same UX the legacy flag was meant to gate.
+  ///
+  /// False means the person said no or was not known. A phone that could not
+  /// ask at all throws a [PhoneLockFault]: said as a no, a fault of ours would
+  /// never be found.
   Future<bool> authenticate({String? reason, bool passcode = true}) async {
     _open++;
     try {
@@ -98,11 +116,35 @@ class BiometricService {
           stickyAuth: true,
         ),
       );
-    } catch (e) {
-      return false;
+    } on PlatformException catch (e, stack) {
+      throw switch (e.code) {
+        codes.lockedOut || codes.permanentlyLockedOut => const PhoneLockFault(
+          'Too many tries. Lock your phone, open it with its own code, then '
+          'try here again.',
+        ),
+        codes.notEnrolled ||
+        codes.passcodeNotSet ||
+        codes.notAvailable => const PhoneLockFault(
+          'No fingerprint or face is set up on this phone. Add one in the '
+          'phone\'s settings first.',
+        ),
+        _ => await _ours(e, stack),
+      };
     } finally {
       _open--;
       _closedAt = DateTime.now();
     }
+  }
+
+  /// Something is wrong with the app itself: told to us, and said plainly.
+  Future<PhoneLockFault> _ours(PlatformException e, StackTrace stack) async {
+    try {
+      await Sentry.captureException(e, stackTrace: stack);
+    } catch (_) {
+      // Reporting never stands in the way.
+    }
+    return const PhoneLockFault(
+      'Your phone\'s fingerprint did not answer. Use your PIN for now.',
+    );
   }
 }

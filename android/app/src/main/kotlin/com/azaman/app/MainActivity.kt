@@ -3,12 +3,14 @@ package com.azaman.app
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.TimeZone
 
-class MainActivity : FlutterActivity() {
+// A fragment activity, because the phone's fingerprint sheet opens over no other
+// kind: with a plain FlutterActivity every request for it failed unseen.
+class MainActivity : FlutterFragmentActivity() {
     private var photoStudio: PhotoStudioChannel? = null
     private var readText: ReadTextChannel? = null
 

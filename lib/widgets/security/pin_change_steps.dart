@@ -168,14 +168,23 @@ class _PinChangeStepsState extends ConsumerState<PinChangeSteps> {
     unawaited(_save(pin));
   }
 
-  Future<bool> _phoneAgrees() async {
+  /// Why the phone does not vouch for them, or null when it does.
+  Future<String?> _phoneRefuses() async {
     final phone = ref.read(phoneLockProvider);
     try {
-      if (!await phone.ready) return true;
+      if (!await phone.ready) return null;
     } catch (_) {
-      return true; // no answer is no lock
+      return null; // no answer is no lock
     }
-    return phone.ask('Create your Azaman PIN', passcode: true);
+    try {
+      if (await phone.ask('Create your Azaman PIN', passcode: true))
+        return null;
+      return 'Your phone did not confirm it was you, so your PIN was not saved.';
+    } on PhoneLockFault catch (e) {
+      return 'Your PIN was not saved. ${e.message}';
+    } catch (_) {
+      return 'Your PIN was not saved. Try again.';
+    }
   }
 
   Future<void> _save(String pin) async {
@@ -183,13 +192,10 @@ class _PinChangeStepsState extends ConsumerState<PinChangeSteps> {
     _wait();
     // The server asks nothing for a first PIN, and a PIN opens money. On a
     // phone with a lock of its own the person answers that first.
-    if (!_changing && !await _phoneAgrees()) {
+    if (!_changing) {
+      final refused = await _phoneRefuses();
       if (!mounted) return;
-      return _go(
-        _Step.again,
-        error:
-            'Your phone did not confirm it was you, so your PIN was not saved.',
-      );
+      if (refused != null) return _go(_Step.again, error: refused);
     }
     if (!mounted) return;
     try {

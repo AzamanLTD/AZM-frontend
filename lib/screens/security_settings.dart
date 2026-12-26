@@ -183,6 +183,8 @@ class _SecuritySettingsScreenState
             'Your phone did not confirm it was you. It is still '
             '${on ? 'off' : 'on'}.';
       }
+    } on PhoneLockFault catch (e) {
+      problem = e.message;
     } catch (_) {
       problem = 'Not saved. It is still ${on ? 'off' : 'on'}.';
     }
