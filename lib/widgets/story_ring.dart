@@ -100,7 +100,11 @@ class StoryRing extends ConsumerWidget {
                   color: colors.accent,
                   border: Border.all(color: colors.surface, width: 2),
                 ),
-                child: Icon(HugeIconsStroke.tick02, size: size * 0.13, color: colors.surface),
+                child: Icon(
+                  HugeIconsStroke.tick02,
+                  size: size * 0.13,
+                  color: colors.surface,
+                ),
               ),
             ),
         ],
@@ -109,9 +113,13 @@ class StoryRing extends ConsumerWidget {
   }
 
   Widget _placeholder(AzamanColors colors) => Container(
-        color: colors.softSurface,
-        child: Icon(HugeIconsStroke.user, color: colors.textTertiary, size: size * 0.42),
-      );
+    color: colors.softSurface,
+    child: Icon(
+      HugeIconsStroke.user,
+      color: colors.textTertiary,
+      size: size * 0.42,
+    ),
+  );
 }
 
 // ── Real-data adapter ────────────────────────────────────────────────────────
@@ -196,7 +204,10 @@ class StoryRingCounts {
   /// stories list is authoritative — the backend returns every active story
   /// with its real seen flag.
   factory StoryRingCounts.fromGroup(StoryGroup group) {
-    final viewed = group.stories.where((s) => s.seen).length;
+    // Nothing of a muted author is news.
+    final viewed = group.muted == true
+        ? group.stories.length
+        : group.stories.where((s) => s.seen).length;
     final unviewed = group.stories.length - viewed;
     return StoryRingCounts(
       // Sound split stays all-fallback here: no audio flag in the
@@ -223,7 +234,6 @@ class StoryRingCounts {
     unviewedBadgeVisible: false,
   );
 }
-
 
 // ── Pure geometry (unit-tested) ──────────────────────────────────────────────
 
@@ -270,8 +280,13 @@ StoryRingSplit storyRingSplit(StoryRingCounts c) {
 /// draws arcs). Unviewed is always centred on 12 o'clock and viewed always
 /// on 6 o'clock; their sweeps are the split's shares of the full circle, so
 /// the two arcs meet on both sides.
-({double unviewedStart, double unviewedSweep, double viewedStart, double viewedSweep})
-    storyRingArcs(StoryRingSplit split) {
+({
+  double unviewedStart,
+  double unviewedSweep,
+  double viewedStart,
+  double viewedSweep,
+})
+storyRingArcs(StoryRingSplit split) {
   if (!split.hasRing) {
     return (unviewedStart: 0, unviewedSweep: 0, viewedStart: 0, viewedSweep: 0);
   }

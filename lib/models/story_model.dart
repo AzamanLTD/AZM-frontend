@@ -89,6 +89,9 @@ class StoryItem {
   /// replies, and nobody is counted as having seen it.
   final KeptIn? kept;
 
+  /// Only the author's close friends see it.
+  final bool forCloseFriends;
+
   const StoryItem({
     required this.id,
     required this.mediaUrl,
@@ -107,6 +110,7 @@ class StoryItem {
     this.postedBy,
     this.pending,
     this.kept,
+    this.forCloseFriends = false,
   });
 
   /// The same story, now seen.
@@ -128,6 +132,7 @@ class StoryItem {
     postedBy: postedBy,
     pending: pending,
     kept: kept,
+    forCloseFriends: forCloseFriends,
   );
 
   /// One story of GET /stories/highlights/:id.
@@ -147,6 +152,7 @@ class StoryItem {
       seen: true,
       createdAt: DateTime.tryParse('${item['addedAt']}') ?? DateTime.now(),
       kept: KeptIn(itemId: itemId, highlightId: highlightId, title: title),
+      forCloseFriends: item['audience'] == 'CLOSE_FRIENDS',
     );
   }
 
@@ -161,6 +167,7 @@ class StoryItem {
     seen: true,
     createdAt: story.createdAt,
     pending: story,
+    forCloseFriends: story.closeFriends,
   );
 
   factory StoryItem.fromJson(Map<String, dynamic> j) => StoryItem(
@@ -179,6 +186,7 @@ class StoryItem {
     canReply: j['canReply'] == true,
     offers: storyOffersFrom(j['offers']),
     shop: StoryShopBrand.fromJson(j['shop']),
+    forCloseFriends: j['audience'] == 'CLOSE_FRIENDS',
   );
 }
 
@@ -244,6 +252,13 @@ class StoryGroup {
   final bool isBoosted;
   final List<StoryItem> stories;
 
+  /// This member keeps the author's stories quiet: they stand last and never
+  /// count as new. Null when the server does not say, so it cannot be changed.
+  final bool? muted;
+
+  /// Something here is news to the member.
+  bool get isNew => hasUnseen && muted != true;
+
   const StoryGroup({
     required this.authorId,
     required this.authorUsername,
@@ -251,7 +266,22 @@ class StoryGroup {
     required this.hasUnseen,
     required this.isBoosted,
     required this.stories,
+    this.muted,
   });
+
+  StoryGroup copyWith({
+    bool? hasUnseen,
+    List<StoryItem>? stories,
+    bool? muted,
+  }) => StoryGroup(
+    authorId: authorId,
+    authorUsername: authorUsername,
+    authorAvatarUrl: authorAvatarUrl,
+    hasUnseen: hasUnseen ?? this.hasUnseen,
+    isBoosted: isBoosted,
+    stories: stories ?? this.stories,
+    muted: muted ?? this.muted,
+  );
 
   factory StoryGroup.fromJson(Map<String, dynamic> j) {
     final author = j['author'] as Map<String, dynamic>? ?? {};
@@ -264,6 +294,7 @@ class StoryGroup {
       stories: (j['stories'] as List? ?? [])
           .map((s) => StoryItem.fromJson(s as Map<String, dynamic>))
           .toList(),
+      muted: j['muted'] is bool ? j['muted'] as bool : null,
     );
   }
 }

@@ -5,6 +5,7 @@ import '../providers/theme_provider.dart';
 import '../providers/story_provider.dart';
 import '../widgets/azaman_confirm_sheet.dart';
 import '../widgets/captured_media.dart';
+import '../widgets/stories/story_audience.dart';
 import 'package:image_picker/image_picker.dart';
 import 'story_publish.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -34,6 +35,9 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
   bool _posted = false;
   bool _asking = false;
   String? _notice;
+
+  /// Kept for close friends.
+  bool _closeOnly = false;
 
   @override
   void dispose() {
@@ -75,7 +79,7 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
       ref
           .read(storyOutboxProvider)
           .post(
-            upload,
+            upload.meant(closeFriends: _closeOnly),
             video: widget.isVideo,
             caption: _captionController.text,
             path: widget.isVideo ? _media.path : null,
@@ -121,12 +125,29 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
           body: SafeArea(
             child: Column(
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(HugeIconsStroke.cancel01, color: Colors.white),
-                    onPressed: _leave,
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(
+                          HugeIconsStroke.cancel01,
+                          color: Colors.white,
+                        ),
+                        onPressed: _leave,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: StoryAudiencePill(
+                            closeOnly: _closeOnly,
+                            onChanged: (on) => setState(() => _closeOnly = on),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 // Shown whole, as the story viewer shows it.

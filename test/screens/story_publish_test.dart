@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/screens/story_publish.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,46 @@ void main() {
     expect(request.fields, {'caption': 'Lunch'});
     expect(request.files.single.field, 'file');
     expect(request.files.single.contentType.toString(), 'image/png');
+  });
+
+  test(
+    'a story for close friends says so; one that sells never does',
+    () async {
+      final api = _Api([_created(), _created(), _created()]);
+      await publishStory(api, _photo());
+      await publishStory(api, _photo().meant(closeFriends: true));
+      await publishStory(
+        api,
+        _photo().meant(
+          sale: const StorySale(businessId: 'b', offers: []),
+          closeFriends: true,
+        ),
+      );
+      expect(
+        [for (final r in api.requests) r.fields['audience']],
+        [null, 'CLOSE_FRIENDS', null],
+      );
+    },
+  );
+
+  test('nobody to show it to is said in the words of the server', () async {
+    final api = _Api([
+      ApiException(
+        message: 'Add somebody to your close friends first.',
+        statusCode: 409,
+        code: 'NO_CLOSE_FRIENDS',
+      ),
+    ]);
+    await expectLater(
+      publishStory(api, _photo().meant(closeFriends: true)),
+      throwsA(
+        isA<StoryPublishFailure>().having(
+          (f) => f.message,
+          'message',
+          contains('Add somebody to your close friends first.'),
+        ),
+      ),
+    );
   });
 
   test('a clear refusal is safe to try again', () async {

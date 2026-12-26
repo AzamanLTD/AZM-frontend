@@ -18,6 +18,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/liquid/az_hold_dial.dart';
 import 'package:azaman/widgets/story_ring.dart';
+import 'package:azaman/widgets/stories/story_audience.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -55,15 +56,33 @@ class StoryPersonActions {
 StoryGroup? storyGroupFiltered(StoryGroup g, {required bool seen}) {
   final stories = g.stories.where((s) => s.seen == seen).toList();
   if (stories.isEmpty) return null;
-  return StoryGroup(
-    authorId: g.authorId,
-    authorUsername: g.authorUsername,
-    authorAvatarUrl: g.authorAvatarUrl,
-    hasUnseen: !seen,
-    isBoosted: g.isBoosted,
-    stories: stories,
-  );
+  return g.copyWith(hasUnseen: !seen, stories: stories);
 }
+
+/// What opens when the ring at [index] is tapped. A muted ring opens alone, and
+/// watching the others never runs on into one that is muted.
+({List<StoryGroup> groups, int index}) storyGroupsToOpen(
+  List<StoryGroup> groups,
+  int index,
+) {
+  final tapped = groups[index];
+  if (tapped.muted == true) return (groups: [tapped], index: 0);
+  final open = [
+    for (final g in groups)
+      if (g.muted != true) g,
+  ];
+  return (groups: open, index: open.indexOf(tapped));
+}
+
+/// What a screen reader calls a ring.
+String _spokenRing(StoryGroup g) => [
+  g.authorUsername,
+  if (g.muted == true) ', muted,',
+  if (g.selling != null)
+    ', something for sale,'
+  else if (g.stories.any((s) => s.forCloseFriends))
+    ', for close friends,',
+].join().replaceAll(',,', ',');
 
 class StoryRailStrip extends ConsumerWidget {
   final void Function(List<StoryGroup> groups, int index) onOpenGroup;
@@ -119,11 +138,12 @@ class StoryRailStrip extends ConsumerWidget {
           final seen = storyGroupFiltered(g, seen: true);
           final reach = personActions != null && personActions!.canReach(g);
           return _RailItem(
-            label: g.selling == null
-                ? g.authorUsername
-                : '${g.authorUsername}, something for sale,',
+            label: _spokenRing(g),
             status: g.unposted?.status,
-            onTap: () => onOpenGroup(groups, i - 1),
+            onTap: () {
+              final open = storyGroupsToOpen(groups, i - 1);
+              onOpenGroup(open.groups, open.index);
+            },
             // Hold → lean → release: new up, seen down, profile left,
             // message right. Unavailable directions are dimmed.
             dial: {
@@ -268,7 +288,7 @@ class StoryPreviewCard extends ConsumerWidget {
     final reveal = Curves.easeOutCubic.transform(
       ((progress - .28) / .72).clamp(0.0, 1.0),
     );
-    return SizedBox.square(
+    final card = SizedBox.square(
       dimension: StoryRailMetrics.card,
       child: Stack(
         clipBehavior: Clip.none,
@@ -350,7 +370,7 @@ class StoryPreviewCard extends ConsumerWidget {
                               fontWeight:
                                   unposted != null ||
                                       merchantCounts?.hasUnviewed == true ||
-                                      g?.hasUnseen == true
+                                      g?.isNew == true
                                   ? FontWeight.w700
                                   : FontWeight.w400,
                             ),
@@ -368,6 +388,12 @@ class StoryPreviewCard extends ConsumerWidget {
               right: 5,
               top: 5,
               child: Opacity(opacity: reveal, child: const StorySellingMark()),
+            )
+          else if (g?.stories.any((s) => s.forCloseFriends) == true)
+            Positioned(
+              right: 5,
+              top: 5,
+              child: Opacity(opacity: reveal, child: const StoryCloseMark()),
             ),
           Positioned(
             left: 3 * (1 - progress),
@@ -386,5 +412,6 @@ class StoryPreviewCard extends ConsumerWidget {
         ],
       ),
     );
+    return g?.muted == true ? Opacity(opacity: .5, child: card) : card;
   }
 }

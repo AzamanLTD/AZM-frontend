@@ -14,6 +14,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -39,6 +40,7 @@ import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/product/story_product_now.dart';
 import 'package:azaman/widgets/stories/product/story_product_box.dart';
 import 'package:azaman/widgets/stories/product/story_product_sheet.dart';
+import 'package:azaman/widgets/stories/story_audience.dart';
 import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
@@ -513,6 +515,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     final author = widget.group;
     _playback.hold(PauseReason.sheet);
     final kept = item.kept != null && author.authorId > 0;
+    final muted = author.muted;
+    var changeMute = false;
     final outcome = await showSafetyMenu(
       context,
       // The story behind a kept one is over, so the report is about whoever
@@ -533,13 +537,63 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
               name: author.authorUsername,
               avatarUrl: author.authorAvatarUrl,
             ),
+      extras: [
+        if (muted != null)
+          SafetyMenuExtra(
+            id: 'mute-stories',
+            icon: muted
+                ? HugeIconsStroke.notification01
+                : HugeIconsStroke.notificationOff01,
+            label:
+                '${muted ? 'Unmute' : 'Mute'} '
+                "${author.authorUsername}'s stories",
+            onChosen: () => changeMute = true,
+          ),
+      ],
     );
     if (!mounted) return;
+    if (changeMute) return _setMuted(!muted!);
     if (outcome == SafetyOutcome.blocked) {
       await Navigator.of(context).maybePop();
       return;
     }
     _playback.release(PauseReason.sheet);
+  }
+
+  /// Leaves the viewer once the server keeps the change: somebody who mutes a
+  /// person has seen enough of them.
+  Future<void> _setMuted(bool muted) async {
+    final author = widget.group;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void say(String text, AzMessageKind kind) {
+      if (messenger != null && messenger.mounted) {
+        messenger.showSnackBar(azMessage(text, kind: kind));
+      }
+    }
+
+    try {
+      await container
+          .read(storyActionsProvider)
+          .mute(author.authorId, muted: muted);
+    } on StoryActionFailure catch (e) {
+      say(e.message, AzMessageKind.problem);
+      if (mounted) _playback.release(PauseReason.sheet);
+      return;
+    }
+    if (container.exists(storyFeedProvider)) {
+      container
+          .read(storyFeedProvider.notifier)
+          .settleMuted(author.authorId, muted: muted);
+    }
+    say(
+      muted
+          ? "${author.authorUsername}'s stories are muted. They stay at the "
+                'end of the row.'
+          : "${author.authorUsername}'s stories are back in the row.",
+      AzMessageKind.done,
+    );
+    if (mounted) await Navigator.of(context).maybePop();
   }
 
   // ── My own story ───────────────────────────────────────────────────────────
@@ -634,6 +688,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                   : item.mediaType == 'VIDEO'
                   ? 'Video'
                   : 'Photo'} from ${widget.group.authorUsername}',
+              if (item.forCloseFriends) 'for close friends',
               if (posted != null)
                 posted
                     .replaceFirst(' h ', ' hours ')
@@ -780,6 +835,13 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                                 ],
                               ),
                             ),
+                            if (item.forCloseFriends) ...[
+                              const SizedBox(width: AzSpace.sm),
+                              MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.3,
+                                child: const StoryCloseMark(words: true),
+                              ),
+                            ],
                             if (item.boosted) ...[
                               const SizedBox(width: AzSpace.sm),
                               Container(

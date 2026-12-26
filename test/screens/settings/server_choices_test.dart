@@ -369,6 +369,25 @@ void main() {
       expect(find.text('Work shifts'), findsNothing);
     });
 
+    testWidgets('the words of a message can be kept off the screen', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pump(tester, const NotificationsScreen(), server);
+      // This server has no such choice.
+      expect(find.text('Show message text'), findsNothing);
+
+      server.notifications['messageText'] = true;
+      await _pump(tester, const NotificationsScreen(), server);
+      await tester.tap(_key('notifications-messageText'));
+      await _answered(tester);
+      expect(server.sent, [
+        {'messageText': false},
+      ]);
+      expect(_switch(tester, 'notifications-messageText').value, isFalse);
+      expect(find.text('Only who wrote is shown'), findsOneWidget);
+    });
+
     testWidgets('choices that could not be read are not shown as off', (
       tester,
     ) async {
@@ -532,7 +551,8 @@ void main() {
       final server = _Server();
       await _pump(tester, const PrivacyScreen(), server);
       expect(find.text('All friends'), findsOneWidget);
-      expect(find.text('Close friends'), findsNothing);
+      // One story can be for close friends, so their list is always near.
+      expect(find.text('Choose who they are'), findsOneWidget);
 
       await tester.tap(_key('privacy-stories'));
       await tester.pumpAndSettle();
@@ -545,8 +565,13 @@ void main() {
         tester.widget<SettingsChoiceRow>(_key('privacy-stories')).value,
         'Close friends',
       );
-      // The list of close friends is now worth having here.
       expect(find.text('Choose who they are'), findsOneWidget);
+
+      await tester.tap(_key('privacy-stories'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nobody').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose who they are'), findsNothing);
     });
 
     testWidgets('a choice that did not go through stays what it was', (

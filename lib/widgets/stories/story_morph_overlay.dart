@@ -245,11 +245,17 @@ class StoryMorphOverlay extends ConsumerWidget {
               counts: StoryRingCounts.fromGroup(groups[i]),
               label: groups[i].authorUsername,
               slot: math.min(i, 2),
-              fades: i >= 3,
+              // Those not in the closed row: past the third, or muted.
+              fades: i >= 3 || groups[i].muted == true,
               cullable: i >= 3,
             ),
         ];
-    final stackCount = math.min(3, morphItems.where((e) => !e.isMe).length);
+    final stackCount = math.min(
+      3,
+      items == null
+          ? groups.where((g) => g.muted != true).length
+          : morphItems.where((e) => !e.isMe).length,
+    );
     final stackCaption = collapsedLabel ?? storyStackCaption(groups);
     final listenables = <Listenable>[
       if (scroll != null) scroll!,

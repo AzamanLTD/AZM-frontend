@@ -1,82 +1,21 @@
-// =============================================================================
-// AZAMAN — Close Friends Management Screen
-//
-// Manage the private story audience list. Only close friends can see
-// stories shared with the "Close Friends" audience.
-//
-// Reference: Instagram Close Friends, Snapchat Private Story
-// =============================================================================
-
-import 'dart:convert';
-
-import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/providers/close_friends_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
-import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
-import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
-// ── State ─────────────────────────────────────────────────────────────────────
-
-final closeFriendsProvider =
-    StateNotifierProvider.autoDispose<
-      CloseFriendsNotifier,
-      AsyncValue<List<Map<String, dynamic>>>
-    >((ref) {
-      return CloseFriendsNotifier()..load();
-    });
-
-class CloseFriendsNotifier
-    extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
-  CloseFriendsNotifier() : super(const AsyncValue.loading());
-
-  Future<void> load() async {
-    state = const AsyncValue.loading();
-    try {
-      final res = await apiClient.get('/stories/close-friends');
-      if (res.statusCode != 200) throw Exception('Failed');
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final list = (body['data'] as List? ?? [])
-          .map((f) => f as Map<String, dynamic>)
-          .toList();
-      state = AsyncValue.data(list);
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-    }
-  }
-
-  Future<void> addFriend(int friendId) async {
-    try {
-      await apiClient.post('/stories/close-friends', {'friendId': friendId});
-      await load();
-    } catch (_) {}
-  }
-
-  Future<void> removeFriend(int friendId) async {
-    AzamanHaptics.nav();
-    try {
-      await apiClient.delete('/stories/close-friends/$friendId');
-      state.whenData((list) {
-        state = AsyncValue.data(
-          list.where((f) => f['id'] != friendId).toList(),
-        );
-      });
-    } catch (_) {}
-  }
-}
-
-// ── Screen ────────────────────────────────────────────────────────────────────
-
+/// Every friend with a tick: ticked ones see the stories kept for close
+/// friends. Nobody is told that they are on the list or off it.
 class CloseFriendsScreen extends ConsumerStatefulWidget {
   const CloseFriendsScreen({super.key});
 
@@ -85,283 +24,252 @@ class CloseFriendsScreen extends ConsumerStatefulWidget {
 }
 
 class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
-  final _searchCtrl = TextEditingController();
-  List<Map<String, dynamic>> _searchResults = [];
-  bool _searching = false;
+  final _search = TextEditingController();
+
+  /// Who was ticked when the page opened. They stand first, and nobody moves
+  /// under the finger when a tick changes.
+  Set<int>? _first;
+
+  /// Rows the server is being asked about.
+  final _asking = <int>{};
+  final _notSaved = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
-    _searchCtrl.dispose();
+    _search.dispose();
     super.dispose();
   }
 
-  Future<void> _search() async {
-    final query = _searchCtrl.text.trim();
-    if (query.isEmpty) {
-      setState(() => _searchResults = []);
-      return;
-    }
-    setState(() => _searching = true);
-    try {
-      // Only friends can be added, and the server has no search over them, so
-      // the friend list is read once and searched here.
-      final friends = _friends ??= await _loadFriends();
-      if (!mounted || _searchCtrl.text.trim() != query) return;
-      final wanted = query.toLowerCase();
-      setState(() {
-        _searchError = null;
-        _searchResults = friends
-            .where(
-              (f) => '${f['displayName']} ${f['username']}'
-                  .toLowerCase()
-                  .contains(wanted),
-            )
-            .toList();
-      });
-    } catch (e) {
-      if (mounted) setState(() => _searchError = plainError(e));
-    } finally {
-      if (mounted) setState(() => _searching = false);
-    }
-  }
-
-  List<Map<String, dynamic>>? _friends;
-  String? _searchError;
-
-  Future<List<Map<String, dynamic>>> _loadFriends() async {
-    final res = await apiClient.get('/friends');
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    return [
-      for (final row in body['friends'] as List? ?? const [])
-        if (row case {'friend': final Map<String, dynamic> friend}) friend,
-    ];
+  Future<void> _change(int id, bool on) async {
+    if (!_asking.add(id)) return;
+    AzamanHaptics.selection();
+    setState(() => _notSaved.remove(id));
+    final saved = await ref
+        .read(closeFriendsProvider.notifier)
+        .change(id, on: on);
+    if (!mounted) return;
+    setState(() {
+      _asking.remove(id);
+      if (!saved) _notSaved.add(id);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
-    final colors = tone.page;
-    final friends = ref.watch(closeFriendsProvider);
+    final close = ref.watch(closeFriendsProvider);
+    final friends = ref.watch(friendsToChooseProvider);
+    final count = close.valueOrNull?.ids.length;
 
     return AzTwoTonePage(
-      title: 'Close Friends',
+      title: 'Close friends',
       doodles: DoodlePage.chat,
       upper: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: TextField(
-          controller: _searchCtrl,
-          onChanged: (_) => _search(),
-          decoration: InputDecoration(
-            hintText: 'Search for friends to add...',
-            hintStyle: TextStyle(color: tone.upper.textTertiary),
-            prefixIcon: Icon(
-              HugeIconsStroke.search01,
-              color: tone.upper.textTertiary,
-              size: 20,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${switch (count) {
+                null => '',
+                0 => 'Nobody yet. ',
+                1 => '1 person. ',
+                final n => '$n people. ',
+              }}Only they see the stories you keep for close friends. '
+              'They are not told.',
+              style: TextStyle(
+                color: tone.upper.textSecondary,
+                fontSize: 13.5,
+                height: 1.4,
+              ),
             ),
-            filled: true,
-            fillColor: tone.chipFill,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              decoration: InputDecoration(
+                hintText: 'Find a friend',
+                hintStyle: TextStyle(color: tone.upper.textSecondary),
+                prefixIcon: Icon(
+                  HugeIconsStroke.search01,
+                  color: tone.upper.textSecondary,
+                  size: 20,
+                ),
+                filled: true,
+                fillColor: tone.chipFill,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+              ),
+              style: TextStyle(color: tone.upper.textPrimary),
             ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-          ),
-          style: TextStyle(color: tone.upper.textPrimary),
+          ],
         ),
       ),
-      // Search results or the friends already on the list.
-      body: _searchCtrl.text.trim().isNotEmpty
-          ? _buildSearchResults(colors)
-          : friends.when(
-              loading: () => AzLoadingRows(),
-              error: (e, _) => LoadFailedState(
-                title: "Couldn't load your close friends",
-                message: plainError(e),
-                onRetry: ref.read(closeFriendsProvider.notifier).load,
-              ),
-              data: (list) => _buildFriendsList(list, colors),
-            ),
+      body: switch ((close, friends)) {
+        (AsyncValue(value: final list?), AsyncValue(value: final people?)) =>
+          _people(tone.page, list.ids, people),
+        (AsyncError(:final error), _) ||
+        (_, AsyncError(:final error)) => LoadFailedState(
+          title: "Couldn't load your friends",
+          message: plainError(error),
+          onRetry: () {
+            ref.invalidate(friendsToChooseProvider);
+            ref.read(closeFriendsProvider.notifier).load();
+          },
+        ),
+        _ => const AzLoadingRows(),
+      },
     );
   }
 
-  Widget _buildFriendsList(
-    List<Map<String, dynamic>> friends,
+  Widget _people(
     AzamanColors colors,
+    Set<int> close,
+    List<Map<String, dynamic>> friends,
   ) {
-    if (friends.isEmpty) {
+    final first = _first ??= {...close};
+    int idOf(Map<String, dynamic> f) => (f['id'] as num).toInt();
+    final wanted = _search.text.trim().toLowerCase();
+    final all = [
+      ...friends.where((f) => first.contains(idOf(f))),
+      ...friends.where((f) => !first.contains(idOf(f))),
+    ];
+    final shown = wanted.isEmpty
+        ? all
+        : [
+            for (final f in all)
+              if ('${f['displayName'] ?? ''} ${f['username'] ?? ''}'
+                  .toLowerCase()
+                  .contains(wanted))
+                f,
+          ];
+    if (shown.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              HugeIconsSolid.userGroup,
-              size: 48,
-              color: colors.textTertiary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No close friends yet',
-              style: TextStyle(color: colors.textSecondary, fontSize: 16),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Search above to add friends to your private story audience',
-              style: TextStyle(color: colors.textTertiary, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ).animate().fadeIn(),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            friends.isEmpty
+                ? 'You have no friends here yet. Add some, then choose the '
+                      'close ones.'
+                : 'No friend by that name.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.textSecondary, fontSize: 15),
+          ),
+        ),
       );
     }
-
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: friends.length,
+      padding: EdgeInsets.fromLTRB(
+        8,
+        8,
+        8,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
+      itemCount: shown.length,
       itemBuilder: (_, i) {
-        final friend = friends[i];
-        return _FriendTile(
-          name: PersonName.of(friend) ?? 'Unknown',
+        final friend = shown[i];
+        final id = idOf(friend);
+        return _FriendRow(
+          key: ValueKey('close-$id'),
+          name: PersonName.of(friend) ?? 'Azaman member',
           avatarUrl: friend['profilePictureUrl']?.toString(),
           badge: TeamBadge.parse(friend['teamBadge']),
           colors: colors,
-          onRemove: () => ref
-              .read(closeFriendsProvider.notifier)
-              .removeFriend(friend['id']),
-        ).animate().fadeIn(delay: 50.ms * i);
-      },
-    );
-  }
-
-  Widget _buildSearchResults(AzamanColors colors) {
-    if (_searching) {
-      return AzLoadingRows(rows: 3);
-    }
-    final error = _searchError;
-    if (error != null) {
-      return LoadFailedState(
-        title: "Couldn't load your friends",
-        message: error,
-        onRetry: _search,
-      );
-    }
-    if (_searchResults.isEmpty) {
-      return Center(
-        child: Text('No results', style: TextStyle(color: colors.textTertiary)),
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: _searchResults.length,
-      itemBuilder: (_, i) {
-        final contact = _searchResults[i];
-        return _SearchResultTile(
-          name: PersonName.of(contact) ?? 'Unknown',
-          avatarUrl: contact['profilePictureUrl']?.toString(),
-          badge: TeamBadge.parse(contact['teamBadge']),
-          colors: colors,
-          onAdd: () {
-            AzamanHaptics.nav();
-            ref.read(closeFriendsProvider.notifier).addFriend(contact['id']);
-            _searchCtrl.clear();
-            setState(() => _searchResults = []);
-          },
-        ).animate().fadeIn(delay: 50.ms * i);
+          on: close.contains(id),
+          asking: _asking.contains(id),
+          notSaved: _notSaved.contains(id),
+          onChanged: (on) => _change(id, on),
+        );
       },
     );
   }
 }
 
-class _FriendTile extends StatelessWidget {
+class _FriendRow extends StatelessWidget {
+  const _FriendRow({
+    super.key,
+    required this.name,
+    required this.avatarUrl,
+    required this.badge,
+    required this.colors,
+    required this.on,
+    required this.asking,
+    required this.notSaved,
+    required this.onChanged,
+  });
+
   final String name;
   final String? avatarUrl;
   final TeamBadge? badge;
   final AzamanColors colors;
-  final VoidCallback onRemove;
-
-  const _FriendTile({
-    required this.name,
-    this.avatarUrl,
-    this.badge,
-    required this.colors,
-    required this.onRemove,
-  });
+  final bool on;
+  final bool asking;
+  final bool notSaved;
+  final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: AzAvatar(imageUrl: avatarUrl, name: name),
-      title: NameWithTeamBadge(
-        badge: badge,
-        ink: colors.textPrimary,
-        paper: colors.background,
-        name: Text(
-          name,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w500,
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      checked: on,
+      enabled: !asking,
+      child: ListTile(
+        minTileHeight: 60,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        leading: ExcludeSemantics(
+          child: AzAvatar(imageUrl: avatarUrl, name: name),
+        ),
+        title: NameWithTeamBadge(
+          badge: badge,
+          ink: colors.textPrimary,
+          paper: colors.background,
+          name: Text(
+            name,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-      ),
-      trailing: IconButton(
-        tooltip: 'Remove $name',
-        icon: Icon(HugeIconsSolid.cancel01, color: colors.danger, size: 22),
-        onPressed: onRemove,
-      ),
-    );
-  }
-}
-
-class _SearchResultTile extends StatelessWidget {
-  final String name;
-  final String? avatarUrl;
-  final TeamBadge? badge;
-  final AzamanColors colors;
-  final VoidCallback onAdd;
-
-  const _SearchResultTile({
-    required this.name,
-    this.avatarUrl,
-    this.badge,
-    required this.colors,
-    required this.onAdd,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: AzAvatar(imageUrl: avatarUrl, name: name),
-      title: NameWithTeamBadge(
-        badge: badge,
-        ink: colors.textPrimary,
-        paper: colors.background,
-        name: Text(
-          name,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w500,
-          ),
+        subtitle: notSaved
+            ? Semantics(
+                liveRegion: true,
+                child: Text(
+                  on
+                      ? 'Not saved. Still on the list.'
+                      : 'Not saved. Try again.',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              )
+            : null,
+        trailing: SizedBox.square(
+          dimension: 26,
+          child: asking
+              ? AzTurning(size: 22, color: colors.textPrimary, label: 'Saving')
+              : Icon(
+                  on
+                      ? HugeIconsSolid.checkmarkCircle02
+                      : HugeIconsStroke.circle,
+                  size: 26,
+                  color: on ? colors.textPrimary : colors.textSecondary,
+                ),
         ),
+        onTap: asking ? null : () => onChanged(!on),
       ),
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: colors.accent,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          'Add',
-          style: TextStyle(
-            color: colors.surface,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      onTap: onAdd,
-    );
-  }
+    ),
+  );
 }

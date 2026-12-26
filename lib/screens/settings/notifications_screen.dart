@@ -225,10 +225,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     final notifier = ref.read(notificationChoicesProvider.notifier);
     // With notifications off these have nothing to do.
     final can = online && choices.push;
+    const words = NotificationChoicesNotifier.messageText;
+    final wordsFailed = state.notSaved[words];
     return SettingsCard(
       tone: tone,
       children: [
-        for (final MapEntry(key: kind, value: on) in choices.kinds.entries)
+        for (final MapEntry(key: kind, value: on) in choices.kinds.entries) ...[
           SettingsSwitchRow(
             key: ValueKey('notifications-${kind.name}'),
             look: look,
@@ -246,6 +248,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                     state.notSaved[kind.name]!.choice as bool,
                   ),
           ),
+          if (kind == NoticeKind.messages && on)
+            if (choices.messageText case final shown?)
+              SettingsSwitchRow(
+                key: const ValueKey('notifications-messageText'),
+                look: look,
+                tone: tone,
+                icon: HugeIconsStroke.view,
+                title: 'Show message text',
+                subtitle: shown
+                    ? 'Anybody who sees your phone can read it'
+                    : 'Only who wrote is shown',
+                value: shown,
+                saving: state.saving.containsKey(words),
+                problem: state.switchProblem(words),
+                onChanged: can ? notifier.setMessageText : null,
+                onRetry: wordsFailed == null || !can
+                    ? null
+                    : () => notifier.setMessageText(wordsFailed.choice as bool),
+              ),
+        ],
         SettingsRow(
           look: look,
           icon: HugeIconsStroke.shield01,

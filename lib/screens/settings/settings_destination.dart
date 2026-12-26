@@ -214,7 +214,8 @@ enum SettingsDestination {
   notifications(
     'Notifications',
     null,
-    'alerts push messages orders payments news work sounds tell me',
+    'alerts push messages text preview orders payments news work sounds '
+        'tell me',
   ),
   quietHours(
     'Quiet hours',

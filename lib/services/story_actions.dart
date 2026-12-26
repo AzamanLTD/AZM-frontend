@@ -5,6 +5,7 @@
 //   GET    /api/stories/:id/viewers   who has seen my own
 //   POST   /api/stories/:id/reply     answer a person's, in words or a reaction
 //   GET    /api/stories/:id/action    what a shop's story leads to
+//   PUT    /api/stories/from/:id/mute keep one friend's stories quiet
 //
 // Nothing here answers "done" before the server has. A server that does not
 // have a route yet is told apart from a refusal, so the screen can leave the
@@ -138,6 +139,27 @@ class StoryActions {
           : 'Your reply was not confirmed. It is still here, so you can try '
                 'again.',
     );
+  }
+
+  /// Mutes a friend's stories for this member alone, or stops. The friend is
+  /// never told. Completes only when the server confirmed.
+  Future<void> mute(int authorId, {required bool muted}) async {
+    try {
+      final res = await _api.put('/stories/from/$authorId/mute', {
+        'muted': muted,
+      });
+      final body = jsonDecode(res.body);
+      if (body is Map && body['success'] == true && body['muted'] == muted) {
+        return;
+      }
+    } on ApiException catch (e) {
+      if (e.code != null && e.statusCode < 500) {
+        throw StoryActionFailure(e.message);
+      }
+    } catch (_) {
+      // Said below: nothing changed that we know of.
+    }
+    throw const StoryActionFailure('This was not saved. Try again.');
   }
 
   /// What a shop's story leads to, or null when this server cannot say or the

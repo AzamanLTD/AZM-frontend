@@ -37,6 +37,7 @@ class NotificationChoices {
   const NotificationChoices({
     required this.push,
     required this.kinds,
+    this.messageText,
     required this.quiet,
     required this.times,
     required this.timeZone,
@@ -54,6 +55,9 @@ class NotificationChoices {
         for (final kind in NoticeKind.values)
           if (kinds[kind.name] is bool) kind: kinds[kind.name] as bool,
       },
+      messageText: json['messageText'] is bool
+          ? json['messageText'] as bool
+          : null,
       quiet: quiet['enabled'] as bool,
       times: (from: quiet['start'] as String, until: quiet['end'] as String),
       timeZone: quiet['timeZone'] as String?,
@@ -66,6 +70,10 @@ class NotificationChoices {
 
   final bool push;
   final Map<NoticeKind, bool> kinds;
+
+  /// A message notice carries the words, not only who wrote. Null when this
+  /// server has no such choice.
+  final bool? messageText;
   final bool quiet;
   final QuietTimes times;
   final String? timeZone;
@@ -76,6 +84,7 @@ class NotificationChoices {
 
 class NotificationChoicesNotifier extends ServerChoices<NotificationChoices> {
   static const push = 'push';
+  static const messageText = 'messageText';
   static const quiet = 'quiet';
   static const times = 'times';
 
@@ -89,6 +98,7 @@ class NotificationChoicesNotifier extends ServerChoices<NotificationChoices> {
   @override
   Object? at(NotificationChoices value, String key) => switch (key) {
     push => value.push,
+    messageText => value.messageText,
     quiet => value.quiet,
     times => value.times,
     _ => value.kinds[NoticeKind.values.byName(key)],
@@ -99,6 +109,9 @@ class NotificationChoicesNotifier extends ServerChoices<NotificationChoices> {
   Future<void> setKind(NoticeKind kind, bool on) => save(kind.name, on, {
     'kinds': {kind.name: on},
   });
+
+  Future<void> setMessageText(bool on) =>
+      save(messageText, on, {messageText: on});
 
   /// [timeZone] is the phone's own, so the hours are the person's hours. The
   /// server keeps the one it has when the phone does not say.

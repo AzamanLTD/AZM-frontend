@@ -169,7 +169,7 @@ class CompactStoryRail extends ConsumerWidget {
 /// The words beside the collapsed stories. A story of the member's own that is
 /// not posted yet comes first: it is the one thing here that may need them.
 String storyStackCaption(List<StoryGroup> groups) {
-  final unseen = groups.where((g) => g.hasUnseen).length;
+  final unseen = groups.where((g) => g.isNew).length;
   return _unpostedStatus(groups) ?? (unseen > 0 ? '$unseen new' : 'Stories');
 }
 
@@ -207,9 +207,12 @@ class StoryRailCompact extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groups = ref.watch(storyGroupsProvider);
-    final unseen = groups.where((g) => g.hasUnseen).length;
+    final unseen = groups.where((g) => g.isNew).length;
     final status = _unpostedStatus(groups);
-    final avatars = groups.take(3).toList(growable: false);
+    final avatars = groups
+        .where((g) => g.muted != true)
+        .take(3)
+        .toList(growable: false);
 
     // Workstream A (2026-10-21): the strip body is the SHARED collapsed
     // presentation — the marketplace header renders the same component

@@ -139,7 +139,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
           SettingsDestination.storyViewers,
           online: online,
         ),
-        if (state.value![PrivacyChoice.stories] == Who.closeFriends)
+        if (state.value![PrivacyChoice.stories] != Who.nobody)
           SettingsRow(
             look: look,
             icon: SettingsDestination.closeFriends.icon,

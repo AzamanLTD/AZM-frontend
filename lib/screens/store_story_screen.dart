@@ -157,7 +157,7 @@ class _StoreStoryScreenState extends ConsumerState<StoreStoryScreen> {
         if (!mounted) return;
         container
             .read(storyOutboxProvider)
-            .post(upload.selling(sale), video: false, caption: _words.text);
+            .post(upload.meant(sale: sale), video: false, caption: _words.text);
         say('Sending. Your own story ring says when it is up.');
       } else {
         await publishSaleStory(
