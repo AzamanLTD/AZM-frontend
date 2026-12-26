@@ -1,94 +1,69 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:convert';
 
-import 'package:azaman/onboarding_conversation/conversation_models.dart'
-    show HandleRules;
-import 'package:azaman/providers/auth_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_text.dart';
-import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/person_name.dart';
-import 'package:azaman/utils/plain_error.dart';
-import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/username_form.dart';
 
-/// Nobody asked this person for a username: their account was made with Google
-/// or Apple, and they may still pick one, once.
-bool mayChooseUsername(String? username) =>
-    (username ?? '').isNotEmpty && PersonName.handle(username).isEmpty;
+export 'package:azaman/widgets/username_form.dart' show mayChooseUsername;
 
-/// One question: what others find you by. The server decides, and the choice
-/// stands (PUT /users/handle).
-Future<void> showChooseUsernameSheet(BuildContext context) =>
-    AzamanSheet.showPanel<void>(
-      context,
-      builder: (_, scroll) => _ChooseUsername(scroll),
-    );
+/// One question: what others find you by. [now] is the username the person
+/// chose before, or a stand-in nobody chose.
+Future<void> showChooseUsernameSheet(
+  BuildContext context, {
+  String? now,
+  String? name,
+}) => AzamanSheet.showPanel<void>(
+  context,
+  builder: (_, scroll) => _ChooseUsername(scroll, now: now, name: name),
+);
 
 class _ChooseUsername extends ConsumerStatefulWidget {
-  const _ChooseUsername(this.scroll);
+  const _ChooseUsername(this.scroll, {this.now, this.name});
 
   final ScrollController scroll;
+  final String? now;
+  final String? name;
 
   @override
   ConsumerState<_ChooseUsername> createState() => _ChooseUsernameState();
 }
 
 class _ChooseUsernameState extends ConsumerState<_ChooseUsername> {
-  final _typed = TextEditingController();
-  bool _saving = false;
-  String? _refusal;
-  List<String> _free = const [];
+  late final String _has = PersonName.handle(widget.now);
+  late bool _asking = _has.isNotEmpty;
+  DateTime? _from;
 
   @override
-  void dispose() {
-    _typed.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    if (_asking) _ask();
   }
 
-  Future<void> _save() async {
-    final handle = HandleRules.normalise(_typed.text);
-    final problem = handle.isEmpty
-        ? 'Type a username.'
-        : HandleRules.problemWith(handle)?.message;
-    if (problem != null) {
-      setState(() => _refusal = problem);
-      return;
-    }
-    setState(() {
-      _saving = true;
-      _refusal = null;
-      _free = const [];
-    });
+  /// May it be changed today? Said before anything is typed. Without an
+  /// answer the field is there and the server decides.
+  Future<void> _ask() async {
     try {
-      await ref.read(apiClientProvider).put('/users/handle', {
-        'handle': handle,
-      });
-    } catch (e) {
-      if (!mounted) return;
-      AzamanHaptics.warn();
-      final others = switch (e) {
-        ApiException(body: {'suggestions': final List<dynamic> free}) => free,
-        _ => const <dynamic>[],
-      };
-      setState(() {
-        _saving = false;
-        _refusal = plainError(e);
-        _free = [for (final o in others.take(3)) '$o'];
-      });
-      return;
+      final response = await ref.read(apiClientProvider).get('/users/handle');
+      final said = jsonDecode(response.body);
+      if (said is Map) _from = DateTime.tryParse('${said['mayChangeFrom']}');
+    } catch (_) {
+      // The server says it when they try.
     }
-    AzamanHaptics.confirm();
-    // It is theirs now; a failed read only leaves the old line until the next.
-    await ref.read(authProvider).fetchUserDetails();
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) setState(() => _asking = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final from = _from;
     return SingleChildScrollView(
       controller: widget.scroll,
       padding: EdgeInsets.fromLTRB(
@@ -103,80 +78,30 @@ class _ChooseUsernameState extends ConsumerState<_ChooseUsername> {
           Semantics(
             header: true,
             child: Text(
-              'Choose your username',
+              _has.isEmpty ? 'Choose your username' : 'Change your username',
               style: AzText.titleL.copyWith(color: colors.textPrimary),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            'Friends can find you by it. You choose it once.',
+            from != null
+                ? 'You are $_has. You changed it lately, so you can change it '
+                      'again on ${DateFormat('d MMMM').format(from.toLocal())}.'
+                : _has.isEmpty
+                ? 'Friends can find you by it. You can change it later.'
+                : 'You are $_has now. You can change it once in 30 days, and '
+                      'nobody else can take the old one for six months.',
             style: AzText.body.copyWith(color: colors.textSecondary),
           ),
           const SizedBox(height: 20),
-          TextField(
-            key: const ValueKey('username-field'),
-            controller: _typed,
-            enabled: !_saving,
-            autofocus: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.done,
-            inputFormatters: [LengthLimitingTextInputFormatter(31)],
-            onChanged: (_) {
-              if (_refusal != null) setState(() => _refusal = null);
-            },
-            onSubmitted: (_) => _save(),
-            style: AzText.title.copyWith(color: colors.textPrimary),
-            decoration: InputDecoration(
-              prefixText: '@',
-              prefixStyle: AzText.title.copyWith(color: colors.textSecondary),
-              filled: true,
-              fillColor: colors.softSurface,
-              contentPadding: const EdgeInsets.all(16),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
+          if (_asking)
+            const SizedBox(height: 120, child: Center(child: AzTurning()))
+          else if (from == null)
+            UsernameForm(
+              colors: colors,
+              start: _has.isEmpty ? usernameFromName(widget.name) : '',
+              onDone: () => Navigator.of(context).pop(),
             ),
-          ),
-          if (_refusal case final refusal?)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  refusal,
-                  style: AzText.bodyS.copyWith(color: colors.danger),
-                ),
-              ),
-            ),
-          if (_free.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final name in _free)
-                    ActionChip(
-                      label: Text('@$name'),
-                      onPressed: () => setState(() {
-                        _typed.text = name;
-                        _refusal = null;
-                        _free = const [];
-                      }),
-                    ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 20),
-          AzamanButton(
-            key: const ValueKey('username-save'),
-            label: 'Use this username',
-            fullWidth: true,
-            size: AzamanButtonSize.large,
-            isLoading: _saving,
-            onPressed: _saving ? null : _save,
-          ),
         ],
       ),
     );

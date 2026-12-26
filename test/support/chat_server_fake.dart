@@ -60,10 +60,16 @@ class FakeChatSocket extends Fake implements io.Socket {
 }
 
 class SignedInMember extends AuthProvider {
+  SignedInMember({this.username = 'me', this.displayName});
+
+  final String username;
+  final String? displayName;
+
   @override
   User? get user => User(
     id: '$me',
-    username: 'me',
+    username: username,
+    displayName: displayName,
     email: 'me@example.com',
     token: 'tok',
     role: 'USER',

@@ -108,14 +108,21 @@ class YourAccountScreen extends ConsumerWidget {
                       icon: HugeIconsStroke.userEdit01,
                       title: 'Choose your username',
                       subtitle: 'What friends find you by',
-                      onTap: () => showChooseUsernameSheet(context),
+                      onTap: () => showChooseUsernameSheet(
+                        context,
+                        now: user.username,
+                        name: user.displayName,
+                      ),
                     )
                   else
                     SettingsRow(
+                      key: const ValueKey('change-username'),
                       look: look,
                       icon: HugeIconsStroke.user,
                       title: '@${user.username}',
-                      subtitle: 'What friends find you by',
+                      subtitle: 'What friends find you by. Tap to change it',
+                      onTap: () =>
+                          showChooseUsernameSheet(context, now: user.username),
                     ),
                 ],
               ),
