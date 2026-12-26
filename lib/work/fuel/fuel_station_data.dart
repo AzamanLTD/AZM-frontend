@@ -10,8 +10,9 @@
 //                                    for the next 30 days. Any member can read
 //                                    it, whatever their rights.
 //
-// The server has no pumps, tanks, fuel prices, fuel sales or meter readings.
-// Nothing here stands in for them.
+// Each station may carry `fuel`, what its people say it has (models/
+// fuel_board.dart). The server has no pumps, tanks, fuel sales or meter
+// readings. Nothing here stands in for them.
 //
 // Hours are Ghana time (Africa/Accra, UTC+0 all year). A figure the server did
 // not send stays unknown, and "open now" is claimed only when today's hours,

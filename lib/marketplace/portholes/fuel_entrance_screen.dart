@@ -18,6 +18,8 @@ import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/fuel_board.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/marketplace/category_merchant_card.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -228,7 +230,7 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
                         Divider(color: ink.withValues(alpha: .14)),
                         const SizedBox(height: 8),
                         Text(
-                          'Price per litre: \u2014',
+                          'Each station says its own prices.',
                           style: TextStyle(
                             color: ink,
                             fontWeight: FontWeight.w600,
@@ -542,6 +544,21 @@ class _DirectoryState extends ConsumerState<_Directory> {
   ({double lat, double lng})? origin;
   bool loading = false;
   String? error;
+
+  // What the driver needs now. Kept while more stations load.
+  bool openNow = false;
+  _Need? need;
+
+  List<BusinessLocation> get shown {
+    final now = DateTime.now();
+    return [
+      for (final b in branches.values)
+        if ((!openNow || b.openStateWire == 'open') &&
+            (need == null || need!.metBy(b, now)))
+          b,
+    ];
+  }
+
   bool get more => widget.nearby ? next != null : cursor != null;
   @override
   void initState() {
@@ -658,6 +675,53 @@ class _DirectoryState extends ConsumerState<_Directory> {
     }
   }
 
+  Widget _needs() {
+    Widget chip(String label, bool on, VoidCallback tap) => Semantics(
+      button: true,
+      selected: on,
+      child: Material(
+        color: on ? _gold : widget.panel,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('fuel-need-$label'),
+          onTap: () {
+            AzamanHaptics.toggle();
+            setState(tap);
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: on ? _ink : widget.ink,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        chip('Open now', openNow, () => openNow = !openNow),
+        // Only where the server sends what a station has.
+        if (branches.values.any((b) => b.fuel != null))
+          for (final n in _Need.values)
+            chip(n.label, need == n, () => need = need == n ? null : n),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final empty = branches.isEmpty && stations.isEmpty;
@@ -669,7 +733,7 @@ class _DirectoryState extends ConsumerState<_Directory> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          widget.nearby ? 'Mapped branches within 10 km' : 'Verified stations',
+          widget.nearby ? 'Stations within 10 km' : 'Verified stations',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w800,
@@ -677,6 +741,10 @@ class _DirectoryState extends ConsumerState<_Directory> {
           ),
         ),
         const SizedBox(height: 12),
+        if (widget.nearby && branches.isNotEmpty) ...[
+          _needs(),
+          const SizedBox(height: 14),
+        ],
         for (final (i, b) in stations.values.indexed)
           _Stop(
             key: ValueKey(b.bizId),
@@ -685,13 +753,26 @@ class _DirectoryState extends ConsumerState<_Directory> {
             ink: widget.ink,
             panel: widget.panel,
           ),
-        for (final (i, b) in branches.values.indexed)
+        for (final (i, b) in shown.indexed)
           _NearbyStop(
             key: ValueKey(b.id),
             stop: b,
             alternate: i.isOdd,
             ink: widget.ink,
             panel: widget.panel,
+          ),
+        if (branches.isNotEmpty && shown.isEmpty && !loading)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              need == null
+                  ? 'None of these stations is open now, as far as we know.'
+                  : 'None of these stations has said in the last '
+                        '$kFuelWordHours hours that it has ${need!.spoken}. '
+                        'Call one before you go.',
+              key: const ValueKey('fuel-need-none'),
+              style: TextStyle(color: widget.ink, height: 1.45),
+            ),
           ),
         if (loading)
           const _Loading(label: 'Loading stations')
@@ -722,6 +803,80 @@ class _DirectoryState extends ConsumerState<_Directory> {
       ],
     );
   }
+}
+
+/// What somebody on the road looks for.
+enum _Need {
+  petrol('Petrol', 'petrol', {'PETROL', 'PREMIUM'}),
+  diesel('Diesel', 'diesel', {'DIESEL'}),
+  gas('Gas', 'gas', {'LPG'});
+
+  const _Need(this.label, this.spoken, this.grades);
+  final String label, spoken;
+  final Set<String> grades;
+
+  /// Only a word that still counts. An old one is not an answer.
+  bool metBy(BusinessLocation b, DateTime now) =>
+      b.fuel?.any(
+        (l) =>
+            grades.contains(l.grade) && l.stateAt(now) == FuelState.available,
+      ) ??
+      false;
+}
+
+/// What the station says it has, in short. The page of the station says more.
+class _HasNow extends StatelessWidget {
+  const _HasNow({required this.board, required this.ink});
+  final List<FuelLine> board;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final known = [
+      for (final l in board)
+        if (l.stateAt(now) != FuelState.notConfirmed) l,
+    ];
+    if (known.isEmpty) {
+      return Text(
+        'Fuel not confirmed',
+        style: TextStyle(color: ink.withValues(alpha: .8), height: 1.4),
+      );
+    }
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final l in known)
+          if (l.stateAt(now) == FuelState.available)
+            _piece([l.label, ?l.priceText].join(' '), true)
+          else
+            _piece('${l.label} finished', false),
+      ],
+    );
+  }
+
+  Widget _piece(String text, bool has) => DecoratedBox(
+    decoration: ShapeDecoration(
+      color: has ? _gold : null,
+      shape: StadiumBorder(
+        side: has
+            ? BorderSide.none
+            : BorderSide(color: ink.withValues(alpha: .35)),
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: has ? _ink : ink,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+  );
 }
 
 class _Loading extends StatelessWidget {
@@ -1016,6 +1171,11 @@ class _Branch extends StatelessWidget {
             Text(
               state,
               style: detail.copyWith(color: ink, fontWeight: FontWeight.w700),
+            ),
+          if (stop.fuel case final board? when board.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _HasNow(board: board, ink: ink),
             ),
           const SizedBox(height: 8),
           if (bizId case final id? when id.isNotEmpty)

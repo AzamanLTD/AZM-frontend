@@ -31,6 +31,7 @@ import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
@@ -1110,6 +1111,7 @@ class WorkToolsTab extends ConsumerWidget {
                 !access.permissions.contains('fuel.pumps.attend') &&
                 !access.permissions.contains('fuel.shifts.manage')
           ? () async {
+              ref.invalidate(fuelBoardProvider(access.business.id));
               try {
                 final _ = await ref.refresh(
                   stationsProvider((

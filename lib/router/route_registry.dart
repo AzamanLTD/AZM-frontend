@@ -114,6 +114,7 @@ abstract final class AzRouteNames {
   static const businessSales = 'business-sales';
   static const businessMoney = 'business-money';
   static const businessStock = 'business-stock';
+  static const businessFuel = 'business-fuel';
   static const businessInvoices = 'business-invoices';
   static const businessChats = 'business-chats';
   static const businessVehicles = 'business-vehicles';
@@ -349,6 +350,10 @@ abstract final class AzRoutes {
   /// What runs low in a shop, what is on its way, and counting the shelves.
   static String businessStock(String business) =>
       '/business-stock?business=${_encode(business)}';
+
+  /// What each station has and what it costs.
+  static String businessFuel(String business) =>
+      '/business-fuel?business=${_encode(business)}';
 
   /// What people owe a business, with one invoice opened on top.
   static String businessInvoices(String business, {String? invoice}) =>

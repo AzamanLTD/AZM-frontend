@@ -17,6 +17,7 @@
 // =============================================================================
 
 import 'package:azaman/marketplace/shop/product_stock.dart';
+import 'package:azaman/models/fuel_board.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/models/store_offer.dart';
@@ -1221,6 +1222,10 @@ class BusinessLocation {
   /// This branch has a working Azaman Presence beacon.
   final bool hasPresence;
 
+  /// What a fuel station says it has. Null when the server sends none, for
+  /// anything that is not a fuel station; empty when nothing was said yet.
+  final List<FuelLine>? fuel;
+
   const BusinessLocation({
     required this.id,
     required this.businessProfileId,
@@ -1246,6 +1251,7 @@ class BusinessLocation {
     this.coverPhotoUrl,
     this.openStateWire,
     this.hasPresence = false,
+    this.fuel,
   });
 
   factory BusinessLocation.fromJson(Map<String, dynamic> json) {
@@ -1276,6 +1282,7 @@ class BusinessLocation {
       coverPhotoUrl: _embeddedString(json, 'coverPhotoUrl'),
       openStateWire: json['openState']?.toString(),
       hasPresence: json['hasPresence'] == true,
+      fuel: FuelLine.listOf(json['fuel']),
     );
   }
 

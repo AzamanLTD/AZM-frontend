@@ -109,6 +109,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.businessMoney: 'Money',
     AzRouteNames.businessInvoices: 'Invoices',
     AzRouteNames.businessStock: 'Stock',
+    AzRouteNames.businessFuel: 'Fuel and prices',
     AzRouteNames.businessChats: 'Customer chats',
     AzRouteNames.businessVehicles: 'Vehicles',
     AzRouteNames.businessTrips: 'Trips',

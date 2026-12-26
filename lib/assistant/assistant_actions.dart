@@ -658,6 +658,15 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'it and say so: it goes on the shelf.',
         [_work, _notifications],
       );
+    case 'business-fuel':
+      return AssistantPage._(
+        'Fuel and prices',
+        'What each station has now. Tap Have it or Finished; drivers see the '
+            'answer with its age. Tap a price to change it, at one station or '
+            'at all of them. If nothing changed, say that all of it is still '
+            'right.',
+        [_work, _notifications],
+      );
     case 'business-invoices':
       return AssistantPage._(
         'Invoices',

@@ -325,7 +325,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('entrance-hero-fuel')), findsOneWidget);
       expect(find.textContaining('not open yet'), findsOneWidget);
-      expect(find.text('Price per litre: —'), findsOneWidget);
+      expect(find.text('Each station says its own prices.'), findsOneWidget);
       // Nothing that looks like a price or a zero.
       expect(find.textContaining('GH'), findsNothing);
       expect(find.text('0'), findsNothing);

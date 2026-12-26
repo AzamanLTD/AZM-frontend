@@ -4,8 +4,11 @@
 // open, holiday hours, its phone and directions. The same facts as the business
 // portal's Fuel stations page, read only.
 //
-// Pumps, tanks, prices, walk-in sales and meter readings are left out because
-// the server records none of them (see fuel_station_data.dart).
+// On top, for who may say it: what each station has and what it costs
+// (business_fuel/fuel_board_body.dart).
+//
+// Pumps, tanks, walk-in sales and meter readings are left out because the
+// server records none of them (see fuel_station_data.dart).
 // =============================================================================
 
 import 'dart:async';
@@ -16,11 +19,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/business_fuel/fuel_board_body.dart';
+import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Opens the phone's maps or dialler; false when nothing could open it.
 final stationLaunchProvider = Provider<Future<bool> Function(Uri)>(
@@ -120,6 +126,15 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (widget.access.can(kFuelBoardRight)) ...[
+          FuelBoardBody(
+            key: const ValueKey('work-fuel-board'),
+            businessId: widget.access.business.id,
+            tone: AzTwoTone.of(ref.watch(themeProvider)),
+            clock: widget.clock,
+          ),
+          const SizedBox(height: 20),
+        ],
         Row(
           children: [
             Expanded(
@@ -201,7 +216,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
           kind: WorkNoteKind.info,
           icon: HugeIconsStroke.fuelStation,
           text:
-              'Pump sales, fuel prices and meter readings are not in Azaman yet. Keep recording them the way your station does now.',
+              'Pump sales and meter readings are not in Azaman yet. Keep recording them the way your station does now.',
         ),
       ],
     );
