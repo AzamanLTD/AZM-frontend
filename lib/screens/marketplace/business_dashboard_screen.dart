@@ -829,6 +829,11 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessReviews(profile.id)),
       ),
       (
+        'News to followers',
+        HugeIconsStroke.megaphone01,
+        () => context.push(AzRoutes.businessNews(profile.id)),
+      ),
+      (
         'Invoices',
         HugeIconsStroke.invoice01,
         () => context.push(AzRoutes.businessInvoices(profile.id)),

@@ -736,6 +736,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'take a step back or to cancel it.',
         [_work, _notifications],
       );
+    case 'business-news':
+      return AssistantPage._(
+        'News',
+        'What you tell the people who follow you. Tap Write news, see how it '
+            'looks, then send it. Only a few can go out in a week, and people '
+            'can stop the news of one shop and still follow it.',
+        [_work, _notifications],
+      );
     case 'business-reviews':
       return AssistantPage._(
         'Reviews',

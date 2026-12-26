@@ -136,6 +136,7 @@ import 'package:azaman/business_people/shifts_screen.dart';
 import 'package:azaman/business_invoices/invoices_screen.dart';
 import 'package:azaman/business_money/money_screen.dart';
 import 'package:azaman/business_fuel/fuel_board_screen.dart';
+import 'package:azaman/business_news/news_screen.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
@@ -1330,6 +1331,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         businessId: state.uri.queryParameters['business']!,
         orderId: state.uri.queryParameters['order'],
       ),
+    ),
+    GoRoute(
+      path: '/business-news',
+      name: AzRouteNames.businessNews,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          NewsScreen(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
       path: '/business-reviews',

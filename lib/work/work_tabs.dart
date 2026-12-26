@@ -539,6 +539,32 @@ class _ReviewsTile extends ConsumerWidget {
   }
 }
 
+/// The way to the news for followers.
+class _NewsTile extends ConsumerWidget {
+  const _NewsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !(access.can('followers.broadcast') || access.can('marketing.view'))) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-news'),
+      icon: HugeIconsStroke.megaphone01,
+      title: 'News to followers',
+      body: 'Tell the people who follow the shop what is new',
+      onTap: () => context.push(AzRoutes.businessNews(access.business.id)),
+    );
+  }
+}
+
 /// The way to the place itself: hours, branches, tables, pictures.
 class _PlaceTile extends ConsumerWidget {
   const _PlaceTile({required this.colors, required this.tone});
@@ -1179,6 +1205,7 @@ class WorkToolsTab extends ConsumerWidget {
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
+        _NewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!hasTask && !hasExtras)
@@ -1846,6 +1873,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
+        _NewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[

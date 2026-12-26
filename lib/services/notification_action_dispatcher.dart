@@ -654,6 +654,7 @@ abstract final class NotificationActionDispatcher {
     '/business-service',
     '/business-orders',
     '/business-reviews',
+    '/business-news',
     '/payments-to-check',
     '/payments-to-check/:id/:id',
     '/profile',

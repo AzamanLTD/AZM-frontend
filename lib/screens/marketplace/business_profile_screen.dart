@@ -46,6 +46,7 @@ import 'package:go_router/go_router.dart';
 import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/marketplace/following_sheet.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/shop_share_button.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -162,6 +163,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // Marketplace v2: Follow state
   bool _isFollowing = false;
   bool _followLoading = false;
+
+  /// Whether this shop's news comes to the person. Null when the server does
+  /// not say, or they do not follow it.
+  bool? _news;
 
   // Marketplace showcase slides (banner priority #1).
   List<Map<String, dynamic>> _showcaseSlides = const [];
@@ -328,6 +333,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (mounted) {
         setState(() {
           _isFollowing = data['isFollowing'] ?? false;
+          _news = data['news'] is bool ? data['news'] as bool : null;
         });
       }
     } catch (_) {}
@@ -642,6 +648,16 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   Future<void> _toggleFollow() async {
     if (_followLoading) return;
+    if (_isFollowing && _news != null) {
+      final stop = await showFollowing(
+        context,
+        businessId: _business?.id ?? widget.bizId,
+        name: _business?.businessName ?? 'this shop',
+        news: _news!,
+        onNews: (wanted) => _news = wanted,
+      );
+      if (stop != true || !mounted) return;
+    }
     setState(() => _followLoading = true);
     final wasFollowing = _isFollowing;
     setState(() => _isFollowing = !_isFollowing);
@@ -652,6 +668,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         await client.delete('/follows/$bizId');
       } else {
         await client.post('/follows', {'businessProfileId': bizId});
+        // Whether its news comes too is the server's to say.
+        unawaited(_loadFollowState(bizId));
       }
     } catch (e) {
       // Revert on failure
