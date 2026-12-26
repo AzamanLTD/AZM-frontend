@@ -1,115 +1,173 @@
 // lib/widgets/disappearing_message_timer_sheet.dart
-// AZAMAN PREMIUM — Disappearing Message Timer Bottom Sheet
+// =============================================================================
+// DISAPPEARING MESSAGES — how long new messages stay in this chat.
 //
-// Presented from the chat app bar's timer icon.
-// Lets the user pick a TTL for messages in the current conversation.
-// The selection is stored in PremiumChatState.disappearAfterSeconds and
-// every new outgoing message includes it in the socket payload.
+// The timer belongs to the chat: it holds for everybody in it, on every phone,
+// and the chat says who changed it. The sheet marks a new choice only once the
+// server has it; until then the row turns, and a refusal is said here.
+// =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../providers/premium_chat_provider.dart';
-import 'azaman_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-/// Pre-defined timer options (seconds, label, icon)
-const List<({int seconds, String label, IconData icon})> _kDisappearOptions = [
-  (seconds: 0, label: 'Off', icon: HugeIconsStroke.hourglassOff),
-  (seconds: 30, label: '30 seconds', icon: HugeIconsStroke.timer02),
-  (seconds: 60, label: '1 minute', icon: HugeIconsStroke.timer02),
-  (seconds: 300, label: '5 minutes', icon: HugeIconsStroke.timer02),
-  (seconds: 3600, label: '1 hour', icon: HugeIconsStroke.hourglass),
-  (seconds: 86400, label: '24 hours', icon: HugeIconsStroke.calendar03),
-  (seconds: 604800, label: '7 days', icon: HugeIconsStroke.calendar03),
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+
+/// The choices, in seconds; null is off. The server takes the same list
+/// (services/chat/disappearing.js).
+const List<(int?, String, IconData)> _options = [
+  (null, 'Off', HugeIconsStroke.hourglassOff),
+  (30, '30 seconds', HugeIconsStroke.timer02),
+  (60, '1 minute', HugeIconsStroke.timer02),
+  (300, '5 minutes', HugeIconsStroke.timer02),
+  (3600, '1 hour', HugeIconsStroke.hourglass),
+  (86400, '24 hours', HugeIconsStroke.calendar03),
+  (604800, '7 days', HugeIconsStroke.calendar03),
 ];
 
-/// Show the disappearing message timer sheet.
-/// Pass the active [ChatContextParams] so the sheet reads/writes the right
-/// provider instance.
+/// [seconds] in words, as the list says it.
+String disappearTimeLabel(int seconds) =>
+    _options.where((o) => o.$1 == seconds).firstOrNull?.$2 ??
+    '$seconds seconds';
+
 void showDisappearTimerSheet(BuildContext context, ChatContextParams params) {
-  // NEW-B: Panel weight, decided by AzSheetGeometry.classify — seven options
-  // plus a header and description measure ~510px against a 45% ceiling of
-  // ~380px on a 390×844 phone, so this is a panel and not a whisper.
-  //
-  // The body scrolls through the controller the sheet hands it. A Panel whose
-  // child ignores that controller has no way to move its detent, so the drag
-  // silently does nothing.
+  // Seven choices and a heading are taller than a small sheet allows. The
+  // panel moves with the scroll controller it hands over.
   AzamanSheet.showPanel<void>(
     context,
-    builder: (_, scrollController) => Consumer(
-      builder: (ctx, ref, _) {
-        final theme = Theme.of(ctx);
-        final cs = theme.colorScheme;
-        final currentTimer = ref
-            .watch(premiumChatProvider(params))
-            .disappearAfterSeconds;
+    // Tall enough that all of them show on a phone without scrolling.
+    initialFraction: 0.72,
+    builder: (_, scroll) => _TimerSheet(params: params, scroll: scroll),
+  );
+}
 
-        return SingleChildScrollView(
-          controller: scrollController,
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Title row
-              Padding(
-                padding: const EdgeInsets.only(left: 24, right: 24, bottom: 4),
-                child: Row(
-                  children: [
-                    Icon(HugeIconsStroke.timer02, size: 22, color: cs.primary),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Disappearing Messages',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+class _TimerSheet extends ConsumerStatefulWidget {
+  const _TimerSheet({required this.params, required this.scroll});
+
+  final ChatContextParams params;
+  final ScrollController scroll;
+
+  @override
+  ConsumerState<_TimerSheet> createState() => _TimerSheetState();
+}
+
+class _TimerSheetState extends ConsumerState<_TimerSheet> {
+  /// The choice the server is being asked for.
+  (int?,)? _asking;
+  String? _refused;
+
+  Future<void> _choose(int? seconds) async {
+    setState(() {
+      _asking = (seconds,);
+      _refused = null;
+    });
+    final refused = await ref
+        .read(premiumChatProvider(widget.params).notifier)
+        .changeDisappearTimer(seconds);
+    if (!mounted) return;
+    if (refused == null) {
+      AzamanHaptics.confirm();
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _asking = null;
+      _refused = refused;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ref.watch(themeProvider).colors;
+    // Watched, so the chat stays open while the sheet is.
+    final now = ref.watch(
+      premiumChatProvider(widget.params).select((s) => s.disappearAfterSeconds),
+    );
+    final group = widget.params.context == ChatContext.group;
+
+    return SingleChildScrollView(
+      controller: widget.scroll,
+      padding: const EdgeInsets.only(top: AzSpace.sm, bottom: AzSpace.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AzSpace.xl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Disappearing messages',
+                  style: AzText.title.copyWith(color: c.textPrimary),
+                ),
+                const SizedBox(height: AzSpace.xs),
+                Text(
+                  group
+                      ? 'New messages go after this long, for everybody in '
+                            'the group. Only an admin can change it.'
+                      : 'New messages go after this long, for both of you. '
+                            'Payments and bills stay.',
+                  style: AzText.body.copyWith(color: c.textSecondary),
+                ),
+                if (_refused != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AzSpace.md),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        _refused!,
+                        key: const ValueKey('timer-refused'),
+                        style: AzText.body.copyWith(color: c.danger),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              // Description
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 4,
-                ),
-                child: Text(
-                  'New messages sent in this chat will disappear after the '
-                  'selected time. The timer starts when the message is sent.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
                   ),
-                ),
-              ),
-              const Divider(height: 24),
-              // Options
-              ..._kDisappearOptions.map((opt) {
-                final isSelected = (currentTimer ?? 0) == opt.seconds;
-                return ListTile(
-                  selected: isSelected,
-                  selectedColor: cs.onSurface,
-                  leading: Icon(
-                    opt.icon,
-                    size: 22,
-                    color: isSelected ? cs.primary : cs.onSurfaceVariant,
-                  ),
-                  title: Text(opt.label),
-                  trailing: isSelected
-                      ? Icon(HugeIconsSolid.checkmarkCircle02, size: 22, color: cs.primary)
-                      : null,
-                  onTap: () {
-                    ref
-                        .read(premiumChatProvider(params).notifier)
-                        .setDisappearTimer(
-                          opt.seconds == 0 ? null : opt.seconds,
-                        );
-                    Navigator.of(ctx).pop();
-                  },
-                );
-              }),
-            ],
+                const SizedBox(height: AzSpace.md),
+              ],
+            ),
           ),
-        );
-      },
-    ),
-  );
+          for (final (seconds, label, icon) in _options)
+            ListTile(
+              key: ValueKey('timer-${seconds ?? 0}'),
+              enabled: _asking == null,
+              selected: seconds == now,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AzSpace.xl,
+              ),
+              leading: Icon(
+                icon,
+                size: 22,
+                color: seconds == now ? c.textPrimary : c.textSecondary,
+              ),
+              title: Text(
+                label,
+                style: AzText.bodyL.copyWith(
+                  color: c.textPrimary,
+                  fontWeight: seconds == now
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                ),
+              ),
+              trailing: _asking == (seconds,)
+                  ? AzTurning(size: 20, color: c.textSecondary, label: 'Saving')
+                  : seconds == now
+                  ? Icon(
+                      HugeIconsSolid.checkmarkCircle02,
+                      size: 22,
+                      color: c.textPrimary,
+                    )
+                  : null,
+              onTap: seconds == now
+                  ? () => Navigator.of(context).pop()
+                  : () => _choose(seconds),
+            ),
+        ],
+      ),
+    );
+  }
 }

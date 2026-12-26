@@ -49,6 +49,7 @@ import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
+import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
@@ -982,6 +983,21 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                     onRetry: retry,
                                   );
                                   final money = moneyOf(msg);
+                                  if (msg.kind == MessageKind.system) {
+                                    return Column(
+                                      children: [
+                                        if (showDateHeader)
+                                          ChatDateHeader(date: msgDate),
+                                        GroupNoteLine(
+                                          text: groupNoteText(
+                                            msg,
+                                            group: null,
+                                            myUserId: '$myUserId',
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }
 
                                   return Column(
                                     children: [

@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/disappearing_message_timer_sheet.dart'
+    show disappearTimeLabel;
 
 /// What [note] says, with the names this member may see. Someone the group no
 /// longer names (an account that was deleted) is "Someone".
@@ -39,6 +41,11 @@ String groupNoteText(
   final were = aboutMe ? 'were' : 'was';
 
   switch (meta['kind']) {
+    case 'CHAT_TIMER' when byMe:
+      final seconds = int.tryParse('${meta['seconds']}');
+      return seconds == null
+          ? 'You turned off disappearing messages'
+          : 'You set new messages to disappear after ${disappearTimeLabel(seconds)}';
     case 'GROUP_RENAMED' when actor != null:
       final to = meta['name']?.toString() ?? '';
       return to.isEmpty

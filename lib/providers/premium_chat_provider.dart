@@ -424,6 +424,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         state = state.copyWith(isLoading: false);
         return;
       }
+      _readTimer(body);
       final loaded = _parseRows(body);
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
@@ -504,6 +505,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         if (!mounted) return;
         if (res.statusCode != 200) throw Exception('Load failed');
         final body = jsonDecode(res.body) as Map<String, dynamic>;
+        _readTimer(body);
         final loaded = _parseRows(body);
         rows.addAll(loaded);
         cursor = body['nextCursor']?.toString();
@@ -1587,6 +1589,16 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _updateMessageById(msgId, (m) => m.copyWith(isDeleted: true));
     });
 
+    // chat_timer_changed — somebody in the chat set how long messages stay.
+    _onSocket('chat_timer_changed', (data) {
+      if (data is! Map ||
+          data['context'] != _params.context.name ||
+          data['contextId']?.toString() != _params.contextId) {
+        return;
+      }
+      setDisappearTimer((data['seconds'] as num?)?.toInt());
+    });
+
     // typing_started / typing_stopped
     _onSocket('typing_started', (data) {
       if (data is! Map || !_params.acceptsTyping(data)) return;
@@ -1658,9 +1670,43 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   // ── EMIT TYPING ─────────────────────────────────────────────────────────
-  /// Set the disappearing message timer for this conversation.
-  /// Pass null to disable. Common values: 30, 60, 300, 3600, 86400, 604800.
+  /// Changes the timer for everybody in the chat, null for off. Returns null
+  /// when the server has it, else why not. Only friend and group chats have
+  /// one of their own.
+  Future<String?> changeDisappearTimer(int? seconds) async {
+    final base = switch (_params.context) {
+      ChatContext.friend => '/friends/${_params.contextId}',
+      ChatContext.group => '/group-chats/${_params.contextId}',
+      _ => null,
+    };
+    if (base == null || AppConfig.demoMode) {
+      setDisappearTimer(seconds);
+      return null;
+    }
+    try {
+      await apiClient.put('$base/disappearing', {'seconds': seconds ?? 0});
+      if (mounted) setDisappearTimer(seconds);
+      return null;
+    } on ApiException catch (e) {
+      return e.statusCode < 500 && e.code != null
+          ? e.message
+          : 'Not changed. Try again.';
+    } catch (_) {
+      return 'Not changed. Check your connection and try again.';
+    }
+  }
+
+  /// What the server says the chat's timer is. An older server says nothing,
+  /// and what this phone holds stays.
+  void _readTimer(Map<String, dynamic> body) {
+    if (body.containsKey('disappearAfterSeconds')) {
+      setDisappearTimer((body['disappearAfterSeconds'] as num?)?.toInt());
+    }
+  }
+
+  /// The timer new messages carry, as the chat has it.
   void setDisappearTimer(int? seconds) {
+    if (state.disappearAfterSeconds == seconds) return;
     state = state.copyWith(
       disappearAfterSeconds: seconds,
       clearDisappear: seconds == null,
