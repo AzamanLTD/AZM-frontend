@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/onboarding_conversation/conversation_models.dart'
     show HandleRules;
@@ -186,48 +187,67 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const ValueKey('username-field'),
-          controller: _typed,
-          enabled: !_saving,
-          autofocus: widget.autofocus,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.done,
-          inputFormatters: [LengthLimitingTextInputFormatter(31)],
-          onChanged: (_) => _changed(),
-          onSubmitted: (_) => _save(),
-          style: AzText.title.copyWith(color: colors.textPrimary),
-          decoration: InputDecoration(
-            labelText: 'Username',
-            labelStyle: AzText.body.copyWith(color: colors.textSecondary),
-            floatingLabelStyle: AzText.label.copyWith(
-              color: colors.textSecondary,
-            ),
-            prefixText: '@',
-            prefixStyle: AzText.title.copyWith(color: colors.textSecondary),
-            filled: true,
-            fillColor: colors.softSurface,
-            contentPadding: const EdgeInsets.all(16),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: BorderSide.none,
+        Semantics(
+          label: 'Username',
+          child: TextField(
+            key: const ValueKey('username-field'),
+            controller: _typed,
+            enabled: !_saving,
+            autofocus: widget.autofocus,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            inputFormatters: [LengthLimitingTextInputFormatter(31)],
+            onChanged: (_) => _changed(),
+            onSubmitted: (_) => _save(),
+            style: AzText.title.copyWith(color: colors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'your.name',
+              hintStyle: AzText.title.copyWith(color: colors.textTertiary),
+              prefixText: '@',
+              prefixStyle: AzText.title.copyWith(color: colors.textSecondary),
+              filled: true,
+              fillColor: colors.softSurface,
+              contentPadding: const EdgeInsets.all(16),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ),
         // The line keeps its place, so the button does not jump.
         Padding(
-          padding: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 20),
             child: Semantics(
               liveRegion: true,
-              child: Text(
-                word ?? '',
-                style: AzText.bodyS.copyWith(
-                  color: _refusal != null ? colors.danger : colors.success,
-                ),
-              ),
+              child: word == null
+                  ? null
+                  // In the page's own ink: green and red cannot be read on
+                  // every card colour, so the picture says which it is.
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          _refusal != null
+                              ? HugeIconsStroke.alertCircle
+                              : HugeIconsSolid.checkmarkCircle02,
+                          size: 18,
+                          color: colors.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            word,
+                            style: AzText.bodyS.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
           ),
         ),
