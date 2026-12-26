@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/azaman_id/azaman_id_config.dart';
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
@@ -54,9 +56,10 @@ class SettingsScreen extends ConsumerWidget {
           PersonCard(
             tone: tone,
             user: user,
-            second: (user?.username.isNotEmpty ?? false)
-                ? '@${user!.username}'
-                : '—',
+            second: switch (PersonName.handle(user?.username)) {
+              '' => formatAzamanNumber(user?.azamanId),
+              final handle => handle,
+            },
             showVerified: true,
             spokenAction: 'Edit profile',
             onTap: () => SettingsDestination.editProfile.open(context),

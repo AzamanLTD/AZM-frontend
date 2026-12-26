@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/screens/settings/choose_username_sheet.dart';
 import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/person_card.dart';
 import 'package:azaman/screens/settings/settings_destination.dart';
@@ -52,9 +56,9 @@ class YourAccountScreen extends ConsumerWidget {
             PersonCard(
               tone: tone,
               user: user,
-              second: (user?.username.isNotEmpty ?? false)
-                  ? 'Azaman ID: @${user!.username}'
-                  : 'Azaman ID: —',
+              second: user?.azamanId == null
+                  ? 'Azaman ID: —'
+                  : 'Azaman ID: ${formatAzamanNumber(user!.azamanId)}',
               spokenAction: 'Open your Azaman ID card',
               onTap: () => SettingsDestination.azamanId.open(context),
             ),
@@ -92,6 +96,30 @@ class YourAccountScreen extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (user != null) ...[
+              SettingsGroupTitle('Username', look: look),
+              SettingsCard(
+                tone: tone,
+                children: [
+                  if (mayChooseUsername(user.username))
+                    SettingsRow(
+                      key: const ValueKey('choose-username'),
+                      look: look,
+                      icon: HugeIconsStroke.userEdit01,
+                      title: 'Choose your username',
+                      subtitle: 'What friends find you by',
+                      onTap: () => showChooseUsernameSheet(context),
+                    )
+                  else
+                    SettingsRow(
+                      look: look,
+                      icon: HugeIconsStroke.user,
+                      title: '@${user.username}',
+                      subtitle: 'What friends find you by',
+                    ),
+                ],
+              ),
+            ],
             SettingsGroupTitle('Contact', look: look),
             if (known == null && contact.hasError)
               SettingsProblem(

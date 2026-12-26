@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_chat_peer.dart';
 import 'package:azaman/models/chat_message.dart';
@@ -1784,6 +1786,28 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     const {},
     demo: (m) => m.copyWith(isDeleted: true),
   );
+
+  final _starring = <String>{};
+
+  /// This member's own star, on or off. Nobody else is told.
+  Future<void> toggleStar(ChatMessage message) async {
+    if (message.id.isEmpty || !_starring.add(message.id)) return;
+    try {
+      final now = await MessageActionService.toggleStar(
+        context: _params.context == ChatContext.group ? 'group' : 'direct',
+        messageId: message.id,
+      );
+      if (!mounted) return;
+      _updateMessageById(
+        message.id,
+        (m) => m.copyWith(isStarred: now['isStarred'] == true),
+      );
+    } catch (e) {
+      if (mounted) _notices.add('The star did not change. ${plainError(e)}');
+    } finally {
+      _starring.remove(message.id);
+    }
+  }
 
   static const _actTimeout = Duration(seconds: 12);
 

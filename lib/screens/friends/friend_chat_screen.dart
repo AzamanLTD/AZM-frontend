@@ -922,6 +922,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                             'forward-${msg.localId}',
                                           ),
                                           onForward: _forward,
+                                          onStar: chat.toggleStar,
                                           child: ChatSafetyScope(
                                             onReport: _reportMessage,
                                             child: bubble,

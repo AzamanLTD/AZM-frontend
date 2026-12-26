@@ -9,6 +9,7 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/rewards/rewards_screen.dart';
+import 'package:azaman/screens/chat/starred_messages_screen.dart';
 import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
@@ -234,6 +235,12 @@ enum SettingsDestination {
     'archive hidden conversation',
     page: 'Chats',
   ),
+  starred(
+    'Starred messages',
+    'What you kept to find again',
+    'star saved kept favourite message find',
+    page: 'Chats',
+  ),
   theme(
     'Appearance and motion',
     null,
@@ -403,6 +410,7 @@ enum SettingsDestination {
     chats => HugeIconsStroke.bubbleChat,
     mutedChats => HugeIconsStroke.notificationOff01,
     archivedChats => HugeIconsStroke.archive02,
+    starred => HugeIconsStroke.star,
     theme || cardColour => HugeIconsStroke.paintBoard,
     textSize => HugeIconsStroke.textFont,
     vibration => HugeIconsStroke.touch01,
@@ -489,6 +497,8 @@ enum SettingsDestination {
         page = const KeptChatsScreen.muted();
       case archivedChats:
         page = const KeptChatsScreen.archived();
+      case starred:
+        page = const StarredMessagesScreen();
       case nearby:
         page = const NearbyPreferencesScreen();
       case blocked:

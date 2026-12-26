@@ -1,14 +1,18 @@
 // =============================================================================
-// AZAMAN — Starred Messages Screen (Phase 3.3.4)
+// AZAMAN: STARRED MESSAGES
 //
-// Shows all starred messages across all conversations.
-// Tap to jump to the conversation, long-press to unstar.
-//
-// Reference: WhatsApp starred messages
+// What this member kept, from every chat they can still read, newest first.
+// A tap opens the conversation; the star takes it off the list.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/message_action_service.dart';
@@ -40,6 +44,12 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
   void initState() {
     super.initState();
     _loadStarred();
+    // A friend's chat is opened by what the friends list knows of it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final people = ref.read(friendProvider);
+      if (!people.friendsRead) people.fetchFriends();
+    });
   }
 
   Future<void> _loadStarred() async {
@@ -82,10 +92,40 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
     }
   }
 
+  InboxEntry? _friend(Map<String, dynamic> msg) {
+    for (final row in ref.watch(friendProvider).friends) {
+      final e = InboxEntry.fromFriend(row);
+      if (e.id == '${msg['conversationId']}') return e;
+    }
+    return null;
+  }
+
+  /// The chat it sits in; null when this phone cannot name it.
+  String? _chatName(Map<String, dynamic> msg) => msg['context'] == 'group'
+      ? msg['groupName'] as String?
+      : _friend(msg)?.title;
+
+  /// The way into that chat; null when there is none (a closed trade).
+  VoidCallback? _opens(Map<String, dynamic> msg) {
+    final Widget page;
+    if (msg['context'] == 'group') {
+      page = GroupChatScreen(groupId: '${msg['conversationId']}');
+    } else {
+      final friend = msg['context'] == 'direct' ? _friend(msg) : null;
+      if (friend == null) return null;
+      page = FriendChatScreen(
+        friendshipId: friend.id,
+        friendUsername: friend.title,
+        friendId: friend.friendId ?? 0,
+      );
+    }
+    return () => pushWithVerticalTransition(context, page);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AzTwoTonePage(
-      title: 'Starred Messages',
+      title: 'Starred messages',
       doodles: DoodlePage.chat,
       body: AzPullToRefresh(
         onRefresh: _loadStarred,
@@ -124,7 +164,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Long-press a message to star it',
+                          'Hold a message and tap Star',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -138,6 +178,11 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
                   final msg = _starred[index];
                   return _StarredItem(
                     message: msg,
+                    mine:
+                        '${msg['senderId']}' ==
+                        ref.watch(authProvider.select((a) => a.user?.id)),
+                    chat: _chatName(msg),
+                    onOpen: _opens(msg),
                     onUnstar: () => _unstar(index),
                   );
                 },
@@ -149,77 +194,81 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
 
 class _StarredItem extends StatelessWidget {
   final Map<String, dynamic> message;
+  final bool mine;
+  final String? chat;
+  final VoidCallback? onOpen;
   final VoidCallback onUnstar;
 
-  const _StarredItem({required this.message, required this.onUnstar});
+  const _StarredItem({
+    required this.message,
+    required this.mine,
+    required this.chat,
+    required this.onOpen,
+    required this.onUnstar,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final senderName = message['senderName'] as String? ?? 'Unknown';
-    final content = message['content'] as String? ?? '';
-    final mediaUrl = message['mediaUrl'] as String?;
-    final messageType = message['messageType'] as String? ?? 'TEXT';
-    final createdAt = DateTime.tryParse(message['createdAt'] as String? ?? '');
-    final groupName = message['groupName'] as String?;
-    final isMedia = messageType != 'TEXT' || mediaUrl != null;
+    final sender = message['senderName'] as String? ?? 'Unknown';
+    final content = (message['content'] as String? ?? '').trim();
+    final createdAt = DateTime.tryParse(
+      message['createdAt'] as String? ?? '',
+    )?.toLocal();
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
 
     return ListTile(
-      leading: AzAvatar(name: senderName, size: 40),
-      title: Row(
-        children: [
-          Expanded(
-            child: NameWithTeamBadge(
-              badge: TeamBadge.parse(message['senderTeamBadge']),
-              ink: Theme.of(context).colorScheme.onSurface,
-              paper: Theme.of(context).colorScheme.surface,
-              name: Text(
-                senderName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          Icon(
-            HugeIconsSolid.star,
-            size: 16,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-        ],
+      key: ValueKey('starred-${message['id']}'),
+      onTap: onOpen,
+      leading: AzAvatar(
+        name: sender,
+        imageUrl: message['senderAvatar'] as String?,
+        size: 40,
+      ),
+      title: NameWithTeamBadge(
+        badge: TeamBadge.parse(message['senderTeamBadge']),
+        ink: scheme.onSurface,
+        paper: scheme.surface,
+        name: Text(
+          mine ? 'You' : sender,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isMedia && content.isEmpty)
-            const Row(
-              children: [
-                Icon(HugeIconsStroke.image01, size: 16),
-                SizedBox(width: 4),
-                Text('Photo'),
-              ],
-            )
-          else
-            Text(content, maxLines: 2, overflow: TextOverflow.ellipsis),
-          if (groupName != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                groupName,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-            ),
+          Text(
+            content.isEmpty ? _kind(message['messageType']) : content,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            [
+              if (chat != null && (mine || message['context'] == 'group'))
+                chat!,
+              if (createdAt != null) _formatDate(createdAt),
+            ].join(' · '),
+            style: small,
+          ),
         ],
       ),
-      trailing: createdAt != null
-          ? Text(
-              _formatDate(createdAt),
-              style: Theme.of(context).textTheme.bodySmall,
-            )
-          : null,
-      onLongPress: onUnstar,
+      trailing: IconButton(
+        tooltip: 'Remove star',
+        onPressed: onUnstar,
+        icon: Icon(HugeIconsSolid.star, size: 20, color: scheme.primary),
+      ),
     );
   }
+
+  static String _kind(Object? type) => switch ('$type'.toUpperCase()) {
+    'IMAGE' => 'Photo',
+    'VIDEO' => 'Video',
+    'AUDIO' => 'Voice note',
+    'DOCUMENT' => 'File',
+    'STICKER' => 'Sticker',
+    _ => 'Message',
+  };
 
   String _formatDate(DateTime dt) {
     final now = DateTime.now();

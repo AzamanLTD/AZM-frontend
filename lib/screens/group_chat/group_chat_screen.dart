@@ -561,6 +561,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                   ChatForwardScope(
                                     key: ValueKey('forward-${msg.localId}'),
                                     onForward: _forward,
+                                    onStar: chat.toggleStar,
                                     child: ChatSafetyScope(
                                       onReport: _report,
                                       onBlock: _block,
@@ -733,9 +734,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           ink: tone.incomingInk,
                                           paper: tone.incomingFill,
                                           name: Text(
-                                            m.name == m.username
-                                                ? '@${m.username}'
-                                                : m.name!,
+                                            m.name!,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(

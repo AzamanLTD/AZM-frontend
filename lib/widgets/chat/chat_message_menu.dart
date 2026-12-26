@@ -70,20 +70,28 @@ bool chatMessageCanForward(ChatMessage m) {
   };
 }
 
-/// Lets the messages below it be forwarded. A chat that does not provide one
-/// (a trade, a ticket) offers no Forward action.
+/// Lets the messages below it be forwarded and starred. A chat that does not
+/// provide one (a trade, a ticket) offers neither.
 class ChatForwardScope extends InheritedWidget {
   const ChatForwardScope({
     super.key,
     required this.onForward,
+    this.onStar,
     required super.child,
   });
 
   final void Function(ChatMessage message) onForward;
 
+  /// Puts this member's own star on a message, or takes it off.
+  final void Function(ChatMessage message)? onStar;
+
   /// Read when the menu opens, so it does not subscribe [context].
   static void Function(ChatMessage message)? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ChatForwardScope>()?.onForward;
+
+  /// As [maybeOf], for the star.
+  static void Function(ChatMessage message)? starOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ChatForwardScope>()?.onStar;
 
   @override
   bool updateShouldNotify(ChatForwardScope oldWidget) => false;
@@ -132,6 +140,7 @@ class ChatMenuActions {
   const ChatMenuActions({
     required this.reply,
     required this.forward,
+    required this.star,
     required this.copy,
     required this.edit,
     required this.delete,
@@ -139,6 +148,7 @@ class ChatMenuActions {
 
   final bool reply;
   final bool forward;
+  final bool star;
   final bool copy;
   final bool edit;
   final bool delete;
@@ -148,6 +158,8 @@ class ChatMenuActions {
     return ChatMenuActions(
       reply: !m.isDeleted,
       forward: chatMessageCanForward(m),
+      // The star is kept beside the message the server holds.
+      star: m.id.isNotEmpty && !m.isDeleted && !m.isExpired,
       copy: m.text.trim().isNotEmpty,
       // Only text can be edited; a photo or a voice note cannot. The server
       // edits what it has, so an unsent message is not offered it.
@@ -247,6 +259,7 @@ Future<bool> showChatMessageMenu(
   void Function(String messageId)? onDelete,
 }) async {
   final onForward = ChatForwardScope.maybeOf(context);
+  final onStar = ChatForwardScope.starOf(context);
   final safety = ChatSafetyScope.maybeOf(context);
   final shot = await ChatBubbleSnapshot.capture(
     bubbleKey,
@@ -277,6 +290,7 @@ Future<bool> showChatMessageMenu(
       onReact: onReact,
       onReply: onReply,
       onForward: onForward,
+      onStar: onStar,
       safety: safety,
       onEdit: onEdit,
       onDelete: onDelete,
@@ -300,6 +314,7 @@ class _ChatMessageMenu extends StatefulWidget {
     this.onReact,
     this.onReply,
     this.onForward,
+    this.onStar,
     this.safety,
     this.onEdit,
     this.onDelete,
@@ -316,6 +331,7 @@ class _ChatMessageMenu extends StatefulWidget {
   final void Function(String messageId, String emoji)? onReact;
   final void Function(ChatMessage message)? onReply;
   final void Function(ChatMessage message)? onForward;
+  final void Function(ChatMessage message)? onStar;
   final ChatSafetyScope? safety;
   final void Function(ChatMessage message)? onEdit;
   final void Function(String messageId)? onDelete;
@@ -377,6 +393,8 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
     final rows = [
       if (actions.reply) _Row.reply,
       if (actions.forward && widget.onForward != null) _Row.forward,
+      if (actions.star && widget.onStar != null)
+        widget.message.isStarred == true ? _Row.unstar : _Row.star,
       if (actions.copy) _Row.copy,
       if (actions.edit) _Row.edit,
       if (actions.delete) _Row.delete,
@@ -552,6 +570,9 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       case _Row.forward:
         _close();
         widget.onForward?.call(m);
+      case _Row.star || _Row.unstar:
+        _close();
+        widget.onStar?.call(m);
       case _Row.copy:
         Clipboard.setData(ClipboardData(text: m.text));
         _close();
@@ -575,6 +596,8 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
 enum _Row {
   reply('Reply', HugeIconsSolid.arrowTurnBackward),
   forward('Forward', HugeIconsSolid.arrowTurnForward),
+  star('Star', HugeIconsSolid.star),
+  unstar('Remove star', HugeIconsStroke.star),
   copy('Copy', HugeIconsSolid.copy01),
   edit('Edit', HugeIconsSolid.pencilEdit01),
   delete('Delete', HugeIconsSolid.delete01),

@@ -1014,6 +1014,16 @@ class _State extends ConsumerState<PremiumMessageBubble>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (msg.isStarred == true) ...[
+          Icon(
+            HugeIconsSolid.star,
+            key: const ValueKey('bubble_star'),
+            size: 10,
+            color: meta,
+            semanticLabel: 'Starred',
+          ),
+          const SizedBox(width: 3),
+        ],
         if (msg.disappearAfterSeconds != null) ...[
           Icon(Icons.timer_outlined, size: 11, color: meta),
           const SizedBox(width: 3),
