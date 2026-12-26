@@ -1,3 +1,4 @@
+import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/data/demo_seed_data.dart';
@@ -315,6 +316,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
         ),
+        TextButton(
+          key: const Key('login-help'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const SupportScreen(signedOut: true),
+            ),
+          ),
+          style: _linkStyle(colors.textSecondary),
+          child: const Text(
+            'Need help signing in?',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
         const LegalLinksLine(),
         LessMovementLink(color: colors.textSecondary),
       ],
@@ -536,7 +554,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       setState(() => _errorMessage = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = 'SSO failed. Please try again.');
+      setState(
+        () => _errorMessage = 'We could not sign you in. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

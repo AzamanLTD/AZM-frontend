@@ -57,7 +57,6 @@ import 'package:azaman/screens/call/call_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/chat/starred_messages_screen.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
-import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
 import 'package:azaman/screens/blocked_people_screen.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
@@ -197,13 +196,6 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'change_password_screen.dart',
     (_) => const ChangePasswordScreen(),
-  ),
-  _p(
-    'contacts',
-    'Contacts',
-    DemoGroups.chat,
-    'contacts_screen.dart',
-    (_) => const ContactsScreen(),
   ),
   _p(
     'starred',

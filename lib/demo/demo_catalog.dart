@@ -537,6 +537,14 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['message_search_screen.dart'],
   ),
   _r(
+    'contacts',
+    'Contacts',
+    DemoGroups.chat,
+    AzRoutes.contacts,
+    AzRoutes.contacts,
+    files: ['contacts_screen.dart'],
+  ),
+  _r(
     'referral',
     'Invite friends',
     DemoGroups.chat,

@@ -10,6 +10,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -160,6 +161,12 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       _playback.start(initialIndex: widget.initialItem);
       _onActiveChanged();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _playback.waitsForPerson = MediaQuery.accessibleNavigationOf(context);
   }
 
   @override
@@ -615,6 +622,35 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // What a screen reader says of the story, and the moves that are
+          // otherwise only touches.
+          Semantics(
+            key: const ValueKey('story-spoken'),
+            container: true,
+            liveRegion: _isActive,
+            label: [
+              '${selling != null
+                  ? 'Something for sale'
+                  : item.mediaType == 'VIDEO'
+                  ? 'Video'
+                  : 'Photo'} from ${widget.group.authorUsername}',
+              if (posted != null)
+                posted
+                    .replaceFirst(' h ', ' hours ')
+                    .replaceFirst(' d ', ' days '),
+              '${_playback.index + 1} of ${widget.group.stories.length}',
+            ].join(', '),
+            customSemanticsActions: {
+              const CustomSemanticsAction(label: 'Next'): _playback.next,
+              const CustomSemanticsAction(label: 'Previous'):
+                  _playback.previous,
+              if (_playback.isStopped)
+                const CustomSemanticsAction(label: 'Play'): holdEnd
+              else
+                const CustomSemanticsAction(label: 'Pause'): holdStart,
+            },
+            child: const SizedBox.expand(),
+          ),
           if (selling != null)
             ..._product(item, selling, media, openProduct)
           else

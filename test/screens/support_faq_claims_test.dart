@@ -45,6 +45,7 @@ Future<void> _pump(WidgetTester tester, {bool launch = false}) async {
 const _everyday = [
   'Something is wrong with my order',
   'I cannot sign in',
+  'I lost my phone',
   'My identity check failed',
   'Someone is bothering me',
 ];
@@ -95,6 +96,23 @@ void main() {
     expect(find.textContaining('enables withdrawals'), findsNothing);
     // Escrow locks at trade acceptance — NOT "the moment you pay".
     expect(find.textContaining('locked the moment you pay'), findsNothing);
+  });
+
+  testWidgets('from the sign-in page, only what helps somebody get in', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: SupportScreen(signedOut: true)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('I cannot sign in'), findsOneWidget);
+    expect(find.text('I lost my phone'), findsOneWidget);
+    expect(find.text('Write to us'), findsOneWidget);
+    expect(find.text('Something is wrong with my order'), findsNothing);
+    expect(find.text('Early features'), findsNothing);
+    expect(find.text('How do deposits work?'), findsNothing);
   });
 
   testWidgets('at launch only what works at launch is answered', (

@@ -75,6 +75,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.friends: 'Friends',
     AzRouteNames.messages: 'Messages',
     AzRouteNames.referral: 'Referral',
+    AzRouteNames.contacts: 'Contacts',
     AzRouteNames.azmAuction: 'Auction',
     AzRouteNames.savings: 'Savings',
     AzRouteNames.deposit: 'Add Cash',

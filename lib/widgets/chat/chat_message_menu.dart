@@ -410,7 +410,7 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       safe: media.padding,
       cardHeight: rows.isEmpty ? 0 : cardHeight,
     );
-    final pillWidth = (8 * 38.0 + 16).clamp(0.0, media.size.width - 24);
+    final pillWidth = (8 * 44.0 + 16).clamp(0.0, media.size.width - 24);
     const cardWidth = 224.0;
     double leftFor(double w) => widget.isMe
         ? (shot.rect.right - w).clamp(12.0, media.size.width - 12 - w)
@@ -766,8 +766,8 @@ class _EmojiButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 38,
-          height: 44,
+          width: 44,
+          height: 48,
           child: Center(
             child: Transform.scale(
               scale: scale,

@@ -59,6 +59,7 @@ abstract final class AzRouteNames {
   static const friends = 'friends';
   static const messages = 'messages';
   static const referral = 'referral';
+  static const contacts = 'contacts';
   static const azmAuction = 'azm-auction';
 
   // Marketplace + savings
@@ -209,6 +210,7 @@ abstract final class AzRoutes {
   /// session because the code is bound to the signed-in user server-side.
   static const verifyPhone = '/verify-phone';
   static const verifyPhoneThenOpenBusiness = '$verifyPhone?then=business';
+  static const verifyPhoneThenFriends = '$verifyPhone?then=friends';
   static const forceUpdate = '/force-update';
   static const notifications = '/notifications';
 
@@ -229,6 +231,9 @@ abstract final class AzRoutes {
   static const friends = '/friends';
   static const messages = '/messages';
   static const referral = '/referral';
+
+  /// The people in the phone book, and who of them is here.
+  static const contacts = '/contacts';
   static const azmAuction = '/azm-auction';
 
   // ── Launch edition ───────────────────────────────────────────────────────

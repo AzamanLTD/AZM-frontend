@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/models/notification_model.dart';
@@ -22,7 +21,6 @@ import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
@@ -168,10 +166,6 @@ class _State extends ConsumerState<NotificationOverlay>
     duration: const Duration(milliseconds: 260),
   );
   Animation<double>? _settleAnim;
-  bool _quietHoursEnabled = false;
-  TimeOfDay _quietStart = const TimeOfDay(hour: 22, minute: 0);
-  TimeOfDay _quietEnd = const TimeOfDay(hour: 7, minute: 0);
-
   @override
   void initState() {
     super.initState();
@@ -220,67 +214,6 @@ class _State extends ConsumerState<NotificationOverlay>
     // position and the panel's own arrival — not by a permanent shimmy.
     // (Motion in this panel now happens only on interaction: the driven
     // reveal, the settle hand-off and the drag dismissal.)
-    _loadQuietHours();
-  }
-
-  Future<void> _loadQuietHours() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _quietHoursEnabled = prefs.getBool('quiet_hours_enabled') ?? false;
-      final startHour = prefs.getInt('quiet_start_hour') ?? 22;
-      final startMin = prefs.getInt('quiet_start_min') ?? 0;
-      final endHour = prefs.getInt('quiet_end_hour') ?? 7;
-      final endMin = prefs.getInt('quiet_end_min') ?? 0;
-      _quietStart = TimeOfDay(hour: startHour, minute: startMin);
-      _quietEnd = TimeOfDay(hour: endHour, minute: endMin);
-    });
-  }
-
-  Future<void> _saveQuietHours() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('quiet_hours_enabled', _quietHoursEnabled);
-    await prefs.setInt('quiet_start_hour', _quietStart.hour);
-    await prefs.setInt('quiet_start_min', _quietStart.minute);
-    await prefs.setInt('quiet_end_hour', _quietEnd.hour);
-    await prefs.setInt('quiet_end_min', _quietEnd.minute);
-  }
-
-  bool _isCurrentlyQuietHours() {
-    if (!_quietHoursEnabled) return false;
-    final now = TimeOfDay.now();
-    final nowMin = now.hour * 60 + now.minute;
-    final startMin = _quietStart.hour * 60 + _quietStart.minute;
-    final endMin = _quietEnd.hour * 60 + _quietEnd.minute;
-    if (startMin <= endMin) {
-      return nowMin >= startMin && nowMin < endMin;
-    } else {
-      // Spans midnight (e.g., 22:00 - 07:00)
-      return nowMin >= startMin || nowMin < endMin;
-    }
-  }
-
-  void _showQuietHoursSheet() {
-    // NEW-B: Panel weight. With quiet hours enabled this body carries a
-    // header, a description, a toggle and two time pickers — well past the
-    // 45% whisper ceiling — and the Save row must stay reachable. Pinned.
-    AzamanSheet.showPanel<void>(
-      context,
-      builder: (ctx, scrollController) => _QuietHoursSheet(
-        enabled: _quietHoursEnabled,
-        start: _quietStart,
-        end: _quietEnd,
-        scrollController: scrollController,
-        onChanged: (enabled, start, end) {
-          setState(() {
-            _quietHoursEnabled = enabled;
-            _quietStart = start;
-            _quietEnd = end;
-          });
-          _saveQuietHours();
-        },
-      ),
-    );
   }
 
   @override
@@ -812,41 +745,6 @@ class _State extends ConsumerState<NotificationOverlay>
     ];
   }
 
-  Widget _quietHoursChip(AzTwoTone tone) {
-    final on = _isCurrentlyQuietHours();
-    final ink = on ? tone.upper.textPrimary : tone.upper.textSecondary;
-    return Semantics(
-      button: true,
-      label: on ? 'Quiet hours, on now' : 'Quiet hours',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _showQuietHoursSheet,
-        child: SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(HugeIconsSolid.moon01, size: 15, color: ink),
-                const SizedBox(width: 5),
-                Text(
-                  on ? 'Quiet' : 'Quiet hrs',
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _header(AzTwoTone tone) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 6, 14, 0),
     child: Row(
@@ -867,7 +765,6 @@ class _State extends ConsumerState<NotificationOverlay>
             ),
           ),
         ),
-        if (_quietHoursEnabled) _quietHoursChip(tone),
         if (ref.watch(unreadCountProvider) > 0)
           NotificationHeaderButton(
             key: const ValueKey('notification-panel-read-all'),
@@ -1183,269 +1080,6 @@ class _State extends ConsumerState<NotificationOverlay>
           },
         ),
       ],
-    );
-  }
-}
-
-// ── Quiet Hours Bottom Sheet ─────────────────────────────────────────────────
-
-class _QuietHoursSheet extends ConsumerStatefulWidget {
-  final bool enabled;
-  final TimeOfDay start;
-  final TimeOfDay end;
-  final void Function(bool enabled, TimeOfDay start, TimeOfDay end) onChanged;
-
-  /// The sheet's own scroll controller, supplied by the Panel that hosts it.
-  final ScrollController scrollController;
-
-  const _QuietHoursSheet({
-    required this.enabled,
-    required this.start,
-    required this.end,
-    required this.onChanged,
-    required this.scrollController,
-  });
-
-  @override
-  ConsumerState<_QuietHoursSheet> createState() => _QuietHoursSheetState();
-}
-
-class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
-  late bool _enabled;
-  late TimeOfDay _start;
-  late TimeOfDay _end;
-
-  @override
-  void initState() {
-    super.initState();
-    _enabled = widget.enabled;
-    _start = widget.start;
-    _end = widget.end;
-  }
-
-  String _formatTime(TimeOfDay t) {
-    final hour = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
-    return '$hour:${t.minute.toString().padLeft(2, '0')} $period';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-
-    // NEW-B: the weight owns surface, radius and safe-area, so the old
-    // Container and inline handle are deleted. Scrolls through the sheet's own
-    // controller; Save is pinned below the scroll area.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              controller: widget.scrollController,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        HugeIconsSolid.moon01,
-                        size: 22,
-                        color: colors.accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Quiet Hours',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Suppress non-urgent notifications during your quiet hours. Security alerts will still come through.',
-                    style: TextStyle(color: colors.textTertiary, fontSize: 13),
-                  ),
-                  const SizedBox(height: 24),
-                  // Enable toggle
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Enable Quiet Hours',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      Switch.adaptive(
-                        value: _enabled,
-                        activeColor: colors.accent,
-                        onChanged: (v) => setState(() => _enabled = v),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  if (_enabled) ...[
-                    // Start time
-                    GestureDetector(
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: context,
-                          initialTime: _start,
-                          builder: (_, child) => Theme(
-                            data: Theme.of(context).copyWith(
-                              colorScheme: Theme.of(
-                                context,
-                              ).colorScheme.copyWith(primary: colors.accent),
-                            ),
-                            child: child ?? const SizedBox(),
-                          ),
-                        );
-                        if (picked != null) setState(() => _start = picked);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: colors.card,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.border, width: 0.5),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              HugeIconsSolid.moon02,
-                              size: 20,
-                              color: colors.accent,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Start',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _formatTime(_start),
-                              style: TextStyle(
-                                color: colors.accent,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Icon(
-                              HugeIconsStroke.arrowRight01,
-                              size: 20,
-                              color: colors.textTertiary,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    // End time
-                    GestureDetector(
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: context,
-                          initialTime: _end,
-                          builder: (_, child) => Theme(
-                            data: Theme.of(context).copyWith(
-                              colorScheme: Theme.of(
-                                context,
-                              ).colorScheme.copyWith(primary: colors.accent),
-                            ),
-                            child: child ?? const SizedBox(),
-                          ),
-                        );
-                        if (picked != null) setState(() => _end = picked);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: colors.card,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.border, width: 0.5),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              HugeIconsSolid.sunrise,
-                              size: 20,
-                              color: colors.accent,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'End',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _formatTime(_end),
-                              style: TextStyle(
-                                color: colors.accent,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Icon(
-                              HugeIconsStroke.arrowRight01,
-                              size: 20,
-                              color: colors.textTertiary,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          // Save pinned.
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colors.accent,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: () {
-                widget.onChanged(_enabled, _start, _end);
-                Navigator.of(context).pop();
-              },
-              child: const Text(
-                'Save',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-      ),
     );
   }
 }

@@ -1,6 +1,10 @@
 // Viewer screen + shell (Overhaul 05 §5): vertical dismiss, group hand-off,
 // view marking through the gateway seam, reduced-motion instants.
+import 'dart:ui' show SemanticsAction, SemanticsActionEvent;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, SemanticsNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -143,6 +147,49 @@ void main() {
       findsOneWidget,
       reason: 'completing the final creator closes the viewer',
     );
+  });
+
+  testWidgets('with a screen reader on, a story waits and can be moved on', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gateway = _FakeGateway();
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(accessibleNavigation: true),
+        child: _host(gateway, [
+          _group('ama', ['s0', 's1']),
+        ]),
+      ),
+    );
+    await tester.tap(find.text('OPEN VIEWER'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _runItem(tester);
+    await _runItem(tester);
+    expect(gateway.viewed.toSet(), {'s0'}, reason: 'nothing moved by itself');
+
+    SemanticsNode spoken() =>
+        tester.getSemantics(find.byKey(const ValueKey('story-spoken')));
+    expect(spoken().label, contains('Photo from ama'));
+    expect(spoken().label, contains('1 of 2'));
+    void act(String label) => tester.binding.performSemanticsAction(
+      SemanticsActionEvent(
+        type: SemanticsAction.customAction,
+        nodeId: spoken().id,
+        viewId: tester.view.viewId,
+        arguments: CustomSemanticsAction.getIdentifier(
+          CustomSemanticsAction(label: label),
+        ),
+      ),
+    );
+    act('Next');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(spoken().label, contains('2 of 2'));
+    act('Previous');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(spoken().label, contains('1 of 2'));
+    handle.dispose();
   });
 
   testWidgets('a short vertical pull springs back; a long one dismisses', (

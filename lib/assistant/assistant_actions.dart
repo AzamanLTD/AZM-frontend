@@ -878,6 +878,13 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'are not critical.',
         [_notifications, _nearbySettings, _settings],
       );
+    case 'contacts':
+      return AssistantPage._(
+        'Contacts',
+        'See who from your phone book is on Azaman, add them, or invite the '
+            'others.',
+        [_chats, _profile],
+      );
     case 'referral':
       return AssistantPage._(
         'Refer friends',

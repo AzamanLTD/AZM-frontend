@@ -20,6 +20,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/chat/people_sheet.dart';
@@ -272,7 +273,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
     if (sent) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Friend request sent to $name')),
+        azMessage('Friend request sent to $name', kind: AzMessageKind.done),
       );
     }
   }

@@ -25,6 +25,7 @@ import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/friends/add_friend_sheet.dart';
 import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart'
@@ -179,7 +180,7 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
       if (accept) AzamanHaptics.confirm();
       _retry();
     } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text(plainError(e))));
+      messenger?.showSnackBar(azMessage(plainError(e)));
     } finally {
       if (mounted) setState(() => _answering = false);
     }

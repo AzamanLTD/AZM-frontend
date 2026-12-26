@@ -462,7 +462,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       setState(() => _errorMessage = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = 'SSO failed. Please try again.');
+      setState(
+        () => _errorMessage = 'We could not sign you in. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

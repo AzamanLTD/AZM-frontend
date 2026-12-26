@@ -332,13 +332,17 @@ class StoryPreviewCard extends ConsumerWidget {
                         right: 6,
                         bottom: 5,
                         child: MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1,
+                          maxScaleFactor: 1.3,
                           child: Text(
                             merchant ??
                                 unposted?.status ??
                                 g?.authorUsername ??
                                 'My story',
-                            maxLines: 1,
+                            // Bigger letters get a second line.
+                            maxLines:
+                                MediaQuery.textScalerOf(context).scale(10) > 11
+                                ? 2
+                                : 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: AzText.caption.copyWith(

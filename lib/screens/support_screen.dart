@@ -32,6 +32,27 @@ import 'package:azaman/utils/support_contact.dart';
 
 typedef _Answer = ({IconData icon, String question, String answer});
 
+/// Also shown to somebody who is not signed in.
+const _signIn = <_Answer>[
+  (
+    icon: HugeIconsStroke.key01,
+    question: 'I cannot sign in',
+    answer:
+        'Continue with the same Google or Apple account you joined with. If '
+        'you no longer have it, write to us and tell us your username or '
+        'your Azaman number.',
+  ),
+  (
+    icon: HugeIconsStroke.smartPhone01,
+    question: 'I lost my phone',
+    answer:
+        'Sign in on another phone with the same Google or Apple account. Then '
+        'open Security in Settings, choose Signed-in devices and sign the '
+        'lost phone out. Ask your network to block your SIM as well. If you '
+        'cannot sign in, write to us.',
+  ),
+];
+
 const _everyday = <_Answer>[
   (
     icon: HugeIconsStroke.deliveryBox01,
@@ -41,13 +62,7 @@ const _everyday = <_Answer>[
         'where it is. If that does not settle it, write to us with the name '
         'of the store and the day you ordered.',
   ),
-  (
-    icon: HugeIconsStroke.key01,
-    question: 'I cannot sign in',
-    answer:
-        'Continue with the same Google or Apple account you joined with. If '
-        'you no longer have it, write to us and tell us your Azaman handle.',
-  ),
+  ..._signIn,
   (
     icon: HugeIconsStroke.userIdVerification,
     question: 'My identity check failed',
@@ -102,7 +117,10 @@ const _money = <_Answer>[
 ];
 
 class SupportScreen extends ConsumerStatefulWidget {
-  const SupportScreen({super.key, this.inApp = false});
+  const SupportScreen({super.key, this.inApp = false, this.signedOut = false});
+
+  /// Opened from the sign-in page: only what helps somebody get in.
+  final bool signedOut;
 
   /// Asks the server whether people can write to Azaman in the app. Until it
   /// says yes, only the email address is offered.
@@ -154,8 +172,8 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     final version = ref.watch(appVersionProvider).valueOrNull;
     final early = ref.watch(labsProvider).enabledCount;
     final answers = [
-      ..._everyday,
-      if (!ref.watch(payDirectOnlyProvider)) ..._money,
+      ...(widget.signedOut ? _signIn : _everyday),
+      if (!widget.signedOut && !ref.watch(payDirectOnlyProvider)) ..._money,
     ];
 
     return SettingsPage(
@@ -305,15 +323,16 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                     applicationVersion: version,
                   ),
                 ),
-                row(
-                  SettingsDestination.labs,
-                  // Unknown until the saved choices are read.
-                  value: early == null
-                      ? '—'
-                      : early == 0
-                      ? 'None on'
-                      : '$early on',
-                ),
+                if (!widget.signedOut)
+                  row(
+                    SettingsDestination.labs,
+                    // Unknown until the saved choices are read.
+                    value: early == null
+                        ? '—'
+                        : early == 0
+                        ? 'None on'
+                        : '$early on',
+                  ),
                 SettingsRow(
                   look: look,
                   icon: HugeIconsStroke.informationCircle,
