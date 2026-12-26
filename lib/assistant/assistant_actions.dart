@@ -744,6 +744,16 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'can stop the news of one shop and still follow it.',
         [_work, _notifications],
       );
+    case 'business-page':
+      return AssistantPage._(
+        'Your page',
+        'Your own page as customers see it. Tap it to fill the screen. Under '
+            'it, choose a look, a colour, the words at the top and what '
+            'stands first. Customers see nothing new until you tap Put it '
+            'live. The pieces of the page and their order are made on the '
+            'computer.',
+        [_work, _notifications],
+      );
     case 'business-reviews':
       return AssistantPage._(
         'Reviews',

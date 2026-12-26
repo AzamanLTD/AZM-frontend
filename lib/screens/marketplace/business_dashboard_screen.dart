@@ -834,6 +834,11 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessNews(profile.id)),
       ),
       (
+        'Your page',
+        HugeIconsStroke.paintBoard,
+        () => context.push(AzRoutes.businessPage(profile.id)),
+      ),
+      (
         'Invoices',
         HugeIconsStroke.invoice01,
         () => context.push(AzRoutes.businessInvoices(profile.id)),

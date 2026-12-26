@@ -122,6 +122,7 @@ abstract final class AzRouteTitles {
     AzRouteNames.businessOrders: 'Store orders',
     AzRouteNames.businessReviews: 'Reviews',
     AzRouteNames.businessNews: 'News',
+    AzRouteNames.businessPage: 'Your page',
     AzRouteNames.businessMarketDashboard: 'Dashboard',
     AzRouteNames.businessSearch: 'Search',
     AzRouteNames.savedBusinesses: 'Saved Places',
