@@ -45,10 +45,7 @@ void main() {
     addTearDown(tester.view.reset);
     final p = theme ?? (await tester.runAsync(loadedTheme))!;
     final container = ProviderContainer(
-      overrides: [
-        themeProvider.overrideWith((ref) => p),
-        azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
-      ],
+      overrides: [themeProvider.overrideWith((ref) => p)],
     );
     addTearDown(container.dispose);
     await tester.pumpWidget(

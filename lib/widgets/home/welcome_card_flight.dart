@@ -58,6 +58,9 @@ class WelcomeCardFlight {
 
   static WelcomeCardFlight? _current;
 
+  /// Whether a card is on its way, landed or not claimed yet included.
+  static final ValueNotifier<bool> travelling = ValueNotifier(false);
+
   /// How long the card waits for a wallet before it fades away.
   static const patience = Duration(milliseconds: 1600);
   static const travel = Duration(milliseconds: 620);
@@ -74,6 +77,7 @@ class WelcomeCardFlight {
     flight._entry = OverlayEntry(builder: (_) => _FlyingCard(flight));
     _current = flight;
     overlay.insert(flight._entry);
+    travelling.value = true;
   }
 
   /// The wallet takes the card. Null when nothing is on its way.
@@ -92,6 +96,7 @@ class WelcomeCardFlight {
   void _finish() {
     if (identical(_current, this)) _current = null;
     if (_entry.mounted) _entry.remove();
+    travelling.value = false;
   }
 }
 
@@ -161,7 +166,12 @@ class _FlyingCardState extends State<_FlyingCard>
     widget.flight._claimed.removeListener(_onClaimed);
     // An overlay torn down mid-flight must not leave the wallet open.
     final landing = widget.flight._claimed.value;
-    if (landing != null) scheduleMicrotask(landing.complete);
+    scheduleMicrotask(() {
+      landing?.complete();
+      if (WelcomeCardFlight._current == null) {
+        WelcomeCardFlight.travelling.value = false;
+      }
+    });
     _travel.dispose();
     _fade.dispose();
     super.dispose();

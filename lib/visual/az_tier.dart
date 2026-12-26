@@ -7,15 +7,15 @@
 //
 // The tier is a pure function of four inputs, see [resolveAzTier]:
 //   1. the user's override (Appearance), stored in SharedPreferences
-//   2. a one-off first-launch benchmark, stored so it runs once. It is only a
-//      first guess: each launch then watches its own frames, and a phone that
-//      draws them late on two launches is Lite from then on
+//   2. what the phone's own frames said. Every install starts at Full, so the
+//      first pages and the sign-in are seen as they were designed (owner,
+//      26 Dec 2026). Once Home stands still each launch watches its frames,
+//      and a phone that draws them late on two launches is Lite from then on
 //   3. reduced motion (OS setting or the Settings override) -> always Still
 //   4. low power / battery saver -> Full becomes Lite
 // =============================================================================
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -27,7 +27,7 @@ import 'package:azaman/visual/az_frame_watch.dart';
 
 enum AzTier { full, lite, still }
 
-/// What the user picked in Appearance. `auto` follows the benchmark.
+/// What the user picked in Appearance. `auto` follows the phone.
 enum AzTierOverride {
   auto,
   full,
@@ -51,8 +51,8 @@ enum AzTierOverride {
 ///    accessibility settings are not overridable by a visual preference.
 ///  * an explicit user override (full / lite / still) is respected, including
 ///    over low power (the user asked for it).
-///  * otherwise: the benchmark tier, with low power downgrading Full to Lite.
-///  * a benchmark that has not finished yet is treated as Lite (safe default).
+///  * otherwise: the tier its frames earned ([benchmark]), with low power
+///    downgrading Full to Lite. Not judged yet is Full.
 AzTier resolveAzTier({
   required AzTierOverride override,
   required AzTier? benchmark,
@@ -68,54 +68,10 @@ AzTier resolveAzTier({
     case AzTierOverride.still:
       return AzTier.still;
     case AzTierOverride.auto:
-      final base = benchmark ?? AzTier.lite;
+      final base = benchmark ?? AzTier.full;
       if (lowPower && base == AzTier.full) return AzTier.lite;
       return base;
   }
-}
-
-// ── Benchmark ───────────────────────────────────────────────────────────────
-
-/// Runs a fixed amount of work and reports how long it took.
-typedef AzBenchmark = Future<Duration> Function();
-
-/// Initial thresholds. NOT yet calibrated on real devices (follow-up): a
-/// fixed pure-Dart workload at or under [azBenchmarkFullMax] means Full.
-/// The benchmark never returns Still; Still is reduced motion or a user choice.
-const Duration azBenchmarkFullMax = Duration(milliseconds: 80);
-
-/// The most the benchmark may spend before giving up and reporting the cap.
-const Duration azBenchmarkBudget = Duration(seconds: 2);
-
-/// Maps a benchmark time to a tier. Pure.
-AzTier azTierFromBenchmark(Duration elapsed) =>
-    elapsed <= azBenchmarkFullMax ? AzTier.full : AzTier.lite;
-
-/// Fixed pure-Dart workload (no frames, no plugins, no heavy work). Debug
-/// builds are unoptimised, so timing there says nothing about the device: it
-/// reports an instant result (Full) instead of misclassifying every dev run.
-Future<Duration> azDefaultBenchmark() async {
-  if (kDebugMode) return Duration.zero;
-  // Away from the thread that builds the page: it is the first launch, and the
-  // Welcome page is moving.
-  return Duration(microseconds: await compute(_timeWorkload, null));
-}
-
-int _timeWorkload(void _) {
-  const chunk = 50000;
-  const chunks = 30; // 1.5M iterations in total
-  final sw = Stopwatch()..start();
-  var acc = 0.0;
-  for (var c = 0; c < chunks; c++) {
-    for (var i = 1; i <= chunk; i++) {
-      acc += math.sin(i * 0.001) * math.sqrt(i.toDouble());
-    }
-    if (sw.elapsed >= azBenchmarkBudget) break;
-  }
-  sw.stop();
-  // Keep the loop from being optimised away.
-  if (acc.isNaN) return azBenchmarkBudget.inMicroseconds;
-  return sw.elapsedMicroseconds;
 }
 
 // ── Persistence ─────────────────────────────────────────────────────────────
@@ -124,8 +80,11 @@ class AzTierStore {
   const AzTierStore();
 
   static const overrideKey = 'azaman_visual_tier_override';
-  static const benchmarkKey = 'azaman_visual_tier_benchmark';
-  static const slowLaunchesKey = 'azaman_visual_tier_slow_launches';
+
+  /// New names, 26 Dec 2026: what was stored before came from a guess at the
+  /// first launch, and every phone starts at Full now.
+  static const benchmarkKey = 'azaman_visual_tier_frames';
+  static const slowLaunchesKey = 'azaman_visual_tier_late_launches';
 
   Future<AzTierOverride> readOverride() async {
     final p = await SharedPreferences.getInstance();
@@ -137,7 +96,7 @@ class AzTierStore {
     await p.setString(overrideKey, value.name);
   }
 
-  /// null = the benchmark has never completed on this install.
+  /// null = the frames have not taken Full away on this install.
   Future<AzTier?> readBenchmark() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(benchmarkKey);
@@ -176,7 +135,7 @@ class AzTierState {
 
   final AzTierOverride override;
 
-  /// null until stored or measured.
+  /// null until read.
   final AzTier? benchmark;
 
   /// True once the stored values have been read.
@@ -192,9 +151,6 @@ class AzTierState {
     loaded: loaded ?? this.loaded,
   );
 }
-
-/// Injectable benchmark function (tests replace it).
-final azBenchmarkProvider = Provider<AzBenchmark>((ref) => azDefaultBenchmark);
 
 /// Watches this launch's real frames and reports once. Null where frame times
 /// say nothing about the phone: a debug build. Tests replace it.
@@ -230,30 +186,33 @@ class AzTierController extends Notifier<AzTierState> {
 
   Future<void> _init() async {
     final override = await _store.readOverride();
-    var bench = await _store.readBenchmark();
+    final bench = await _store.readBenchmark();
     AzSensory.stillChosen = override == AzTierOverride.still;
-    state = state.copyWith(override: override, benchmark: bench, loaded: true);
-    if (bench != null) {
-      _watchFrames();
-      return; // runs once per install
-    }
-    try {
-      final elapsed = await ref.read(azBenchmarkProvider)();
-      bench = azTierFromBenchmark(elapsed);
-    } catch (_) {
-      bench = AzTier.lite; // a failed benchmark must not stay unresolved
-    }
-    await _store.writeBenchmark(bench);
-    state = state.copyWith(benchmark: bench);
+    state = state.copyWith(
+      override: override,
+      benchmark: bench ?? AzTier.full,
+      loaded: true,
+    );
     _watchFrames();
   }
 
-  /// A phone may count quickly and still draw slowly, so the frames decide
-  /// whether Full stays. A look picked by hand is never changed.
+  /// The frames decide whether Full stays, but never while the opening plays.
+  /// A look picked by hand is never changed.
   void _watchFrames() {
     if (state.benchmark != AzTier.full) return;
-    ref.read(azFrameWatcherProvider)?.call((v) => unawaited(_judged(v)));
+    if (!AzSensory.opening.value) return _startWatching();
+    void over() {
+      if (AzSensory.opening.value) return;
+      AzSensory.opening.removeListener(over);
+      _startWatching();
+    }
+
+    AzSensory.opening.addListener(over);
+    ref.onDispose(() => AzSensory.opening.removeListener(over));
   }
+
+  void _startWatching() =>
+      ref.read(azFrameWatcherProvider)?.call((v) => unawaited(_judged(v)));
 
   Future<void> _judged(AzFrameVerdict verdict) async {
     if (verdict == AzFrameVerdict.smooth) {

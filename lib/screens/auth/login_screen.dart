@@ -18,7 +18,9 @@ import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/theme/az_opening.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/entry/less_movement_link.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The login page's own fixed colours. The provider surfaces are
@@ -63,6 +65,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void initState() {
     super.initState();
+    // Already on after a cold start; this is for somebody who signed out.
+    WidgetsBinding.instance.addPostFrameCallback((_) => AzOpening.begin());
     _fadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -312,6 +316,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
         ),
         const LegalLinksLine(),
+        LessMovementLink(color: colors.textSecondary),
       ],
     );
   }

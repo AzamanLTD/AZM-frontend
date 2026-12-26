@@ -14,7 +14,6 @@ import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
-import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
@@ -72,7 +71,6 @@ Future<ProviderContainer> _pump(
     overrides: [
       // Exercise the full-edition wallet contract explicitly.
       launchEditionServerProvider.overrideWith((ref) => false),
-      azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
       seat3dCatalogueProvider.overrideWith(
         (ref) => delayedCatalogue ?? Future.value(Seat3dCatalogue([_voxy()])),
       ),
@@ -218,7 +216,6 @@ void main() {
       overrides: [
         // Exercise the full-edition wallet contract explicitly.
         launchEditionServerProvider.overrideWith((ref) => false),
-        azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue([_voxy()]),
         ),

@@ -20,12 +20,13 @@ gives Still, even if the user picked Full in Appearance.
 ## Files
 
 - `az_tier.dart` - `AzTier`, `resolveAzTier` (pure), `AzTierBuilder`, `azTierOf`.
-  A fixed pure-Dart benchmark runs once on first launch and its result is
-  stored (`azaman_visual_tier_benchmark`). The user override is stored in
-  `azaman_visual_tier_override` (`auto|full|lite|still`). Thresholds are first
-  guesses and still need calibrating on real phones. Battery saver cannot be
+  Every install starts at Full. Once Home stands still, each launch watches its
+  own frames (`az_frame_watch.dart`); late frames on two launches in a row store
+  Lite (`azaman_visual_tier_frames`). The user override is stored in
+  `azaman_visual_tier_override` (`auto|full|lite|still`). Battery saver cannot be
   read without native code, so `azLowPowerProvider` is false until a follow-up
-  overrides it.
+  overrides it. How the first pages treat a phone that asks for less movement:
+  `lib/theme/az_opening.dart`.
 - `az_light.dart` - `lightForTime(utcNow, {harmattan})` gives the light for
   Accra time (UTC+0). `AzLightBuilder` supplies the light and tier. Tilt (from
   `sensors_plus`, BSD-3-Clause) is limited to +-8 degrees, low-pass filtered,
@@ -59,4 +60,4 @@ AzHaptics.play(AzMaterial.leather, AzTouch.press);
 ```
 
 Call `ref.read(azTierControllerProvider)` once early (for example in the app
-shell) so the first-launch benchmark starts at launch, not on first use.
+shell) so the stored choice is read at launch, not on first use.

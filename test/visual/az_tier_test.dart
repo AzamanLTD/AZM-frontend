@@ -1,3 +1,4 @@
+import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,12 +20,12 @@ Future<void> settle() async {
 
 void main() {
   group('resolveAzTier', () {
-    test('auto follows the benchmark', () {
+    test('auto follows what the frames said', () {
       expect(resolve(b: AzTier.full), AzTier.full);
       expect(resolve(b: AzTier.lite), AzTier.lite);
     });
-    test('no benchmark yet is Lite', () {
-      expect(resolve(b: null), AzTier.lite);
+    test('a phone that was not judged yet is Full', () {
+      expect(resolve(b: null), AzTier.full);
     });
     test('reduced motion forces Still, even over an explicit Full', () {
       expect(resolve(rm: true), AzTier.still);
@@ -43,20 +44,6 @@ void main() {
     });
   });
 
-  group('benchmark mapping', () {
-    test('at or under the threshold is Full, over it is Lite', () {
-      expect(azTierFromBenchmark(Duration.zero), AzTier.full);
-      expect(azTierFromBenchmark(azBenchmarkFullMax), AzTier.full);
-      expect(
-        azTierFromBenchmark(
-          azBenchmarkFullMax + const Duration(milliseconds: 1),
-        ),
-        AzTier.lite,
-      );
-      expect(azTierFromBenchmark(azBenchmarkBudget), AzTier.lite);
-    });
-  });
-
   group('AzTierOverride.parse', () {
     test('known, unknown and missing values', () {
       expect(AzTierOverride.parse('full'), AzTierOverride.full);
@@ -71,57 +58,48 @@ void main() {
   group('AzTierController', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('runs the benchmark once and stores the result', () async {
-      var runs = 0;
-      Future<Duration> bench() async {
-        runs++;
-        return const Duration(milliseconds: 500);
-      }
-
-      final c1 = ProviderContainer(
-        overrides: [azBenchmarkProvider.overrideWithValue(bench)],
-      );
-      addTearDown(c1.dispose);
-      c1.read(azTierControllerProvider);
+    test('a new install starts at Full and stays there', () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(azBaseTierProvider), AzTier.full);
       await settle();
-      expect(runs, 1);
-      expect(c1.read(azTierControllerProvider).benchmark, AzTier.lite);
-      expect(c1.read(azBaseTierProvider), AzTier.lite);
-
-      // A second launch reads the stored result and does not run it again.
-      final c2 = ProviderContainer(
-        overrides: [azBenchmarkProvider.overrideWithValue(bench)],
-      );
-      addTearDown(c2.dispose);
-      c2.read(azTierControllerProvider);
-      await settle();
-      expect(runs, 1);
-      expect(c2.read(azTierControllerProvider).benchmark, AzTier.lite);
+      expect(c.read(azBaseTierProvider), AzTier.full);
     });
 
-    test('a throwing benchmark settles on Lite and is stored', () async {
+    test('Lite from the old guess at the first launch is forgotten', () async {
+      SharedPreferences.setMockInitialValues({
+        'azaman_visual_tier_benchmark': 'lite',
+        'azaman_visual_tier_slow_launches': 2,
+      });
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      c.read(azTierControllerProvider);
+      await settle();
+      expect(c.read(azBaseTierProvider), AzTier.full);
+    });
+
+    test('frames are not judged while the opening plays', () async {
+      AzSensory.opening.value = true;
+      addTearDown(() => AzSensory.opening.value = false);
+      var watching = 0;
       final c = ProviderContainer(
         overrides: [
-          azBenchmarkProvider.overrideWithValue(
-            () async => throw StateError('x'),
-          ),
+          azFrameWatcherProvider.overrideWithValue((_) => watching++),
         ],
       );
       addTearDown(c.dispose);
       c.read(azTierControllerProvider);
       await settle();
-      expect(c.read(azTierControllerProvider).benchmark, AzTier.lite);
-      expect(await const AzTierStore().readBenchmark(), AzTier.lite);
+      expect(watching, 0);
+      AzSensory.opening.value = false;
+      expect(watching, 1);
+      AzSensory.opening.value = true;
+      AzSensory.opening.value = false;
+      expect(watching, 1);
     });
 
     test('the override is stored under azaman_visual_tier_override', () async {
-      final c = ProviderContainer(
-        overrides: [
-          azBenchmarkProvider.overrideWithValue(
-            () async => const Duration(milliseconds: 1),
-          ),
-        ],
-      );
+      final c = ProviderContainer();
       addTearDown(c.dispose);
       c.read(azTierControllerProvider);
       await settle();
@@ -136,7 +114,7 @@ void main() {
     test('a stored override is read on start', () async {
       SharedPreferences.setMockInitialValues({
         'azaman_visual_tier_override': 'lite',
-        'azaman_visual_tier_benchmark': 'full',
+        AzTierStore.benchmarkKey: 'full',
       });
       final c = ProviderContainer();
       addTearDown(c.dispose);
@@ -148,7 +126,7 @@ void main() {
 
     test('low power downgrades an auto Full tier', () async {
       SharedPreferences.setMockInitialValues({
-        'azaman_visual_tier_benchmark': 'full',
+        AzTierStore.benchmarkKey: 'full',
       });
       final c = ProviderContainer(
         overrides: [azLowPowerProvider.overrideWithValue(true)],
@@ -163,7 +141,7 @@ void main() {
   group('AzTierBuilder', () {
     setUp(
       () => SharedPreferences.setMockInitialValues({
-        'azaman_visual_tier_benchmark': 'full',
+        AzTierStore.benchmarkKey: 'full',
       }),
     );
 

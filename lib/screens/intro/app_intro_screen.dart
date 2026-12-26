@@ -38,6 +38,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 
 import 'package:azaman/widgets/entry/entry_card_deck.dart';
+import 'package:azaman/widgets/entry/less_movement_link.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// One page of the public tour: a short promise, a plain sentence of what it
@@ -320,7 +321,8 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     final largeText = mq.textScaler.scale(10) > 12.5;
     final buttonH = math.max(56.0, mq.textScaler.scale(15) * 1.35 + 22);
     final bottomReserve = 16 + 8 + 20 + buttonH + 16 + mq.padding.bottom;
-    final topReserve = mq.padding.top + 56;
+    // "Less movement" stands under Skip, only where the phone asks for it.
+    final topReserve = mq.padding.top + (LessMovementLink.isNeeded ? 96 : 56);
     final last = _index >= kIntroSlides.length - 1;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -444,6 +446,11 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                     ),
                     child: const Text('Skip'),
                   ),
+                ),
+                Positioned(
+                  top: mq.padding.top + 48,
+                  right: 8,
+                  child: LessMovementLink(color: tone.upper.textSecondary),
                 ),
                 Positioned(
                   left: 0,

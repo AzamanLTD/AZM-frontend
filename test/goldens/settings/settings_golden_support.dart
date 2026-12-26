@@ -35,7 +35,6 @@ import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/services/pin_reset.dart';
-import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 
@@ -275,7 +274,6 @@ Future<void> pumpSettingsGolden(
         ),
         appUnlockGatewayProvider.overrideWithValue(_GoldenUnlock()),
         phoneLockProvider.overrideWithValue(phoneLock ?? FakePhone()),
-        azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         ...overrides,
       ],
       child: MaterialApp(
