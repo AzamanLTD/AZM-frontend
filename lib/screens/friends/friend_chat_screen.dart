@@ -56,6 +56,7 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
@@ -85,12 +86,16 @@ class FriendChatScreen extends ConsumerStatefulWidget {
   /// Opened once, after the first frame. Null opens the plain chat.
   final ChatStartAction? startAction;
 
+  /// The message to go to as soon as the chat shows.
+  final String? messageId;
+
   const FriendChatScreen({
     super.key,
     required this.friendshipId,
     required this.friendUsername,
     required this.friendId,
     this.startAction,
+    this.messageId,
   });
 
   @override
@@ -103,8 +108,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   final FocusNode _composerFocus = FocusNode();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  String? _highlightedMessageId;
-  Timer? _highlightTimer;
+  final ChatFinder _finder = ChatFinder();
   final FriendService _service = FriendService();
 
   bool _friendTyping = false;
@@ -146,6 +150,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     WidgetsBinding.instance.addObserver(this);
     _listed = ref.read(friendProvider).peerOf(widget.friendId);
     _setupSocketListeners();
+    _finder.addListener(() {
+      if (mounted) setState(() {});
+    });
 
     // Phase UI-6 (2026-05-27): prime the persistent trust-metric line
     // under the friend's name in the AppBar. Cheap call (two parallel
@@ -180,6 +187,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             ScaffoldMessenger.of(context).showSnackBar(azMessage(notice));
           });
     });
+
+    final at = widget.messageId;
+    if (at != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goTo(at);
+      });
+    }
 
     final start = widget.startAction;
     if (start != null) {
@@ -235,7 +249,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     );
     _messageController.dispose();
     _composerFocus.dispose();
-    _highlightTimer?.cancel();
+    _finder.dispose();
     _scrollController.dispose();
     _typingTimer?.cancel();
     _presenceTimeout?.cancel();
@@ -342,43 +356,19 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void _showNew() =>
       unawaited(ref.read(premiumChatProvider(_chat).notifier).catchUp());
 
-  /// Scroll to a specific message by localId and highlight it briefly.
-  /// Used by search results tap → jump to message in the conversation.
-  void _jumpToMessage(String messageLocalId) {
-    final chatState = ref.read(
-      premiumChatProvider(
-        ChatContextParams(
-          context: ChatContext.friend,
-          contextId: widget.friendshipId,
-        ),
-      ),
-    );
-    final messages = chatState.messages;
-    final index = messages.indexWhere(
-      (m) => m.localId == messageLocalId || m.id == messageLocalId,
-    );
-    if (index == -1) return;
-
-    // Since ListView is reversed, index 0 = bottom. To scroll to a message
-    // we need to calculate the offset. Each item is approximately 60-80px,
-    // but exact measurement requires the actual item positions.
-    // Use jumpTo with approximate offset as fallback, or use scroll-to-index pattern.
-    // For now, use the key-based approach via scrollController.
-
-    setState(() {
-      _highlightedMessageId = messageLocalId;
-    });
-
-    // Auto-clear highlight after 2 seconds
-    _highlightTimer?.cancel();
-    _highlightTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() {
-          _highlightedMessageId = null;
-        });
-      }
-    });
-  }
+  /// Goes to one message, however old it is, and lights it up.
+  void _goTo(String id) => unawaited(
+    _finder.find(
+      ref.read(premiumChatProvider(_chat).notifier),
+      id,
+      say: (words) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(azMessage(words));
+      },
+    ),
+  );
 
   void _openSearch() {
     // NEW-A: canonical message-search route; the 'direct' scoping context
@@ -389,11 +379,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
           extra: const {'conversationContext': 'direct'},
         )
         .then((result) {
-          if (result != null && result is Map<String, dynamic>) {
-            final messageId = result['id'] as String?;
-            final localId = result['localId'] as String?;
-            _jumpToMessage(messageId ?? localId ?? '');
-          }
+          if (result is String && mounted) _goTo(result);
         });
   }
 
@@ -832,6 +818,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 hasMore: chatState.hasMore,
                                 tone: tone,
                                 onNewestSeen: _onNewestSeen,
+                                finder: _finder,
                                 // The top gap clears the floating Recap pill, so the oldest card
                                 // is never drawn under it.
                                 // The bottom gap equals the composer fade, so the newest
@@ -868,8 +855,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   final bubble = PremiumMessageBubble(
                                     key: ValueKey(msg.localId),
                                     isHighlighted:
-                                        _highlightedMessageId == msg.localId ||
-                                        _highlightedMessageId == msg.id,
+                                        _finder.lit != null &&
+                                        (_finder.lit == msg.localId ||
+                                            _finder.lit == msg.id),
+                                    onQuoteTap: _goTo,
                                     message: asShown(msg),
                                     joinsOlder: ChatRun.joins(msg, prevMsg),
                                     joinsNewer: ChatRun.joins(

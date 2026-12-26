@@ -1368,7 +1368,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/business/search',
       name: AzRouteNames.businessSearch,
-      builder: (_, __) => const BusinessSearchScreen(),
+      builder: (_, state) =>
+          BusinessSearchScreen(words: state.uri.queryParameters['q']),
     ),
     // Saved businesses wishlist (Marketplace Premium Upgrade, 2026-06-21).
     // Mounted under /biz/ (not /business/) so it never collides with the

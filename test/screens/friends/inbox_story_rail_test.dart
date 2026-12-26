@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/providers/found_messages_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
@@ -127,6 +128,8 @@ Future<ScrollController> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // No server here to look for messages.
+        foundMessagesProvider.overrideWith((ref, where) async => const []),
         apiClientProvider.overrideWithValue(_FakeApi()),
         shopReplyEventsProvider.overrideWithValue(const Stream.empty()),
         friendProvider.overrideWith((ref) => _FakeFriends(ref, friends)),

@@ -69,6 +69,18 @@ class ChatContextParams {
   int get hashCode => Object.hash(context, contextId);
 }
 
+/// What came of looking for one message ([PremiumChatNotifier.bringIn]).
+enum FoundMessage {
+  /// It is in the list now.
+  here,
+
+  /// Deleted, disappeared, or never part of this chat.
+  gone,
+
+  /// The chat could not be read that far.
+  notRead,
+}
+
 // ── State ─────────────────────────────────────────────────────────────────
 class PremiumChatState {
   final List<ChatMessage> messages; // newest-first in memory, rendered reversed
@@ -473,6 +485,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
+
+  // ── ONE OLD MESSAGE ─────────────────────────────────────────────────────
+  /// Reads further back until the message [id] is here.
+  ///
+  /// A deleted or disappeared message is not found. It stops after
+  /// [_farthestBack] pages, so a wrong id cannot read a whole history.
+  Future<FoundMessage> bringIn(String id) async {
+    for (var page = 0; ; page++) {
+      while (mounted && state.isLoading) {
+        await stream.firstWhere((s) => !s.isLoading, orElse: () => state);
+      }
+      if (!mounted) return FoundMessage.gone;
+      final here = state.messages.where((m) => m.id == id || m.localId == id);
+      if (here.isNotEmpty) {
+        return here.first.isDeleted ? FoundMessage.gone : FoundMessage.here;
+      }
+      if (state.errorMessage != null) return FoundMessage.notRead;
+      if (!state.hasMore || page >= _farthestBack) return FoundMessage.gone;
+      // Opened a moment ago: the newest page comes first.
+      await loadMessages(loadMore: _syncedTo != null);
+    }
+  }
+
+  static const _farthestBack = 40;
 
   // ── CATCH UP (after a break) ────────────────────────────────────────────
   /// Brings in what was missed while the phone was offline or in the

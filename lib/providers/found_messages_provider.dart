@@ -1,0 +1,101 @@
+/// Messages the server found for the words somebody typed.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/services/message_action_service.dart';
+import 'package:azaman/widgets/team_badge.dart';
+
+/// One found message, with what a row of results needs.
+class FoundText {
+  const FoundText({
+    required this.id,
+    required this.conversationId,
+    required this.inGroup,
+    required this.senderId,
+    required this.senderName,
+    required this.text,
+    required this.at,
+    this.senderAvatar,
+    this.badge,
+  });
+
+  final String id;
+  final String conversationId;
+  final bool inGroup;
+  final int? senderId;
+  final String senderName;
+  final String? senderAvatar;
+  final TeamBadge? badge;
+  final String text;
+  final DateTime? at;
+
+  /// What people wrote. Money cards, tickets and lines the server writes are
+  /// left out: they have their own pages and obey the money lock.
+  static const _written = {
+    'TEXT',
+    'LINK',
+    'IMAGE',
+    'VIDEO',
+    'AUDIO',
+    'DOCUMENT',
+  };
+
+  /// Null for a row this list does not show.
+  static FoundText? of(Map<String, dynamic> row) {
+    final id = row['id']?.toString() ?? '';
+    final chat = row['conversationId']?.toString() ?? '';
+    final text = row['content']?.toString().trim() ?? '';
+    final type = row['messageType']?.toString().toUpperCase() ?? 'TEXT';
+    final context = row['context'];
+    if (id.isEmpty || chat.isEmpty || text.isEmpty) return null;
+    if (!_written.contains(type)) return null;
+    if (context != 'direct' && context != 'group') return null;
+    return FoundText(
+      id: id,
+      conversationId: chat,
+      inGroup: context == 'group',
+      senderId: int.tryParse('${row['senderId']}'),
+      senderName: row['senderName']?.toString() ?? '',
+      senderAvatar: row['senderAvatar']?.toString(),
+      badge: TeamBadge.parse(row['senderTeamBadge']),
+      text: text,
+      at: DateTime.tryParse(row['createdAt']?.toString() ?? '')?.toLocal(),
+    );
+  }
+
+  /// [text] from a little before the first of [words], so the found part is
+  /// seen on one line of a long message.
+  String around(String words) {
+    final line = text.replaceAll(RegExp(r'\s+'), ' ');
+    final at = line.toLowerCase().indexOf(words.trim().toLowerCase());
+    if (at <= 24) return line;
+    final from = line.indexOf(' ', at - 18);
+    return '…${line.substring(from < 0 || from >= at ? at : from + 1)}';
+  }
+}
+
+/// Where to look: every chat, or one.
+typedef FoundWhere = ({String words, String? group, String? friendship});
+
+/// Waits until the typing stops, then asks once. Words typed since then have
+/// their own answer, so an old answer never shows under new words.
+final foundMessagesProvider = FutureProvider.autoDispose
+    .family<List<FoundText>, FoundWhere>((ref, where) async {
+      final typed = Completer<void>();
+      final still = Timer(const Duration(milliseconds: 280), typed.complete);
+      ref.onDispose(still.cancel);
+      await typed.future;
+      final rows = await MessageActionService.searchMessages(
+        query: where.words,
+        context: where.group != null
+            ? 'group'
+            : where.friendship != null
+            ? 'direct'
+            : 'all',
+        conversationId: where.group ?? where.friendship,
+      );
+      return [for (final row in rows) ?FoundText.of(row)];
+    });

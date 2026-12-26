@@ -48,6 +48,10 @@ class InboxEntry {
   final bool isVerifiedVendor;
   final TeamBadge? badge;
 
+  /// The name and handle a friend chose, for finding them by either when the
+  /// row shows a nickname.
+  final String otherNames;
+
   // Group rows only.
   final GroupSummary? group;
 
@@ -69,6 +73,7 @@ class InboxEntry {
     this.isVerifiedVendor = false,
     this.badge,
     this.group,
+    this.otherNames = '',
   });
 
   bool get hasUnread => unread > 0;
@@ -147,6 +152,10 @@ class InboxEntry {
       isOnline: !blocked && f['isOnline'] == true,
       isVerifiedVendor: f['isVerifiedVendor'] == true,
       badge: TeamBadge.parse(f['teamBadge']),
+      otherNames: [
+        ?f['displayName'],
+        PersonName.handle(f['username']?.toString()),
+      ].join(' ').trim(),
     );
   }
 

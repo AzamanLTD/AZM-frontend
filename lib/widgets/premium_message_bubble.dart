@@ -76,10 +76,14 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
     this.peerAvatar,
     this.onRequestAgain,
     this.onSenderTap,
+    this.onQuoteTap,
   });
 
   /// Opens the page of whoever wrote it, from the face beside the message.
   final void Function(ChatMessage)? onSenderTap;
+
+  /// Goes to the message this one answers.
+  final void Function(String messageId)? onQuoteTap;
 
   /// The other person in a one-to-one thread, for a money ticket's detail
   /// page when the viewer sent the message. Null shows "—".
@@ -180,9 +184,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
   // the sender's name and one line of what they said. No side bar.
   Widget _replyHeader(ChatTone tone) {
     final msg = widget.message;
-    if (msg.replyToId == null) return const SizedBox.shrink();
+    final quoted = msg.replyToId;
+    if (quoted == null) return const SizedBox.shrink();
     final ink = _isMe ? tone.outgoingInk : tone.incomingInk;
-    return Container(
+    final quote = Container(
       key: const ValueKey('bubble_reply_quote'),
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
@@ -212,6 +217,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
             style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),
           ),
         ],
+      ),
+    );
+    final go = widget.onQuoteTap;
+    if (go == null) return quote;
+    return Semantics(
+      button: true,
+      onTapHint: 'Go to that message',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => go(quoted),
+        child: quote,
       ),
     );
   }

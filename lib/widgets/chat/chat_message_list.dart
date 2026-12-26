@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -31,6 +32,7 @@ class ChatMessageList extends StatefulWidget {
     this.physics,
     this.scrollKey,
     this.onNewestSeen,
+    this.finder,
   });
 
   final ScrollController controller;
@@ -54,6 +56,9 @@ class ChatMessageList extends StatefulWidget {
   /// really on screen: the app in front, nothing over the chat, and the list
   /// at its newest end. It may be called again for the same message.
   final ValueChanged<String>? onNewestSeen;
+
+  /// Asks the list to stand at one of [messages].
+  final ChatFinder? finder;
 
   @override
   State<ChatMessageList> createState() => _ChatMessageListState();
@@ -84,7 +89,12 @@ class _ChatMessageListState extends State<ChatMessageList>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_queueReadCheck);
+    widget.finder?.addListener(_onAsked);
     _pivotToNewest();
+    // Asked before there was a list to stand at it.
+    if (widget.finder?.lit != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onAsked());
+    }
   }
 
   @override
@@ -93,6 +103,10 @@ class _ChatMessageListState extends State<ChatMessageList>
     if (old.controller != widget.controller) {
       old.controller.removeListener(_queueReadCheck);
       widget.controller.addListener(_queueReadCheck);
+    }
+    if (old.finder != widget.finder) {
+      old.finder?.removeListener(_onAsked);
+      widget.finder?.addListener(_onAsked);
     }
     final newest = widget.messages.firstOrNull;
     final sentNow =
@@ -147,6 +161,7 @@ class _ChatMessageListState extends State<ChatMessageList>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_queueReadCheck);
+    widget.finder?.removeListener(_onAsked);
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
     super.dispose();
@@ -187,6 +202,41 @@ class _ChatMessageListState extends State<ChatMessageList>
       if (controller.hasClients && controller.offset > 0) _layout++;
     });
     if (controller.hasClients) controller.jumpTo(0);
+  }
+
+  int _answered = 0;
+
+  void _onAsked() {
+    final finder = widget.finder;
+    final id = finder?.lit;
+    if (!mounted || id == null || _answered == finder!.asked) return;
+    final message = widget.messages
+        .where((m) => m.id == id || m.localId == id)
+        .firstOrNull;
+    if (message == null) return;
+    _answered = finder.asked;
+    _standAt(message);
+  }
+
+  /// Puts [message] in the middle of the page, whatever its distance: it
+  /// becomes the pivot, so nothing between it and the end is measured.
+  void _standAt(ChatMessage message) {
+    final controller = widget.controller;
+    setState(() {
+      _pivotId = _idOf(message);
+      _pivotTime = message.timestamp;
+      _layout++;
+    });
+    if (!controller.hasClients) return;
+    controller.jumpTo(0);
+    // How far down the newer ones reach is known after they are laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !controller.hasClients) return;
+      final position = controller.position;
+      final middle = -position.viewportDimension * 0.4;
+      controller.jumpTo(math.max(position.minScrollExtent, middle));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool _onScrollEnd(ScrollEndNotification end) {

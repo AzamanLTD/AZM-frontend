@@ -28,6 +28,7 @@ import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
@@ -42,7 +43,11 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
-  const GroupChatScreen({super.key, required this.groupId});
+
+  /// The message to go to as soon as the chat shows.
+  final String? messageId;
+
+  const GroupChatScreen({super.key, required this.groupId, this.messageId});
 
   @override
   ConsumerState<GroupChatScreen> createState() => _GroupChatScreenState();
@@ -75,6 +80,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   Animation<double>? _entrance;
   Animation<double>? _covering;
   Route<dynamic>? _route;
+  final ChatFinder _finder = ChatFinder();
 
   @override
   void initState() {
@@ -82,6 +88,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     WidgetsBinding.instance.addObserver(this);
     _myUserId = ref.read(authProvider).user?.id;
     _scrollController.addListener(_queueReadCheck);
+    _finder.addListener(() {
+      if (mounted) setState(() {});
+    });
+    final at = widget.messageId;
+    if (at != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goTo(at);
+      });
+    }
     _input.addListener(_onInputChanged);
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
@@ -119,6 +134,38 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
             ScaffoldMessenger.of(context).showSnackBar(azMessage(notice));
           });
     });
+  }
+
+  /// Goes to one message, however old it is, and lights it up.
+  void _goTo(String id) => unawaited(
+    _finder.find(
+      ref.read(
+        premiumChatProvider(
+          ChatContextParams(
+            context: ChatContext.group,
+            contextId: widget.groupId,
+          ),
+        ).notifier,
+      ),
+      id,
+      say: (words) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(azMessage(words));
+      },
+    ),
+  );
+
+  Future<void> _openSearch() async {
+    final id = await pushWithVerticalTransition<String>(
+      context,
+      MessageSearchScreen(
+        conversationId: widget.groupId,
+        conversationContext: 'group',
+      ),
+    );
+    if (id != null && mounted) _goTo(id);
   }
 
   @override
@@ -217,6 +264,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     WidgetsBinding.instance.removeObserver(this);
     OpenConversations.left(OpenConversations.group(widget.groupId), _route);
     _notices?.cancel();
+    _finder.dispose();
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
     _input.removeListener(_onInputChanged);
@@ -416,13 +464,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   ChatHeaderAction(
                     icon: HugeIconsStroke.search01,
                     tooltip: 'Search messages',
-                    onTap: () => pushWithVerticalTransition(
-                      context,
-                      MessageSearchScreen(
-                        conversationId: widget.groupId,
-                        conversationContext: 'group',
-                      ),
-                    ),
+                    onTap: _openSearch,
                   ),
                   ChatHeaderAction(
                     icon: HugeIconsStroke.timer02,
@@ -502,6 +544,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             controller: _scrollController,
                             messages: chatState.messages,
                             hasMore: chatState.hasMore,
+                            finder: _finder,
                             tone: tone,
                             physics: const BouncingScrollPhysics(),
                             // The top gap clears the floating Recap pill, so the oldest card
@@ -569,6 +612,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                       child: PremiumMessageBubble(
                                         key: ValueKey(msg.localId),
                                         message: msg,
+                                        isHighlighted:
+                                            _finder.lit != null &&
+                                            (_finder.lit == msg.localId ||
+                                                _finder.lit == msg.id),
+                                        onQuoteTap: _goTo,
                                         joinsOlder: ChatRun.joins(msg, prevMsg),
                                         joinsNewer: ChatRun.joins(
                                           msg,

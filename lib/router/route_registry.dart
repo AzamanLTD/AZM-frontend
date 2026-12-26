@@ -415,6 +415,8 @@ abstract final class AzRoutes {
   static String businessService(String business) =>
       '/business-service?business=${_encode(business)}';
   static const businessSearch = '/business/search';
+  static String businessSearchFor(String words) =>
+      '$businessSearch?q=${_encode(words)}';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.
   static const cart = '/biz/cart';

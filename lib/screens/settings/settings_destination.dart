@@ -442,6 +442,14 @@ enum SettingsDestination {
         _keywords.contains(q);
   }
 
+  /// Whether a word of the title or of what people call it starts with
+  /// [query]. For a search among other things, where "ama" must not bring up
+  /// everything that says Azaman.
+  bool isCalled(String query) {
+    final q = query.trim().toLowerCase();
+    return q.isNotEmpty && ' ${title.toLowerCase()} $_keywords'.contains(' $q');
+  }
+
   void open(BuildContext context) {
     AzamanHaptics.nav();
     final Widget page;

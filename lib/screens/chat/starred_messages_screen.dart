@@ -109,7 +109,10 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
   VoidCallback? _opens(Map<String, dynamic> msg) {
     final Widget page;
     if (msg['context'] == 'group') {
-      page = GroupChatScreen(groupId: '${msg['conversationId']}');
+      page = GroupChatScreen(
+        groupId: '${msg['conversationId']}',
+        messageId: msg['id']?.toString(),
+      );
     } else {
       final friend = msg['context'] == 'direct' ? _friend(msg) : null;
       if (friend == null) return null;
@@ -117,6 +120,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
         friendshipId: friend.id,
         friendUsername: friend.title,
         friendId: friend.friendId ?? 0,
+        messageId: msg['id']?.toString(),
       );
     }
     return () => pushWithVerticalTransition(context, page);

@@ -105,10 +105,31 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('search-field')), 'zzzz');
     await tester.pump();
     expect(find.text('Nothing found for "zzzz"'), findsOneWidget);
-    expect(find.textContaining('not searched yet'), findsOneWidget);
+    expect(find.textContaining('Chats, settings, pages'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('search-clear')));
     await tester.pump();
     expect(find.text('Jump to'), findsOneWidget);
+  });
+
+  testWidgets('settings are found by what people call them, and shops are one '
+      'tap away with the same words', (tester) async {
+    await _pump(tester, unlocked: true);
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'ghana card',
+    );
+    await tester.pump();
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-shops')), findsOneWidget);
+    expect(
+      find.text('Look for “ghana card” in shops and food'),
+      findsOneWidget,
+    );
+
+    // One letter would list most of the settings.
+    await tester.enterText(find.byKey(const ValueKey('search-field')), 'a');
+    await tester.pump();
+    expect(find.text('Settings'), findsNothing);
   });
 }
