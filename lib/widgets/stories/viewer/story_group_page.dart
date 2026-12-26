@@ -305,9 +305,8 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   }
 
   void _markViewed() {
-    // The server does not know a story that is still on its way, and does not
-    // count who opens a kept one.
-    if (_playback.item.pending != null || _playback.item.kept != null) return;
+    // The server does not know a story that is still on its way.
+    if (_playback.item.pending != null) return;
     // Deduped inside the gateway; the POST is fire-and-forget (existing
     // notifier swallows errors) and never blocks playback.
     ref.read(storyGatewayProvider).markViewed(_playback.item.id);
@@ -514,22 +513,17 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     final item = _playback.item;
     final author = widget.group;
     _playback.hold(PauseReason.sheet);
-    final kept = item.kept != null && author.authorId > 0;
     final muted = author.muted;
     var changeMute = false;
     final outcome = await showSafetyMenu(
       context,
-      // The story behind a kept one is over, so the report is about whoever
-      // keeps it.
-      target: kept
-          ? ReportTarget(ReportTargetType.user, '${author.authorId}')
-          : ReportTarget(
-              item.linkedBizId == null
-                  ? ReportTargetType.story
-                  : ReportTargetType.businessStory,
-              item.id,
-            ),
-      reportWhat: kept ? author.authorUsername : 'this story',
+      target: ReportTarget(
+        item.linkedBizId == null
+            ? ReportTargetType.story
+            : ReportTargetType.businessStory,
+        item.id,
+      ),
+      reportWhat: 'this story',
       person: author.authorId <= 0
           ? null
           : SafetyPerson(
@@ -612,20 +606,11 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
       if (mounted) setState(() => _deleting = now);
     }
 
-    final gone = item.kept == null
-        ? await showOwnStoryMenu(
-            context,
-            storyId: storyId,
-            // A shop's story stays with the shop.
-            canKeep: item.linkedBizId == null,
-            onDeleting: asking,
-          )
-        : await showKeptStoryMenu(
-            context,
-            kept: item.kept!,
-            last: widget.group.stories.length == 1,
-            onAsking: asking,
-          );
+    final gone = await showOwnStoryMenu(
+      context,
+      storyId: storyId,
+      onDeleting: asking,
+    );
     if (!mounted) return;
     if (gone) {
       await Navigator.of(context).maybePop();
@@ -654,12 +639,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
           )
         : null;
     final under = selling == null
-        ? '${item.kept == null ? '' : '${item.kept!.title} · '}'
-              '${_playback.index + 1} of ${widget.group.stories.length}'
+        ? '${_playback.index + 1} of ${widget.group.stories.length}'
         : selling.lineUnder(widget.group.authorUsername);
-    // When it was posted. A product's line has its price to say instead, and a
-    // kept story's the highlight's name.
-    final posted = selling != null || item.kept != null || item.pending != null
+    // When it was posted. A product's line has its price to say instead,.
+    final posted = selling != null || item.pending != null
         ? null
         : notificationTimeAgo(item.createdAt, DateTime.now());
     final small = AzText.caption.copyWith(
@@ -1013,7 +996,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                   onResume: () => _playback.release(PauseReason.sheet),
                 ),
               ),
-            if (ownId != null && item.kept == null)
+            if (ownId != null)
               StoryViewsChip(
                 key: ValueKey('story-views-$ownId'),
                 storyId: ownId,

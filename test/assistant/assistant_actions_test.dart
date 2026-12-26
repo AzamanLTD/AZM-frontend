@@ -31,7 +31,6 @@ const _requests = <String, String>{
   'nearby settings': '/nearby/preferences',
   'open my messages': '/friends',
   'post a story': '/story-camera',
-  'story highlights': '/story-highlights',
   'who can see my stories?': '/close-friends',
   'open work': '/worker',
   'when is my next shift': '/worker/shifts',

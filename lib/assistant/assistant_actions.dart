@@ -140,11 +140,6 @@ const _storyCamera = AssistantAction._(
   AzRoutes.storyCamera,
   'Take or choose a photo or video. You review it before posting.',
 );
-const _highlights = AssistantAction._(
-  'Story highlights',
-  AzRoutes.storyHighlights,
-  'See your saved story collections.',
-);
 const _closeFriends = AssistantAction._(
   'Close friends',
   AzRoutes.closeFriends,
@@ -276,7 +271,6 @@ final Map<AssistantAction, String> _phrases = {
   _storyCamera:
       '=story|new story|post a story|add a story|create a story|'
       'make a story|share a story|story camera',
-  _highlights: 'highlights|story highlights|saved stories',
   _closeFriends:
       'close friends|story audience|who sees my story|'
       'who sees my stories|who can see my story|who can see my stories',
@@ -803,7 +797,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Chats',
         'Switch between Personal and Work conversations here. Stories are at '
             'the top.',
-        [_storyCamera, _closeFriends, _highlights, _work],
+        [_storyCamera, _closeFriends, _work],
       );
     case 'chat':
       return AssistantPage._(
@@ -816,7 +810,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'New story',
         'Take a photo, record up to two minutes of video, or choose from '
             'your library. You review it before it is posted.',
-        [_closeFriends, _highlights, _chats],
+        [_closeFriends, _chats],
       );
     case 'story-editor':
     case 'story-create':
@@ -825,12 +819,6 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Check your story before you post it. If you leave now, your edits '
             'are lost. Keep this page open until posting is confirmed.',
         [_closeFriends, _chats],
-      );
-    case 'story-highlights':
-      return AssistantPage._(
-        'Story highlights',
-        'Save your stories to permanent collections here.',
-        [_storyCamera, _closeFriends, _profile],
       );
     case 'story-analytics':
       return AssistantPage._(
@@ -843,7 +831,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Close friends',
         'The people on this list are your private story audience. Search to '
             'add a friend.',
-        [_storyCamera, _highlights, _chats],
+        [_storyCamera, _chats],
       );
 
     // â”€â”€ Settings and account â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -859,7 +847,7 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Profile',
         'Update your photo, name and bio here. Your Azaman ID card is here '
             'too.',
-        [_highlights, _orders, _settings],
+        [_orders, _settings],
       );
     case 'account':
       return second == 'delete'

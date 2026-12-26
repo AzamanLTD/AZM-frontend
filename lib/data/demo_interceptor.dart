@@ -156,8 +156,6 @@ class DemoInterceptor {
         return DemoSeedData.myAds();
       case '/stories/feed':
         return DemoSeedData.storiesFeed();
-      case '/stories/highlights':
-        return DemoSeedData.emptyData();
       case '/stories/close-friends':
         return DemoSeedData.emptyData();
       case '/storefront/discover':

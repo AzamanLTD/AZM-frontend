@@ -1,8 +1,7 @@
 // =============================================================================
 // AZAMAN — STORY VIEWER: MY OWN STORY
 //
-//   showOwnStoryMenu   the menu in the header: Add to highlight, Delete story
-//   showKeptStoryMenu  the same for a story shown from a highlight
+//   showOwnStoryMenu   the menu in the header: Delete story
 //   StoryDeletingVeil  what is shown while the server is asked
 //   StoryViewsChip     how many people have seen it, under the story
 //
@@ -14,13 +13,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/models/story_model.dart' show KeptIn;
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/notifications/notification_row.dart'
     show notificationTimeAgo;
 import 'package:azaman/services/story_actions.dart';
-import 'package:azaman/services/story_highlights.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -30,7 +27,6 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/stories/highlights/keep_story_sheet.dart';
 
 /// Opens the menu for the member's own story and, when they choose to, deletes
 /// it. [onDeleting] is called when the server is being asked, and again when it
@@ -41,30 +37,20 @@ Future<bool> showOwnStoryMenu(
   BuildContext context, {
   required String storyId,
   required ValueChanged<bool> onDeleting,
-  bool canKeep = true,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final chosen = await AzamanSheet.showWhisper<String>(
     context,
     builder: (_) => _OwnMenu([
-      if (canKeep)
-        const _Choice('keep', 'Add to highlight', HugeIconsStroke.star),
       const _Choice('delete', 'Delete story', HugeIconsStroke.delete02),
     ]),
   );
   if (chosen == null || !context.mounted) return false;
-  if (chosen == 'keep') {
-    final done = await showKeepStorySheet(context, storyId: storyId);
-    if (done != null && messenger != null && messenger.mounted) {
-      messenger.showSnackBar(azMessage(done));
-    }
-    return false;
-  }
   final sure = await AzamanConfirmSheet.show(
     context,
     title: 'Delete this story?',
-    message: 'It goes for everyone, and from your highlights.',
+    message: 'It goes for everyone.',
     confirmLabel: 'Delete',
     cancelLabel: 'Keep',
     destructive: true,
@@ -93,72 +79,6 @@ Future<bool> showOwnStoryMenu(
     return false;
   } finally {
     onDeleting(false);
-  }
-}
-
-/// Opens the menu for a story the member keeps in a highlight. [last] when the
-/// highlight holds nothing else, which leaves only the highlight to delete.
-/// True when the viewer has nothing left to show for it.
-Future<bool> showKeptStoryMenu(
-  BuildContext context, {
-  required KeptIn kept,
-  required bool last,
-  required ValueChanged<bool> onAsking,
-}) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final chosen = await AzamanSheet.showWhisper<String>(
-    context,
-    builder: (_) => _OwnMenu([
-      if (!last)
-        const _Choice(
-          'let-go',
-          'Remove from this highlight',
-          HugeIconsStroke.starOff,
-        ),
-      const _Choice(
-        'delete-highlight',
-        'Delete highlight',
-        HugeIconsStroke.delete02,
-      ),
-    ]),
-  );
-  if (chosen == null || !context.mounted) return false;
-  final whole = chosen == 'delete-highlight';
-  final sure = await AzamanConfirmSheet.show(
-    context,
-    title: whole ? 'Delete “${kept.title}”?' : 'Remove this story?',
-    message: whole
-        ? 'Every story in it goes for good.'
-        : 'It leaves “${kept.title}” for good.',
-    confirmLabel: whole ? 'Delete' : 'Remove',
-    cancelLabel: 'Keep',
-    destructive: true,
-    icon: HugeIconsStroke.delete02,
-  );
-  if (sure != true) return false;
-
-  void say(String text) {
-    if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(azMessage(text));
-    }
-  }
-
-  onAsking(true);
-  try {
-    final api = container.read(storyHighlightsApiProvider);
-    whole
-        ? await api.delete(kept.highlightId)
-        : await api.letGo(kept.highlightId, kept.itemId);
-    container.invalidate(storyHighlightsProvider);
-    AzamanHaptics.confirm();
-    say(whole ? 'Highlight deleted' : 'Story removed');
-    return true;
-  } on StoryActionFailure catch (e) {
-    say(e.message);
-    return false;
-  } finally {
-    onAsking(false);
   }
 }
 

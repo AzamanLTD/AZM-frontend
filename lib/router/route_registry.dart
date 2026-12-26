@@ -158,7 +158,6 @@ abstract final class AzRouteNames {
   static const roundUpSavings = 'round-up-savings';
 
   // Stories
-  static const storyHighlights = 'story-highlights';
   static const closeFriends = 'close-friends';
   static const storyCamera = 'story-camera';
   static const storyEditor = 'story-editor';
@@ -466,7 +465,6 @@ abstract final class AzRoutes {
   static const roundUpSavings = '/round-up';
 
   // ── Stories ──────────────────────────────────────────────────────────────
-  static const storyHighlights = '/story-highlights';
   static const closeFriends = '/close-friends';
   static const storyCamera = '/story-camera';
   static const storyEditor = '/story-editor';

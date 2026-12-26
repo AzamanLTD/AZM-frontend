@@ -145,7 +145,6 @@ abstract final class AzRouteTitles {
     AzRouteNames.universalSearch: 'Search',
     AzRouteNames.spendingInsights: 'Spending Insights',
     AzRouteNames.roundUpSavings: 'Round-Up Savings',
-    AzRouteNames.storyHighlights: 'Story Highlights',
     AzRouteNames.closeFriends: 'Close Friends',
     AzRouteNames.storyCamera: 'New Story',
     AzRouteNames.storyEditor: 'Story Editor',

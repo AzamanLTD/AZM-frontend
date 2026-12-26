@@ -5,22 +5,6 @@ import 'package:azaman/models/pending_story.dart';
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 
-/// Where a story shown from a highlight is kept.
-class KeptIn {
-  const KeptIn({
-    required this.itemId,
-    required this.highlightId,
-    required this.title,
-  });
-
-  /// The kept copy, not the story it was made from.
-  final int itemId;
-  final int highlightId;
-
-  /// The highlight's name.
-  final String title;
-}
-
 class StoryItem {
   final String id;
   final String mediaUrl;
@@ -85,10 +69,6 @@ class StoryItem {
   /// yet. It has no server id or address: [mediaUrl] is empty.
   final PendingStory? pending;
 
-  /// Set when it is shown from a highlight. Its day is over: it takes no
-  /// replies, and nobody is counted as having seen it.
-  final KeptIn? kept;
-
   /// Only the author's close friends see it.
   final bool forCloseFriends;
 
@@ -109,7 +89,6 @@ class StoryItem {
     this.shop,
     this.postedBy,
     this.pending,
-    this.kept,
     this.forCloseFriends = false,
   });
 
@@ -131,30 +110,8 @@ class StoryItem {
     shop: shop,
     postedBy: postedBy,
     pending: pending,
-    kept: kept,
     forCloseFriends: forCloseFriends,
   );
-
-  /// One story of GET /stories/highlights/:id.
-  factory StoryItem.fromHighlight(
-    Map item, {
-    required int highlightId,
-    required String title,
-  }) {
-    final itemId = (item['id'] as num).toInt();
-    return StoryItem(
-      id: 'kept-$itemId',
-      mediaUrl: item['mediaUrl']?.toString() ?? '',
-      mediaType: item['mediaType']?.toString() ?? 'IMAGE',
-      caption: item['caption']?.toString(),
-      durationSeconds: 5,
-      boosted: false,
-      seen: true,
-      createdAt: DateTime.tryParse('${item['addedAt']}') ?? DateTime.now(),
-      kept: KeptIn(itemId: itemId, highlightId: highlightId, title: title),
-      forCloseFriends: item['audience'] == 'CLOSE_FRIENDS',
-    );
-  }
 
   factory StoryItem.fromPending(PendingStory story) => StoryItem(
     id: story.id,
