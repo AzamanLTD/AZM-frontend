@@ -16,7 +16,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
-import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';

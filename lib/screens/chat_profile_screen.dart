@@ -42,6 +42,7 @@ import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart'
     show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
+import 'package:azaman/widgets/stories/highlights/highlight_tiles.dart';
 import 'package:azaman/providers/chat_profile_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/ticket_provider.dart';
@@ -138,6 +139,19 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                 : Column(
                     children: [
                       _header(profile, colors),
+                      FriendHighlights(
+                        owner: (
+                          id: profile.friend.id,
+                          name: profile.friend.name.isNotEmpty
+                              ? profile.friend.name
+                              : widget.fallbackUsername,
+                          avatarUrl: profile.friend.profilePictureUrl,
+                        ),
+                        fill: colors.card,
+                        ink: colors.textPrimary,
+                        softInk: colors.textSecondary,
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      ),
                       Container(
                         margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                         padding: const EdgeInsets.all(4),

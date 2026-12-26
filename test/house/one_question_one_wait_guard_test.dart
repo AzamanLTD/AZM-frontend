@@ -46,7 +46,6 @@ const _boxes = <String, int>{
   'lib/screens/send_money_screen.dart': 1,
   'lib/screens/storefront_order_history_screen.dart': 1,
   'lib/screens/storefront_screen.dart': 1,
-  'lib/screens/story_highlights_screen.dart': 1,
   'lib/screens/upload_proof.dart': 1,
   'lib/screens/vendor_apply.dart': 1,
   'lib/screens/vendor_settings_screen.dart': 1,
