@@ -38,6 +38,7 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -45,6 +46,7 @@ import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/username_form.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -56,6 +58,10 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _selectedUseCase;
   bool _isCompleting = false;
+
+  /// The first question, for an account made with Google or Apple: nobody
+  /// asked for a username yet. Answered, or left for later.
+  bool _namePassed = false;
 
   static const _sell = 'Business';
   static const _friends = 'Friends';
@@ -164,10 +170,67 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _ => AzRoutes.verifyPhone,
   });
 
+  /// One question at a time, on one page: the username first.
+  Widget _nameQuestion(AzTwoTone tone, String? name) => Column(
+    key: const ValueKey('onboarding-name'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 8),
+      UsernameForm(
+        colors: tone.lower,
+        start: usernameFromName(name),
+        button: 'Continue',
+        autofocus: false,
+        onDone: () => setState(() => _namePassed = true),
+      ),
+      const SizedBox(height: 4),
+      Center(
+        child: TextButton(
+          key: const ValueKey('username-later'),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            foregroundColor: tone.lowerSecondaryInk,
+          ),
+          onPressed: () => setState(() => _namePassed = true),
+          child: const Text(
+            'Decide later',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// The next question comes in from the right as the last one goes.
+  Widget _step(BuildContext context, Widget child) => AnimatedSwitcher(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    layoutBuilder: (now, before) =>
+        Stack(alignment: Alignment.topCenter, children: [...before, ?now]),
+    transitionBuilder: (child, animation) => FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0.08, 0),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    ),
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final launch = ref.watch(launchEditionProvider);
     final useCases = launch ? _launchUseCases : _fullUseCases;
+    final (username, name) = ref.watch(
+      authProvider.select((a) => (a.user?.username, a.user?.displayName)),
+    );
+    final naming = !_namePassed && mayChooseUsername(username);
 
     return Scaffold(
       body: AzTwoToneFrame(
@@ -187,7 +250,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               Semantics(
                 header: true,
                 child: Text(
-                  'Set up your account',
+                  naming ? 'Choose your username' : 'Set up your account',
                   style: TextStyle(
                     color: tone.upper.textPrimary,
                     fontSize: 26,
@@ -198,8 +261,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                'What will you mostly use Azaman for? This decides what we '
-                'show you first. You can change it later.',
+                naming
+                    ? 'Friends find you by it. You can change it later.'
+                    : 'What will you mostly use Azaman for? This decides what '
+                          'we show you first. You can change it later.',
                 style: TextStyle(
                   color: tone.upper.textSecondary,
                   fontSize: 15,
@@ -211,81 +276,93 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         lower: (context, tone) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final useCase in useCases) ...[
-                _UseCaseTile(
-                  useCase: useCase,
-                  tone: tone,
-                  selected: _selectedUseCase == useCase.label,
-                  onTap: _isCompleting
-                      ? null
-                      : () => setState(() => _selectedUseCase = useCase.label),
-                ),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _isCompleting || _selectedUseCase == null
-                      ? null
-                      : () => _completeOnboarding(useCase: _selectedUseCase),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: tone.lowerInk,
-                    foregroundColor: tone.lowerFill,
-                    disabledBackgroundColor: tone.lowerInk.withValues(
-                      alpha: 0.22,
-                    ),
-                    disabledForegroundColor: tone.lowerFill.withValues(
-                      alpha: 0.7,
-                    ),
-                    shape: ContinuousRectangleBorder(
-                      borderRadius: BorderRadius.circular(40),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: _isCompleting
-                      ? AzTurning(color: tone.lowerFill)
-                      : const Text(
-                          'Continue',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
+          child: _step(
+            context,
+            naming
+                ? _nameQuestion(tone, name)
+                : Column(
+                    key: const ValueKey('onboarding-use'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final useCase in useCases) ...[
+                        _UseCaseTile(
+                          useCase: useCase,
+                          tone: tone,
+                          selected: _selectedUseCase == useCase.label,
+                          onTap: _isCompleting
+                              ? null
+                              : () => setState(
+                                  () => _selectedUseCase = useCase.label,
+                                ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: _isCompleting || _selectedUseCase == null
+                              ? null
+                              : () => _completeOnboarding(
+                                  useCase: _selectedUseCase,
+                                ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: tone.lowerInk,
+                            foregroundColor: tone.lowerFill,
+                            disabledBackgroundColor: tone.lowerInk.withValues(
+                              alpha: 0.22,
+                            ),
+                            disabledForegroundColor: tone.lowerFill.withValues(
+                              alpha: 0.7,
+                            ),
+                            shape: ContinuousRectangleBorder(
+                              borderRadius: BorderRadius.circular(40),
+                            ),
+                            elevation: 0,
+                          ),
+                          child: _isCompleting
+                              ? AzTurning(color: tone.lowerFill)
+                              : const Text(
+                                  'Continue',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Center(
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            foregroundColor: tone.lowerSecondaryInk,
+                          ),
+                          onPressed: _isCompleting
+                              ? null
+                              : () => _completeOnboarding(),
+                          child: Text(
+                            'Decide later',
+                            style: TextStyle(
+                              color: tone.lowerSecondaryInk,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Center(
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    foregroundColor: tone.lowerSecondaryInk,
+                      ),
+                      Center(
+                        child: Text(
+                          'Next: confirm your phone number.',
+                          style: TextStyle(
+                            color: tone.lowerSecondaryInk,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  onPressed: _isCompleting ? null : () => _completeOnboarding(),
-                  child: Text(
-                    'Decide later',
-                    style: TextStyle(
-                      color: tone.lowerSecondaryInk,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              Center(
-                child: Text(
-                  'Next: confirm your phone number.',
-                  style: TextStyle(
-                    color: tone.lowerSecondaryInk,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ),

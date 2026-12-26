@@ -21,6 +21,26 @@ class _Upload extends ApiClient {
   Object answer = http.Response('{"success":true,"story":{"id":9}}', 201);
   final uploads = <http.MultipartRequest>[];
 
+  /// The server keeps a story for close friends; these are they.
+  List<int>? close;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    final ids = close;
+    if (ids == null || endpoint != '/stories/close-friends') {
+      throw ApiException(message: 'No', statusCode: 404);
+    }
+    return http.Response(
+      '{"success":true,"forStories":true,'
+      '"data":[${ids.map((id) => '{"id":$id}').join(',')}]}',
+      200,
+    );
+  }
+
   @override
   Future<http.Response> multipart(
     String endpoint,
@@ -79,8 +99,8 @@ Future<void> _open(WidgetTester tester, _Upload api, Widget screen) async {
   await tester.pumpAndSettle();
 }
 
-Future<_Upload> _openEditor(WidgetTester tester) async {
-  final api = _Upload();
+Future<_Upload> _openEditor(WidgetTester tester, {List<int>? close}) async {
+  final api = _Upload()..close = close;
   await _open(
     tester,
     api,
@@ -335,6 +355,17 @@ void main() {
     await tester.tap(find.text('Post again'));
     await _waitForUploads(tester, api, 2);
     expect(find.text('Posted'), findsOneWidget);
+  });
+
+  testWidgets('a story can be kept for close friends', (tester) async {
+    final api = await _openEditor(tester, close: [3]);
+    await tester.tap(find.text('All friends'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close friends'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Publish'));
+    await _waitForUploads(tester, api, 1);
+    expect(api.uploads.single.fields, {'audience': 'CLOSE_FRIENDS'});
   });
 
   testWidgets('the caption editor offers only what is really sent', (

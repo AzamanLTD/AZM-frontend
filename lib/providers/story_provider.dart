@@ -120,14 +120,20 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   ];
 
   static StoryGroup _regrouped(StoryGroup g, List<StoryItem> stories) =>
-      StoryGroup(
-        authorId: g.authorId,
-        authorUsername: g.authorUsername,
-        authorAvatarUrl: g.authorAvatarUrl,
-        isBoosted: g.isBoosted,
-        hasUnseen: stories.any((s) => !s.seen),
-        stories: stories,
-      );
+      g.copyWith(hasUnseen: stories.any((s) => !s.seen), stories: stories);
+
+  /// The server keeps this author muted, or no longer: a muted one goes to the
+  /// end of the row at once.
+  void settleMuted(int authorId, {required bool muted}) {
+    final groups = mounted ? state.valueOrNull : null;
+    final at = groups?.indexWhere((g) => g.authorId == authorId) ?? -1;
+    if (at < 0) return;
+    final changed = groups![at].copyWith(muted: muted);
+    final others = [...groups]..removeAt(at);
+    final quiet = others.indexWhere((g) => g.muted == true);
+    others.insert(muted || quiet < 0 ? others.length : quiet, changed);
+    state = AsyncValue.data(others);
+  }
 
   Future<void> markViewed(String storyId) async {
     try {

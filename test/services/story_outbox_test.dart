@@ -108,6 +108,24 @@ void main() {
     expect(outbox.items.single.stage, PendingStoryStage.posted);
   });
 
+  test('one for close friends stays so after a restart', () async {
+    final outbox = await start();
+    final post = outbox.post(_photo().meant(closeFriends: true), video: false);
+    answer.completeError(_refused);
+    await post.outcome;
+    await outbox.written;
+    answer = Completer();
+
+    final later = await start();
+    expect(later.items.single.closeFriends, isTrue);
+    expect(StoryItem.fromPending(later.items.single).forCloseFriends, isTrue);
+    unawaited(later.retry(later.items.single.id));
+    await pumpEventQueue();
+    expect(sent.last.$1.closeFriends, isTrue);
+    answer.complete('9');
+    await later.written;
+  });
+
   test('a later refusal does not settle an unconfirmed attempt', () async {
     final outbox = await start();
     final story = await fail(outbox, _lost);

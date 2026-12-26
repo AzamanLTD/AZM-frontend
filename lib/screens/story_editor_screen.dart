@@ -26,6 +26,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/story_sale.dart';
+import 'package:azaman/providers/close_friends_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
@@ -36,6 +37,7 @@ import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/stories/store_sale_picker.dart';
+import 'package:azaman/widgets/stories/story_audience.dart';
 import 'package:azaman/widgets/stories/viewer/story_pending_note.dart';
 
 /// The editing canvas. Exported at three times this size: 1080 x 1920.
@@ -398,6 +400,9 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   List<StorySaleItem> _selling = const [];
   BusinessProfile? _seller;
 
+  /// Kept for close friends. A story that sells is for everyone.
+  bool _closeOnly = false;
+
   Future<void> _chooseSale(BusinessProfile seller) async {
     final chosen = await pickStorySale(
       context,
@@ -438,8 +443,9 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
       final sent = ref
           .read(storyOutboxProvider)
           .post(
-            upload.selling(
-              seller == null ? null : StorySale.of(seller.id, _selling),
+            upload.meant(
+              sale: seller == null ? null : StorySale.of(seller.id, _selling),
+              closeFriends: _closeOnly,
             ),
             video: widget.isVideo,
             path: widget.isVideo ? widget.mediaFile.path : null,
@@ -514,6 +520,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
     final selected = _itemWith(_selectedId);
     final notice = _notice;
     final seller = ref.watch(storySellerProvider);
+    final audience = ref.watch(storyAudienceOfferedProvider);
 
     return PopScope<Object?>(
       canPop:
@@ -584,6 +591,15 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     ],
                   ),
                 ),
+
+                if (audience && _selling.isEmpty && _mode == EditMode.none)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: StoryAudiencePill(
+                      closeOnly: _closeOnly,
+                      onChanged: (on) => setState(() => _closeOnly = on),
+                    ),
+                  ),
 
                 // Only for somebody with a shop, on a server that takes it.
                 if (seller != null && _mode == EditMode.none)

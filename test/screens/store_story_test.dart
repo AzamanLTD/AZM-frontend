@@ -635,7 +635,7 @@ void main() {
         name: 'story.png',
         type: MediaType('image', 'png'),
       );
-      await publishStory(api, upload.selling(sale), caption: 'New in');
+      await publishStory(api, upload.meant(sale: sale), caption: 'New in');
       expect(api.uploads.single, {
         'caption': 'New in',
         'linkedBizId': 'uuid-1',

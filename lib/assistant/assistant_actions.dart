@@ -741,7 +741,18 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'News',
         'What you tell the people who follow you. Tap Write news, see how it '
             'looks, then send it. Only a few can go out in a week, and people '
-            'can stop the news of one shop and still follow it.',
+            'can stop the news of one shop and still follow it. Show a picture '
+            'for a day puts one among their stories for 24 hours.',
+        [_work, _notifications],
+      );
+    case 'business-page':
+      return AssistantPage._(
+        'Your page',
+        'Your own page as customers see it. Tap it to fill the screen. Under '
+            'it, choose a look, a colour, the words at the top and what '
+            'stands first. Customers see nothing new until you tap Put it '
+            'live. The pieces of the page and their order are made on the '
+            'computer.',
         [_work, _notifications],
       );
     case 'business-reviews':

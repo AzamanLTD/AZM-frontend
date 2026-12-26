@@ -6,10 +6,12 @@
 
 import 'dart:io';
 
+import 'package:azaman/providers/close_friends_provider.dart';
 import 'package:azaman/screens/close_friends_screen.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/themed_app_backdrop.dart';
 import 'package:flutter/material.dart';
@@ -22,12 +24,8 @@ import 'capture_kit.dart';
 final _when = Platform.environment['AZ_WHEN'] ?? 'after';
 
 class _Friends extends CloseFriendsNotifier {
-  _Friends() {
-    state = const AsyncValue.data([
-      {'id': 1, 'username': 'Ama Serwaa'},
-      {'id': 2, 'username': 'Kofi Mensah'},
-      {'id': 3, 'username': 'Efua Boateng'},
-    ]);
+  _Friends(super.api) {
+    state = const AsyncValue.data(CloseFriends(ids: {1, 3}, forStories: true));
   }
 
   @override
@@ -68,7 +66,18 @@ void main() {
               ],
             ),
           ),
-          overrides: [closeFriendsProvider.overrideWith((ref) => _Friends())],
+          overrides: [
+            closeFriendsProvider.overrideWith(
+              (ref) => _Friends(ref.watch(apiClientProvider)),
+            ),
+            friendsToChooseProvider.overrideWith(
+              (_) async => const [
+                {'id': 1, 'displayName': 'Ama Serwaa'},
+                {'id': 2, 'displayName': 'Kofi Mensah'},
+                {'id': 3, 'displayName': 'Efua Boateng'},
+              ],
+            ),
+          ],
         );
       }, skip: !capturing);
     }

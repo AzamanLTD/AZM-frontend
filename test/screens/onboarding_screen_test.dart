@@ -21,11 +21,14 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+import '../support/chat_server_fake.dart' show SignedInMember;
 
 /// Records what the screen actually sent, so the completion contract is
 /// asserted from the wire rather than from the widget tree.
@@ -44,6 +47,8 @@ Future<void> _pump(
   // The tests below pin the contract with the full edition's four goals.
   // The launch edition's own list is covered by the tests at the end.
   bool launchEdition = false,
+  String? username,
+  String? displayName,
 }) async {
   final client = MockClient((request) async {
     recorder.requests.add(request);
@@ -81,6 +86,11 @@ Future<void> _pump(
         apiClientProvider.overrideWith((ref) => ApiClient(client: client)),
         themeProvider.overrideWith((ref) => ThemeProvider()),
         launchEditionProvider.overrideWith((ref) => launchEdition),
+        if (username != null)
+          authProvider.overrideWith(
+            (ref) =>
+                SignedInMember(username: username, displayName: displayName),
+          ),
       ],
       child: MaterialApp.router(routerConfig: router),
     ),
@@ -406,6 +416,45 @@ void main() {
         expect(tester.getSize(card).height, greaterThanOrEqualTo(48));
       }
     });
+  });
+
+  testWidgets('an account nobody asked for a username is asked first', (
+    tester,
+  ) async {
+    final recorder = _Recorder();
+    await _pump(
+      tester,
+      recorder: recorder,
+      username: 'member_3f9a01b2c4d5',
+      displayName: 'Ama Owusu',
+    );
+    expect(find.text('Choose your username'), findsOneWidget);
+    expect(find.text('Set up your account'), findsNothing);
+    expect(find.textContaining('member_'), findsNothing);
+    // Their own name is there to begin with.
+    expect(find.text('ama_owusu'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('username-later')));
+    await tester.tap(find.byKey(const ValueKey('username-later')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Set up your account'), findsOneWidget);
+    expect(recorder.requests.where((r) => r.method == 'PUT'), isEmpty);
+  });
+
+  testWidgets('the username is kept before the next question', (tester) async {
+    final recorder = _Recorder();
+    await _pump(tester, recorder: recorder, username: 'member_3f9a01b2c4d5');
+    await tester.enterText(
+      find.byKey(const ValueKey('username-field')),
+      'ama_o',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('username-save')));
+    await tester.tap(find.byKey(const ValueKey('username-save')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final sent = recorder.requests.singleWhere((r) => r.method == 'PUT');
+    expect(sent.url.path, endsWith('/users/handle'));
+    expect(jsonDecode(sent.body), {'handle': 'ama_o'});
+    expect(find.text('Set up your account'), findsOneWidget);
   });
 }
 

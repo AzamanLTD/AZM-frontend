@@ -32,6 +32,7 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
@@ -41,6 +42,7 @@ import 'package:azaman/providers/saved_businesses_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/settings/choose_username_sheet.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/story_highlights_screen.dart';
 import 'package:azaman/services/story_highlights.dart';
@@ -107,9 +109,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final data = jsonDecode(response.body);
       final user = data['data'] ?? data['user'] ?? data;
       setState(() {
-        _displayName = (user['displayName'] ?? user['username'] ?? '')
-            .toString();
         _username = (user['username'] ?? '').toString();
+        _displayName =
+            (user['displayName'] ??
+                    (mayChooseUsername(_username) ? '' : _username))
+                .toString();
         _email = (user['email'] ?? '').toString();
         _azamanId = (user['azamanId'] ?? '').toString();
         _bio = (user['bio'] ?? '').toString();
@@ -430,7 +434,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         tone: tone,
         loaded: _loaded,
         error: _error,
-        name: _displayName.isNotEmpty ? _displayName : _username,
+        name: _displayName.isNotEmpty || mayChooseUsername(_username)
+            ? _displayName
+            : _username,
         username: _username,
         bio: _bio,
         avatarUrl: _avatarUrl,
@@ -445,6 +451,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         onIdCard: _openIdCard,
         onVerify: () =>
             pushWithVerticalTransition(context, const KycVerificationScreen()),
+        onUsername: () async {
+          await showChooseUsernameSheet(
+            context,
+            now: _username,
+            name: _displayName,
+          );
+          if (mounted) await _fetchProfile();
+        },
         onRetry: _refresh,
       ),
       lower: (context, tone) => _Lower(
@@ -479,6 +493,7 @@ class _Upper extends StatelessWidget {
     required this.onShare,
     required this.onIdCard,
     required this.onVerify,
+    required this.onUsername,
     required this.onRetry,
   });
 
@@ -499,6 +514,7 @@ class _Upper extends StatelessWidget {
   final VoidCallback onShare;
   final VoidCallback onIdCard;
   final VoidCallback onVerify;
+  final VoidCallback onUsername;
   final Future<void> Function() onRetry;
 
   static const double _photo = 96;
@@ -507,7 +523,8 @@ class _Upper extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = tone.upper;
     final shownName = name.isEmpty ? '—' : name;
-    final handle = username.isEmpty ? '—' : '@$username';
+    final standIn = mayChooseUsername(username);
+    final handle = username.isEmpty ? '—' : PersonName.handle(username);
     final verified = seal == AzamanIdSeal.verified;
     final number = normalizeAzamanNumber(azamanId);
 
@@ -634,15 +651,35 @@ class _Upper extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      handle,
-                      key: const ValueKey('profile-handle'),
-                      style: TextStyle(
-                        color: c.textSecondary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                    if (standIn)
+                      // Nobody asked them yet, and the stand-in is no name.
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey('profile-choose-username'),
+                          onPressed: onUsername,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: EdgeInsets.zero,
+                            foregroundColor: c.textPrimary,
+                          ),
+                          icon: const Icon(
+                            HugeIconsStroke.userEdit01,
+                            size: 18,
+                          ),
+                          label: const Text('Choose your username'),
+                        ),
+                      )
+                    else
+                      Text(
+                        handle,
+                        key: const ValueKey('profile-handle'),
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 10),
                     _IdChip(
                       tone: tone,

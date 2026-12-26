@@ -343,15 +343,7 @@ class AzTwoToneFrame extends ConsumerWidget {
           child: SizedBox(
             key: const ValueKey('two_tone_blend'),
             height: blendHeight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [tone.upperFill, tone.lowerFill],
-                ),
-              ),
-            ),
+            child: CustomPaint(painter: _BlendPainter(tone)),
           ),
         ),
         DecoratedSliver(
@@ -639,15 +631,7 @@ class AzTwoTonePage extends ConsumerWidget {
               SizedBox(
                 key: const ValueKey('two_tone_blend'),
                 height: AzTwoToneFrame.blendHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [tone.upperFill, tone.lowerFill],
-                    ),
-                  ),
-                ),
+                child: CustomPaint(painter: _BlendPainter(tone)),
               ),
               Expanded(
                 key: const ValueKey('two_tone_lower'),
@@ -1114,4 +1098,34 @@ class _RenderHeaderMeasure extends RenderProxyBox {
       });
     }
   }
+}
+
+/// The soft join of the two tones. It reaches a little over both neighbours:
+/// where a tone ends between two of the screen's dots, each side covers half
+/// a dot, and a hairline of what lies behind would show through.
+class _BlendPainter extends CustomPainter {
+  _BlendPainter(AzTwoTone tone)
+    : _upper = tone.upperFill,
+      _lower = tone.lowerFill;
+
+  final Color _upper;
+  final Color _lower;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    canvas.drawRect(
+      Rect.fromLTRB(0, -1, size.width, size.height + 1),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_upper, _lower],
+        ).createShader(box),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BlendPainter old) =>
+      old._upper != _upper || old._lower != _lower;
 }

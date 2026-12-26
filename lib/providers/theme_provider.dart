@@ -796,7 +796,8 @@ class ThemeProvider with ChangeNotifier, WidgetsBindingObserver {
           warning: const Color(0xFFFBBF24),
           textPrimary: Colors.white,
           textSecondary: Colors.white70,
-          textTertiary: Colors.white38,
+          // Faint, and still readable on the cards: 5:1 and more.
+          textTertiary: Colors.white54,
           glow: const Color(0xFF2DD4BF), // luminous teal glow
           scaffoldBackground: const Color(0xFF000000),
           border: const Color(0x14FFFFFF), // white @ 8%

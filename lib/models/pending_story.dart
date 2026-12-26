@@ -34,6 +34,7 @@ class PendingStory {
     this.bytes,
     this.path,
     this.sale,
+    this.closeFriends = false,
   });
 
   /// This phone's own name for it, never a server id.
@@ -64,6 +65,9 @@ class PendingStory {
   /// What a shop sells from it. Kept with the story, so that trying again
   /// after a restart posts the same thing for the same business.
   final StorySale? sale;
+
+  /// Only the member's close friends see it.
+  final bool closeFriends;
 
   /// The one word shown on the ring, or null once it is posted.
   String? get status => switch (stage) {
@@ -101,6 +105,7 @@ class PendingStory {
     bytes: bytes,
     path: path ?? this.path,
     sale: sale,
+    closeFriends: closeFriends,
   );
 
   Map<String, dynamic> toJson() => {
@@ -114,6 +119,7 @@ class PendingStory {
     'mayBePosted': mayBePosted,
     'reason': reason,
     if (sale != null) 'sale': sale!.toJson(),
+    if (closeFriends) 'closeFriends': true,
   };
 
   /// Null when the record cannot be read. A story that was still sending when
@@ -143,6 +149,7 @@ class PendingStory {
       reason: answered ? json['reason'] as String? : null,
       path: path,
       sale: StorySale.fromJson(json['sale']),
+      closeFriends: json['closeFriends'] == true,
     );
   }
 }

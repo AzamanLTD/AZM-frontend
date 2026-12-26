@@ -122,6 +122,11 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
   /// load-once invariants (e.g. invoices) can be proven.
   final BusinessService? service;
 
+  /// Shown small to the business itself while it changes the look. Then it is
+  /// a picture of the page, not a visit: it takes no search, names no place in
+  /// the nav band and asks for nobody's bills.
+  final bool asPreview;
+
   const BusinessProfileScreen({
     super.key,
     required this.bizId,
@@ -131,6 +136,7 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
     this.initialRoomId,
     this.initialStationId,
     this.service,
+    this.asPreview = false,
   });
 
   @override
@@ -301,6 +307,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           _showSharedItem();
         }),
       );
+      if (widget.asPreview) {
+        _loadMenu(business.bizId);
+        _loadShowcase(business.id);
+        return;
+      }
       // Overhaul 02 §4.2 — while this store is open, marketplace search is
       // scoped to it (placeholders: `Search for food in "<store>"`).
       final search = ref.read(marketplaceSearchProvider.notifier);
@@ -1982,7 +1993,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final route = ModalRoute.of(context);
+    final route = widget.asPreview ? null : ModalRoute.of(context);
     if (route != null) assistantRoutes.menus[route] = null;
     final wire = _business?.category.toUpperCase();
     if (route?.isCurrent == true) {
@@ -2036,9 +2047,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     top: Radius.circular(28),
                   ),
                 ),
-                padding: const EdgeInsets.all(16),
-                child: const Column(
-                  children: [
+                // A list, so that a short page cuts it off instead of failing.
+                child: ListView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: const [
                     SkeletonBlock(height: 120),
                     SizedBox(height: 16),
                     SkeletonBlock(height: 76),

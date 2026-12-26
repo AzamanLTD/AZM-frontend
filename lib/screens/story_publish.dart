@@ -35,6 +35,7 @@ class StoryUpload {
     required this.name,
     required this.type,
     this.sale,
+    this.closeFriends = false,
   });
 
   final Uint8List bytes;
@@ -45,8 +46,18 @@ class StoryUpload {
   /// member's own.
   final StorySale? sale;
 
-  StoryUpload selling(StorySale? sale) =>
-      StoryUpload(bytes: bytes, name: name, type: type, sale: sale);
+  /// Only the member's close friends see it. A shop's story is for everyone.
+  final bool closeFriends;
+
+  /// The same file, posted for a shop or for close friends.
+  StoryUpload meant({StorySale? sale, bool closeFriends = false}) =>
+      StoryUpload(
+        bytes: bytes,
+        name: name,
+        type: type,
+        sale: sale,
+        closeFriends: closeFriends && sale == null,
+      );
 }
 
 /// Reads a picked file as it is, checking its type and size first.
@@ -100,6 +111,8 @@ Future<String> publishStory(
     if (sale != null) {
       request.fields['linkedBizId'] = sale.businessId;
       request.fields['offers'] = jsonEncode(sale.offers);
+    } else if (upload.closeFriends) {
+      request.fields['audience'] = 'CLOSE_FRIENDS';
     }
     return request;
   }
@@ -158,14 +171,17 @@ String _confirmedId(http.Response response) {
   return '${body['story']['id']}';
 }
 
-/// Refusals about what a story sells, which the server words for the member.
-const _saleRefusals = {
+/// Refusals about what a story sells or who it is for, which the server words
+/// for the member.
+const _wordedRefusals = {
   'INVALID_OFFERS',
   'OFFERS_NEED_A_BUSINESS',
   'OFFER_NOT_AVAILABLE',
   'OFFER_HAS_NO_PICTURE',
   'INVALID_PICTURE',
   'STORY_LIMIT_REACHED',
+  'INVALID_AUDIENCE',
+  'NO_CLOSE_FRIENDS',
 };
 
 // A request timeout (408) can follow a completed upload, so it is not proof
@@ -185,7 +201,7 @@ StoryPublishFailure _refusal(int status) =>
 StoryPublishFailure storyFailureFor(Object error) {
   if (error is StoryPublishFailure) return error;
   if (error is ApiException && _isRefusal(error.statusCode)) {
-    if (_saleRefusals.contains(error.code)) {
+    if (_wordedRefusals.contains(error.code)) {
       return StoryPublishFailure('Your story was not posted. ${error.message}');
     }
     return _refusal(error.statusCode);

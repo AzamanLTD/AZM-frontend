@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/biometric_service.dart';
 
+export 'package:azaman/services/biometric_service.dart' show PhoneLockFault;
+
 class PhoneLock {
   const PhoneLock();
 
@@ -26,7 +28,7 @@ class PhoneLock {
       BiometricService().setAsksEveryPayment(value);
 
   /// True only when the phone says it was them. With [passcode] its own
-  /// passcode will do too.
+  /// passcode will do too. Throws a [PhoneLockFault] when it could not ask.
   Future<bool> ask(String reason, {bool passcode = false}) =>
       BiometricService().authenticate(reason: reason, passcode: passcode);
 }

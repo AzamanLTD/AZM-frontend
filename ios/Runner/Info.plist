@@ -60,7 +60,7 @@
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Use the microphone for story videos, video messages and chat voice notes.</string>
 		<key>NSFaceIDUsageDescription</key>
-		<string>Azaman uses Face ID to authenticate financial transactions securely.</string>
+		<string>Azaman uses Face ID to open your launcher and to confirm that a payment or an important change is yours.</string>
 		<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Azaman uses Bluetooth only when you choose to check which participating store you are at. Nothing is scanned in the background.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -32,6 +32,9 @@ class _Shop extends BusinessServer {
   @override
   Answer read(String path, Map<String, String> query) {
     if (down) return (503, {'success': false, 'message': 'We are resting.'});
+    if (path.startsWith('/ad-posts/active/')) {
+      return (200, {'success': true, 'ads': const <Json>[]});
+    }
     return path.endsWith('/followers')
         ? (200, {'data': people})
         : (200, {'success': true, 'broadcasts': sent, ...week});
