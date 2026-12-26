@@ -12,11 +12,11 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_scan_result.dart';
-import 'package:azaman/azaman_id/azaman_id_screen.dart'
-    show AzamanIdAvatar;
+import 'package:azaman/azaman_id/azaman_id_screen.dart' show AzamanIdAvatar;
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
@@ -133,7 +133,7 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
       if ('${u['username']}'.toLowerCase() != name.toLowerCase()) continue;
       if (id == null) break;
       return (
-        name: '${u['username']}',
+        name: PersonName.of(u) ?? name,
         detail: null,
         avatarUrl: u['profilePictureUrl']?.toString(),
         badge: TeamBadge.parse(u['teamBadge']),
@@ -339,7 +339,11 @@ class _SharedLinkPage extends StatelessWidget {
             : busy
             ? [
                 Center(
-                  child: AzTurning(size: 28, color: tone.upper.textSecondary, label: 'Loading'),
+                  child: AzTurning(
+                    size: 28,
+                    color: tone.upper.textSecondary,
+                    label: 'Loading',
+                  ),
                 ),
               ]
             : content!(tone),

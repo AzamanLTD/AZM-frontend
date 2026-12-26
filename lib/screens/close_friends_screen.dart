@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -110,7 +111,11 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
       setState(() {
         _searchError = null;
         _searchResults = friends
-            .where((f) => '${f['username']}'.toLowerCase().contains(wanted))
+            .where(
+              (f) => '${f['displayName']} ${f['username']}'
+                  .toLowerCase()
+                  .contains(wanted),
+            )
             .toList();
       });
     } catch (e) {
@@ -219,7 +224,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
       itemBuilder: (_, i) {
         final friend = friends[i];
         return _FriendTile(
-          name: friend['username']?.toString() ?? 'Unknown',
+          name: PersonName.of(friend) ?? 'Unknown',
           avatarUrl: friend['profilePictureUrl']?.toString(),
           badge: TeamBadge.parse(friend['teamBadge']),
           colors: colors,
@@ -254,7 +259,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
       itemBuilder: (_, i) {
         final contact = _searchResults[i];
         return _SearchResultTile(
-          name: contact['username']?.toString() ?? 'Unknown',
+          name: PersonName.of(contact) ?? 'Unknown',
           avatarUrl: contact['profilePictureUrl']?.toString(),
           badge: TeamBadge.parse(contact['teamBadge']),
           colors: colors,

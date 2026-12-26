@@ -127,7 +127,11 @@ class FriendProvider with ChangeNotifier {
 
   void _handleFriendRequestReceived(dynamic data) {
     if (data is Map<String, dynamic>) {
-      pendingRequests.insert(0, data);
+      // The event names the request `friendshipId`, the list names it `id`.
+      final id = requestIdOf(data);
+      if (id.isEmpty) return;
+      pendingRequests.removeWhere((r) => requestIdOf(r) == id);
+      pendingRequests.insert(0, {...data, 'id': id});
       notifyListeners();
     }
   }
@@ -136,7 +140,7 @@ class FriendProvider with ChangeNotifier {
     if (data is Map<String, dynamic>) {
       // Remove from pending, add to friends
       pendingRequests.removeWhere(
-        (r) => r['id'].toString() == data['friendshipId'].toString(),
+        (r) => requestIdOf(r) == data['friendshipId'].toString(),
       );
       fetchFriends();
       notifyListeners();

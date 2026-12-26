@@ -11,6 +11,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -20,7 +21,8 @@ import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/widgets/money_stage/money_stage.dart' show AzStageRoundButton;
+import 'package:azaman/widgets/money_stage/money_stage.dart'
+    show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
@@ -30,6 +32,7 @@ class PublicProfile {
   const PublicProfile({
     required this.id,
     required this.username,
+    this.displayName,
     this.profilePictureUrl,
     this.tradesCompleted = 0,
     this.completionRate = 0,
@@ -43,6 +46,11 @@ class PublicProfile {
 
   final int id;
   final String username;
+  final String? displayName;
+
+  /// What to call them: the chosen name, else the handle.
+  String get name =>
+      PersonName.of({'displayName': displayName, 'username': username}) ?? '';
   final String? profilePictureUrl;
   final int tradesCompleted;
   final double completionRate;
@@ -58,6 +66,7 @@ class PublicProfile {
     return PublicProfile(
       id: n(j['id']).toInt(),
       username: (j['username'] ?? '').toString(),
+      displayName: j['displayName']?.toString(),
       profilePictureUrl: j['profilePictureUrl']?.toString(),
       tradesCompleted: n(j['tradesCompleted']).toInt(),
       completionRate: n(j['completionRate']).toDouble(),
@@ -113,7 +122,8 @@ class PersonProfileScreen extends ConsumerStatefulWidget {
   final PublicProfileLoader? loader;
 
   @override
-  ConsumerState<PersonProfileScreen> createState() => _PersonProfileScreenState();
+  ConsumerState<PersonProfileScreen> createState() =>
+      _PersonProfileScreenState();
 }
 
 class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
@@ -161,12 +171,18 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                     alignment: Alignment.topLeft,
                     child: IconButton(
                       tooltip: 'Back',
-                      icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
+                      icon: Icon(
+                        HugeIconsStroke.arrowLeft01,
+                        color: colors.textPrimary,
+                      ),
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                   ),
                   const Spacer(),
-                  Text('Could not load this profile.', style: TextStyle(color: colors.textSecondary)),
+                  Text(
+                    'Could not load this profile.',
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
                   TextButton(onPressed: _retry, child: const Text('Try again')),
                   const Spacer(),
                 ],
@@ -176,14 +192,14 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
           final p = snap.data;
           final person = SafetyPerson(
             id: widget.userId,
-            name: p?.username ?? widget.username,
+            name: p?.name ?? widget.username,
             avatarUrl: p?.profilePictureUrl,
           );
           return SingleChildScrollView(
             child: AzProfileHeader(
               seed: widget.userId,
-              name: p?.username ?? widget.username,
-              handle: '@${p?.username ?? widget.username}',
+              name: p?.name ?? widget.username,
+              handle: PersonName.handle(p?.username),
               avatarUrl: p?.profilePictureUrl,
               verified: p?.isVerified ?? false,
               badge: p?.badge,
@@ -194,25 +210,47 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                 semanticsLabel: 'Report or block',
                 onTap: () => showSafetyMenu(
                   context,
-                  target: ReportTarget(ReportTargetType.user, '${widget.userId}'),
+                  target: ReportTarget(
+                    ReportTargetType.user,
+                    '${widget.userId}',
+                  ),
                   reportWhat: person.shownName,
                   person: person,
                 ),
               ),
               chips: [
                 if (blocked)
-                  AzProfileChip(icon: HugeIconsStroke.userBlock01, label: 'Blocked', tone: colors.danger),
+                  AzProfileChip(
+                    icon: HugeIconsStroke.userBlock01,
+                    label: 'Blocked',
+                    tone: colors.danger,
+                  ),
                 if (p?.memberSince != null)
-                  AzProfileChip(icon: HugeIconsStroke.calendar03, label: 'Member since ${_monthYear(p!.memberSince!)}'),
+                  AzProfileChip(
+                    icon: HugeIconsStroke.calendar03,
+                    label: 'Member since ${_monthYear(p!.memberSince!)}',
+                  ),
                 if (p?.loyaltyTier != null && p!.loyaltyTier!.isNotEmpty)
-                  AzProfileChip(icon: HugeIconsStroke.award02, label: _title(p.loyaltyTier!)),
+                  AzProfileChip(
+                    icon: HugeIconsStroke.award02,
+                    label: _title(p.loyaltyTier!),
+                  ),
               ],
               stats: p == null
                   ? const []
                   : [
-                      AzProfileStat(value: '${p.tradesCompleted}', label: 'Trades'),
-                      AzProfileStat(value: p.completionLabel, label: 'Completion'),
-                      AzProfileStat(value: '${p.positiveReviews}', label: 'Good reviews'),
+                      AzProfileStat(
+                        value: '${p.tradesCompleted}',
+                        label: 'Trades',
+                      ),
+                      AzProfileStat(
+                        value: p.completionLabel,
+                        label: 'Completion',
+                      ),
+                      AzProfileStat(
+                        value: '${p.positiveReviews}',
+                        label: 'Good reviews',
+                      ),
                     ],
               actions: [
                 if (blocked)
@@ -227,7 +265,9 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
                   AzProfileAction(
                     key: const ValueKey('person-add-friend'),
                     label: widget.requestSent ? 'Request sent' : 'Add friend',
-                    icon: widget.requestSent ? HugeIconsStroke.clock01 : HugeIconsStroke.userAdd01,
+                    icon: widget.requestSent
+                        ? HugeIconsStroke.clock01
+                        : HugeIconsStroke.userAdd01,
                     primary: !widget.requestSent,
                     onTap: widget.requestSent ? null : widget.onAddFriend,
                   ),
@@ -240,10 +280,25 @@ class _PersonProfileScreenState extends ConsumerState<PersonProfileScreen> {
   }
 
   String _monthYear(DateTime dt) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return '${months[dt.month - 1]} ${dt.year}';
   }
 
-  String _title(String raw) =>
-      raw.isEmpty ? raw : raw[0].toUpperCase() + raw.substring(1).toLowerCase().replaceAll('_', ' ');
+  String _title(String raw) => raw.isEmpty
+      ? raw
+      : raw[0].toUpperCase() +
+            raw.substring(1).toLowerCase().replaceAll('_', ' ');
 }

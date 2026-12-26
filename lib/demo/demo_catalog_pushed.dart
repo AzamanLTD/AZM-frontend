@@ -74,7 +74,6 @@ import 'package:azaman/screens/pouch_preview_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/saved_momo_accounts_screen.dart';
 import 'package:azaman/screens/saved_wallets_screen.dart';
-import 'package:azaman/screens/share_profile_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_list_screen.dart';
 import 'package:azaman/screens/support/support_form_screen.dart';
@@ -412,13 +411,6 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.account,
     'profile_screen.dart',
     (_) => const ProfileScreen(),
-  ),
-  _p(
-    'share-profile',
-    'Share my profile',
-    DemoGroups.account,
-    'share_profile_screen.dart',
-    (_) => const ShareProfileScreen(),
   ),
   _p(
     'support',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -633,7 +634,7 @@ class RecentContact {
   factory RecentContact.fromJson(Map<String, dynamic> json) => RecentContact(
     friendshipId: json['friendshipId'].toString(),
     userId: json['userId'].toString(),
-    username: json['username'].toString(),
+    username: PersonName.of(json) ?? '',
     profilePictureUrl: json['profilePictureUrl']?.toString(),
     updatedAt:
         DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
+import '../azaman_id/azaman_id_config.dart';
+import '../providers/auth_provider.dart';
 import '../providers/friend_provider.dart';
 import '../providers/theme_provider.dart';
 import '../router/route_registry.dart';
@@ -172,8 +174,15 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   }
 
   Future<void> _invite() async {
-    final link = await _service.getInviteLink();
+    var link = await _service.getInviteLink();
     if (!mounted) return;
+    if (link.isEmpty) {
+      // Nobody without a handle has an invite code; everybody has a number.
+      final number = normalizeAzamanNumber(
+        ref.read(authProvider).user?.azamanId,
+      );
+      if (number != null) link = azamanIdShareLink(number);
+    }
     if (link.isEmpty) {
       _say('Could not get your invite link. Try again.');
       return;

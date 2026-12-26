@@ -259,7 +259,7 @@ class GroupProfileScreen extends ConsumerWidget {
           children: [
             ChatAvatar(
               imageUrl: gm.profilePictureUrl,
-              name: gm.username ?? '',
+              name: gm.name ?? '',
               size: 36,
             ),
             const SizedBox(width: 10),
@@ -272,9 +272,7 @@ class GroupProfileScreen extends ConsumerWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          (gm.username ?? '').isEmpty
-                              ? 'Member'
-                              : '@${gm.username}',
+                          gm.name ?? 'Member',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.textPrimary,
@@ -338,8 +336,8 @@ class GroupProfileScreen extends ConsumerWidget {
                   onPressed: () => showSafetyMenu(
                     context,
                     target: ReportTarget(ReportTargetType.user, '$memberId'),
-                    reportWhat: gm.username ?? 'this member',
-                    person: SafetyPerson(id: memberId, name: gm.username ?? ''),
+                    reportWhat: gm.name ?? 'this member',
+                    person: SafetyPerson(id: memberId, name: gm.name ?? ''),
                     extras: iAmAdmin
                         ? _adminChoices(context, ref, group, gm)
                         : const [],
@@ -393,7 +391,7 @@ class GroupProfileScreen extends ConsumerWidget {
     GroupMember m,
   ) {
     if (m.userId == group.createdById && m.role == 'ADMIN') return const [];
-    final name = (m.username ?? '').isEmpty ? 'this member' : m.username!;
+    final name = m.name ?? 'this member';
     final actions = ref.read(groupActionsProvider);
     final isAdmin = m.role == 'ADMIN';
     return [
@@ -664,7 +662,7 @@ class _Header extends StatelessWidget {
                     offset: Offset((i - (bubbles.length - 1) / 2) * 34, 0),
                     child: ChatAvatar(
                       imageUrl: bubbles[i].profilePictureUrl,
-                      name: bubbles[i].username ?? '',
+                      name: bubbles[i].name ?? '',
                       size: 48,
                     ),
                   ),

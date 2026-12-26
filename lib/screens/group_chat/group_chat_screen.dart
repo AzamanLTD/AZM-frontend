@@ -316,8 +316,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   String? _typingLine(GroupSummary group, Set<String> typing) {
     final names = [
       for (final m in group.members)
-        if (typing.contains('${m.userId}') && (m.username ?? '').isNotEmpty)
-          m.username!,
+        if (typing.contains('${m.userId}') && (m.name ?? '').isNotEmpty)
+          m.name!,
     ];
     return switch (names) {
       [] => null,
@@ -671,7 +671,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               m.removedAt == null &&
                               '${m.userId}' != _myUserId &&
                               (m.username ?? '').isNotEmpty &&
-                              m.username!.toLowerCase().contains(
+                              '${m.name} ${m.username}'.toLowerCase().contains(
                                 _mentionFilter,
                               ),
                         )
@@ -707,7 +707,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           alpha: 0.15,
                                         ),
                                         child: Text(
-                                          m.username!.characters.first
+                                          m.name!.characters.first
                                               .toUpperCase(),
                                           style: TextStyle(
                                             color: colors.accent,
@@ -723,7 +723,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           ink: tone.incomingInk,
                                           paper: tone.incomingFill,
                                           name: Text(
-                                            '@${m.username}',
+                                            m.name == m.username
+                                                ? '@${m.username}'
+                                                : m.name!,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(

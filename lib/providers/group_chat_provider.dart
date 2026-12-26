@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
@@ -21,7 +22,14 @@ class GroupMember {
   final String id;
   final int userId;
   final String? username;
+
+  /// The name they chose.
+  final String? displayName;
   final String? profilePictureUrl;
+
+  /// What the group calls them: the chosen name, else the handle.
+  String? get name =>
+      PersonName.of({'displayName': displayName, 'username': username});
 
   /// Their place in this group: ADMIN | MEMBER. Not the Azaman [badge].
   final String role;
@@ -33,6 +41,7 @@ class GroupMember {
     required this.id,
     required this.userId,
     this.username,
+    this.displayName,
     this.profilePictureUrl,
     required this.role,
     this.badge,
@@ -44,6 +53,7 @@ class GroupMember {
     id: j['id']?.toString() ?? '',
     userId: j['userId'] != null ? (j['userId'] as num).toInt() : 0,
     username: j['user']?['username']?.toString(),
+    displayName: j['user']?['displayName']?.toString(),
     profilePictureUrl: j['user']?['profilePictureUrl']?.toString(),
     role: j['role']?.toString() ?? 'MEMBER',
     badge: TeamBadge.parse(j['user']?['teamBadge']),
@@ -82,7 +92,10 @@ class GroupLatest {
       type: raw['messageType']?.toString().toUpperCase() ?? 'TEXT',
       content: raw['content']?.toString() ?? '',
       createdAt: DateTime.tryParse(raw['createdAt']?.toString() ?? ''),
-      senderUsername: raw['senderUsername']?.toString(),
+      senderUsername: PersonName.of({
+        'displayName': raw['senderDisplayName'],
+        'username': raw['senderUsername'],
+      }),
       fromMe: raw['isFromMe'] == true || (sender != null && sender == myUserId),
     );
   }
@@ -166,9 +179,7 @@ class GroupSummary {
   /// The name of someone who is or was in the group. Null when unknown.
   String? nameOf(int userId) {
     for (final m in members) {
-      if (m.userId == userId && (m.username ?? '').isNotEmpty) {
-        return m.username;
-      }
+      if (m.userId == userId && (m.name ?? '').isNotEmpty) return m.name;
     }
     return formerNames[userId];
   }
@@ -200,8 +211,8 @@ class GroupSummary {
         .toList(),
     formerNames: {
       for (final m in j['formerMembers'] as List<dynamic>? ?? const [])
-        if (m['userId'] is num && m['user']?['username'] != null)
-          (m['userId'] as num).toInt(): m['user']['username'].toString(),
+        if (m['userId'] is num && PersonName.of(m['user']) != null)
+          (m['userId'] as num).toInt(): PersonName.of(m['user'])!,
     },
     updatedAt: j['updatedAt'] != null
         ? DateTime.tryParse(j['updatedAt'].toString()) ?? DateTime.now()

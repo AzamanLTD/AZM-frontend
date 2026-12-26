@@ -1,3 +1,4 @@
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/models/pending_story.dart';
@@ -214,7 +215,7 @@ class StoryGroup {
     final author = j['author'] as Map<String, dynamic>? ?? {};
     return StoryGroup(
       authorId: (j['authorId'] as num?)?.toInt() ?? 0,
-      authorUsername: author['username']?.toString() ?? '',
+      authorUsername: PersonName.of(author) ?? '',
       authorAvatarUrl: author['profilePictureUrl']?.toString(),
       hasUnseen: j['hasUnseen'] == true,
       isBoosted: j['isBoosted'] == true,

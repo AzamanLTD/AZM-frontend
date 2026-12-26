@@ -19,6 +19,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/shared_bill_models.dart';
@@ -261,7 +262,8 @@ class SharedBillService {
           BillFriend(
             userId: (f['friend'] as Map)['id'].toString(),
             friendshipId: f['friendshipId']?.toString() ?? '',
-            name: (f['friend'] as Map)['username']?.toString() ?? 'Friend',
+            name:
+                PersonName.of(f['friend'], nickname: f['nickname']) ?? 'Friend',
             avatarUrl: (f['friend'] as Map)['profilePictureUrl']?.toString(),
           ),
     ];

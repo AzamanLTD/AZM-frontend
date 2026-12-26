@@ -8,6 +8,7 @@
 // says so, it never shows 0.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/kitchen_state.dart';
 
 String? _str(Object? v) => v?.toString();
@@ -230,7 +231,7 @@ class FloorTable {
       tableLabel: _str(table?['label']),
       guestLabel: _str(j['guestLabel']),
       walkIn: j['walkIn'] == true,
-      customerName: _str(customer?['username']),
+      customerName: _str(PersonName.of(customer)),
       guestCount: _int(j['guestCount']),
       openedAt: _date(j['openedAt']),
       openedVia: _str(j['openedVia']),

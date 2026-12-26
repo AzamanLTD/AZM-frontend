@@ -2,6 +2,7 @@
 // AZAMAN PREMIUM — Unified Chat Message Model
 // Used by: FriendChatScreen, TransactionChatScreen, GroupChatScreen, TicketWorkspaceScreen
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
 double? chatAmount(Object? raw) {
@@ -253,8 +254,11 @@ class ChatMessage {
           '',
       senderId: rawSenderId,
       senderUsername:
-          json['senderUsername']?.toString() ??
-          json['sender']?['username']?.toString(),
+          PersonName.of({
+            'displayName': json['senderDisplayName'],
+            'username': json['senderUsername'],
+          }) ??
+          PersonName.of(json['sender']),
       senderAvatar:
           json['senderAvatar']?.toString() ??
           json['sender']?['profilePictureUrl']?.toString(),

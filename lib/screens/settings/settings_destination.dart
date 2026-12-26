@@ -33,7 +33,6 @@ import 'package:azaman/screens/settings/security/two_step_screen.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
-import 'package:azaman/screens/share_profile_screen.dart';
 import 'package:azaman/screens/close_friends_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/legal_links.dart';
@@ -453,9 +452,8 @@ enum SettingsDestination {
       // The one editor: photo, name, bio and phone, with save.
       case editProfile || phone:
         page = const ProfileScreen();
-      case myQr:
-        page = const ShareProfileScreen();
-      case azamanId:
+      // The ID card holds the code, the number and the link to share.
+      case myQr || azamanId:
         page = const AzamanIdScreen();
       case identity:
         page = const KycVerificationScreen();

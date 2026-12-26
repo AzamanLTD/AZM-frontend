@@ -19,6 +19,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -124,7 +125,7 @@ class KitchenTicket {
           : null,
       status: (_s(j['status']) ?? 'NEW').toUpperCase(),
       table: _s(j['tableNumber']),
-      customer: _s(cust?['username']) ?? _s(cust?['firstName']),
+      customer: _s(PersonName.of(cust)) ?? _s(cust?['firstName']),
       sentAt: _d(j['sentAt']),
       isRush: j['isRush'] == true,
       allergies: [

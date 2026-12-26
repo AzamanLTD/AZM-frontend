@@ -25,7 +25,7 @@ import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
-import 'package:azaman/screens/share_profile_screen.dart';
+import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 
 void main() {
@@ -140,7 +140,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-result-myQr')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(ShareProfileScreen), findsOneWidget);
+    expect(find.byType(AzamanIdScreen), findsOneWidget);
   });
 
   testWidgets('search says so when nothing matches', (tester) async {

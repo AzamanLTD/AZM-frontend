@@ -12,6 +12,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
@@ -143,7 +144,7 @@ class TableBooking {
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       status: j['status']?.toString() ?? 'BOOKED',
       note: j['note']?.toString(),
-      guest: (j['guestName'] ?? customer['username'])?.toString(),
+      guest: (j['guestName'] ?? PersonName.of(customer))?.toString(),
       phone: j['phone']?.toString(),
       tableId: table['id']?.toString(),
       confirmed: j['confirmedAt'] != null,

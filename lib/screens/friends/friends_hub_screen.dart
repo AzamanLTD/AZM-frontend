@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FlutterView;
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/services.dart';
@@ -37,6 +38,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/inbox/inbox_swipe_row.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
 import 'package:azaman/screens/group_chat/group_create_screen.dart';
@@ -282,7 +284,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    (user['username'] ?? '?')[0].toUpperCase(),
+                    (PersonName.of(user) ?? '?')[0].toUpperCase(),
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 22,
@@ -296,7 +298,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   ink: colors.textPrimary,
                   paper: colors.surface,
                   name: Text(
-                    user['username'] ?? 'Unknown',
+                    PersonName.of(user) ?? 'Unknown',
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 18,
@@ -363,7 +365,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Friend request sent to ${user['username']}!',
+                              'Friend request sent to ${PersonName.of(user)}!',
                             ),
                           ),
                         );
@@ -835,7 +837,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
     if (picked == null || !mounted) return;
     final friendshipId = picked.friendshipId;
-    final name = picked.username ?? picked.displayName ?? 'them';
+    final name = picked.displayName ?? picked.username ?? 'them';
     if (friendshipId == null || friendshipId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Add $name as a friend first to chat and pay.')),
@@ -845,7 +847,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final entry = InboxEntry(
       kind: InboxKind.friend,
       id: friendshipId,
-      title: picked.username ?? name,
+      title: name,
       friendId: picked.userId,
     );
     _openEntry(entry, startAction: action);
@@ -853,7 +855,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
 
   // ── Swipe actions ────────────────────────────────────────────────────────
 
-  Future<void> _setPreference(
+  /// The people or the groups could not be read, so an empty list means
+  /// nothing.
+  bool get _listFailed =>
+      ref.read(friendProvider).friendsFailed ||
+      ref.read(groupListProvider).hasError;
+
+  void _readAgain() {
+    ref.invalidate(groupListProvider);
+    unawaited(ref.read(friendProvider).refreshAll());
+  }
+
+  /// Whether the server took the change.
+  Future<bool> _setPreference(
     InboxEntry e, {
     bool? muted,
     bool? archived,
@@ -868,16 +882,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             .read(friendProvider)
             .setChatPreference(e.id, muted: muted, archived: archived);
       }
+      return mounted;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Couldn't save that. Try again.")),
       );
+      return false;
     }
   }
 
-  void _toggleMute(InboxEntry e) {
-    _setPreference(e, muted: !e.muted);
+  Future<void> _toggleMute(InboxEntry e) async {
+    if (!await _setPreference(e, muted: !e.muted) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(e.muted ? '${e.title} unmuted' : '${e.title} muted'),
@@ -886,9 +902,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
   }
 
-  void _toggleArchive(InboxEntry e) {
+  Future<void> _toggleArchive(InboxEntry e) async {
     final archiving = !e.archived;
-    _setPreference(e, archived: archiving);
+    if (!await _setPreference(e, archived: archiving) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(archiving ? 'Chat archived' : 'Chat moved back'),
@@ -1204,6 +1220,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         final status = searchFriendshipState(user);
         final requestSent = status == SearchFriendship.requestSent;
         final isFriend = status == SearchFriendship.friends;
+        final handle = PersonName.handle(user['username']?.toString());
 
         return TapRegion(
           groupId: _searchRegion,
@@ -1221,7 +1238,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 children: [
                   ChatAvatar(
                     imageUrl: user['profilePictureUrl']?.toString(),
-                    name: (user['username'] ?? '?').toString(),
+                    name: PersonName.of(user) ?? '?',
                     size: 48,
                     cornerRadius: 14,
                     fallbackFill: tone.muted,
@@ -1237,7 +1254,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                           ink: colors.textPrimary,
                           paper: tone.lowerFill,
                           name: Text(
-                            user['username'] ?? 'Unknown',
+                            PersonName.of(user) ?? 'Unknown',
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontWeight: FontWeight.w700,
@@ -1247,15 +1264,16 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                           ),
                         ),
                         const SizedBox(height: 1),
-                        Text(
-                          // The handle, never the raw numeric database id.
-                          '@${user['username'] ?? ''}',
-                          style: TextStyle(
-                            color: tone.secondaryInk,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                        // The handle, never the raw numeric database id.
+                        if (handle.isNotEmpty)
+                          Text(
+                            handle,
+                            style: TextStyle(
+                              color: tone.secondaryInk,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -1546,7 +1564,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   if (active.isEmpty && archived.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
-                      child: _emptyInbox(tone.lower),
+                      child: _listFailed
+                          ? LoadFailedState(
+                              title: 'Your chats could not be read',
+                              message:
+                                  'They are safe. Check your internet, then '
+                                  'try again.',
+                              onRetry: _readAgain,
+                            )
+                          : _emptyInbox(tone.lower),
                     )
                   else
                     // No dividers: even spacing carries the rhythm.
@@ -1631,7 +1657,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final rawId = user['id'];
     final id = rawId is int ? rawId : int.tryParse('$rawId');
     if (id == null) return;
-    final username = (user['username'] ?? '').toString();
+    final username = PersonName.of(user) ?? '';
     if (status == SearchFriendship.friends) {
       final e = _friendEntryFor(id);
       if (e != null) {

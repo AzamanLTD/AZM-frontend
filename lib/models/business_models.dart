@@ -16,6 +16,7 @@
 //   • Image / gallery URL arrays are JSON arrays of Cloudinary strings.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/fuel_board.dart';
 import 'package:flutter/material.dart';
@@ -1627,7 +1628,7 @@ class BusinessInvoice {
       locationAddress: loc['address']?.toString(),
       tableLabel: table['label']?.toString(),
       businessAccent: biz['accentColor']?.toString(),
-      customerName: customer['username']?.toString(),
+      customerName: PersonName.of(customer),
       currency: json['currency']?.toString().toUpperCase(),
       subtotalGhs: _ghs2dp(json['subtotalGhs']),
       tipGhs: _ghs2dp(json['tipGhs']),
