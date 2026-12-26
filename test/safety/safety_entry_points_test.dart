@@ -316,6 +316,12 @@ void main() {
     await tap(tester, key('safety_report'));
     target = await sendReport(tester);
     expect((target.type, target.id), (ReportTargetType.user, '$friend'));
+    await tap(tester, key('report_close'));
+
+    // The row opens the member's own page; mine opens nothing.
+    expect(key('member-$me'), findsNothing);
+    await tap(tester, key('member-$friend'));
+    expect(find.byType(PersonProfileScreen), findsOneWidget);
   });
 
   testWidgets('a review: report it, never my own', (tester) async {

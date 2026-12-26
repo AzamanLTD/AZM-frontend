@@ -22,6 +22,9 @@ class _Server extends ApiClient {
   bool offline = false;
   ApiException? refusal;
 
+  /// What stands between the member and Kofi.
+  Map<String, Object>? friendship;
+
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -39,6 +42,11 @@ class _Server extends ApiClient {
           {'id': 8, 'username': 'kofi_two'},
           {'id': 9, 'username': 'Kofi'},
         ],
+      },
+      '/friends/profile/9' => {
+        'success': true,
+        'friendship': friendship,
+        'profile': {'id': 9, 'username': 'Kofi', 'bio': 'Bakes bread'},
       },
       _ => {'users': <Object>[]},
     };
@@ -134,20 +142,36 @@ void main() {
     expect(find.text('Friend request sent.'), findsNothing);
   });
 
-  testWidgets('a username code finds that exact person', (tester) async {
+  testWidgets('a username code opens that exact person, and sends nothing', (
+    tester,
+  ) async {
     await open(tester, 'azaman://user/kofi');
     expect(find.text('Kofi'), findsOneWidget);
+    expect(find.text('Bakes bread'), findsOneWidget);
+    expect(server.posts, isEmpty);
     await tester.tap(find.text('Add friend'));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(server.posts.single.$2, containsPair('addresseeId', 9));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('add-friend-send')), findsOneWidget);
+    expect(server.posts, isEmpty);
+    // The friends list settles its own timers.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('the link of a friend offers Message, not Add friend', (
+    tester,
+  ) async {
+    server.friendship = {'id': 'f1', 'status': 'ACCEPTED', 'sentByMe': true};
+    await open(tester, '/user/kofi');
+    expect(find.text('Message'), findsOneWidget);
+    expect(find.text('Add friend'), findsNothing);
   });
 
   testWidgets('a person found by username can be reported or blocked', (
     tester,
   ) async {
     await open(tester, 'azaman://user/kofi');
-    await tester.tap(find.byKey(const ValueKey('shared-person-more')));
+    await tester.tap(find.byKey(const ValueKey('person-more')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Report Kofi'), findsOneWidget);
@@ -158,7 +182,7 @@ void main() {
   testWidgets('a number alone gives no one to report', (tester) async {
     await open(tester, '/id/AZM-123456789');
     expect(find.text('Ama Mensah'), findsOneWidget);
-    expect(find.byKey(const ValueKey('shared-person-more')), findsNothing);
+    expect(find.byKey(const ValueKey('person-more')), findsNothing);
   });
 
   testWidgets('no such number is final; no network can be tried again', (

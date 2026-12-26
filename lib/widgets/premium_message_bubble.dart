@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
@@ -74,7 +75,11 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
     this.peerName,
     this.peerAvatar,
     this.onRequestAgain,
+    this.onSenderTap,
   });
+
+  /// Opens the page of whoever wrote it, from the face beside the message.
+  final void Function(ChatMessage)? onSenderTap;
 
   /// The other person in a one-to-one thread, for a money ticket's detail
   /// page when the viewer sent the message. Null shows "—".
@@ -110,6 +115,21 @@ class _State extends ConsumerState<PremiumMessageBubble>
   void dispose() {
     _pull?.dispose();
     super.dispose();
+  }
+
+  /// Whoever wrote it; a tap opens their page where the chat allows it.
+  Widget _senderFace(ChatMessage msg) {
+    final name = msg.senderUsername ?? '?';
+    final face = ChatAvatar(imageUrl: msg.senderAvatar, name: name, size: 28);
+    final open = widget.onSenderTap;
+    if (open == null) return face;
+    return AzIconTap(
+      key: ValueKey('sender-face-${msg.localId}'),
+      label: 'Profile of $name',
+      minSize: null,
+      onTap: () => open(msg),
+      child: face,
+    );
   }
 
   void _onPull(DragUpdateDetails d) {
@@ -693,14 +713,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
             children: [
               // Avatar (groups only)
               if (!_isMe && widget.showAvatar) ...[
-                _AvatarChip(
-                  username: msg.senderUsername ?? '?',
-                  avatarUrl: msg.senderAvatar,
-                  colors: c,
-                ),
+                _senderFace(msg),
                 const SizedBox(width: 6),
-              ] else if (!_isMe && widget.showAvatar) ...[
-                const SizedBox(width: 34),
               ],
 
               // MAIN BUBBLE
@@ -1087,21 +1101,6 @@ class _PulledAside extends StatelessWidget {
       );
     },
   );
-}
-
-class _AvatarChip extends StatelessWidget {
-  final String username;
-  final String? avatarUrl;
-  final AzamanColors colors;
-  const _AvatarChip({
-    required this.username,
-    this.avatarUrl,
-    required this.colors,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return ChatAvatar(imageUrl: avatarUrl, name: username, size: 28);
-  }
 }
 
 /// Bubble corner radius: a one-line bubble (about 40dp tall) reads as a

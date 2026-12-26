@@ -115,8 +115,9 @@ Future<bool> blockPerson(
     title: 'Block $name?',
     message:
         'You will not be able to message or send requests to each other, or '
-        'see each other\'s stories. They are not told. Money either of you '
-        'owes is still owed.',
+        'see each other\'s stories. In a group you are both in, you still see '
+        'each other. They are not told. Money either of you owes is still '
+        'owed.',
     confirmLabel: 'Block',
     destructive: true,
     icon: HugeIconsStroke.userBlock01,

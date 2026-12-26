@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -578,6 +579,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                             int.tryParse(_myUserId ?? '0') ?? 0,
                                         showAvatar: true,
                                         showSenderName: true,
+                                        onSenderTap: (m) {
+                                          final id = int.tryParse(m.senderId);
+                                          if (id == null) return;
+                                          openPerson(
+                                            context,
+                                            userId: id,
+                                            name: m.senderUsername ?? 'Member',
+                                          );
+                                        },
                                         onReply: (m) =>
                                             setState(() => _replyToMessage = m),
                                         onReact: (id, emoji) => ref

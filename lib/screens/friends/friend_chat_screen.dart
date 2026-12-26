@@ -6,8 +6,6 @@
 // Socket integration for live messaging and typing indicators.
 // =============================================================================
 
-import 'package:azaman/services/second_factor_gate.dart';
-import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 
 import 'dart:async';
@@ -27,10 +25,8 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/chat_trust_metrics_provider.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
-import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
-import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
@@ -38,8 +34,10 @@ import 'package:azaman/screens/friends/transfer_modal.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
-import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/providers/presence_provider.dart';
+import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/safety/blocked_chat_bar.dart';
@@ -460,12 +458,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     if (_readUpTo == mark) _readUpTo = null;
   }
 
-  void _emitTyping() {
-    SocketService.instance.rawSocket?.emit('typing_friend', {
-      'friendshipId': widget.friendshipId,
-    });
-  }
-
   // ===========================================================================
   // TRANSFER ACTIONS
   // ===========================================================================
@@ -557,30 +549,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // TICKETS (Phase UI-4)
   // ===========================================================================
 
-  void _openTicketDashboard() {
-    pushWithVerticalTransition(
-      context,
-      TicketDashboardScreen(
-        friendshipId: widget.friendshipId,
-        friendUsername: widget.friendUsername,
-      ),
-    ).then((_) {
-      // Refresh messages so any new TICKET_LINK event cards appear in
-      // the parent chat feed.
-      _showNew();
-    });
-  }
-
-  void _openTicket(String ticketId) {
-    pushWithVerticalTransition(
-      context,
-      TicketWorkspaceScreen(
-        ticketId: ticketId,
-        friendUsername: widget.friendUsername,
-      ),
-    );
-  }
-
   // ===========================================================================
   // CHAT PROFILE + VAULT (Phase UI-5)
   // ===========================================================================
@@ -628,64 +596,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // ===========================================================================
   // TRUST BREAKDOWN POPUP (Phase UI-7)
   // ===========================================================================
-
-  void _showTrustBreakdown() {
-    final state = ref.read(chatTrustMetricsProvider(widget.friendshipId));
-    final metrics = state.metrics;
-    if (metrics == null) {
-      // Metrics haven't landed yet — fall through to the full profile
-      // screen rather than show an empty sheet. Cheap fallback that
-      // preserves the user's intent ("show me reputation detail").
-      _openChatProfile();
-      return;
-    }
-    showTrustBreakdownSheet(
-      context,
-      username: widget.friendUsername,
-      breakdown: metrics.breakdown,
-      rating: metrics.rating,
-      positiveReviews: metrics.positiveReviews,
-      negativeReviews: metrics.negativeReviews,
-      isVerifiedVendor: metrics.isVerifiedVendor,
-    );
-  }
-
-  Future<void> _fulfillTransfer(String transferId) async {
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    try {
-      await _service.fulfillTransfer(transferId, token);
-      _showNew();
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Transfer fulfilled successfully!'));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage(moneyOutFailureText(e, action: 'transfer')));
-      }
-    }
-  }
-
-  Future<void> _declineTransfer(String transferId) async {
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    try {
-      await _service.declineTransfer(transferId, token);
-      _showNew();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Not declined. ${plainError(e)}'));
-      }
-    }
-  }
 
   // ===========================================================================
   // REPLIES
@@ -754,7 +664,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     final params = _chat;
     final chatState = ref.watch(premiumChatProvider(params));
     final peer = chatState.peer ?? _listed;
-    final online = peer?.isOnline == true;
+    final presence = ref.watch(presenceProvider(widget.friendId));
+    final online = presence?.online ?? peer?.isOnline == true;
     final myUserId =
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
@@ -822,7 +733,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   isFriendTyping:
                       !blocked &&
                       (_friendTyping || chatState.typingUserIds.isNotEmpty),
-                  onTrustTapped: _showTrustBreakdown,
+                  status: blocked
+                      ? null
+                      : presenceWords(presence, DateTime.now()),
                 ),
                 // The profile opens from the name and avatar.
                 actions: [
@@ -1230,65 +1143,28 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // ===========================================================================
   // HELPERS
   // ===========================================================================
-
-  String _formatTime(dynamic timestamp) {
-    if (timestamp == null) return '';
-    try {
-      final dt = DateTime.parse(timestamp.toString()).toLocal();
-      final now = DateTime.now();
-      final diff = now.difference(dt);
-
-      if (diff.inMinutes < 1) return 'now';
-      if (diff.inHours < 1) return '${diff.inMinutes}m';
-      if (diff.inDays < 1) {
-        return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-      }
-      if (diff.inDays < 7) return '${diff.inDays}d';
-      return '${dt.day}/${dt.month}';
-    } catch (_) {
-      return '';
-    }
-  }
 }
 
 // =============================================================================
-// CHAT HEADER TITLE — Phase UI-6 (2026-05-27)
-//
-// AppBar title block: avatar (in caller) + username + persistent trust-metric
-// subtitle. Renders as:
-//
-//   <username>                                    (verified ✓ — vendors only)
-//   ⭐ 4.9 · 120 Completed Transactions
-//
-// Behaviour:
-//   • The trust line is the DEFAULT subtitle. It persists for as long as the
-//     screen is mounted.
-//   • When the friend is currently typing, the subtitle is replaced by an
-//     animated "typing..." line. The trust line returns the moment the
-//     typing indicator clears.
-//   • If the friend has zero reviews, the rating + star are suppressed and
-//     only the count line is rendered ("120 Completed Transactions"). A
-//     brand-new account showing a 0.0-star rating would be misleading.
-//   • The verified ✓ trailing icon is shown only for users with role=VENDOR
-//     and kycStatus=VERIFIED.
-//
-// While the metric is loading on first paint, we render a neutral placeholder
-// ("…") rather than collapsing the row — keeping the header height stable
-// avoids a jarring shift when the data arrives.
+// CHAT HEADER TITLE: the name, and under it whether they are typing, here, or
+// when they last were (services/privacyChoices.js on the server decides who may
+// know). A vendor whose papers were checked has the tick.
 // =============================================================================
 class _ChatHeaderTitle extends ConsumerWidget {
   final String friendshipId;
   final String username;
   final TeamBadge? badge;
   final bool isFriendTyping;
-  final VoidCallback? onTrustTapped;
+
+  /// When they were last here; null when they do not show it.
+  final String? status;
 
   const _ChatHeaderTitle({
     required this.friendshipId,
     required this.username,
     required this.badge,
     required this.isFriendTyping,
-    this.onTrustTapped,
+    this.status,
   });
 
   @override
@@ -1338,102 +1214,36 @@ class _ChatHeaderTitle extends ConsumerWidget {
             ],
           ],
         ),
-        // The status line shows only when there is something real to say
-        // (typing, or the trust line once it has loaded). With no data it
-        // is hidden, never a dash or a placeholder, and the name sits
-        // vertically centred beside the avatar.
+        // The status line shows only when there is something real to say:
+        // that they are typing, here, or when they last were. Else it is
+        // hidden, never a dash, and the name sits centred beside the avatar.
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
+          duration: AzMotion.duration(context, MotionTokens.standard),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topLeft,
-          child: !isFriendTyping && metrics == null
+          child: !isFriendTyping && status == null
               ? const SizedBox.shrink()
               : Padding(
+                  key: const ValueKey('chat_header_status'),
                   padding: const EdgeInsets.only(top: 1),
-                  // Phase UI-7: trust line is tappable when onTrustTapped
-                  // is set. We consume the tap with HitTestBehavior.opaque
-                  // so it doesn't bubble up to the title's parent
-                  // GestureDetector (which routes to the full Chat Profile
-                  // vault screen).
-                  child: GestureDetector(
-                    key: const ValueKey('chat_header_status'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onTrustTapped,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, anim) =>
-                          FadeTransition(opacity: anim, child: child),
-                      child: isFriendTyping
-                          ? Text(
-                              'typing…',
-                              key: const ValueKey('typing'),
-                              style: TextStyle(
-                                color: colors.accent,
-                                fontSize: 11,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            )
-                          : _buildTrustLine(metrics!, colors),
+                  child: AnimatedSwitcher(
+                    duration: AzMotion.duration(context, MotionTokens.standard),
+                    child: Text(
+                      isFriendTyping ? 'typing…' : status!,
+                      key: ValueKey(isFriendTyping ? 'typing' : status),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isFriendTyping
+                            ? colors.accent
+                            : colors.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildTrustLine(ChatTrustMetrics metrics, AzamanColors colors) {
-    final children = <Widget>[];
-
-    if (metrics.rating != null) {
-      children.addAll([
-        Icon(HugeIconsStroke.star, color: colors.warning, size: 12),
-        const SizedBox(width: 2),
-        Text(
-          metrics.rating!.toStringAsFixed(1),
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          width: 2,
-          height: 2,
-          decoration: BoxDecoration(
-            color: colors.textTertiary,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 6),
-      ]);
-    }
-
-    final count = metrics.completedTransactions;
-    final countLabel = count == 1
-        ? '1 Completed Transaction'
-        : '$count Completed Transactions';
-
-    children.add(
-      Flexible(
-        child: Text(
-          countLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-
-    return Row(
-      key: const ValueKey('trust-line'),
-      mainAxisSize: MainAxisSize.min,
-      children: children,
     );
   }
 }
