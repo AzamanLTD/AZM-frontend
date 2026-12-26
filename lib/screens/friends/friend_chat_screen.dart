@@ -6,8 +6,6 @@
 // Socket integration for live messaging and typing indicators.
 // =============================================================================
 
-import 'package:azaman/services/second_factor_gate.dart';
-import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 
 import 'dart:async';
@@ -27,10 +25,8 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/chat_trust_metrics_provider.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
-import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
-import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
@@ -38,8 +34,10 @@ import 'package:azaman/screens/friends/transfer_modal.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
-import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/providers/presence_provider.dart';
+import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/safety/blocked_chat_bar.dart';
@@ -49,6 +47,7 @@ import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
+import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
@@ -57,6 +56,7 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
@@ -86,12 +86,16 @@ class FriendChatScreen extends ConsumerStatefulWidget {
   /// Opened once, after the first frame. Null opens the plain chat.
   final ChatStartAction? startAction;
 
+  /// The message to go to as soon as the chat shows.
+  final String? messageId;
+
   const FriendChatScreen({
     super.key,
     required this.friendshipId,
     required this.friendUsername,
     required this.friendId,
     this.startAction,
+    this.messageId,
   });
 
   @override
@@ -104,8 +108,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   final FocusNode _composerFocus = FocusNode();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  String? _highlightedMessageId;
-  Timer? _highlightTimer;
+  final ChatFinder _finder = ChatFinder();
   final FriendService _service = FriendService();
 
   bool _friendTyping = false;
@@ -138,12 +141,18 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void Function(dynamic)? _onTicketPresence;
   void Function(dynamic)? _onTicketStatus;
 
+  /// What did not happen to a message, said in words.
+  StreamSubscription<String>? _notices;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _listed = ref.read(friendProvider).peerOf(widget.friendId);
     _setupSocketListeners();
+    _finder.addListener(() {
+      if (mounted) setState(() {});
+    });
 
     // Phase UI-6 (2026-05-27): prime the persistent trust-metric line
     // under the friend's name in the AppBar. Cheap call (two parallel
@@ -160,6 +169,31 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         ref.read(blockedPeopleProvider.notifier).ensureLoaded();
       }
     });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _notices = ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.friend,
+                contextId: widget.friendshipId,
+              ),
+            ).notifier,
+          )
+          .notices
+          .listen((notice) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(azMessage(notice));
+          });
+    });
+
+    final at = widget.messageId;
+    if (at != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goTo(at);
+      });
+    }
 
     final start = widget.startAction;
     if (start != null) {
@@ -215,10 +249,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     );
     _messageController.dispose();
     _composerFocus.dispose();
-    _highlightTimer?.cancel();
+    _finder.dispose();
     _scrollController.dispose();
     _typingTimer?.cancel();
     _presenceTimeout?.cancel();
+    _notices?.cancel();
     final socket = SocketService.instance.rawSocket;
     // Scoped removal: only the callbacks THIS screen registered come off.
     // Any other component's listener stays attached.
@@ -321,43 +356,19 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void _showNew() =>
       unawaited(ref.read(premiumChatProvider(_chat).notifier).catchUp());
 
-  /// Scroll to a specific message by localId and highlight it briefly.
-  /// Used by search results tap → jump to message in the conversation.
-  void _jumpToMessage(String messageLocalId) {
-    final chatState = ref.read(
-      premiumChatProvider(
-        ChatContextParams(
-          context: ChatContext.friend,
-          contextId: widget.friendshipId,
-        ),
-      ),
-    );
-    final messages = chatState.messages;
-    final index = messages.indexWhere(
-      (m) => m.localId == messageLocalId || m.id == messageLocalId,
-    );
-    if (index == -1) return;
-
-    // Since ListView is reversed, index 0 = bottom. To scroll to a message
-    // we need to calculate the offset. Each item is approximately 60-80px,
-    // but exact measurement requires the actual item positions.
-    // Use jumpTo with approximate offset as fallback, or use scroll-to-index pattern.
-    // For now, use the key-based approach via scrollController.
-
-    setState(() {
-      _highlightedMessageId = messageLocalId;
-    });
-
-    // Auto-clear highlight after 2 seconds
-    _highlightTimer?.cancel();
-    _highlightTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() {
-          _highlightedMessageId = null;
-        });
-      }
-    });
-  }
+  /// Goes to one message, however old it is, and lights it up.
+  void _goTo(String id) => unawaited(
+    _finder.find(
+      ref.read(premiumChatProvider(_chat).notifier),
+      id,
+      say: (words) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(azMessage(words));
+      },
+    ),
+  );
 
   void _openSearch() {
     // NEW-A: canonical message-search route; the 'direct' scoping context
@@ -368,11 +379,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
           extra: const {'conversationContext': 'direct'},
         )
         .then((result) {
-          if (result != null && result is Map<String, dynamic>) {
-            final messageId = result['id'] as String?;
-            final localId = result['localId'] as String?;
-            _jumpToMessage(messageId ?? localId ?? '');
-          }
+          if (result is String && mounted) _goTo(result);
         });
   }
 
@@ -435,12 +442,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   /// (the chat catches up when the connection returns) sends it again.
   void _markLost(String? mark) {
     if (_readUpTo == mark) _readUpTo = null;
-  }
-
-  void _emitTyping() {
-    SocketService.instance.rawSocket?.emit('typing_friend', {
-      'friendshipId': widget.friendshipId,
-    });
   }
 
   // ===========================================================================
@@ -534,30 +535,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // TICKETS (Phase UI-4)
   // ===========================================================================
 
-  void _openTicketDashboard() {
-    pushWithVerticalTransition(
-      context,
-      TicketDashboardScreen(
-        friendshipId: widget.friendshipId,
-        friendUsername: widget.friendUsername,
-      ),
-    ).then((_) {
-      // Refresh messages so any new TICKET_LINK event cards appear in
-      // the parent chat feed.
-      _showNew();
-    });
-  }
-
-  void _openTicket(String ticketId) {
-    pushWithVerticalTransition(
-      context,
-      TicketWorkspaceScreen(
-        ticketId: ticketId,
-        friendUsername: widget.friendUsername,
-      ),
-    );
-  }
-
   // ===========================================================================
   // CHAT PROFILE + VAULT (Phase UI-5)
   // ===========================================================================
@@ -605,64 +582,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // ===========================================================================
   // TRUST BREAKDOWN POPUP (Phase UI-7)
   // ===========================================================================
-
-  void _showTrustBreakdown() {
-    final state = ref.read(chatTrustMetricsProvider(widget.friendshipId));
-    final metrics = state.metrics;
-    if (metrics == null) {
-      // Metrics haven't landed yet — fall through to the full profile
-      // screen rather than show an empty sheet. Cheap fallback that
-      // preserves the user's intent ("show me reputation detail").
-      _openChatProfile();
-      return;
-    }
-    showTrustBreakdownSheet(
-      context,
-      username: widget.friendUsername,
-      breakdown: metrics.breakdown,
-      rating: metrics.rating,
-      positiveReviews: metrics.positiveReviews,
-      negativeReviews: metrics.negativeReviews,
-      isVerifiedVendor: metrics.isVerifiedVendor,
-    );
-  }
-
-  Future<void> _fulfillTransfer(String transferId) async {
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    try {
-      await _service.fulfillTransfer(transferId, token);
-      _showNew();
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Transfer fulfilled successfully!'));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage(moneyOutFailureText(e, action: 'transfer')));
-      }
-    }
-  }
-
-  Future<void> _declineTransfer(String transferId) async {
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
-
-    try {
-      await _service.declineTransfer(transferId, token);
-      _showNew();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Not declined. ${plainError(e)}'));
-      }
-    }
-  }
 
   // ===========================================================================
   // REPLIES
@@ -731,7 +650,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     final params = _chat;
     final chatState = ref.watch(premiumChatProvider(params));
     final peer = chatState.peer ?? _listed;
-    final online = peer?.isOnline == true;
+    final presence = ref.watch(presenceProvider(widget.friendId));
+    final online = presence?.online ?? peer?.isOnline == true;
     final myUserId =
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
@@ -799,7 +719,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   isFriendTyping:
                       !blocked &&
                       (_friendTyping || chatState.typingUserIds.isNotEmpty),
-                  onTrustTapped: _showTrustBreakdown,
+                  status: blocked
+                      ? null
+                      : presenceWords(presence, DateTime.now()),
                 ),
                 // The profile opens from the name and avatar.
                 actions: [
@@ -896,6 +818,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 hasMore: chatState.hasMore,
                                 tone: tone,
                                 onNewestSeen: _onNewestSeen,
+                                finder: _finder,
                                 // The top gap clears the floating Recap pill, so the oldest card
                                 // is never drawn under it.
                                 // The bottom gap equals the composer fade, so the newest
@@ -932,8 +855,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   final bubble = PremiumMessageBubble(
                                     key: ValueKey(msg.localId),
                                     isHighlighted:
-                                        _highlightedMessageId == msg.localId ||
-                                        _highlightedMessageId == msg.id,
+                                        _finder.lit != null &&
+                                        (_finder.lit == msg.localId ||
+                                            _finder.lit == msg.id),
+                                    onQuoteTap: _goTo,
                                     message: asShown(msg),
                                     joinsOlder: ChatRun.joins(msg, prevMsg),
                                     joinsNewer: ChatRun.joins(
@@ -960,6 +885,21 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                     onRetry: retry,
                                   );
                                   final money = moneyOf(msg);
+                                  if (msg.kind == MessageKind.system) {
+                                    return Column(
+                                      children: [
+                                        if (showDateHeader)
+                                          ChatDateHeader(date: msgDate),
+                                        GroupNoteLine(
+                                          text: groupNoteText(
+                                            msg,
+                                            group: null,
+                                            myUserId: '$myUserId',
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }
 
                                   return Column(
                                     children: [
@@ -971,6 +911,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                             'forward-${msg.localId}',
                                           ),
                                           onForward: _forward,
+                                          onStar: chat.toggleStar,
                                           child: ChatSafetyScope(
                                             onReport: _reportMessage,
                                             child: bubble,
@@ -1092,46 +1033,22 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             setState(() => _replyTo = null);
                           }
                         },
-                  onSendMedia:
-                      ({
-                        required mediaUrl,
-                        required mediaType,
-                        required messageType,
-                        mimeType,
-                        size,
-                        duration,
-                        waveformPeaks,
-                        linkPreview,
-                        caption,
-                        width,
-                        height,
-                      }) {
-                        ref
-                            .read(premiumChatProvider(params).notifier)
-                            .sendMediaMessage(
-                              mediaUrl: mediaUrl,
-                              mediaType: mediaType,
-                              messageType: messageType,
-                              mimeType: mimeType,
-                              size: size,
-                              duration: duration,
-                              waveformPeaks: waveformPeaks,
-                              linkPreview: linkPreview,
-                              caption: caption,
-                              width: width,
-                              height: height,
-                              replyToId: replyTo?.id,
-                              replyToText: replyTo == null
-                                  ? null
-                                  : ChatMoneyEvent.of(replyTo)?.label ??
-                                        replyTo.quoteText,
-                              replyToSenderName: replyTo == null
-                                  ? null
-                                  : _senderNameOf(replyTo),
-                            );
-                        if (replyTo != null && mounted)
-                          setState(() => _replyTo = null);
-                      },
+                  onSendFile: (file) {
+                    ref
+                        .read(premiumChatProvider(params).notifier)
+                        .sendFile(
+                          file,
+                          replyToId: replyTo?.id,
+                          replyToText: replyTo == null
+                              ? null
+                              : ChatMoneyEvent.of(replyTo)?.label ??
+                                    replyTo.quoteText,
+                          replyToSenderName: replyTo == null
+                              ? null
+                              : _senderNameOf(replyTo),
+                        );
+                    if (replyTo != null) setState(() => _replyTo = null);
+                  },
                   onTypingChanged: (isTyping) => ref
                       .read(premiumChatProvider(params).notifier)
                       .sendTyping(isTyping),
@@ -1192,65 +1109,28 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // ===========================================================================
   // HELPERS
   // ===========================================================================
-
-  String _formatTime(dynamic timestamp) {
-    if (timestamp == null) return '';
-    try {
-      final dt = DateTime.parse(timestamp.toString()).toLocal();
-      final now = DateTime.now();
-      final diff = now.difference(dt);
-
-      if (diff.inMinutes < 1) return 'now';
-      if (diff.inHours < 1) return '${diff.inMinutes}m';
-      if (diff.inDays < 1) {
-        return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-      }
-      if (diff.inDays < 7) return '${diff.inDays}d';
-      return '${dt.day}/${dt.month}';
-    } catch (_) {
-      return '';
-    }
-  }
 }
 
 // =============================================================================
-// CHAT HEADER TITLE — Phase UI-6 (2026-05-27)
-//
-// AppBar title block: avatar (in caller) + username + persistent trust-metric
-// subtitle. Renders as:
-//
-//   <username>                                    (verified ✓ — vendors only)
-//   ⭐ 4.9 · 120 Completed Transactions
-//
-// Behaviour:
-//   • The trust line is the DEFAULT subtitle. It persists for as long as the
-//     screen is mounted.
-//   • When the friend is currently typing, the subtitle is replaced by an
-//     animated "typing..." line. The trust line returns the moment the
-//     typing indicator clears.
-//   • If the friend has zero reviews, the rating + star are suppressed and
-//     only the count line is rendered ("120 Completed Transactions"). A
-//     brand-new account showing a 0.0-star rating would be misleading.
-//   • The verified ✓ trailing icon is shown only for users with role=VENDOR
-//     and kycStatus=VERIFIED.
-//
-// While the metric is loading on first paint, we render a neutral placeholder
-// ("…") rather than collapsing the row — keeping the header height stable
-// avoids a jarring shift when the data arrives.
+// CHAT HEADER TITLE: the name, and under it whether they are typing, here, or
+// when they last were (services/privacyChoices.js on the server decides who may
+// know). A vendor whose papers were checked has the tick.
 // =============================================================================
 class _ChatHeaderTitle extends ConsumerWidget {
   final String friendshipId;
   final String username;
   final TeamBadge? badge;
   final bool isFriendTyping;
-  final VoidCallback? onTrustTapped;
+
+  /// When they were last here; null when they do not show it.
+  final String? status;
 
   const _ChatHeaderTitle({
     required this.friendshipId,
     required this.username,
     required this.badge,
     required this.isFriendTyping,
-    this.onTrustTapped,
+    this.status,
   });
 
   @override
@@ -1300,102 +1180,36 @@ class _ChatHeaderTitle extends ConsumerWidget {
             ],
           ],
         ),
-        // The status line shows only when there is something real to say
-        // (typing, or the trust line once it has loaded). With no data it
-        // is hidden, never a dash or a placeholder, and the name sits
-        // vertically centred beside the avatar.
+        // The status line shows only when there is something real to say:
+        // that they are typing, here, or when they last were. Else it is
+        // hidden, never a dash, and the name sits centred beside the avatar.
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
+          duration: AzMotion.duration(context, MotionTokens.standard),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topLeft,
-          child: !isFriendTyping && metrics == null
+          child: !isFriendTyping && status == null
               ? const SizedBox.shrink()
               : Padding(
+                  key: const ValueKey('chat_header_status'),
                   padding: const EdgeInsets.only(top: 1),
-                  // Phase UI-7: trust line is tappable when onTrustTapped
-                  // is set. We consume the tap with HitTestBehavior.opaque
-                  // so it doesn't bubble up to the title's parent
-                  // GestureDetector (which routes to the full Chat Profile
-                  // vault screen).
-                  child: GestureDetector(
-                    key: const ValueKey('chat_header_status'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onTrustTapped,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, anim) =>
-                          FadeTransition(opacity: anim, child: child),
-                      child: isFriendTyping
-                          ? Text(
-                              'typing…',
-                              key: const ValueKey('typing'),
-                              style: TextStyle(
-                                color: colors.accent,
-                                fontSize: 11,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            )
-                          : _buildTrustLine(metrics!, colors),
+                  child: AnimatedSwitcher(
+                    duration: AzMotion.duration(context, MotionTokens.standard),
+                    child: Text(
+                      isFriendTyping ? 'typing…' : status!,
+                      key: ValueKey(isFriendTyping ? 'typing' : status),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isFriendTyping
+                            ? colors.accent
+                            : colors.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildTrustLine(ChatTrustMetrics metrics, AzamanColors colors) {
-    final children = <Widget>[];
-
-    if (metrics.rating != null) {
-      children.addAll([
-        Icon(HugeIconsStroke.star, color: colors.warning, size: 12),
-        const SizedBox(width: 2),
-        Text(
-          metrics.rating!.toStringAsFixed(1),
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          width: 2,
-          height: 2,
-          decoration: BoxDecoration(
-            color: colors.textTertiary,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 6),
-      ]);
-    }
-
-    final count = metrics.completedTransactions;
-    final countLabel = count == 1
-        ? '1 Completed Transaction'
-        : '$count Completed Transactions';
-
-    children.add(
-      Flexible(
-        child: Text(
-          countLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-
-    return Row(
-      key: const ValueKey('trust-line'),
-      mainAxisSize: MainAxisSize.min,
-      children: children,
     );
   }
 }

@@ -1,0 +1,214 @@
+// Searching in the chat list finds chats by name, messages by their words and
+// people to add, and opens each in its own place.
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/story_provider.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/chat_server_fake.dart';
+
+class _People extends FriendProvider {
+  _People(super.ref) {
+    friends = [
+      _friend('f1', friend, 'ama_b', 'Ama Boateng', nickname: 'Big Sis'),
+      _friend('f2', 3, 'kofi', 'Kofi Mensah', archived: true),
+    ];
+  }
+
+  static Map<String, dynamic> _friend(
+    String id,
+    int userId,
+    String username,
+    String name, {
+    String? nickname,
+    bool archived = false,
+  }) => {
+    'friendshipId': id,
+    'nickname': nickname,
+    'archived': archived,
+    'friend': {'id': userId, 'username': username, 'displayName': name},
+    'unreadCount': 0,
+  };
+
+  bool failing = false;
+
+  @override
+  Future<void> refreshAll() async {}
+  @override
+  Future<void> fetchFriends({bool quiet = false}) async {}
+  @override
+  Future<void> fetchUnreadCount() async {}
+
+  @override
+  Future<void> searchUsers(String query) async {
+    searchError = failing ? 'no' : null;
+    searchResults = [
+      if (!failing) ...[
+        // A friend is already under Chats; not twice.
+        {
+          'id': friend,
+          'username': 'ama_b',
+          'displayName': 'Ama Boateng',
+          'friendshipStatus': 'ACCEPTED',
+        },
+        {'id': 40, 'username': 'amakye', 'displayName': 'Amakye'},
+      ],
+    ];
+    notifyListeners();
+  }
+}
+
+class _Feed extends StoryFeedNotifier {
+  _Feed() {
+    state = const AsyncValue.data([]);
+  }
+  @override
+  Future<void> load() async {}
+}
+
+class _Groups extends GroupListNotifier {
+  @override
+  Future<List<GroupSummary>> build() async => [
+    GroupSummary(
+      id: 'g1',
+      name: 'Amanfro hikers',
+      status: 'ACTIVE',
+      members: const [],
+      updatedAt: DateTime(2025, 12, 1),
+    ),
+  ];
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeChatServer server;
+  late _People people;
+
+  setUpAll(() => FakeChatServer.install(() => server));
+  setUp(() {
+    server = FakeChatServer()
+      ..add(1, 60)
+      ..person = {'id': friend, 'username': 'ama_b'};
+    prepareChat();
+  });
+  tearDown(() => SocketService.instance.rawSocketForTesting = null);
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<void> search(WidgetTester tester, String words) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((ref) => SignedInMember()),
+          friendProvider.overrideWith((ref) => people = _People(ref)),
+          storyFeedProvider.overrideWith((ref) => _Feed()),
+          groupListProvider.overrideWith(_Groups.new),
+        ],
+        child: const MaterialApp(home: FriendsHubScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), words);
+    await settle(tester);
+  }
+
+  Future<void> end(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  }
+
+  Finder chat(String key) => find.byKey(ValueKey('search-chat-$key'));
+
+  testWidgets('chats by nickname, real name and group name; a person who is '
+      'already a friend is listed once', (tester) async {
+    await search(tester, 'ama');
+    expect(find.text('Your chats'), findsOneWidget);
+    expect(chat('friend-f1'), findsOneWidget);
+    expect(chat('group-g1'), findsOneWidget);
+    expect(chat('friend-f2'), findsNothing);
+    expect(find.byKey(const ValueKey('search-person-2')), findsNothing);
+    expect(find.byKey(const ValueKey('search-person-40')), findsOneWidget);
+    expect(find.text('Add'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'big');
+    await settle(tester);
+    expect(chat('friend-f1'), findsOneWidget);
+
+    // One letter already finds chats on the phone, archived ones too.
+    await tester.enterText(find.byType(TextField), 'k');
+    await settle(tester);
+    expect(chat('friend-f2'), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('a message found by its words opens the chat at it', (
+    tester,
+  ) async {
+    await search(tester, 'message 7');
+    expect(server.searches.single['context'], 'all');
+    expect(find.text('Messages'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('search-message-m7')));
+    await settle(tester);
+    await settle(tester);
+    final page = tester.widget<FriendChatScreen>(find.byType(FriendChatScreen));
+    expect((page.friendshipId, page.messageId), ('f1', 'm7'));
+    expect(
+      find.textContaining('Message 7', findRichText: true),
+      findsOneWidget,
+    );
+    await end(tester);
+  });
+
+  testWidgets('five messages first, then all of them', (tester) async {
+    await search(tester, 'message');
+    expect(find.text('Show all 60 messages'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('search-more-messages')),
+      120,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('friends_search_results_list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('search-more-messages')));
+    await settle(tester);
+    expect(find.text('Show all 60 messages'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('a part that failed says so and hides nothing else', (
+    tester,
+  ) async {
+    await search(tester, 'z');
+    server.offline = true;
+    people.failing = true;
+    await tester.enterText(find.byType(TextField), 'ama');
+    await settle(tester);
+    expect(chat('friend-f1'), findsOneWidget);
+    expect(find.text("Couldn't search your messages."), findsOneWidget);
+    expect(find.text("Couldn't look for people."), findsOneWidget);
+
+    server.offline = false;
+    people.failing = false;
+    await tester.enterText(find.byType(TextField), 'nobody at all');
+    await settle(tester);
+    expect(find.byKey(const ValueKey('search-person-40')), findsOneWidget);
+    await end(tester);
+  });
+}

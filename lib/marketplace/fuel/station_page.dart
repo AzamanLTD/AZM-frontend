@@ -4,8 +4,8 @@
 // get there, how to call, what else they do, and what people say. The note for
 // the pump attendant is a row of its own, further down.
 //
-// Azaman does not know what a station has in its tanks or what a litre costs,
-// so neither is said anywhere here.
+// What it has and what a litre costs are the station's own words, always with
+// their age. Where the station said nothing, that is what the page says.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -15,6 +15,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_kit/picture_row.dart' show OnePicture;
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/fuel_board.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -251,6 +252,7 @@ class _StationPageState extends ConsumerState<StationPage> {
     ];
     final services = _services(s);
     return [
+      ..._fuel(tone, look, s),
       SettingsCard(
         tone: tone,
         children: [
@@ -325,6 +327,77 @@ class _StationPageState extends ConsumerState<StationPage> {
         ),
       ],
     ];
+  }
+
+  /// What they say they have. Nothing at all from a server that does not know.
+  List<Widget> _fuel(AzTwoTone tone, SettingsLook look, StationDetails s) {
+    final board = s.place.fuel;
+    if (board == null) return const [];
+    final now = widget.clock();
+    return [
+      SettingsCard(
+        key: const ValueKey('station-fuel'),
+        tone: tone,
+        children: board.isEmpty
+            ? [
+                SettingsRow(
+                  look: look,
+                  icon: HugeIconsStroke.fuelStation,
+                  title: 'They have not said what fuel they have',
+                  subtitle: s.dial == null ? null : 'Call before you go.',
+                ),
+              ]
+            : [for (final line in board) _fuelLine(look, line, now)],
+      ),
+      if (board.any((l) => l.price != null))
+        SettingsNote(
+          'The station says this itself. Look at the pump before you pay.',
+          look: look,
+        ),
+      const SizedBox(height: 14),
+    ];
+  }
+
+  Widget _fuelLine(SettingsLook look, FuelLine line, DateTime now) {
+    final state = line.stateAt(now);
+    final price = line.priceText;
+    return SettingsRow(
+      key: ValueKey('station-fuel-${line.grade}'),
+      look: look,
+      icon: switch (state) {
+        FuelState.available => HugeIconsStroke.tick02,
+        FuelState.finished => HugeIconsStroke.cancel01,
+        FuelState.notConfirmed => HugeIconsStroke.helpCircle,
+      },
+      danger: state == FuelState.finished,
+      title: line.label,
+      subtitle: line.wordsAt(now),
+      trailing: price == null
+          ? null
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    price,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: look.ink,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    line.priceNoteAt(now),
+                    textAlign: TextAlign.end,
+                    style: TextStyle(color: look.quietInk, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 
   /// What the business put on this station, or on all of them.

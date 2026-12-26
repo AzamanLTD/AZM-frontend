@@ -307,6 +307,7 @@ void main() {
         'Stay',
         'Ride',
         'Fuel',
+        'Friends',
         'Business',
       ]) {
         expect(find.text(offered), findsOneWidget);
@@ -333,7 +334,7 @@ void main() {
 
       await tester.tap(find.text('Stay'));
       await tester.pumpAndSettle();
-      // Six choices and the header: the button is a short scroll away.
+      // Seven choices and the header: the button is a short scroll away.
       await tester.ensureVisible(
         find.widgetWithText(ElevatedButton, 'Continue'),
       );
@@ -357,7 +358,7 @@ void main() {
       // services/onboarding/onboardingAnswers.js refuses any other word, and
       // the person was then told to check their connection.
       const known = {'Eat', 'Shop', 'Stay', 'Ride', 'Fuel'};
-      for (final choice in [...known, 'Business']) {
+      for (final choice in [...known, 'Friends', 'Business']) {
         final recorder = _Recorder();
         await _pump(tester, recorder: recorder, launchEdition: true);
         await tester.ensureVisible(find.text(choice));
@@ -370,12 +371,18 @@ void main() {
         await tester.tap(go);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        final sells = choice == 'Business';
-        expect(recorder.body['primaryUseCase'], sells ? isNull : choice);
+        final next = switch (choice) {
+          'Business' => 'business',
+          'Friends' => 'friends',
+          _ => null,
+        };
+        expect(recorder.body['primaryUseCase'], next == null ? choice : isNull);
         expect(
-          find.text('then: ${sells ? 'business' : null}'),
+          find.text('then: $next'),
           findsOneWidget,
-          reason: 'someone who sells goes on to opening their business',
+          reason:
+              'someone who sells opens their business next, someone who came '
+              'for friends sees who they know',
         );
         await tester.pumpWidget(const SizedBox());
       }
@@ -389,6 +396,7 @@ void main() {
         'Stay',
         'Ride',
         'Fuel',
+        'Friends',
         'Business',
       ]) {
         final card = find.ancestor(

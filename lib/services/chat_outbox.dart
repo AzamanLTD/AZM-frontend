@@ -6,6 +6,7 @@
 /// another account that opens it finds nothing and deletes it too.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/services/chat_files.dart';
 
 /// One unconfirmed message and what is known about its attempts.
 class UnsentMessage {
@@ -69,6 +71,10 @@ class UnsentMessage {
         'content': m.text,
         'createdAt': m.timestamp.toUtc().toIso8601String(),
         'mediaUrl': m.mediaUrl,
+        'file': switch (m.localFile) {
+          final String path => ChatFiles.nameOf(path),
+          _ => null,
+        },
         'mediaType': m.mediaType,
         'mediaMimeType': m.mediaMimeType,
         'mediaSize': m.mediaSize,
@@ -113,8 +119,12 @@ class UnsentMessage {
 }
 
 class ChatOutbox extends ChangeNotifier {
-  ChatOutbox({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+  ChatOutbox({FlutterSecureStorage? storage, ChatFiles? files})
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _files = files ?? ChatFiles();
+
+  /// The files of the messages here.
+  final ChatFiles _files;
 
   static const storageKey = 'azm.chat.outbox';
 
@@ -144,15 +154,31 @@ class ChatOutbox extends ChangeNotifier {
     await after;
     try {
       final raw = await _storage.read(key: storageKey);
-      if (raw == null || raw.isEmpty || generation != _generation) return;
-      final record = jsonDecode(raw);
+      if (generation != _generation) return;
+      final record = raw == null || raw.isEmpty ? null : jsonDecode(raw);
       if (record is! Map || record['user'] != userId) {
-        await _storage.delete(key: storageKey);
+        if (record != null) await _storage.delete(key: storageKey);
+        unawaited(_files.keepOnly(const {}));
         return;
       }
+      final files = <String>{};
+      final read = <UnsentMessage>[];
       for (final json in record['messages'] as List) {
         final unsent = UnsentMessage.fromJson(json);
-        if (unsent != null) _items.putIfAbsent(unsent.localId, () => unsent);
+        if (unsent == null) continue;
+        final file = (json as Map)['message']['file'];
+        if (file is String) {
+          files.add(file);
+          unsent.message = unsent.message.copyWith(
+            localFile: await _files.find(file),
+          );
+        }
+        read.add(unsent);
+      }
+      unawaited(_files.keepOnly(files));
+      if (generation != _generation) return;
+      for (final unsent in read) {
+        _items.putIfAbsent(unsent.localId, () => unsent);
       }
       if (_items.isNotEmpty) notifyListeners();
     } catch (e) {
@@ -189,6 +215,7 @@ class ChatOutbox extends ChangeNotifier {
       } catch (e) {
         debugPrint('[ChatOutbox] could not be cleared: ${e.runtimeType}');
       }
+      await _files.clear();
     });
   }
 
@@ -219,7 +246,7 @@ class ChatOutbox extends ChangeNotifier {
 }
 
 final chatOutboxProvider = Provider<ChatOutbox>((ref) {
-  final outbox = ChatOutbox();
+  final outbox = ChatOutbox(files: ref.read(chatFilesProvider));
   ref.onDispose(outbox.dispose);
   return outbox;
 });

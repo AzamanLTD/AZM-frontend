@@ -316,6 +316,12 @@ void main() {
     await tap(tester, key('safety_report'));
     target = await sendReport(tester);
     expect((target.type, target.id), (ReportTargetType.user, '$friend'));
+    await tap(tester, key('report_close'));
+
+    // The row opens the member's own page; mine opens nothing.
+    expect(key('member-$me'), findsNothing);
+    await tap(tester, key('member-$friend'));
+    expect(find.byType(PersonProfileScreen), findsOneWidget);
   });
 
   testWidgets('a review: report it, never my own', (tester) async {
@@ -372,6 +378,25 @@ void main() {
     expect(find.text('Report Makola Market'), findsOneWidget);
     final target = await sendReport(tester);
     expect((target.type, target.id), (ReportTargetType.business, 'biz-row-1'));
+    expect(key('report_block'), findsNothing);
+  });
+
+  testWidgets('what a shop sells: the product itself', (tester) async {
+    final product = BusinessProduct.fromJson({
+      'id': 'p1',
+      'name': 'Fake phone',
+      'businessProfileId': 'biz-row-1',
+    });
+    await show(
+      tester,
+      Scaffold(
+        body: ReportGoodLink(product: product, color: Colors.black),
+      ),
+    );
+    await tap(tester, find.text('Report this product'));
+    expect(find.text('Report Fake phone'), findsOneWidget);
+    final target = await sendReport(tester);
+    expect((target.type, target.id), (ReportTargetType.product, 'p1'));
     expect(key('report_block'), findsNothing);
   });
 

@@ -92,6 +92,7 @@ void main() {
       'STORY',
       'BUSINESS_STORY',
       'BUSINESS',
+      'PRODUCT',
       'REVIEW',
     });
     expect(ReportReason.values.map((r) => r.wire).toSet(), {

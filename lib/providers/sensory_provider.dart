@@ -66,6 +66,18 @@ class AzSensory {
   /// The person picked Still as the look of the app (see `az_tier.dart`).
   static bool stillChosen = false;
 
+  /// The opening is playing: from a cold start until Home stands still, and
+  /// again on the sign-in page after signing out. See `az_opening.dart`.
+  static final ValueNotifier<bool> opening = ValueNotifier(false);
+
+  /// Whether the phone asks for less movement. [removeAnimations] is Android's
+  /// word and is not followed during the opening; [reduceMotion] is an
+  /// iPhone's and always is.
+  static bool phoneAsks({
+    required bool removeAnimations,
+    required bool reduceMotion,
+  }) => reduceMotion || (removeAnimations && !opening.value);
+
   /// The one answer to "should things hold still?": the Still look, then the
   /// app's own Reduce motion choice, then the phone's setting ([os]).
   static bool reducesMotion(bool os) =>

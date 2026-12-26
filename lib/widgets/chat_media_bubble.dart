@@ -72,7 +72,13 @@ class ChatMediaPayload {
   final int? width;
   final int? height;
 
+  /// The phone's own copy, while it has one (see ChatMessage.localFile).
+  final String? file;
+
+  bool get isEmpty => url == null && file == null;
+
   const ChatMediaPayload({
+    this.file,
     required this.type,
     this.url,
     this.mimeType,
@@ -121,6 +127,9 @@ class ChatMediaPayload {
       const {'IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'LINK'}.contains(type);
 }
 
+typedef ChatRingBuilder =
+    Widget Function({required Color ink, required Color fill, double size});
+
 class ChatMediaBubble extends ConsumerWidget {
   final ChatMediaPayload payload;
   final bool isMe;
@@ -131,7 +140,15 @@ class ChatMediaBubble extends ConsumerWidget {
   /// A photo drawn edge to edge, its corners left to the bubble's own clip.
   final bool bare;
 
+  /// Builds the ring that shows the file on its way up. Null once it is there.
+  final ChatRingBuilder? sending;
+
+  /// What reads well on the bubble around it, when there is one.
+  final Color? ink;
+
   const ChatMediaBubble({
+    this.ink,
+    this.sending,
     super.key,
     required this.payload,
     required this.isMe,
@@ -144,18 +161,47 @@ class ChatMediaBubble extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     switch (payload.type) {
       case 'IMAGE':
-        return _ImageBubble(
+        final photo = _ImageBubble(
           payload: payload,
           colors: colors,
           maxWidth: maxWidth,
           bare: bare,
         );
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            photo,
+            ?sending?.call(
+              ink: Colors.white,
+              fill: Colors.black.withValues(alpha: 0.55),
+            ),
+          ],
+        );
       case 'VIDEO':
-        return _VideoBubble(payload: payload, colors: colors);
+        return _VideoBubble(
+          payload: payload,
+          colors: colors,
+          sending: sending,
+          maxWidth: maxWidth,
+        );
       case 'AUDIO':
-        return _AudioBubble(payload: payload, colors: colors, isMe: isMe);
+        return _AudioBubble(
+          payload: payload,
+          colors: colors,
+          sending: sending,
+          // Drawn straight on a page, it has to be read against that.
+          ink:
+              ink ??
+              (isMe
+                  ? (colors.isDark ? Colors.white : Colors.black87)
+                  : colors.accent),
+        );
       case 'DOCUMENT':
-        return _DocumentBubble(payload: payload, colors: colors);
+        return _DocumentBubble(
+          payload: payload,
+          colors: colors,
+          sending: sending,
+        );
       case 'LINK':
         return _LinkBubble(payload: payload, colors: colors);
       default:
@@ -203,13 +249,20 @@ String _formatDuration(int? seconds) {
 }
 
 Future<void> _openMediaViewer(BuildContext ctx, ChatMediaPayload p) async {
-  final url = p.url;
-  if (url == null) return;
+  if (p.isEmpty) return;
+  final url = p.url ?? '';
   Navigator.of(ctx).push(
     MaterialPageRoute(
       builder: (_) => MediaViewerScreen(
-        heroTag: 'media_${url.hashCode}',
-        items: [MediaViewerItem(url: url, type: p.type, caption: p.caption)],
+        heroTag: 'media_${(p.file ?? url).hashCode}',
+        items: [
+          MediaViewerItem(
+            url: url,
+            file: p.file,
+            type: p.type,
+            caption: p.caption,
+          ),
+        ],
         initialIndex: 0,
       ),
     ),
@@ -217,6 +270,11 @@ Future<void> _openMediaViewer(BuildContext ctx, ChatMediaPayload p) async {
 }
 
 Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
+  final own = p.file;
+  if (own != null && await File(own).exists()) {
+    await OpenFilex.open(own);
+    return;
+  }
   final url = p.url;
   if (url == null) return;
   final resolved = _resolveMediaUrl(url);
@@ -291,7 +349,7 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       _probe?.cancel();
       _w = p.width;
       _h = p.height;
-    } else if (p.url != old.payload.url) {
+    } else if (p.url != old.payload.url && p.file == null) {
       _w = null;
       _h = null;
       _probe?.cancel();
@@ -337,7 +395,7 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
   @override
   Widget build(BuildContext context) {
     final payload = widget.payload;
-    if (payload.url == null) return const SizedBox.shrink();
+    if (payload.isEmpty) return const SizedBox.shrink();
     final screen = MediaQuery.sizeOf(context);
     final box = chatPhotoBox(
       maxWidth: widget.maxWidth ?? screen.width * 0.74,
@@ -345,11 +403,13 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       width: _w,
       height: _h,
     );
-    final url = _resolveMediaUrl(payload.url!);
+    final own = payload.file;
+    final url = payload.url == null ? '' : _resolveMediaUrl(payload.url!);
     // Pictures may wait for a tap (Settings, Storage and data). One that is
     // on the phone already costs nothing and is shown.
     final waits =
         !_asked &&
+        own == null &&
         !isArtUrl(url) &&
         !ref.watch(chatPicturesLoadProvider) &&
         ref.watch(pictureSavedProvider(url)).valueOrNull != true;
@@ -366,25 +426,56 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _probeIfUnknown());
     }
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final image = AzamanNetworkImage(
-      imageUrl: _resolveMediaUrl(payload.url!),
+    final missing = _ErrorTile(
+      colors: widget.colors,
+      icon: HugeIconsStroke.image01,
+      label: 'Image unavailable',
+    );
+    final label = payload.caption == null
+        ? 'Photo'
+        : 'Photo: ${payload.caption}';
+    Widget fromServer() => AzamanNetworkImage(
+      imageUrl: url,
       fit: BoxFit.cover,
       // One width whatever shape the box settles at, so measuring the photo
       // and drawing it share one download.
       requestWidth: kChatPhotoMaxWidth,
       width: box.width,
       height: box.height,
-      semanticLabel: payload.caption == null
-          ? 'Photo'
-          : 'Photo: ${payload.caption}',
-      errorWidget: (_, __, ___) => _ErrorTile(
-        colors: widget.colors,
-        icon: HugeIconsStroke.image01,
-        label: 'Image unavailable',
-      ),
+      semanticLabel: label,
+      errorWidget: (_, __, ___) => missing,
       placeholder: (_, url) =>
           _LoadingTile(colors: widget.colors, height: box.height),
     );
+    // The phone's own copy is drawn while it has one, so the picture does not
+    // blink when the upload ends.
+    final image = own == null
+        ? fromServer()
+        : ColoredBox(
+            color: widget.colors.card,
+            child: Image.file(
+              File(own),
+              key: const ValueKey('chat_photo_own'),
+              fit: BoxFit.cover,
+              width: box.width,
+              height: box.height,
+              cacheWidth:
+                  (kChatPhotoMaxWidth * MediaQuery.devicePixelRatioOf(context))
+                      .round(),
+              gaplessPlayback: true,
+              semanticLabel: label,
+              errorBuilder: (_, __, ___) => url.isEmpty
+                  // A kind of picture this phone cannot draw. It is still sent.
+                  ? Center(
+                      child: Icon(
+                        HugeIconsStroke.image01,
+                        size: 32,
+                        color: widget.colors.textTertiary,
+                      ),
+                    )
+                  : fromServer(),
+            ),
+          );
     return Semantics(
       button: true,
       child: GestureDetector(
@@ -417,66 +508,108 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
 // VIDEO
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _VideoBubble extends StatelessWidget {
+class _VideoBubble extends ConsumerWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
-  const _VideoBubble({required this.payload, required this.colors});
+  final ChatRingBuilder? sending;
+  final double? maxWidth;
+  const _VideoBubble({
+    this.maxWidth,
+    required this.payload,
+    required this.colors,
+    this.sending,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    if (payload.url == null) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        _openMediaViewer(context, payload);
-      },
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 260,
-              height: 160,
-              color: colors.card,
-              child: const Icon(
-                HugeIconsStroke.film01,
-                size: 40,
-                color: Colors.white24,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.55),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                HugeIconsStroke.playCircle,
-                color: Colors.white,
-                size: 28,
-              ),
-            ),
-            if (payload.duration != null)
-              Positioned(
-                right: 8,
-                bottom: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ring = sending?.call(
+      ink: Colors.white,
+      fill: Colors.black.withValues(alpha: 0.55),
+    );
+    if (payload.isEmpty) return const SizedBox.shrink();
+    final screen = MediaQuery.sizeOf(context);
+    final known = payload.width != null && payload.height != null;
+    final box = known
+        ? chatPhotoBox(
+            maxWidth: maxWidth ?? screen.width * 0.74,
+            maxHeight: screen.height * 0.5,
+            width: payload.width,
+            height: payload.height,
+          )
+        : const Size(260, 160);
+    // The video's first picture. Until there is one: a strip of film.
+    final still = payload.url == null || !ref.watch(chatPicturesLoadProvider)
+        ? null
+        : videoStillUrl(payload.url!, less: ref.watch(fetchLessProvider));
+    final film = Container(
+      width: box.width,
+      height: box.height,
+      color: colors.card,
+      child: const Icon(
+        HugeIconsStroke.film01,
+        size: 40,
+        color: Colors.white24,
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: 'Video',
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          _openMediaViewer(context, payload);
+        },
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (still == null)
+                film
+              else
+                AzamanNetworkImage(
+                  imageUrl: still,
+                  fit: BoxFit.cover,
+                  requestWidth: kChatPhotoMaxWidth,
+                  width: box.width,
+                  height: box.height,
+                  placeholder: (_, __) => film,
+                  errorWidget: (_, __, ___) => film,
+                ),
+              ring ??
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      HugeIconsStroke.playCircle,
+                      color: Colors.white,
+                      size: 28,
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    _formatDuration(payload.duration),
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
+              if (payload.duration != null)
+                Positioned(
+                  right: 8,
+                  bottom: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      _formatDuration(payload.duration),
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -497,11 +630,15 @@ class _VideoBubble extends StatelessWidget {
 class _AudioBubble extends StatefulWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
-  final bool isMe;
+  final ChatRingBuilder? sending;
+
+  /// Readable on the bubble it is drawn in.
+  final Color ink;
   const _AudioBubble({
+    required this.ink,
+    this.sending,
     required this.payload,
     required this.colors,
-    required this.isMe,
   });
 
   @override
@@ -579,8 +716,7 @@ class _AudioBubbleState extends State<_AudioBubble>
   }
 
   Future<void> _toggle() async {
-    final url = widget.payload.url;
-    if (url == null) return;
+    if (widget.payload.isEmpty) return;
     HapticFeedback.lightImpact();
     await _ensurePlayer();
     final p = _player!;
@@ -598,7 +734,13 @@ class _AudioBubbleState extends State<_AudioBubble>
       // Otherwise set it and play. audioplayers handles seeking after
       // setSourceUrl; we use UrlSource for remote audio.
       if (_position == Duration.zero) {
-        await p.play(UrlSource(_resolveMediaUrl(url)));
+        final own = widget.payload.file;
+        final here = own != null && await File(own).exists();
+        await p.play(
+          here
+              ? DeviceFileSource(own)
+              : UrlSource(_resolveMediaUrl(widget.payload.url ?? '')),
+        );
       } else {
         await p.resume();
       }
@@ -639,9 +781,7 @@ class _AudioBubbleState extends State<_AudioBubble>
 
   @override
   Widget build(BuildContext context) {
-    final accent = widget.isMe
-        ? (widget.colors.isDark ? Colors.white : Colors.black87)
-        : widget.colors.accent;
+    final accent = widget.ink;
     final dur = _duration;
     final progress = (dur != null && dur.inMilliseconds > 0)
         ? (_position.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
@@ -657,35 +797,40 @@ class _AudioBubbleState extends State<_AudioBubble>
       constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: _toggle,
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
+          widget.sending?.call(
+                ink: accent,
+                fill: accent.withValues(alpha: 0.15),
+                size: 36,
+              ) ??
+              GestureDetector(
+                onTap: _toggle,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: _loading
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: accent,
+                            ),
+                          )
+                        : Icon(
+                            _playing
+                                ? HugeIconsStroke.pauseCircle
+                                : HugeIconsStroke.playCircle,
+                            color: accent,
+                            size: 22,
+                          ),
+                  ),
+                ),
               ),
-              child: Center(
-                child: _loading
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: accent,
-                        ),
-                      )
-                    : Icon(
-                        _playing
-                            ? HugeIconsStroke.pauseCircle
-                            : HugeIconsStroke.playCircle,
-                        color: accent,
-                        size: 22,
-                      ),
-              ),
-            ),
-          ),
           const SizedBox(width: 10),
           Expanded(
             child: GestureDetector(
@@ -841,7 +986,12 @@ String? documentName(String? caption) {
 class _DocumentBubble extends StatelessWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
-  const _DocumentBubble({required this.payload, required this.colors});
+  final ChatRingBuilder? sending;
+  const _DocumentBubble({
+    required this.payload,
+    required this.colors,
+    this.sending,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -865,19 +1015,24 @@ class _DocumentBubble extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                _iconForMime(payload.mimeType),
-                color: colors.accent,
-                size: 22,
-              ),
-            ),
+            sending?.call(
+                  ink: colors.accent,
+                  fill: colors.accent.withValues(alpha: 0.12),
+                  size: 40,
+                ) ??
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    _iconForMime(payload.mimeType),
+                    color: colors.accent,
+                    size: 22,
+                  ),
+                ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

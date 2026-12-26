@@ -98,6 +98,18 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
       lower: (context, tone, look) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          SettingsCard(
+            tone: tone,
+            children: [
+              SettingsRow(
+                look: look,
+                icon: SettingsDestination.starred.icon,
+                title: SettingsDestination.starred.title,
+                subtitle: SettingsDestination.starred.subtitle,
+                onTap: () => SettingsDestination.starred.open(context),
+              ),
+            ],
+          ),
           SettingsGroupTitle('Pictures in chats', look: look),
           SettingsCard(
             tone: tone,

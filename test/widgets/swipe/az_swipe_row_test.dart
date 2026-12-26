@@ -58,6 +58,25 @@ void main() {
     expect(log, ['Quiet']);
   });
 
+  testWidgets('a flick back shuts an open row, however far it still is', (
+    tester,
+  ) async {
+    final log = await _pump(tester);
+    await tester.drag(row, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(row));
+    for (var ms = 8; ms <= 40; ms += 8) {
+      await finger.moveBy(
+        const Offset(6, 0),
+        timeStamp: Duration(milliseconds: ms),
+      );
+    }
+    await finger.up(timeStamp: const Duration(milliseconds: 42));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('act-Quiet')), findsNothing);
+    expect(log, isEmpty);
+  });
+
   testWidgets('a long swipe left runs the last button only', (tester) async {
     final log = await _pump(tester);
     await tester.drag(row, const Offset(-320, 0));

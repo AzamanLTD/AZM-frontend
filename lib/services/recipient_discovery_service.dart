@@ -33,6 +33,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// A live AZM ID, exactly as the backend's identity service formats it
@@ -111,9 +112,11 @@ class SendRecipient {
   SendRecipient.friend({
     required String username,
     required String friendshipId,
+    String? displayName,
     String? avatarUrl,
   }) : this(
          username: username,
+         displayName: displayName,
          source: SendRecipientSource.friend,
          friendshipId: friendshipId,
          avatarUrl: avatarUrl,
@@ -263,7 +266,7 @@ class RecipientDiscoveryService {
       out.add(
         SendRecipient(
           username: username,
-          displayName: friend['fullName']?.toString(),
+          displayName: PersonName.of(friend, nickname: row['nickname']),
           // The friends projection carries no azamanId (backend privacy
           // contract) — null, never a mask.
           azamanId: null,
@@ -383,6 +386,7 @@ class RecipientDiscoveryService {
           results.add(
             SendRecipient(
               username: username,
+              displayName: u['displayName']?.toString(),
               userId: id,
               friendshipId: friendshipId,
               avatarUrl: u['profilePictureUrl']?.toString(),

@@ -28,6 +28,20 @@ class FakeChatSocket extends Fake implements io.Socket {
   @override
   void emit(String event, [dynamic data]) => sent.add((event, data));
 
+  /// The answers the app waits for, by event.
+  final acks = <String, Function>{};
+
+  @override
+  void emitWithAck(
+    String event,
+    dynamic data, {
+    Function? ack,
+    bool binary = false,
+  }) {
+    sent.add((event, data));
+    if (ack != null) acks[event] = ack;
+  }
+
   @override
   Function() on(String event, dynamic Function(dynamic) handler) {
     final handlers = _handlers.putIfAbsent(event, () => [])..add(handler);
@@ -130,6 +144,7 @@ class FakeChatServer {
     final path = request.url.path;
     if (path.endsWith('/read')) return json({'success': true, 'count': 1});
     if (path.endsWith('/unread-count')) return json({'unreadCount': 0});
+    if (path.endsWith('/messages/search')) return json(_found(request));
     if (!path.endsWith('/messages')) return json({'success': true});
 
     if (request.method == 'POST') {
@@ -169,6 +184,34 @@ class FakeChatServer {
               'hasMore': skip + limit < newest.length,
             },
     );
+  }
+
+  /// What was searched for, in order.
+  final searches = <Map<String, dynamic>>[];
+
+  /// As the search route answers: newest first, each row with its chat.
+  Map<String, dynamic> _found(http.Request request) {
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    searches.add(body);
+    final words = '${body['query']}'.toLowerCase();
+    final context = body['context'];
+    return {
+      'success': true,
+      'data': [
+        for (final m in messages.reversed)
+          if ('${m['content']}'.toLowerCase().contains(words))
+            {
+              'id': m['id'],
+              'context': context == 'group' ? 'group' : 'direct',
+              'content': m['content'],
+              'messageType': m['messageType'],
+              'createdAt': m['createdAt'],
+              'senderId': m['senderId'],
+              'senderName': 'Ama',
+              'conversationId': context == 'group' ? 'g1' : 'f1',
+            },
+      ],
+    };
   }
 
   /// The other person in a one-to-one chat, when the server names them.

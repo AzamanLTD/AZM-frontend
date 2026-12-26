@@ -18,6 +18,7 @@ Json _good(
   Object? price = '45.00',
   bool soldOut = false,
   bool hidden = false,
+  bool byAzaman = false,
   bool counted = false,
   int? left,
   List<Json>? bySize,
@@ -33,6 +34,7 @@ Json _good(
   'stockQty': left,
   'stockLevel': left != null && left < 5 ? 'LOW' : 'OK',
   'hidden': hidden,
+  'hiddenByAzaman': byAzaman,
   'soldOut': soldOut,
   'countedGroup': bySize == null ? null : 'Size',
   'stockBySize': bySize,
@@ -153,6 +155,22 @@ void main() {
     await tapKey(tester, 'good-next');
     expect(server.said, isEmpty);
     expect(find.text('What does it cost?'), findsNothing);
+  });
+
+  testWidgets('what Azaman hid says so, and the shop cannot show it again', (
+    tester,
+  ) async {
+    final server = _Seller();
+    server.goods['g1'] = _good('g1', 'Jollof', hidden: true, byAzaman: true);
+    await showPage(tester, server, const GoodsScreen(businessId: 'b1'));
+    expect(find.textContaining('Hidden by Azaman'), findsOneWidget);
+    await showPage(
+      tester,
+      server,
+      const GoodScreen(businessId: 'b1', goodId: 'g1'),
+    );
+    expect(find.text('Azaman hid this dish'), findsOneWidget);
+    expect(find.byKey(const ValueKey('good-show')), findsNothing);
   });
 
   testWidgets('sold out asks how long; back on sale does not', (tester) async {

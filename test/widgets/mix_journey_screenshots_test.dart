@@ -54,6 +54,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/models/storefront_models.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
+import 'package:azaman/visual/az_light.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
 
 const _rootKey = Key('shot-root');
@@ -246,6 +247,7 @@ Future<void> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
         businessSearchProvider.overrideWith(
           (ref) => _RecordingSearchNotifier(),
         ),

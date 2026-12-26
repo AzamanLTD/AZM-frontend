@@ -14,6 +14,7 @@
 // said on that person's own row.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -378,8 +379,7 @@ class _Asking extends StatelessWidget {
   Widget build(BuildContext context) {
     final raw = request['requester'] ?? request['sender'];
     final who = raw is Map ? raw : const {};
-    final name = '${who['username'] ?? request['username'] ?? ''}'.trim();
-    final shown = name.isEmpty ? 'Somebody' : name;
+    final shown = PersonName.of(who) ?? PersonName.of(request) ?? 'Somebody';
     final said = '${request['message'] ?? ''}'.trim();
     Widget answer(String word, bool accept) => Semantics(
       button: true,

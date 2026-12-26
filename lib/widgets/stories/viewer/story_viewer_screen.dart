@@ -24,7 +24,6 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_details_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_gesture_arbiter.dart';
 import 'package:azaman/widgets/stories/viewer/story_group_page.dart';
-import 'package:azaman/widgets/stories/product/story_product_now.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 
 class StoryViewerScreen extends ConsumerStatefulWidget {

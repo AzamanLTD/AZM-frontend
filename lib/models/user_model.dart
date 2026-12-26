@@ -1,3 +1,5 @@
+import 'package:azaman/utils/person_name.dart';
+
 /// KYC verification status, mirrored from the backend's `KycStatus` enum
 /// (UNVERIFIED / PENDING / VERIFIED / REJECTED). Default is UNVERIFIED so
 /// older API responses without the field still parse safely.
@@ -82,8 +84,14 @@ class User {
   final String id;
   final String username;
   final String? displayName;
-  String get profileName =>
-      displayName?.trim().isNotEmpty == true ? displayName!.trim() : username;
+
+  /// What to call them. A handle nobody chose is not a name.
+  String get profileName {
+    final chosen = displayName?.trim() ?? '';
+    if (chosen.isNotEmpty) return chosen;
+    return PersonName.handle(username).isEmpty ? '' : username;
+  }
+
   final String email;
   final String token;
   final String role;

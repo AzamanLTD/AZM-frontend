@@ -48,7 +48,10 @@ extension _SortLabel on _Sort {
 }
 
 class BusinessSearchScreen extends ConsumerStatefulWidget {
-  const BusinessSearchScreen({super.key});
+  const BusinessSearchScreen({super.key, this.words});
+
+  /// Looked for as soon as the page shows.
+  final String? words;
 
   @override
   ConsumerState<BusinessSearchScreen> createState() =>
@@ -76,6 +79,14 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
     super.initState();
     _scrollCtrl.addListener(_onScroll);
     _loadRecents();
+    final words = widget.words?.trim() ?? '';
+    if (words.isNotEmpty) {
+      _searchCtrl.text = words;
+      _hasSearched = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickRecent(words);
+      });
+    }
   }
 
   @override
@@ -227,7 +238,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
               child: TextField(
                 controller: _searchCtrl,
                 focusNode: _focusNode,
-                autofocus: true,
+                autofocus: widget.words == null,
                 onChanged: _onQueryChanged,
                 onSubmitted: (v) => _fire(override: v),
                 textInputAction: TextInputAction.search,

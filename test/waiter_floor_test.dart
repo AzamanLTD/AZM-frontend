@@ -241,6 +241,20 @@ void main() {
     expect(find.text('efua has this table.'), findsOneWidget);
   });
 
+  testWidgets('a table that asks for its bill is said on the floor', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture());
+    await _pump(tester, server);
+    SocketService.instance.dispatchTestEvent('waiter_bill_asked', {
+      'tabId': 'mine-ready',
+      'tableLabel': 'T4',
+      'text': 'Table 4 would like the bill',
+    });
+    await _settle(tester);
+    expect(find.text('Table 4 would like the bill'), findsOneWidget);
+  });
+
   testWidgets('the pass buzzes the waiter; the banner opens that table', (
     tester,
   ) async {

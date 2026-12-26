@@ -12,6 +12,7 @@
 //   - BusinessStory: story linked to a business (viral loop)
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/models/hotel_models.dart' show StayPrice;
 import 'package:azaman/models/stay_when.dart';
@@ -433,7 +434,7 @@ class CheckInResult {
       customerAzamanId:
           json['customerAzamanId']?.toString() ??
           customer?['azamanId']?.toString(),
-      customerUsername: customer?['username']?.toString(),
+      customerUsername: PersonName.of(customer),
       customerProfilePictureUrl: customer?['profilePictureUrl']?.toString(),
       businessName: business?['businessName']?.toString(),
       reservationRef: reservation?['reservationRef'] as String? ?? '',
@@ -499,7 +500,7 @@ class AzamanIdSearchResult {
     final policy = json['boardingPolicy'];
     return AzamanIdSearchResult(
       customerId: customer['id']?.toString() ?? '',
-      username: customer['username']?.toString() ?? 'Unknown',
+      username: PersonName.of(customer) ?? 'Unknown',
       azamanId: customer['azamanId']?.toString() ?? '',
       profilePictureUrl: customer['profilePictureUrl']?.toString(),
       reservations: reservationsList

@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
@@ -10,12 +11,14 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
+import 'package:azaman/widgets/chat/chat_upload_ring.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
@@ -73,7 +76,15 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
     this.peerName,
     this.peerAvatar,
     this.onRequestAgain,
+    this.onSenderTap,
+    this.onQuoteTap,
   });
+
+  /// Opens the page of whoever wrote it, from the face beside the message.
+  final void Function(ChatMessage)? onSenderTap;
+
+  /// Goes to the message this one answers.
+  final void Function(String messageId)? onQuoteTap;
 
   /// The other person in a one-to-one thread, for a money ticket's detail
   /// page when the viewer sent the message. Null shows "—".
@@ -89,9 +100,10 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<PremiumMessageBubble>
     with SingleTickerProviderStateMixin {
-  double _swipeDx = 0;
-  bool _swipeTriggered = false;
-  late AnimationController _replyCtrl;
+  /// How far the bubble is pulled aside to answer it. Made at the first pull:
+  /// most bubbles are never touched.
+  AnimationController? _pull;
+  static const double _answersAt = 38;
 
   /// Decided once: a bubble built the moment its message was sent or
   /// received plays its arrival; history and scroll-backs never do.
@@ -105,18 +117,54 @@ class _State extends ConsumerState<PremiumMessageBubble>
   late final Set<String> _seenReactions = widget.message.reactions.keys.toSet();
 
   @override
-  void initState() {
-    super.initState();
-    _replyCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
+  void dispose() {
+    _pull?.dispose();
+    super.dispose();
+  }
+
+  /// Whoever wrote it; a tap opens their page where the chat allows it.
+  Widget _senderFace(ChatMessage msg) {
+    final name = msg.senderUsername ?? '?';
+    final face = ChatAvatar(imageUrl: msg.senderAvatar, name: name, size: 28);
+    final open = widget.onSenderTap;
+    if (open == null) return face;
+    return AzIconTap(
+      key: ValueKey('sender-face-${msg.localId}'),
+      label: 'Profile of $name',
+      minSize: null,
+      onTap: () => open(msg),
+      child: face,
     );
   }
 
-  @override
-  void dispose() {
-    _replyCtrl.dispose();
-    super.dispose();
+  void _onPull(DragUpdateDetails d) {
+    if (widget.onReply == null || widget.message.isDeleted) return;
+    final pull = _pull;
+    if (pull == null) {
+      setState(() => _pull = AnimationController.unbounded(vsync: this));
+      return _onPull(d);
+    }
+    final before = pull.value;
+    final by = (d.primaryDelta ?? 0) * (_isMe ? -1 : 1);
+    // Past the point where it answers, the bubble gives way only a little.
+    final next = before + by * (by > 0 && before > _answersAt ? .4 : 1);
+    pull.value = next.clamp(0.0, 64.0);
+    if (before <= _answersAt && pull.value > _answersAt) {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _onPullEnd([DragEndDetails? d]) {
+    final pull = _pull;
+    if (pull == null || pull.value == 0) return;
+    if (d != null && pull.value > _answersAt) {
+      widget.onReply?.call(widget.message);
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pull.value = 0;
+    } else {
+      pull.release(0, response: .34, damping: .8);
+    }
   }
 
   bool get _isMe => widget.message.isMe;
@@ -137,9 +185,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
   // the sender's name and one line of what they said. No side bar.
   Widget _replyHeader(ChatTone tone) {
     final msg = widget.message;
-    if (msg.replyToId == null) return const SizedBox.shrink();
+    final quoted = msg.replyToId;
+    if (quoted == null) return const SizedBox.shrink();
     final ink = _isMe ? tone.outgoingInk : tone.incomingInk;
-    return Container(
+    final quote = Container(
       key: const ValueKey('bubble_reply_quote'),
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
@@ -169,6 +218,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
             style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),
           ),
         ],
+      ),
+    );
+    final go = widget.onQuoteTap;
+    if (go == null) return quote;
+    return Semantics(
+      button: true,
+      onTapHint: 'Go to that message',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => go(quoted),
+        child: quote,
       ),
     );
   }
@@ -521,7 +581,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // no frame, the time laid on the picture (owner, 23 Dec 2026).
     final barePhoto =
         msg.kind == MessageKind.image &&
-        (msg.mediaUrl ?? '').isNotEmpty &&
+        msg.hasMedia &&
         msg.text.trim().isEmpty &&
         msg.replyToId == null &&
         msg.forwardedFromUser == null &&
@@ -652,32 +712,14 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
     // Swipe-to-reply wrapper (Telegram-style)
     return GestureDetector(
-      onHorizontalDragUpdate: (d) {
-        final dir = _isMe ? -1.0 : 1.0;
-        final delta = d.primaryDelta ?? 0;
-        if (widget.onReply != null && !msg.isDeleted) {
-          setState(() {
-            _swipeDx = (_swipeDx + delta * dir).clamp(0.0, 60.0);
-          });
-        }
-      },
-      onHorizontalDragCancel: () => setState(() => _swipeDx = 0),
-      onHorizontalDragEnd: (_) {
-        if (_swipeDx > 38 && !_swipeTriggered) {
-          _swipeTriggered = true;
-          HapticFeedback.mediumImpact();
-          widget.onReply?.call(msg);
-          _replyCtrl.forward(from: 0).then((_) => _replyCtrl.reverse());
-        }
-        setState(() {
-          _swipeDx = 0;
-          _swipeTriggered = false;
-        });
-      },
-      child: Transform.translate(
-        offset: MediaQuery.disableAnimationsOf(context)
-            ? Offset.zero
-            : Offset(_isMe ? -_swipeDx : _swipeDx, 0),
+      onHorizontalDragUpdate: _onPull,
+      onHorizontalDragCancel: _onPullEnd,
+      onHorizontalDragEnd: _onPullEnd,
+      child: _PulledAside(
+        pull: _pull,
+        toLeft: _isMe,
+        answersAt: _answersAt,
+        color: tone.groundInk,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           child: Row(
@@ -688,28 +730,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
             children: [
               // Avatar (groups only)
               if (!_isMe && widget.showAvatar) ...[
-                _AvatarChip(
-                  username: msg.senderUsername ?? '?',
-                  avatarUrl: msg.senderAvatar,
-                  colors: c,
-                ),
+                _senderFace(msg),
                 const SizedBox(width: 6),
-              ] else if (!_isMe && widget.showAvatar) ...[
-                const SizedBox(width: 34),
               ],
-
-              // Reply arrow icon (shows at the left of a right-swipe)
-              if (_swipeDx > 12)
-                AnimatedOpacity(
-                  opacity: (_swipeDx / 60).clamp(0.0, 1.0),
-                  duration: const Duration(milliseconds: 80),
-                  child: Icon(
-                    HugeIconsSolid.arrowTurnBackward,
-                    size: 18,
-                    color: c.accent,
-                  ),
-                ),
-              if (_swipeDx > 12) const SizedBox(width: 6),
 
               // MAIN BUBBLE
               Flexible(
@@ -826,57 +849,65 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         // Media bubble
                                         if (barePhoto)
                                           _barePhoto(c, tone, bubbleMaxWidth)
-                                        else if (msg.mediaUrl != null &&
-                                            msg.mediaUrl!.isNotEmpty) ...[
-                                          ChatMediaBubble(
-                                            maxWidth: bubbleMaxWidth - 28,
-                                            payload: ChatMediaPayload(
-                                              type: switch (msg.kind) {
-                                                MessageKind.image => 'IMAGE',
-                                                MessageKind.video => 'VIDEO',
-                                                MessageKind.audio => 'AUDIO',
-                                                MessageKind.document =>
-                                                  'DOCUMENT',
-                                                MessageKind.link => 'LINK',
-                                                _ =>
-                                                  (msg.mediaType ?? 'IMAGE')
-                                                      .toUpperCase(),
-                                              },
-                                              size: msg.mediaSize,
-                                              width: msg.mediaDimensions?.width,
-                                              height:
-                                                  msg.mediaDimensions?.height,
-                                              url: msg.mediaUrl,
-                                              mimeType: msg.mediaMimeType,
-                                              duration: msg.mediaDuration,
-                                              waveformPeaks: msg.waveformPeaks,
-                                              linkPreview:
-                                                  msg.linkPreview != null
-                                                  ? LinkPreview.fromJson(
-                                                      msg.linkPreview!,
-                                                    )
+                                        else if (msg.hasMedia) ...[
+                                          _overItsTime(
+                                            time: _captionOf(msg) == null
+                                                ? _meta(c, tone)
+                                                : null,
+                                            media: ChatMediaBubble(
+                                              sending: _sendingRing,
+                                              ink: _isMe
+                                                  ? tone.outgoingInk
                                                   : null,
-                                              caption: msg.text.isNotEmpty
-                                                  ? msg.text
-                                                  : null,
+                                              maxWidth: bubbleMaxWidth - 28,
+                                              payload: ChatMediaPayload(
+                                                type: switch (msg.kind) {
+                                                  MessageKind.image => 'IMAGE',
+                                                  MessageKind.video => 'VIDEO',
+                                                  MessageKind.audio => 'AUDIO',
+                                                  MessageKind.document =>
+                                                    'DOCUMENT',
+                                                  MessageKind.link => 'LINK',
+                                                  _ =>
+                                                    (msg.mediaType ?? 'IMAGE')
+                                                        .toUpperCase(),
+                                                },
+                                                size: msg.mediaSize,
+                                                width:
+                                                    msg.mediaDimensions?.width,
+                                                height:
+                                                    msg.mediaDimensions?.height,
+                                                url: msg.mediaUrl,
+                                                file: msg.localFile,
+                                                mimeType: msg.mediaMimeType,
+                                                duration: msg.mediaDuration,
+                                                waveformPeaks:
+                                                    msg.waveformPeaks,
+                                                linkPreview:
+                                                    msg.linkPreview != null
+                                                    ? LinkPreview.fromJson(
+                                                        msg.linkPreview!,
+                                                      )
+                                                    : null,
+                                                caption: msg.text.isNotEmpty
+                                                    ? msg.text
+                                                    : null,
+                                              ),
+                                              isMe: _isMe,
                                             ),
-                                            isMe: _isMe,
                                           ),
                                           // A photo's or file's caption,
                                           // under it (it was never drawn).
                                           // A file's name is its title.
-                                          if (msg.text.trim().isNotEmpty &&
-                                              msg.kind != MessageKind.link &&
-                                              !(msg.kind ==
-                                                      MessageKind.document &&
-                                                  documentName(msg.text) !=
-                                                      null))
+                                          if (_captionOf(msg)
+                                              case final caption?)
                                             Padding(
                                               padding: const EdgeInsets.only(
                                                 top: 6,
+                                                bottom: 4,
                                               ),
                                               child: ChatLinkText(
-                                                msg.text,
+                                                caption,
                                                 style: TextStyle(
                                                   color: _isMe
                                                       ? tone.outgoingInk
@@ -886,16 +917,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                 ),
                                               ),
                                             ),
-                                          const SizedBox(height: 4),
-                                          Align(
-                                            alignment: Alignment.centerRight,
-                                            widthFactor: 1,
-                                            child: _meta(c, tone),
-                                          ),
+                                          if (_captionOf(msg) != null)
+                                            _meta(c, tone),
                                         ],
                                         // Text with the time tucked in at the
                                         // end of the last line when it fits.
-                                        if (msg.mediaUrl == null)
+                                        if (!msg.hasMedia)
                                           Wrap(
                                             alignment: WrapAlignment.end,
                                             crossAxisAlignment:
@@ -923,8 +950,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               ),
                                             ],
                                           ),
-                                        if (msg.mediaUrl == null &&
-                                            !msg.isDeleted)
+                                        if (!msg.hasMedia && !msg.isDeleted)
                                           for (final number in chatIdentities(
                                             msg.text,
                                           ))
@@ -935,7 +961,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                   : tone.incomingInk,
                                             ),
                                         if (msg.text.isNotEmpty &&
-                                            msg.mediaUrl == null)
+                                            !msg.hasMedia)
                                           InlineLinkPreview(
                                             text: msg.text,
                                             isMe: _isMe,
@@ -962,6 +988,38 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
+  /// The words under a photo or a file, and none where they are its title.
+  static String? _captionOf(ChatMessage msg) =>
+      msg.text.trim().isEmpty ||
+          msg.kind == MessageKind.link ||
+          msg.kind == MessageKind.document && documentName(msg.text) != null
+      ? null
+      : msg.text;
+
+  /// Without words between them, the time sits under the end of the media.
+  static Widget _overItsTime({required Widget media, Widget? time}) =>
+      time == null
+      ? media
+      : Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [media, const SizedBox(height: 4), time],
+        );
+
+  /// While this message's file is on its way up: how far it is, and a way to
+  /// stop it.
+  ChatRingBuilder? get _sendingRing {
+    final msg = widget.message;
+    if (!msg.needsUpload || msg.status != MessageStatus.sending) return null;
+    return ({required ink, required fill, size = 48}) => ChatUploadRing(
+      localId: msg.localId,
+      ink: ink,
+      fill: fill,
+      size: size,
+      onCancel: () => widget.onDelete?.call(''),
+    );
+  }
+
   /// A photo with no caption, reply or forward note: the picture is the
   /// bubble, and the time sits on a small pill in its corner.
   Widget _barePhoto(AzamanColors c, ChatTone tone, double maxWidth) {
@@ -971,10 +1029,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
       children: [
         ChatMediaBubble(
           bare: true,
+          sending: _sendingRing,
           maxWidth: maxWidth,
           payload: ChatMediaPayload(
             type: 'IMAGE',
             url: msg.mediaUrl,
+            file: msg.localFile,
             mimeType: msg.mediaMimeType,
             size: msg.mediaSize,
             width: dims?.width,
@@ -1008,6 +1068,16 @@ class _State extends ConsumerState<PremiumMessageBubble>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (msg.isStarred == true) ...[
+          Icon(
+            HugeIconsSolid.star,
+            key: const ValueKey('bubble_star'),
+            size: 10,
+            color: meta,
+            semanticLabel: 'Starred',
+          ),
+          const SizedBox(width: 3),
+        ],
         if (msg.disappearAfterSeconds != null) ...[
           Icon(Icons.timer_outlined, size: 11, color: meta),
           const SizedBox(width: 3),
@@ -1042,19 +1112,59 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
 // ── AVATAR CHIP ─────────────────────────────────────────────────────────────
 // The sender's small squircle beside an incoming group bubble.
-class _AvatarChip extends StatelessWidget {
-  final String username;
-  final String? avatarUrl;
-  final AzamanColors colors;
-  const _AvatarChip({
-    required this.username,
-    this.avatarUrl,
-    required this.colors,
+/// A bubble pulled aside, with the answer arrow in the room it leaves. Only
+/// the place changes while it is pulled; the bubble itself is not built again.
+class _PulledAside extends StatelessWidget {
+  const _PulledAside({
+    required this.pull,
+    required this.toLeft,
+    required this.answersAt,
+    required this.color,
+    required this.child,
   });
+
+  final AnimationController? pull;
+  final bool toLeft;
+  final double answersAt;
+  final Color color;
+  final Widget child;
+
   @override
-  Widget build(BuildContext context) {
-    return ChatAvatar(imageUrl: avatarUrl, name: username, size: 28);
-  }
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: pull ?? kAlwaysDismissedAnimation,
+    child: child,
+    builder: (context, child) {
+      final x = pull?.value ?? 0;
+      final ready = (x / answersAt).clamp(0.0, 1.0);
+      return Stack(
+        children: [
+          if (x > 4)
+            Positioned.fill(
+              child: Align(
+                alignment: toLeft
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Opacity(
+                    opacity: ready,
+                    child: Transform.scale(
+                      scale: .5 + .5 * ready,
+                      child: Icon(
+                        HugeIconsSolid.arrowTurnBackward,
+                        size: 18,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(toLeft ? -x : x, 0), child: child),
+        ],
+      );
+    },
+  );
 }
 
 /// Bubble corner radius: a one-line bubble (about 40dp tall) reads as a
@@ -1171,7 +1281,7 @@ class _ContextMenuSheet extends StatelessWidget {
             ),
             _ActionRow(
               icon: HugeIconsSolid.delete01,
-              label: 'Delete',
+              label: message.id.isEmpty ? 'Delete' : 'Delete for everyone',
               colors: colors,
               isDestructive: true,
               onTap: () {

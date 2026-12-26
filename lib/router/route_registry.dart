@@ -59,6 +59,7 @@ abstract final class AzRouteNames {
   static const friends = 'friends';
   static const messages = 'messages';
   static const referral = 'referral';
+  static const contacts = 'contacts';
   static const azmAuction = 'azm-auction';
 
   // Marketplace + savings
@@ -114,6 +115,8 @@ abstract final class AzRouteNames {
   static const businessSales = 'business-sales';
   static const businessMoney = 'business-money';
   static const businessStock = 'business-stock';
+  static const businessFuel = 'business-fuel';
+  static const businessNews = 'business-news';
   static const businessInvoices = 'business-invoices';
   static const businessChats = 'business-chats';
   static const businessVehicles = 'business-vehicles';
@@ -207,6 +210,7 @@ abstract final class AzRoutes {
   /// session because the code is bound to the signed-in user server-side.
   static const verifyPhone = '/verify-phone';
   static const verifyPhoneThenOpenBusiness = '$verifyPhone?then=business';
+  static const verifyPhoneThenFriends = '$verifyPhone?then=friends';
   static const forceUpdate = '/force-update';
   static const notifications = '/notifications';
 
@@ -227,6 +231,9 @@ abstract final class AzRoutes {
   static const friends = '/friends';
   static const messages = '/messages';
   static const referral = '/referral';
+
+  /// The people in the phone book, and who of them is here.
+  static const contacts = '/contacts';
   static const azmAuction = '/azm-auction';
 
   // ── Launch edition ───────────────────────────────────────────────────────
@@ -350,6 +357,14 @@ abstract final class AzRoutes {
   static String businessStock(String business) =>
       '/business-stock?business=${_encode(business)}';
 
+  /// What each station has and what it costs.
+  static String businessFuel(String business) =>
+      '/business-fuel?business=${_encode(business)}';
+
+  /// What a business tells the people who follow it.
+  static String businessNews(String business) =>
+      '/business-news?business=${_encode(business)}';
+
   /// What people owe a business, with one invoice opened on top.
   static String businessInvoices(String business, {String? invoice}) =>
       '/business-invoices?business=${_encode(business)}'
@@ -400,6 +415,8 @@ abstract final class AzRoutes {
   static String businessService(String business) =>
       '/business-service?business=${_encode(business)}';
   static const businessSearch = '/business/search';
+  static String businessSearchFor(String words) =>
+      '$businessSearch?q=${_encode(words)}';
   static const savedBusinesses = '/biz/saved';
   // Mounted under /biz/ (like saved) so it never collides with `/business/:bizId`.
   static const cart = '/biz/cart';

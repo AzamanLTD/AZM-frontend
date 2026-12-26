@@ -214,6 +214,58 @@ void main() {
     expect(taps.reviews, 0);
   });
 
+  testWidgets('what they have, with its age, and never an old word as true', (
+    tester,
+  ) async {
+    Json line(
+      String grade,
+      String label,
+      String state,
+      int hours, [
+      String? price,
+    ]) => {
+      'grade': grade,
+      'label': label,
+      'unit': 'litre',
+      'state': state,
+      'saidAt': _tuesday.subtract(Duration(hours: hours)).toIso8601String(),
+      'priceGhs': price,
+      'pricedAt': price == null
+          ? null
+          : _tuesday.subtract(const Duration(days: 3)).toIso8601String(),
+    };
+    String under(String grade) =>
+        tester.widget<SettingsRow>(byKey('station-fuel-$grade')).subtitle!;
+    await _show(tester, [
+      _station(
+        'a',
+        more: {
+          'fuel': [
+            line('PETROL', 'Petrol', 'AVAILABLE', 2, '15.50'),
+            line('DIESEL', 'Diesel', 'FINISHED', 1),
+            // Said fifteen hours ago, by a server that still calls it so.
+            line('LPG', 'Gas (LPG)', 'AVAILABLE', 15),
+          ],
+        },
+      ),
+    ]);
+    expect(under('PETROL'), 'Available, 2 hours ago');
+    expect(under('DIESEL'), 'Finished, 1 hour ago');
+    expect(under('LPG'), 'Not confirmed. Last word 15 hours ago');
+    expect(find.textContaining('15.50'), findsOneWidget);
+    expect(find.text('a litre, 3 days ago'), findsOneWidget);
+  });
+
+  testWidgets('a station that said nothing is not one that has nothing', (
+    tester,
+  ) async {
+    await _show(tester, [
+      _station('a', more: {'fuel': <Object>[]}),
+    ]);
+    expect(find.text('They have not said what fuel they have'), findsOneWidget);
+    expect(find.textContaining('inished'), findsNothing);
+  });
+
   testWidgets('a station that did not load says so', (tester) async {
     final taps = await _show(tester, const [], failed: true);
     expect(find.text('The station did not load.'), findsOneWidget);

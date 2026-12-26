@@ -20,6 +20,7 @@
 
 import 'dart:io';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,7 @@ import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart'
     show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
+import 'package:azaman/widgets/stories/highlights/highlight_tiles.dart';
 import 'package:azaman/providers/chat_profile_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/ticket_provider.dart';
@@ -137,6 +139,19 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                 : Column(
                     children: [
                       _header(profile, colors),
+                      FriendHighlights(
+                        owner: (
+                          id: profile.friend.id,
+                          name: profile.friend.name.isNotEmpty
+                              ? profile.friend.name
+                              : widget.fallbackUsername,
+                          avatarUrl: profile.friend.profilePictureUrl,
+                        ),
+                        fill: colors.card,
+                        ink: colors.textPrimary,
+                        softInk: colors.textSecondary,
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      ),
                       Container(
                         margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                         padding: const EdgeInsets.all(4),
@@ -222,7 +237,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                             _DocsLinksTab(friendshipId: widget.friendshipId),
                             _TicketsTab(
                               friendshipId: widget.friendshipId,
-                              friendUsername: profile.friend.username,
+                              friendUsername: profile.friend.name,
                             ),
                             _ReceiptsTab(friendshipId: widget.friendshipId),
                           ],
@@ -237,9 +252,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
 
   Widget _header(ChatProfileResponse profile, AzamanColors colors) {
     final f = profile.friend;
-    final username = f.username.isNotEmpty
-        ? f.username
-        : widget.fallbackUsername;
+    final username = f.name.isNotEmpty ? f.name : widget.fallbackUsername;
     final nickname = profile.myNicknameForFriend;
     final hasNickname = nickname != null && nickname.isNotEmpty;
     final kycVerified = f.kycStatus == 'VERIFIED';
@@ -249,7 +262,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     return AzProfileHeader(
       seed: f.id,
       name: hasNickname ? nickname : username,
-      handle: '@$username',
+      handle: PersonName.handle(f.username),
       avatarUrl: f.profilePictureUrl,
       verified: f.isVerifiedVendor || kycVerified,
       verifiedTooltip: f.isVerifiedVendor ? 'Verified vendor' : 'Verified',
@@ -337,14 +350,15 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
     final f = profile.friend;
-    final name = f.username.isNotEmpty ? f.username : widget.fallbackUsername;
+    final name = f.name.isNotEmpty ? f.name : widget.fallbackUsername;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MoneyRouteGuard(
           child: !LaunchEdition.externalRecords
               ? SendMoneyScreen.toFriend(
                   recipient: SendRecipient.friend(
-                    username: name,
+                    username: f.username.isNotEmpty ? f.username : name,
+                    displayName: f.displayName,
                     friendshipId: widget.friendshipId,
                   ),
                 )
@@ -363,8 +377,8 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final colors = ref.read(themeProvider).colors;
     final person = SafetyPerson(
       id: profile.friend.id,
-      name: profile.friend.username.isNotEmpty
-          ? profile.friend.username
+      name: profile.friend.name.isNotEmpty
+          ? profile.friend.name
           : widget.fallbackUsername,
       avatarUrl: profile.friend.profilePictureUrl,
     );
@@ -470,8 +484,8 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Removing a friend ends the chat and the money rail between you; it is
   /// confirmed first and never silent.
   Future<void> _confirmRemove(ChatProfileResponse profile) async {
-    final name = profile.friend.username.isNotEmpty
-        ? profile.friend.username
+    final name = profile.friend.name.isNotEmpty
+        ? profile.friend.name
         : widget.fallbackUsername;
     final ok = await AzamanConfirmSheet.show(
       context,
@@ -543,7 +557,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'A custom nickname for ${profile.friend.username}, visible only to you. Leave blank to clear.',
+              'A custom nickname for ${profile.friend.name}, visible only to you. Leave blank to clear.',
               style: TextStyle(color: colors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 12),
@@ -615,7 +629,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final f = profile.friend;
     showTrustBreakdownSheet(
       context,
-      username: f.username,
+      username: f.name,
       breakdown:
           f.completedTransactionsBreakdown ??
           TrustBreakdown(

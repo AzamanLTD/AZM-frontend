@@ -19,9 +19,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/phone_verification_service.dart';
@@ -63,6 +65,42 @@ PhoneVerificationService _routed({
 }
 
 void main() {
+  testWidgets('somebody who came for friends sees who they know next', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: AzRoutes.verifyPhone,
+      routes: [
+        GoRoute(
+          path: AzRoutes.verifyPhone,
+          builder: (_, _) => const PhoneVerificationScreen(opensFriends: true),
+        ),
+        GoRoute(
+          path: AzRoutes.shell,
+          builder: (_, _) => const Scaffold(body: Text('HOME')),
+        ),
+        GoRoute(
+          path: AzRoutes.contacts,
+          builder: (_, _) => const Scaffold(body: Text('CONTACTS')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(child: MaterialApp.router(routerConfig: router)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.text('Do this later'));
+    await tester.tap(find.text('Do this later'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('CONTACTS'), findsOneWidget);
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
   setUpAll(stubSecureStorage);
 
   group('number stage', () {

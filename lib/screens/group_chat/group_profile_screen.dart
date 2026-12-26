@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
@@ -247,105 +248,124 @@ class GroupProfileScreen extends ConsumerWidget {
     return group.activeMembers.map((gm) {
       final proj = initByUser[gm.userId];
       final isMe = myId != null && gm.userId.toString() == myId;
-      return Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
+      final memberId = isMe ? null : int.tryParse('${gm.userId}');
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Material(
           color: colors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.divider, width: 0.6),
-        ),
-        child: Row(
-          children: [
-            ChatAvatar(
-              imageUrl: gm.profilePictureUrl,
-              name: gm.username ?? '',
-              size: 36,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          (gm.username ?? '').isEmpty
-                              ? 'Member'
-                              : '@${gm.username}',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      if (gm.badge case final badge?) ...[
-                        const SizedBox(width: 6),
-                        TeamBadgePill(
-                          badge,
-                          ink: colors.textPrimary,
-                          paper: colors.card,
-                        ),
-                      ],
-                      if (isMe) ...[const SizedBox(width: 6), _youTag(colors)],
-                    ],
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: colors.divider, width: 0.6),
+          ),
+          child: InkWell(
+            key: memberId == null ? null : ValueKey('member-$memberId'),
+            onTap: memberId == null
+                ? null
+                : () => openPerson(
+                    context,
+                    userId: memberId,
+                    name: gm.name ?? 'Member',
                   ),
-                  if (gm.role == 'ADMIN')
-                    GroupAdminMark(color: colors.textSecondary),
-                  if (showChips && proj != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  ChatAvatar(
+                    imageUrl: gm.profilePictureUrl,
+                    name: gm.name ?? '',
+                    size: 36,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        VerificationChip(
-                          label: 'KYC',
-                          state: proj.kycChip,
-                          colors: colors,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                gm.name ?? 'Member',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (gm.badge case final badge?) ...[
+                              const SizedBox(width: 6),
+                              TeamBadgePill(
+                                badge,
+                                ink: colors.textPrimary,
+                                paper: colors.card,
+                              ),
+                            ],
+                            if (isMe) ...[
+                              const SizedBox(width: 6),
+                              _youTag(colors),
+                            ],
+                          ],
                         ),
-                        const SizedBox(width: 6),
-                        VerificationChip(
-                          label: 'PoA',
-                          state: proj.poaChip,
-                          colors: colors,
-                        ),
-                        if (proj.ready) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            HugeIconsStroke.checkmarkCircle02,
-                            color: colors.success,
-                            size: 14,
+                        if (gm.role == 'ADMIN')
+                          GroupAdminMark(color: colors.textSecondary),
+                        if (showChips && proj != null) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              VerificationChip(
+                                label: 'KYC',
+                                state: proj.kycChip,
+                                colors: colors,
+                              ),
+                              const SizedBox(width: 6),
+                              VerificationChip(
+                                label: 'PoA',
+                                state: proj.poaChip,
+                                colors: colors,
+                              ),
+                              if (proj.ready) ...[
+                                const SizedBox(width: 6),
+                                Icon(
+                                  HugeIconsStroke.checkmarkCircle02,
+                                  color: colors.success,
+                                  size: 14,
+                                ),
+                              ],
+                            ],
                           ),
                         ],
                       ],
                     ),
-                  ],
+                  ),
+                  if (memberId != null)
+                    IconButton(
+                      key: ValueKey('member-more-$memberId'),
+                      tooltip: iAmAdmin ? 'More' : 'Report or block',
+                      icon: Icon(
+                        HugeIconsStroke.moreVertical,
+                        size: 18,
+                        color: colors.textTertiary,
+                      ),
+                      onPressed: () => showSafetyMenu(
+                        context,
+                        target: ReportTarget(
+                          ReportTargetType.user,
+                          '$memberId',
+                        ),
+                        reportWhat: gm.name ?? 'this member',
+                        person: SafetyPerson(id: memberId, name: gm.name ?? ''),
+                        extras: iAmAdmin
+                            ? _adminChoices(context, ref, group, gm)
+                            : const [],
+                      ),
+                    ),
                 ],
               ),
             ),
-            if (!isMe)
-              if (int.tryParse('${gm.userId}') case final int memberId)
-                IconButton(
-                  key: ValueKey('member-more-$memberId'),
-                  tooltip: iAmAdmin ? 'More' : 'Report or block',
-                  icon: Icon(
-                    HugeIconsStroke.moreVertical,
-                    size: 18,
-                    color: colors.textTertiary,
-                  ),
-                  onPressed: () => showSafetyMenu(
-                    context,
-                    target: ReportTarget(ReportTargetType.user, '$memberId'),
-                    reportWhat: gm.username ?? 'this member',
-                    person: SafetyPerson(id: memberId, name: gm.username ?? ''),
-                    extras: iAmAdmin
-                        ? _adminChoices(context, ref, group, gm)
-                        : const [],
-                  ),
-                ),
-          ],
+          ),
         ),
       );
     }).toList();
@@ -393,7 +413,7 @@ class GroupProfileScreen extends ConsumerWidget {
     GroupMember m,
   ) {
     if (m.userId == group.createdById && m.role == 'ADMIN') return const [];
-    final name = (m.username ?? '').isEmpty ? 'this member' : m.username!;
+    final name = m.name ?? 'this member';
     final actions = ref.read(groupActionsProvider);
     final isAdmin = m.role == 'ADMIN';
     return [
@@ -664,7 +684,7 @@ class _Header extends StatelessWidget {
                     offset: Offset((i - (bubbles.length - 1) / 2) * 34, 0),
                     child: ChatAvatar(
                       imageUrl: bubbles[i].profilePictureUrl,
-                      name: bubbles[i].username ?? '',
+                      name: bubbles[i].name ?? '',
                       size: 48,
                     ),
                   ),

@@ -730,6 +730,12 @@ class _BusinessDashboardScreenState
     final eat =
         profile.category == 'FOOD_BEVERAGE' || profile.category == 'RESTAURANT';
     final actions = [
+      if (profile.category == 'FUEL')
+        (
+          'Fuel and prices',
+          HugeIconsStroke.fuelStation,
+          () => context.push(AzRoutes.businessFuel(profile.id)),
+        ),
       (
         'Sales',
         HugeIconsStroke.chartHistogram,
@@ -821,6 +827,11 @@ class _BusinessDashboardScreenState
         'View Reviews',
         HugeIconsStroke.star,
         () => context.push(AzRoutes.businessReviews(profile.id)),
+      ),
+      (
+        'News to followers',
+        HugeIconsStroke.megaphone01,
+        () => context.push(AzRoutes.businessNews(profile.id)),
       ),
       (
         'Invoices',

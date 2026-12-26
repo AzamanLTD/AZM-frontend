@@ -33,11 +33,11 @@ const friends = {
   'friends': [
     {
       'friendshipId': 'friend-1',
-      'friend': {'id': 101, 'username': 'ama', 'fullName': 'Ama Mensah'},
+      'friend': {'id': 101, 'username': 'ama', 'displayName': 'Ama Mensah'},
     },
     {
       'friendshipId': 'friend-2',
-      'friend': {'id': 102, 'username': 'kojo', 'fullName': 'Kojo Annan'},
+      'friend': {'id': 102, 'username': 'kojo', 'displayName': 'Kojo Annan'},
     },
   ],
 };

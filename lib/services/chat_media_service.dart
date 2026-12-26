@@ -18,12 +18,14 @@
 // to ticket messages and to render media-vault grids.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// Canonical envelope returned by every typed upload. Fields are nullable
@@ -120,11 +122,32 @@ class LinkPreview {
 /// Each authenticated attempt needs a new file stream. Only ApiClient
 /// decides whether to retry after a rejected session.
 class ChatUploadRequest extends http.MultipartRequest {
-  ChatUploadRequest(super.method, super.url, this.buildFile);
+  ChatUploadRequest(
+    super.method,
+    super.url,
+    this.buildFile, {
+    this.onProgress,
+    this.stop,
+  });
   final Future<http.MultipartFile> Function() buildFile;
 
-  Future<http.MultipartRequest> freshBody() async {
-    final body = http.MultipartRequest(method, url)
+  /// How much of the body has left, from 0 to 1.
+  final void Function(double)? onProgress;
+
+  /// Completes when the upload is not wanted any more.
+  final Future<void>? stop;
+
+  /// How long nothing at all may move. A big video on a slow connection takes
+  /// minutes and is fine; a connection that stands still is not.
+  static const stall = Duration(seconds: 90);
+
+  Future<http.MultipartRequest> freshBody() => _body();
+
+  Future<http.MultipartRequest> _body({
+    Future<void>? abort,
+    void Function(double)? onPart,
+  }) async {
+    final body = _CountedUpload(method, url, abort, onPart)
       ..followRedirects = false
       ..headers.addAll(headers)
       ..fields.addAll(fields);
@@ -133,7 +156,64 @@ class ChatUploadRequest extends http.MultipartRequest {
   }
 
   @override
-  Future<http.StreamedResponse> send() async => (await freshBody()).send();
+  Future<http.StreamedResponse> send() async {
+    final abort = Completer<void>();
+    void end() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
+    var stalled = false;
+    Timer? watch;
+    void moved() {
+      watch?.cancel();
+      watch = Timer(stall, () {
+        stalled = true;
+        end();
+      });
+    }
+
+    unawaited(stop?.then((_) => end()));
+    try {
+      final body = await _body(
+        abort: abort.future,
+        onPart: (part) {
+          moved();
+          onProgress?.call(part);
+        },
+      );
+      moved();
+      return await body.send();
+    } catch (_) {
+      if (stalled) throw TimeoutException('The upload stood still', stall);
+      rethrow;
+    } finally {
+      watch?.cancel();
+    }
+  }
+}
+
+class _CountedUpload extends http.MultipartRequest with http.Abortable {
+  _CountedUpload(super.method, super.url, this.abortTrigger, this.onPart);
+
+  @override
+  final Future<void>? abortTrigger;
+  final void Function(double)? onPart;
+
+  @override
+  http.ByteStream finalize() {
+    final body = super.finalize();
+    final heard = onPart;
+    if (heard == null) return body;
+    final total = contentLength;
+    var sent = 0;
+    return http.ByteStream(
+      body.map((bytes) {
+        sent += bytes.length;
+        if (total > 0) heard(sent / total);
+        return bytes;
+      }),
+    );
+  }
 }
 
 class ChatMediaService {
@@ -196,6 +276,33 @@ class ChatMediaService {
     }
   }
 
+  /// Uploads the [file] of an unsent [message] by the route for its kind.
+  Future<ChatMediaUploadResult> uploadMessageFile(
+    ChatMessage message,
+    File file, {
+    void Function(double)? onProgress,
+    Future<void>? stop,
+  }) => _uploadFile(
+    endpoint: switch (message.kind) {
+      MessageKind.video => '/chat/upload/video',
+      MessageKind.audio => '/chat/upload/audio',
+      MessageKind.document => '/chat/upload/document',
+      _ => '/chat/upload/image',
+    },
+    file: file,
+    type: switch (message.mediaMimeType) {
+      final String mime when mime.contains('/') => MediaType.parse(mime),
+      _ => null,
+    },
+    extraFields: {
+      if (message.mediaDuration != null) 'duration': '${message.mediaDuration}',
+      if (message.waveformPeaks != null)
+        'waveformPeaks': jsonEncode(message.waveformPeaks),
+    },
+    onProgress: onProgress,
+    stop: stop,
+  );
+
   // ── Internal ─────────────────────────────────────────────────────────────
 
   Future<ChatMediaUploadResult> uploadCapture(
@@ -226,7 +333,10 @@ class ChatMediaService {
   Future<ChatMediaUploadResult> _uploadFile({
     required String endpoint,
     required File file,
+    MediaType? type,
     Map<String, String> extraFields = const {},
+    void Function(double)? onProgress,
+    Future<void>? stop,
   }) async {
     final uri = Uri.parse('${ApiClient.baseUrl}$endpoint');
     final request = ChatUploadRequest(
@@ -235,8 +345,10 @@ class ChatMediaService {
       () => http.MultipartFile.fromPath(
         'file',
         file.path,
-        contentType: _guessMediaType(file.path),
+        contentType: type ?? _guessMediaType(file.path),
       ),
+      onProgress: onProgress,
+      stop: stop,
     )..fields.addAll(extraFields);
     return _sendUpload(endpoint, request);
   }
@@ -245,7 +357,12 @@ class ChatMediaService {
     String endpoint,
     http.MultipartRequest request,
   ) async {
-    final response = await apiClient.multipart(endpoint, request);
+    // The request itself gives up when it stands still.
+    final response = await apiClient.multipart(
+      endpoint,
+      request,
+      timeout: const Duration(hours: 1),
+    );
     if (response.statusCode != 200) {
       throw ChatMediaUploadException(
         statusCode: response.statusCode,

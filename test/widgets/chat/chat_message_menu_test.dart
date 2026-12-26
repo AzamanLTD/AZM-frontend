@@ -88,6 +88,34 @@ Future<void> _longPress(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('pulled aside it answers, and springs back to its place', (
+    tester,
+  ) async {
+    final calls = _Calls();
+    await tester.pumpWidget(_host(_msg(), calls, tier: AzTier.full));
+    await tester.pumpAndSettle();
+    final words = find.text('See you at six');
+    final rest = tester.getCenter(words).dx;
+    // Too short a pull does nothing.
+    await tester.drag(words, const Offset(-40, 0));
+    await tester.pumpAndSettle();
+    expect(calls.replies, isEmpty);
+    final finger = await tester.startGesture(tester.getCenter(words));
+    await finger.moveBy(const Offset(-20, 0));
+    await finger.moveBy(const Offset(-60, 0));
+    await tester.pump();
+    final pulled = tester.getCenter(words).dx;
+    expect(pulled, lessThan(rest - 38));
+    await finger.up();
+    expect(calls.replies, hasLength(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    // On its way, not there at once.
+    expect(tester.getCenter(words).dx, inExclusiveRange(pulled, rest - 1));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(words).dx, rest);
+  });
+
   group('ChatMenuActions', () {
     test('my text: reply, copy, edit, delete', () {
       final a = ChatMenuActions.of(_msg(), isMe: true);

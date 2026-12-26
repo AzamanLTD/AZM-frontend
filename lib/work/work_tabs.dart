@@ -31,6 +31,7 @@ import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
@@ -534,6 +535,32 @@ class _ReviewsTile extends ConsumerWidget {
       title: 'Reviews',
       body: 'Read what customers said and answer',
       onTap: () => context.push(AzRoutes.businessReviews(access.business.id)),
+    );
+  }
+}
+
+/// The way to the news for followers.
+class _NewsTile extends ConsumerWidget {
+  const _NewsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !(access.can('followers.broadcast') || access.can('marketing.view'))) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-news'),
+      icon: HugeIconsStroke.megaphone01,
+      title: 'News to followers',
+      body: 'Tell the people who follow the shop what is new',
+      onTap: () => context.push(AzRoutes.businessNews(access.business.id)),
     );
   }
 }
@@ -1110,6 +1137,7 @@ class WorkToolsTab extends ConsumerWidget {
                 !access.permissions.contains('fuel.pumps.attend') &&
                 !access.permissions.contains('fuel.shifts.manage')
           ? () async {
+              ref.invalidate(fuelBoardProvider(access.business.id));
               try {
                 final _ = await ref.refresh(
                   stationsProvider((
@@ -1177,6 +1205,7 @@ class WorkToolsTab extends ConsumerWidget {
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
+        _NewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!hasTask && !hasExtras)
@@ -1844,6 +1873,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
+        _NewsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[

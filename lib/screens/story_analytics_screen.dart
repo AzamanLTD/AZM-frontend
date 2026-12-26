@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -376,7 +377,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
           viewerMap[id]!['count'] = (viewerMap[id]!['count'] ?? 0) + 1;
         } else {
           viewerMap[id] = {
-            'username': viewer['username'],
+            'username': PersonName.of(viewer),
             'avatar': viewer['avatar'],
             'count': 1,
           };

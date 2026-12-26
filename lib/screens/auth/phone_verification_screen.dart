@@ -41,10 +41,14 @@ class PhoneVerificationScreen extends ConsumerStatefulWidget {
     super.key,
     this.service,
     this.opensBusiness = false,
+    this.opensFriends = false,
   });
 
   /// The person said they came to sell, so opening a business comes next.
   final bool opensBusiness;
+
+  /// They came to talk to friends, so the people they know come next.
+  final bool opensFriends;
 
   /// Injectable for tests; defaults to the app singleton.
   final PhoneVerificationService? service;
@@ -197,9 +201,12 @@ class _PhoneVerificationScreenState
       context.pop(true);
     } else {
       // Setup ends here: the card goes to its place on Home.
-      if (!widget.opensBusiness) _deckKey.currentState?.sendHome();
+      if (!widget.opensBusiness && !widget.opensFriends) {
+        _deckKey.currentState?.sendHome();
+      }
       final router = GoRouter.of(context)..go(AzRoutes.shell);
       if (widget.opensBusiness) router.push(AzRoutes.businessRegister);
+      if (widget.opensFriends) router.push(AzRoutes.contacts);
     }
   }
 

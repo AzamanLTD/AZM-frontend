@@ -36,6 +36,7 @@ import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/after_opening.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/router/back_layers.dart';
 
 /// How much of the travel a drag must cover to commit (open from closed, or
@@ -160,13 +161,22 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
     super.dispose();
   }
 
-  void _animateTo(double target) {
+  /// [speed], in drawers per second, is what a finger left behind.
+  void _animateTo(double target, [double? speed]) {
     if (!mounted) return;
     final opening = target > _t.value;
     if (opening && _t.value < 0.05) HapticFeedback.lightImpact();
     final travel = AzMotion.of(context).travel;
     if (!travel) {
       _t.value = target;
+    } else if (speed != null) {
+      _t.release(
+        target,
+        velocity: speed,
+        response: opening ? .40 : .34,
+        damping: 1,
+        point: 1 / _drawerWidth,
+      );
     } else {
       _t.animateTo(
         target,
@@ -205,20 +215,21 @@ class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
   void _onDragEnd(DragEndDetails d) {
     _endEdgeDrag();
     final v = d.primaryVelocity ?? 0;
+    final speed = -v / _drawerWidth;
     if (v <= -kRevealFlingVelocity) {
-      _animateTo(1);
+      _animateTo(1, speed);
     } else if (v >= kRevealFlingVelocity) {
-      _animateTo(0);
+      _animateTo(0, speed);
     } else {
       // Commit once the drag has covered enough of the travel in either
       // direction; otherwise go back to where the drag began.
       final moved = _t.value - _dragStart;
       if (moved >= kRevealCommitFraction) {
-        _animateTo(1);
+        _animateTo(1, speed);
       } else if (moved <= -kRevealCommitFraction) {
-        _animateTo(0);
+        _animateTo(0, speed);
       } else {
-        _animateTo(_dragStart >= 0.5 ? 1 : 0);
+        _animateTo(_dragStart >= 0.5 ? 1 : 0, speed);
       }
     }
   }

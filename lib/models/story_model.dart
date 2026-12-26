@@ -1,8 +1,25 @@
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/models/pending_story.dart';
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
+
+/// Where a story shown from a highlight is kept.
+class KeptIn {
+  const KeptIn({
+    required this.itemId,
+    required this.highlightId,
+    required this.title,
+  });
+
+  /// The kept copy, not the story it was made from.
+  final int itemId;
+  final int highlightId;
+
+  /// The highlight's name.
+  final String title;
+}
 
 class StoryItem {
   final String id;
@@ -68,6 +85,10 @@ class StoryItem {
   /// yet. It has no server id or address: [mediaUrl] is empty.
   final PendingStory? pending;
 
+  /// Set when it is shown from a highlight. Its day is over: it takes no
+  /// replies, and nobody is counted as having seen it.
+  final KeptIn? kept;
+
   const StoryItem({
     required this.id,
     required this.mediaUrl,
@@ -85,6 +106,7 @@ class StoryItem {
     this.shop,
     this.postedBy,
     this.pending,
+    this.kept,
   });
 
   /// The same story, now seen.
@@ -105,7 +127,28 @@ class StoryItem {
     shop: shop,
     postedBy: postedBy,
     pending: pending,
+    kept: kept,
   );
+
+  /// One story of GET /stories/highlights/:id.
+  factory StoryItem.fromHighlight(
+    Map item, {
+    required int highlightId,
+    required String title,
+  }) {
+    final itemId = (item['id'] as num).toInt();
+    return StoryItem(
+      id: 'kept-$itemId',
+      mediaUrl: item['mediaUrl']?.toString() ?? '',
+      mediaType: item['mediaType']?.toString() ?? 'IMAGE',
+      caption: item['caption']?.toString(),
+      durationSeconds: 5,
+      boosted: false,
+      seen: true,
+      createdAt: DateTime.tryParse('${item['addedAt']}') ?? DateTime.now(),
+      kept: KeptIn(itemId: itemId, highlightId: highlightId, title: title),
+    );
+  }
 
   factory StoryItem.fromPending(PendingStory story) => StoryItem(
     id: story.id,
@@ -214,7 +257,7 @@ class StoryGroup {
     final author = j['author'] as Map<String, dynamic>? ?? {};
     return StoryGroup(
       authorId: (j['authorId'] as num?)?.toInt() ?? 0,
-      authorUsername: author['username']?.toString() ?? '',
+      authorUsername: PersonName.of(author) ?? '',
       authorAvatarUrl: author['profilePictureUrl']?.toString(),
       hasUnseen: j['hasUnseen'] == true,
       isBoosted: j['isBoosted'] == true,

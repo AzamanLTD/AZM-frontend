@@ -14,6 +14,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
@@ -41,6 +42,13 @@ class ChatProfileFriend {
   // AppBar; the `breakdown` powers the tap-popup and the vault identity
   // tier without any FE re-aggregation.
   final int completedTransactions;
+
+  /// The name they chose.
+  final String? displayName;
+
+  /// What to call them: the chosen name, else the handle, else ''.
+  String get name =>
+      PersonName.of({'displayName': displayName, 'username': username}) ?? '';
   final TrustBreakdown? completedTransactionsBreakdown;
   final double? rating;
   final bool isVerifiedVendor;
@@ -48,6 +56,7 @@ class ChatProfileFriend {
   const ChatProfileFriend({
     required this.id,
     required this.username,
+    this.displayName,
     required this.kycStatus,
     required this.positiveReviews,
     required this.negativeReviews,
@@ -71,6 +80,7 @@ class ChatProfileFriend {
           ? json['id']
           : int.tryParse(json['id'].toString()) ?? 0,
       username: (json['username'] ?? '').toString(),
+      displayName: json['displayName']?.toString(),
       profilePictureUrl: json['profilePictureUrl']?.toString(),
       kycStatus: (json['kycStatus'] ?? 'UNVERIFIED').toString(),
       role: json['role']?.toString(),

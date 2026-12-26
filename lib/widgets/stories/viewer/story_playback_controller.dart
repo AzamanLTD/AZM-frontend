@@ -48,7 +48,7 @@ class StoryPlaybackController extends ChangeNotifier {
          animationBehavior: AnimationBehavior.preserve,
        ) {
     _progress.addStatusListener((status) {
-      if (status == AnimationStatus.completed) next();
+      if (status == AnimationStatus.completed && !waitsForPerson) next();
     });
   }
 
@@ -59,6 +59,10 @@ class StoryPlaybackController extends ChangeNotifier {
 
   /// Rewound before the first item → shell goes to the PREVIOUS creator.
   final VoidCallback onGroupRewindPast;
+
+  /// A screen reader is on: a story stays until the person moves on, so it is
+  /// never gone before it has been read out.
+  bool waitsForPerson = false;
 
   final AnimationController _progress;
 

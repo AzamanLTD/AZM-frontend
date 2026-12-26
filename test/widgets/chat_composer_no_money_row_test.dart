@@ -12,20 +12,7 @@ Widget _host({VoidCallback? onSend, VoidCallback? onRequest}) => ProviderScope(
         alignment: Alignment.bottomCenter,
         child: PremiumChatInput(
           onSendText: (_) {},
-          onSendMedia:
-              ({
-                required mediaUrl,
-                required mediaType,
-                required messageType,
-                mimeType,
-                size,
-                duration,
-                waveformPeaks,
-                linkPreview,
-                caption,
-                width,
-                height,
-              }) {},
+          onSendFile: (_) {},
           onTypingChanged: (_) {},
           onSendMoney: onSend,
           onRequestMoney: onRequest,

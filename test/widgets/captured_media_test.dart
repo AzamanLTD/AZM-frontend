@@ -15,8 +15,9 @@ class _Upload extends ApiClient {
   @override
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) async {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     expect(endpoint, '/stories');
     uploads.add(request);
     return accepted

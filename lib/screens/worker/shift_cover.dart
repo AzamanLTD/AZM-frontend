@@ -10,6 +10,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -103,7 +104,7 @@ class ShiftCover {
 
   static String? _username(Object? employee) {
     final user = employee is Map ? employee['user'] : null;
-    return user is Map ? _text(user['username']) : null;
+    return user is Map ? _text(PersonName.of(user)) : null;
   }
 }
 

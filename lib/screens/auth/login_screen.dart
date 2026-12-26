@@ -1,3 +1,4 @@
+import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/data/demo_seed_data.dart';
@@ -18,7 +19,9 @@ import 'package:azaman/widgets/entry/entry_card_deck.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:azaman/theme/az_opening.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/entry/less_movement_link.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// The login page's own fixed colours. The provider surfaces are
@@ -63,6 +66,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void initState() {
     super.initState();
+    // Already on after a cold start; this is for somebody who signed out.
+    WidgetsBinding.instance.addPostFrameCallback((_) => AzOpening.begin());
     _fadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -311,7 +316,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
         ),
+        TextButton(
+          key: const Key('login-help'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const SupportScreen(signedOut: true),
+            ),
+          ),
+          style: _linkStyle(colors.textSecondary),
+          child: const Text(
+            'Need help signing in?',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
         const LegalLinksLine(),
+        LessMovementLink(color: colors.textSecondary),
       ],
     );
   }
@@ -531,7 +554,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       setState(() => _errorMessage = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = 'SSO failed. Please try again.');
+      setState(
+        () => _errorMessage = 'We could not sign you in. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

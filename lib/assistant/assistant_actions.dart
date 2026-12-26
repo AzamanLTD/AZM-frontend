@@ -658,6 +658,15 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'it and say so: it goes on the shelf.',
         [_work, _notifications],
       );
+    case 'business-fuel':
+      return AssistantPage._(
+        'Fuel and prices',
+        'What each station has now. Tap Have it or Finished; drivers see the '
+            'answer with its age. Tap a price to change it, at one station or '
+            'at all of them. If nothing changed, say that all of it is still '
+            'right.',
+        [_work, _notifications],
+      );
     case 'business-invoices':
       return AssistantPage._(
         'Invoices',
@@ -725,6 +734,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'What a customer says is wrong stands first. The big button takes an '
             'order to its next step. Tap an order to see everything in it, to '
             'take a step back or to cancel it.',
+        [_work, _notifications],
+      );
+    case 'business-news':
+      return AssistantPage._(
+        'News',
+        'What you tell the people who follow you. Tap Write news, see how it '
+            'looks, then send it. Only a few can go out in a week, and people '
+            'can stop the news of one shop and still follow it.',
         [_work, _notifications],
       );
     case 'business-reviews':
@@ -860,6 +877,13 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
         'Choose which alerts reach you and how. Quiet hours mute alerts that '
             'are not critical.',
         [_notifications, _nearbySettings, _settings],
+      );
+    case 'contacts':
+      return AssistantPage._(
+        'Contacts',
+        'See who from your phone book is on Azaman, add them, or invite the '
+            'others.',
+        [_chats, _profile],
       );
     case 'referral':
       return AssistantPage._(

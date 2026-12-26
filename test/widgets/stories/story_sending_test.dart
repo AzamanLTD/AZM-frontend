@@ -30,8 +30,9 @@ class _Api extends ApiClient {
   @override
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) {
     uploads.add(request);
     return answer.future;
   }

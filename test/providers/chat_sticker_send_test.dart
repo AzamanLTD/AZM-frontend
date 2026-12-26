@@ -332,7 +332,7 @@ void main() {
 
     for (final path in [
       'assets/stickers/packs/BoysClub-30.tgs',
-      'assets/stickers/packs/ResistanceDog-27.tgs',
+      'assets/stickers/packs/ResistanceDog-25.tgs',
     ]) {
       chatTest('$where sends $path once and waits for confirmation', (
         tester,

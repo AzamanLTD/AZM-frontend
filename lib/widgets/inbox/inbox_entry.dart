@@ -4,6 +4,7 @@
 /// is the single conversion point. No widget reads `friend['...']`.
 library;
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
@@ -47,6 +48,10 @@ class InboxEntry {
   final bool isVerifiedVendor;
   final TeamBadge? badge;
 
+  /// The name and handle a friend chose, for finding them by either when the
+  /// row shows a nickname.
+  final String otherNames;
+
   // Group rows only.
   final GroupSummary? group;
 
@@ -68,6 +73,7 @@ class InboxEntry {
     this.isVerifiedVendor = false,
     this.badge,
     this.group,
+    this.otherNames = '',
   });
 
   bool get hasUnread => unread > 0;
@@ -89,10 +95,8 @@ class InboxEntry {
     final blocked = friend['blockedByMe'] == true;
 
     final title =
-        (f['username'] ??
-                friend['username'] ??
-                friend['friendUsername'] ??
-                'Unknown')
+        PersonName.of(f, nickname: friend['nickname']) ??
+        (friend['username'] ?? friend['friendUsername'] ?? 'Unknown')
             .toString();
     final preview = blocked
         ? 'Blocked'
@@ -148,6 +152,10 @@ class InboxEntry {
       isOnline: !blocked && f['isOnline'] == true,
       isVerifiedVendor: f['isVerifiedVendor'] == true,
       badge: TeamBadge.parse(f['teamBadge']),
+      otherNames: [
+        ?f['displayName'],
+        PersonName.handle(f['username']?.toString()),
+      ].join(' ').trim(),
     );
   }
 
@@ -169,7 +177,7 @@ class InboxEntry {
     if (d != null && d.isNotEmpty) return d;
     final names = [
       for (final m in g.members)
-        if (m.removedAt == null && (m.username ?? '').isNotEmpty) m.username!,
+        if (m.removedAt == null && (m.name ?? '').isNotEmpty) m.name!,
     ];
     return names.join(', ');
   }

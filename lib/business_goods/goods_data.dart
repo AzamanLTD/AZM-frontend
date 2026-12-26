@@ -211,6 +211,7 @@ class Good {
     this.left,
     this.low = false,
     this.hidden = false,
+    this.hiddenByAzaman = false,
     this.soldOut = false,
     this.countedGroup,
     this.leftBySize = const [],
@@ -229,6 +230,9 @@ class Good {
   final int? left;
   final bool low;
   final bool hidden;
+
+  /// Azaman hid it after a report. Only Azaman can put it back.
+  final bool hiddenByAzaman;
   final bool soldOut;
   final String? countedGroup;
   final List<SizeLeft> leftBySize;
@@ -247,6 +251,7 @@ class Good {
       left: readInt(j['stockQty']),
       low: j['stockLevel'] == 'LOW',
       hidden: j['hidden'] == true,
+      hiddenByAzaman: j['hiddenByAzaman'] == true,
       soldOut: j['soldOut'] == true,
       countedGroup: readText(j['countedGroup']),
       leftBySize: readList(

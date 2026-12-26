@@ -18,6 +18,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -230,7 +231,7 @@ class DeskApi extends BusinessApi {
       );
       final who = readMap(readMap(jsonDecode(res.body))['customer']);
       final id = readText(who['id']);
-      final name = readText(who['username']);
+      final name = readText(PersonName.of(who));
       if (id == null || name == null) {
         throw const FormatException('The guest did not come.');
       }

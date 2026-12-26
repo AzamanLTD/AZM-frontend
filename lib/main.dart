@@ -92,6 +92,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_motion_host.dart';
+import 'package:azaman/theme/az_opening.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
 import 'package:azaman/router/back_layers.dart';
@@ -285,8 +286,9 @@ Future<void> _bootstrap() async {
     ),
   );
 
-  // Upright from the first frame on a phone; a tablet may turn.
-  await ScreenTurning.apply();
+  // Upright from the first frame on a phone; a tablet may turn. The opening
+  // plays fully, unless this person chose less movement in the app.
+  await Future.wait([ScreenTurning.apply(), AzOpening.prepare()]);
 
   runApp(const ScreenTurningHost(child: DemoSessionHost(child: AzamanApp())));
 }
@@ -692,6 +694,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      AzOpening.endAtHome();
       _initUnifiedSocket();
       // A notification tapped before the shell was up (PushTaps).
       PushTaps.shellReady();

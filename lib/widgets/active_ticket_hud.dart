@@ -115,6 +115,8 @@ class _ActiveTicketHudState extends ConsumerState<ActiveTicketHud>
 
   void _onDragStart(DragStartDetails _) {
     _floatCtrl.stop();
+    // Caught on its way back: the finger has it, the spring lets go.
+    _snapCtrl.stop();
     setState(() {
       _isDragging = true;
       _passedThreshold = false;

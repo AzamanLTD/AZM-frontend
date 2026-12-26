@@ -123,15 +123,29 @@ class FriendService {
   // FRIENDS LIST
   // ===========================================================================
 
-  /// Get all friends with chat preview info
+  /// Get all friends with chat preview info. The server answers in pages, so
+  /// every page is read: a friend on the second page is still a friend.
   Future<List<Map<String, dynamic>>> getFriends(String token) async {
-    final response = await _api.get('/friends');
-
-    if (response.statusCode == 200) {
+    final byChat = <String, Map<String, dynamic>>{};
+    String? cursor;
+    for (var page = 0; page < 50; page++) {
+      final response = await _api.get(
+        '/friends?limit=100'
+        '${cursor == null ? '' : '&cursor=${Uri.encodeQueryComponent(cursor)}'}',
+      );
+      if (response.statusCode != 200) {
+        throw Exception('Failed to get friends: ${response.body}');
+      }
       final data = jsonDecode(response.body);
-      return List<Map<String, dynamic>>.from(data['friends'] ?? []);
+      for (final f in List<Map<String, dynamic>>.from(data['friends'] ?? [])) {
+        // A message that lands between two pages can move a chat into both.
+        byChat.putIfAbsent('${f['friendshipId'] ?? f['id']}', () => f);
+      }
+      final next = data['nextCursor']?.toString();
+      if (data['hasMore'] != true || next == null || next == cursor) break;
+      cursor = next;
     }
-    throw Exception('Failed to get friends: ${response.body}');
+    return byChat.values.toList();
   }
 
   /// Remove a friend

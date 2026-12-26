@@ -39,27 +39,64 @@ class AzWidgetsBinding extends WidgetsFlutterBinding {
   }
 
   @override
-  bool get disableAnimations =>
-      AzSensory.reducesMotion(super.disableAnimations);
+  bool get disableAnimations => AzSensory.reducesMotion(
+    AzSensory.phoneAsks(
+      removeAnimations: super.disableAnimations,
+      reduceMotion: accessibilityFeatures.reduceMotion,
+    ),
+  );
 }
 
 /// Tells everything below it whether to hold still.
-class AzMotionHost extends ConsumerWidget {
+class AzMotionHost extends ConsumerStatefulWidget {
   const AzMotionHost({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AzMotionHost> createState() => _AzMotionHostState();
+}
+
+class _AzMotionHostState extends ConsumerState<AzMotionHost>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AzSensory.opening.addListener(_again);
+  }
+
+  @override
+  void dispose() {
+    AzSensory.opening.removeListener(_again);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _again() => setState(() {});
+
+  /// An iPhone's Reduce Motion is not part of MediaQuery, so it is listened
+  /// for here.
+  @override
+  void didChangeAccessibilityFeatures() => _again();
+
+  @override
+  Widget build(BuildContext context) {
     final sensory = ref.watch(sensoryProvider);
     // Watched so that choosing (or leaving) Still is seen at once.
     ref.watch(azTierControllerProvider.select((s) => s.override));
     final media = MediaQuery.of(context);
     return MediaQuery(
       data: media.copyWith(
-        disableAnimations: AzSensory.reducesMotion(media.disableAnimations),
+        disableAnimations: AzSensory.reducesMotion(
+          AzSensory.phoneAsks(
+            removeAnimations: media.disableAnimations,
+            reduceMotion:
+                WidgetsBinding.instance.accessibilityFeatures.reduceMotion,
+          ),
+        ),
       ),
-      child: AzMotionScope(notifier: sensory, child: child),
+      child: AzMotionScope(notifier: sensory, child: widget.child),
     );
   }
 }

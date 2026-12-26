@@ -10,6 +10,7 @@
 // A line or total the server could not price is null, never 0.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/hotel_models.dart';
 
 /// Someone on the bill: the guest who booked, or a companion.
@@ -26,9 +27,7 @@ class RoomBillPerson {
     if (id == null) return null;
     return RoomBillPerson(
       id: id.toString(),
-      name: (raw['username'] as String?)?.trim().isNotEmpty == true
-          ? raw['username'] as String
-          : 'Guest',
+      name: PersonName.of(raw) != null ? PersonName.of(raw)! : 'Guest',
       avatarUrl: raw['profilePictureUrl'] as String?,
     );
   }

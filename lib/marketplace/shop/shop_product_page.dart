@@ -38,6 +38,7 @@ import 'package:azaman/marketplace/shop/shop_storefront_render.dart'
 import 'package:azaman/marketplace/store_price.dart'
     show cediDeltaLabel, cediTimes;
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -469,6 +470,10 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                             key: const Key('shop-product-seller'),
                             business: widget.business,
                             colors: colors,
+                          ),
+                          ReportGoodLink(
+                            product: product,
+                            color: colors.textSecondary,
                           ),
                           if (more.isNotEmpty) ...[
                             const SizedBox(height: AzSpace.xxl),

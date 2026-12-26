@@ -1,0 +1,319 @@
+// What a station has, said in one tap: the answer shown is the server's, an
+// old word is asked again, and a price says nothing about stock.
+
+import 'package:azaman/business_fuel/fuel_board_screen.dart';
+import 'package:azaman/models/fuel_board.dart';
+import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/business_page_harness.dart';
+
+final _now = DateTime.utc(2026, 12, 26, 12);
+String _ago(Duration d) => _now.subtract(d).toIso8601String();
+
+Json _line(
+  String grade,
+  bool have, {
+  Duration age = const Duration(minutes: 20),
+  String? price,
+  Duration priceAge = const Duration(minutes: 20),
+}) => {
+  'grade': grade,
+  'label': switch (grade) {
+    'PETROL' => 'Petrol',
+    'PREMIUM' => 'Premium petrol',
+    'DIESEL' => 'Diesel',
+    _ => 'Gas (LPG)',
+  },
+  'unit': grade == 'LPG' ? 'kilogram' : 'litre',
+  'state': age.inHours >= 12
+      ? 'NOT_CONFIRMED'
+      : have
+      ? 'AVAILABLE'
+      : 'FINISHED',
+  'isAvailable': have,
+  'saidAt': _ago(age),
+  'saidBy': 'Ama',
+  'priceGhs': price,
+  'pricedAt': price == null ? null : _ago(priceAge),
+};
+
+class _Station extends BusinessServer {
+  @override
+  String get kind => 'FUEL';
+
+  bool everyStation = true;
+  Map<String, List<Json>> boards = {
+    'tema': [_line('PETROL', true, price: '15.50')],
+  };
+
+  Json _stop(String id) => {
+    'id': id,
+    'label': id == 'tema' ? 'Tema Road' : 'Spintex',
+    'address': '12 Harbour Road',
+    'city': 'Tema',
+    'board': boards[id],
+  };
+
+  @override
+  Answer read(String path, Map<String, String> query) => (
+    200,
+    {
+      'success': true,
+      'freshHours': 12,
+      'everyStation': everyStation,
+      'grades': [
+        for (final g in ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'])
+          {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
+      ],
+      'stations': [for (final id in boards.keys) _stop(id)],
+    },
+  );
+
+  @override
+  Answer act(String method, String path, Json body) {
+    final parts = path.split('/');
+    if (path.startsWith('/fuel/grades/')) {
+      for (final board in boards.values) {
+        for (final line in board) {
+          if (line['grade'] == parts[3]) {
+            line['priceGhs'] = body['priceGhs'];
+            line['pricedAt'] = _ago(Duration.zero);
+          }
+        }
+      }
+      return (200, {'success': true, 'changed': 2});
+    }
+    final id = parts[3];
+    final board = boards[id]!;
+    if (path.endsWith('/still-right')) {
+      boards[id] = [
+        for (final l in board)
+          {
+            ...l,
+            'saidAt': _ago(Duration.zero),
+            'state': l['isAvailable'] == true ? 'AVAILABLE' : 'FINISHED',
+          },
+      ];
+    } else if (method == 'DELETE') {
+      board.removeWhere((l) => l['grade'] == parts[5]);
+    } else if (body.containsKey('isAvailable')) {
+      final before = board.where((l) => l['grade'] == parts[5]).firstOrNull;
+      board.removeWhere((l) => l['grade'] == parts[5]);
+      board.add({
+        ..._line(parts[5], body['isAvailable'] as bool, age: Duration.zero),
+        if (before != null) ...{
+          'priceGhs': before['priceGhs'],
+          'pricedAt': before['pricedAt'],
+        },
+      });
+    } else {
+      final line = board.firstWhere((l) => l['grade'] == parts[5]);
+      line['priceGhs'] = body['priceGhs'];
+      line['pricedAt'] = body['priceGhs'] == null ? null : _ago(Duration.zero);
+    }
+    return (200, {'success': true, 'station': _stop(id)});
+  }
+}
+
+Future<void> _show(WidgetTester tester, _Station server, {double text = 1}) =>
+    showPage(
+      tester,
+      server,
+      FuelBoardScreen(businessId: 'b1', clock: () => _now),
+      text: text,
+    );
+
+String _words(WidgetTester tester, String key) =>
+    tester.widget<Text>(byKey('fuel-words-$key')).data!;
+
+bool _chosen(WidgetTester tester, String key) =>
+    tester.widget<SettingsButton>(byKey('fuel-$key')).solid;
+
+void main() {
+  test('a word grows old on a page that stays open', () {
+    final line = FuelLine.tryParse(_line('PETROL', true, price: '15.50'))!;
+    expect(line.wordsAt(_now), 'Available, 20 min ago');
+    final late = _now.add(const Duration(hours: 13));
+    expect(line.stateAt(late), FuelState.notConfirmed);
+    expect(line.wordsAt(late), 'Not confirmed. Last word 13 hours ago');
+    expect(line.priceNoteAt(_now), 'a litre');
+    expect(
+      line.priceNoteAt(_now.add(const Duration(days: 3))),
+      'a litre, 3 days ago',
+    );
+  });
+
+  test('what cannot be read is no line, and a price needs its day', () {
+    expect(FuelLine.listOf(null), isNull);
+    expect(FuelLine.listOf(<Object>[]), isEmpty);
+    expect(FuelLine.listOf(['x', <String, Object>{}]), isEmpty);
+    final line = FuelLine.tryParse({
+      ..._line('PETROL', true, price: '15.50'),
+      'pricedAt': null,
+    })!;
+    expect(line.priceText, isNull);
+    // A driver is told the state, not the old word.
+    final driver = FuelLine.tryParse(
+      _line('PETROL', true, age: const Duration(hours: 13))
+        ..remove('isAvailable'),
+    )!;
+    expect(driver.said, isNull);
+    expect(driver.stateAt(_now), FuelState.notConfirmed);
+  });
+
+  testWidgets('one tap says it is finished, and the price stays', (
+    tester,
+  ) async {
+    final server = _Station();
+    await _show(tester, server);
+    expect(_words(tester, 'tema-PETROL'), 'Available, 20 min ago, by Ama');
+    expect(_chosen(tester, 'tema-PETROL-have'), isTrue);
+
+    await tapKey(tester, 'fuel-tema-PETROL-finished');
+    expect(server.last.method, 'PUT');
+    expect(server.last.path, '/fuel/stations/tema/grades/PETROL');
+    expect(server.last.body, {'isAvailable': false});
+    expect(_words(tester, 'tema-PETROL'), startsWith('Finished, just now'));
+    expect(_chosen(tester, 'tema-PETROL-finished'), isTrue);
+    expect(find.textContaining('15.50'), findsOneWidget);
+  });
+
+  testWidgets('a refusal changes nothing and says why', (tester) async {
+    final server = _Station()
+      ..refuse = (403, 'OUTLET_FORBIDDEN', 'You do not have that station.');
+    await _show(tester, server);
+    await tapKey(tester, 'fuel-tema-PETROL-finished');
+    expect(_chosen(tester, 'tema-PETROL-have'), isTrue);
+    expect(find.text('You do not have that station.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('an old word is asked again, and one tap keeps all of it', (
+    tester,
+  ) async {
+    final server = _Station()
+      ..boards = {
+        'tema': [
+          _line('PETROL', true, age: const Duration(hours: 15)),
+          _line('DIESEL', false, age: const Duration(hours: 15)),
+        ],
+      };
+    await _show(tester, server);
+    expect(
+      _words(tester, 'tema-PETROL'),
+      'You had it, 15 hours ago. Is that still so?',
+    );
+    // Neither answer stands until somebody gives it.
+    expect(_chosen(tester, 'tema-PETROL-have'), isFalse);
+    expect(_chosen(tester, 'tema-PETROL-finished'), isFalse);
+
+    await tapKey(tester, 'fuel-right-tema');
+    expect(server.last.path, '/fuel/stations/tema/still-right');
+    expect(_chosen(tester, 'tema-PETROL-have'), isTrue);
+    expect(_chosen(tester, 'tema-DIESEL-finished'), isTrue);
+    // It was said just now, so it is not asked again.
+    expect(byKey('fuel-right-tema'), findsNothing);
+  });
+
+  testWidgets('a fuel is added by saying whether there is any', (tester) async {
+    final server = _Station();
+    await _show(tester, server);
+    expect(find.text('Petrol'), findsOneWidget);
+    await tapKey(tester, 'fuel-add-tema-Diesel');
+    expect(find.text('Is there any now?'), findsOneWidget);
+    await tapKey(tester, 'fuel-is-have');
+    expect(server.last.path, '/fuel/stations/tema/grades/DIESEL');
+    expect(server.last.body, {'isAvailable': true});
+    expect(_chosen(tester, 'tema-DIESEL-have'), isTrue);
+    expect(byKey('fuel-add-tema-Diesel'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a price here, or at every station', (tester) async {
+    final server = _Station()
+      ..boards = {
+        'tema': [_line('PETROL', true, price: '15.50')],
+        'spintex': [_line('PETROL', false, price: '15.20')],
+      };
+    await _show(tester, server);
+    await tapKey(tester, 'fuel-open-tema-PETROL');
+    expect(find.text('What does a litre cost?'), findsOneWidget);
+    await typeIn(tester, 'fuel-price', '0');
+    await tapKey(tester, 'fuel-price-save');
+    expect(server.said, isEmpty);
+    await typeIn(tester, 'fuel-price', '14.9');
+    await tapKey(tester, 'fuel-price-save');
+    // Only the price: it does not say there is any.
+    expect(server.last.path, '/fuel/stations/tema/grades/PETROL');
+    expect(server.last.body, {'priceGhs': '14.90'});
+    expect(find.textContaining('14.90'), findsOneWidget);
+    expect(find.textContaining('15.20'), findsOneWidget);
+
+    await tapKey(tester, 'fuel-open-tema-PETROL');
+    await typeIn(tester, 'fuel-price', '14');
+    await tapKey(tester, 'fuel-where-At all my stations');
+    await tapKey(tester, 'fuel-price-save');
+    expect(server.last.path, '/fuel/grades/PETROL/price');
+    expect(server.last.body, {'priceGhs': '14.00'});
+    expect(find.textContaining('14.00'), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('somebody at one station is not offered all of them', (
+    tester,
+  ) async {
+    final server = _Station()
+      ..everyStation = false
+      ..boards = {
+        'tema': [_line('PETROL', true)],
+        'spintex': [_line('PETROL', true)],
+      };
+    await _show(tester, server);
+    await tapKey(tester, 'fuel-open-tema-PETROL');
+    expect(byKey('fuel-where-At all my stations'), findsNothing);
+    expect(byKey('fuel-price-off'), findsNothing);
+  });
+
+  testWidgets('not sold here takes the line away, after asking', (
+    tester,
+  ) async {
+    final server = _Station();
+    await _show(tester, server);
+    await tapKey(tester, 'fuel-open-tema-PETROL');
+    await tapKey(tester, 'fuel-drop');
+    expect(server.said, isEmpty);
+    await tester.tap(find.text('Yes, take it off'));
+    await settle(tester);
+    expect(server.last.method, 'DELETE');
+    expect(byKey('fuel-tema-PETROL-have'), findsNothing);
+    expect(find.text('What do you sell here?'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('large text on a small phone fits', (tester) async {
+    final server = _Station()
+      ..boards = {
+        'tema': [
+          _line(
+            'PREMIUM',
+            true,
+            price: '115.50',
+            priceAge: const Duration(days: 9),
+          ),
+          _line('LPG', false),
+        ],
+      };
+    await showPage(
+      tester,
+      server,
+      FuelBoardScreen(businessId: 'b1', clock: () => _now),
+      text: 2,
+      size: const Size(320, 640),
+    );
+    expect(tester.takeException(), isNull);
+    await tapKey(tester, 'fuel-open-tema-PREMIUM');
+    expect(tester.takeException(), isNull);
+  });
+}

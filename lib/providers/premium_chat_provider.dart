@@ -2,12 +2,16 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_chat_peer.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_files.dart';
+import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/link_previews.dart';
@@ -65,6 +69,18 @@ class ChatContextParams {
       other.contextId == contextId;
   @override
   int get hashCode => Object.hash(context, contextId);
+}
+
+/// What came of looking for one message ([PremiumChatNotifier.bringIn]).
+enum FoundMessage {
+  /// It is in the list now.
+  here,
+
+  /// Deleted, disappeared, or never part of this chat.
+  gone,
+
+  /// The chat could not be read that far.
+  notRead,
 }
 
 // ── State ─────────────────────────────────────────────────────────────────
@@ -194,6 +210,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// localId. The outbox keeps the same objects across a restart.
   final Map<String, UnsentMessage> _unsent = {};
   late final ChatOutbox _outbox;
+  late final ChatFiles _files;
 
   /// Moves on whenever the socket connection ends.
   int _connection = 0;
@@ -228,6 +245,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       super(const PremiumChatState()) {
     _cachedUserId = _ref.read(authProvider).user?.id.toString() ?? '';
     _outbox = _ref.read(chatOutboxProvider);
+    _files = _ref.read(chatFilesProvider);
     _init();
   }
 
@@ -289,7 +307,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (_syncedTo == null) return;
     final known = [
       for (final m in state.messages)
-        if (m.id.isNotEmpty && !m.isExpired) m,
+        if (m.id.isNotEmpty && !m.isExpired)
+          // The phone's copy goes with this visit (see dispose).
+          m.localFile == null ? m : m.copyWith(dropLocalFile: true),
     ];
     _recent.keep(
       _params,
@@ -381,6 +401,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   @override
   void dispose() {
     _keepForNextVisit();
+    for (final m in state.messages) {
+      final file = m.localFile;
+      if (file != null && m.id.isNotEmpty) unawaited(_files.drop(file));
+    }
+    for (final timer in _resting.values) {
+      timer.cancel();
+    }
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
     _catchUpTimer?.cancel();
@@ -393,6 +420,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       timer.cancel();
     }
     _ackTimers.clear();
+    for (final timer in _acts.values) {
+      timer.cancel();
+    }
+    _acts.clear();
     _demoPeer?.dispose();
     for (final t in _demoTimers) {
       t.cancel();
@@ -420,6 +451,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         state = state.copyWith(isLoading: false);
         return;
       }
+      _readTimer(body);
       final loaded = _parseRows(body);
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
@@ -443,7 +475,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         isLoading: false,
         peer: ChatPeer.parse(body['friend']),
       );
-      unawaited(resumeSending());
+      unawaited(_sendNext());
     } catch (e) {
       if (!mounted) return;
       if (loadMore) {
@@ -466,6 +498,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
+
+  // ── ONE OLD MESSAGE ─────────────────────────────────────────────────────
+  /// Reads further back until the message [id] is here.
+  ///
+  /// A deleted or disappeared message is not found. It stops after
+  /// [_farthestBack] pages, so a wrong id cannot read a whole history.
+  Future<FoundMessage> bringIn(String id) async {
+    for (var page = 0; ; page++) {
+      while (mounted && state.isLoading) {
+        await stream.firstWhere((s) => !s.isLoading, orElse: () => state);
+      }
+      if (!mounted) return FoundMessage.gone;
+      final here = state.messages.where((m) => m.id == id || m.localId == id);
+      if (here.isNotEmpty) {
+        return here.first.isDeleted ? FoundMessage.gone : FoundMessage.here;
+      }
+      if (state.errorMessage != null) return FoundMessage.notRead;
+      if (!state.hasMore || page >= _farthestBack) return FoundMessage.gone;
+      // Opened a moment ago: the newest page comes first.
+      await loadMessages(loadMore: _syncedTo != null);
+    }
+  }
+
+  static const _farthestBack = 40;
 
   // ── CATCH UP (after a break) ────────────────────────────────────────────
   /// Brings in what was missed while the phone was offline or in the
@@ -500,6 +556,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         if (!mounted) return;
         if (res.statusCode != 200) throw Exception('Load failed');
         final body = jsonDecode(res.body) as Map<String, dynamic>;
+        _readTimer(body);
         final loaded = _parseRows(body);
         rows.addAll(loaded);
         cursor = body['nextCursor']?.toString();
@@ -529,7 +586,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         hasMore: state.hasMore || _olderUnread,
       );
       _olderUnread = false;
-      unawaited(resumeSending());
+      unawaited(_sendNext());
     } catch (e) {
       if (!mounted) return;
       _syncedTo = from;
@@ -621,6 +678,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       status: known == MessageStatus.failed ? row.status : known,
       linkPreview: keepsPreview ? held.linkPreview : null,
       kind: keepsPreview ? held.kind : null,
+      localFile: held.localFile,
     );
   }
 
@@ -814,6 +872,53 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _sendNew(optimistic);
   }
 
+  /// Sends a photo, video, voice note or document from this phone. Its bubble
+  /// shows at once from the phone's own copy, which is kept until the server
+  /// has confirmed the message.
+  Future<void> sendFile(
+    ChatFileToSend file, {
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
+  }) async {
+    final localId = _uuid.v4();
+    final since = _newestStored;
+    final quotes = replyToId != null && replyToId.isNotEmpty;
+    final hasSize = (file.width ?? 0) > 0 && (file.height ?? 0) > 0;
+    final written = ChatMessage.optimistic(
+      localId: localId,
+      senderId: _myUserId,
+      senderUsername: _ref.read(authProvider).user?.username,
+      text: file.caption ?? '',
+      kind: file.kind,
+      replyToId: quotes ? replyToId : null,
+      replyToText: quotes ? replyToText : null,
+      replyToSenderName: quotes ? replyToSenderName : null,
+      localFile: file.path,
+      mediaType: file.kind.name,
+      mediaMimeType: file.mimeType,
+      mediaSize: file.size,
+      mediaDuration: file.duration,
+      waveformPeaks: file.waveformPeaks,
+      metadata: hasSize
+          ? {
+              'media': {'width': file.width, 'height': file.height},
+            }
+          : null,
+      disappearAfterSeconds: state.disappearAfterSeconds,
+    );
+    final kept = AppConfig.demoMode
+        ? null
+        : await _files.keep(localId, file.path);
+    final message = kept == null ? written : written.copyWith(localFile: kept);
+    if (mounted) return _sendNew(message);
+    // The chat was closed in that moment. The outbox sends it all the same.
+    await _outbox.save(
+      _myUserId,
+      UnsentMessage(chat: _chatKey, message: message, since: since),
+    );
+  }
+
   // ── STICKERS ────────────────────────────────────────────────────────────
   /// Sends one of the app's own stickers. Returns false, and sends nothing,
   /// where stickers do not belong or when the picture is not one of ours.
@@ -862,8 +967,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       mounted &&
       state.messages.any((m) => m.localId == localId && m.id.isEmpty);
 
-  bool get _anyWaiting =>
-      state.messages.any((m) => m.status == MessageStatus.waiting);
+  /// The oldest message that waits and may be tried now.
+  ChatMessage? get _nextWaiting => state.messages
+      .where(
+        (m) =>
+            m.status == MessageStatus.waiting &&
+            !_resting.containsKey(m.localId),
+      )
+      .lastOrNull;
 
   /// Why the server refused this message, when it said so.
   String? failureReason(String localId) => _unsent[localId]?.reason;
@@ -874,6 +985,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _forget(String localId) {
     _held.remove(localId)?.cancel();
+    _resting.remove(localId)?.cancel();
+    _restTries.remove(localId);
     _sentOn.remove(localId);
     if (_unsent.remove(localId) == null) return;
     unawaited(_outbox.remove(_myUserId, localId));
@@ -902,7 +1015,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     if (restored.isEmpty) return;
     state = state.copyWith(messages: _joined(state.messages, restored));
-    unawaited(resumeSending());
+    unawaited(_sendNext());
   }
 
   /// The newest thing the server is known to have. With nothing known, the
@@ -933,7 +1046,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       message: message,
       since: _newestStored,
     );
-    final queued = _resuming || _anyWaiting;
+    final queued = _resuming || _nextWaiting != null;
     state = state.copyWith(
       messages: [
         queued ? message.copyWith(status: MessageStatus.waiting) : message,
@@ -942,7 +1055,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     );
     if (queued) {
       unawaited(_keep(unsent));
-      unawaited(resumeSending());
+      unawaited(_sendNext());
     } else {
       _deliver(unsent);
     }
@@ -952,6 +1065,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void retryMessage(String localId) {
     final unsent = _unsent[localId];
     if (unsent == null || !_isUnsent(localId) || _isPending(localId)) return;
+    _resting.remove(localId)?.cancel();
+    _restTries.remove(localId);
     if (unsent.failed) {
       unsent
         ..failed = false
@@ -960,28 +1075,44 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       unawaited(_keep(unsent));
       _markWaiting(localId);
     }
-    unawaited(resumeSending());
+    unawaited(_sendNext());
   }
 
   /// "Delete" on a message the server never confirmed. Only this phone
-  /// forgets it. One that is on its way has to be settled first.
+  /// forgets it. One that is on its way has to be settled first, unless only
+  /// its file is.
   void discardMessage(String localId) {
-    if (!_isUnsent(localId) || _isPending(localId)) return;
+    if (!_isUnsent(localId)) return;
+    final message = _unsent[localId]?.message;
+    if (_isPending(localId) && message?.needsUpload != true) return;
+    _files.stop(localId);
+    final file = message?.localFile;
+    if (file != null) unawaited(_files.drop(file));
     _forget(localId);
     state = state.copyWith(
       messages: state.messages.where((m) => m.localId != localId).toList(),
     );
   }
 
+  /// The server may be within reach again: everything that waits is tried now.
+  Future<void> resumeSending() {
+    for (final timer in _resting.values) {
+      timer.cancel();
+    }
+    _resting.clear();
+    return _sendNext();
+  }
+
   /// Sends the waiting messages, oldest first, each one settled before the
-  /// next. Stops at the first that cannot leave, and tries again later.
-  Future<void> resumeSending() async {
+  /// next. Stops at the first that cannot leave, and tries again later. A
+  /// file goes up on its own time and does not hold back the words behind it.
+  Future<void> _sendNext() async {
     if (!mounted) return;
     if (_resuming) {
       _resumeAgain = true;
       return;
     }
-    if (!_anyWaiting) return;
+    if (_nextWaiting == null) return;
     _resumeTimer?.cancel();
     _resuming = true;
     var stopped = false;
@@ -990,9 +1121,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _resumeAgain = false;
         stopped = false;
         while (mounted && !stopped) {
-          final next = state.messages
-              .where((m) => m.status == MessageStatus.waiting)
-              .lastOrNull;
+          final next = _nextWaiting;
           if (next == null) break;
           stopped = !await _sendWaiting(next.localId);
         }
@@ -1004,17 +1133,22 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (!stopped) {
       _resumeTries = 0;
       // One written after the last look at the list.
-      if (_anyWaiting) unawaited(resumeSending());
+      if (_nextWaiting != null) unawaited(_sendNext());
       return;
     }
     final wait = _resumeTries < 4 ? 5 << _resumeTries++ : 60;
-    _resumeTimer = Timer(Duration(seconds: wait), resumeSending);
+    _resumeTimer = Timer(Duration(seconds: wait), _sendNext);
   }
 
   /// False when neither this message nor the ones behind it can leave now.
   Future<bool> _sendWaiting(String localId) async {
     final unsent = _unsent[localId];
     if (unsent == null) return false;
+    if (unsent.message.needsUpload) {
+      _setStatus(localId, MessageStatus.sending);
+      _deliver(unsent);
+      return true;
+    }
     if (unsent.tried) {
       final bool? stored;
       try {
@@ -1073,6 +1207,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// server.
   void _deliver(UnsentMessage unsent) {
     final localId = unsent.localId;
+    if (unsent.message.needsUpload) {
+      unawaited(_keep(unsent));
+      _uploads = _uploads.then((_) => _upload(unsent)).catchError((_) {});
+      return;
+    }
     unsent.tried = true;
     if (_socketOpen) {
       unawaited(_keep(unsent));
@@ -1110,12 +1249,90 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (!_canPost(unsent.message)) {
       unawaited(_keep(unsent));
       _markWaiting(localId);
-      unawaited(resumeSending());
+      unawaited(_sendNext());
       return;
     }
     unsent.viaHttp = true;
     unawaited(_post(unsent));
   }
+
+  /// Files go up one after the other, so pictures arrive in the order they
+  /// were chosen and a slow connection carries one thing at a time.
+  Future<void> _uploads = Future.value();
+
+  /// Files whose upload broke off, and when each is tried again.
+  final Map<String, Timer> _resting = {};
+  final Map<String, int> _restTries = {};
+
+  /// Puts the message's file on the server, then sends the message itself.
+  Future<void> _upload(UnsentMessage unsent) async {
+    final localId = unsent.localId;
+    // Deleted, or the account closed, while it waited its turn.
+    if (!_isPending(localId)) return;
+    final ChatMediaUploadResult sent;
+    try {
+      sent = AppConfig.demoMode
+          ? ChatMediaUploadResult(url: '/demo/$localId')
+          : await _files.send(unsent.message);
+    } catch (e) {
+      if (!_isPending(localId)) return;
+      if (_uploadIsRefused(e)) {
+        _markFailed(localId, reason: _uploadRefusal(e));
+      } else {
+        final tries = _restTries.update(
+          localId,
+          (n) => n + 1,
+          ifAbsent: () => 0,
+        );
+        _resting[localId] = Timer(
+          Duration(seconds: tries < 4 ? 5 << tries : 60),
+          () {
+            _resting.remove(localId);
+            _sendNext();
+          },
+        );
+        _markWaiting(localId);
+        unawaited(_sendNext());
+      }
+      return;
+    }
+    if (!_isPending(localId)) return;
+    ChatMessage uploaded(ChatMessage m) => m.copyWith(
+      mediaUrl: sent.url,
+      mediaMimeType: sent.mimeType,
+      mediaSize: sent.size,
+      mediaDuration: sent.duration,
+      waveformPeaks: sent.waveformPeaks,
+      metadata:
+          m.mediaDimensions == null && sent.width != null && sent.height != null
+          ? {
+              ...?m.metadata,
+              'media': {'width': sent.width, 'height': sent.height},
+            }
+          : null,
+    );
+    unsent.message = uploaded(unsent.message);
+    _updateMessage(localId, uploaded);
+    _deliver(unsent);
+  }
+
+  /// Trying the same file again by itself would end the same way.
+  static bool _uploadIsRefused(Object e) =>
+      e is ChatFileGone ||
+      e is FormatException ||
+      e is ChatMediaUploadException ||
+      e is ApiException &&
+          e.statusCode >= 400 &&
+          !const {401, 408, 429, 502, 503, 504}.contains(e.statusCode);
+
+  static String? _uploadRefusal(Object e) => switch (e) {
+    ChatFileGone() => 'The file is not on this phone any more.',
+    ApiException(statusCode: 413) => 'The file is too big.',
+    ApiException(:final statusCode, :final message)
+        when statusCode < 500 && message.trim().isNotEmpty =>
+      message,
+    _ => null,
+  };
 
   /// The server's name for the message's kind. A text whose link has a
   /// preview is still a text.
@@ -1228,7 +1445,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       // It went down with a connection that has ended: send it again.
       if (stored == false && sentOn != null && sentOn != _connection) {
         _markWaiting(localId);
-        unawaited(resumeSending());
+        unawaited(_sendNext());
         return;
       }
       _markFailed(localId);
@@ -1242,11 +1459,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _held[localId]?.cancel();
         _held[localId] = Timer(_holdTime, () {
           _held.remove(localId);
-          resumeSending();
+          _sendNext();
         });
       }
       _markWaiting(localId);
-      unawaited(resumeSending());
+      unawaited(_sendNext());
     }
   }
 
@@ -1462,17 +1679,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
     });
 
-    // An edit the server did not make: nothing on screen changed, so say why.
+    // The word of a server that answers a refused edit with an event only.
     _onSocket('edit_error', (data) {
       if (data is! Map) return;
       final id = data['messageId']?.toString() ?? '';
       if (!state.messages.any((m) => m.id.isNotEmpty && m.id == id)) return;
-      _notices.add(switch (data['reason']) {
-        'too_old' => 'You can only edit a message for 15 minutes.',
-        'not_member' => kNoLongerInGroup,
-        kCannotContactCode => kCannotContactMessage,
-        _ => "Couldn't edit that message. Try again.",
-      });
+      final reason = data['reason']?.toString();
+      if (!_settleAct(('edit_message', id), reason: reason)) {
+        _notices.add(_actRefused('edit_message', reason));
+      }
     });
 
     if (_params.context == ChatContext.group) {
@@ -1585,6 +1800,16 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _updateMessageById(msgId, (m) => m.copyWith(isDeleted: true));
     });
 
+    // chat_timer_changed — somebody in the chat set how long messages stay.
+    _onSocket('chat_timer_changed', (data) {
+      if (data is! Map ||
+          data['context'] != _params.context.name ||
+          data['contextId']?.toString() != _params.contextId) {
+        return;
+      }
+      setDisappearTimer((data['seconds'] as num?)?.toInt());
+    });
+
     // typing_started / typing_stopped
     _onSocket('typing_started', (data) {
       if (data is! Map || !_params.acceptsTyping(data)) return;
@@ -1656,9 +1881,43 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   // ── EMIT TYPING ─────────────────────────────────────────────────────────
-  /// Set the disappearing message timer for this conversation.
-  /// Pass null to disable. Common values: 30, 60, 300, 3600, 86400, 604800.
+  /// Changes the timer for everybody in the chat, null for off. Returns null
+  /// when the server has it, else why not. Only friend and group chats have
+  /// one of their own.
+  Future<String?> changeDisappearTimer(int? seconds) async {
+    final base = switch (_params.context) {
+      ChatContext.friend => '/friends/${_params.contextId}',
+      ChatContext.group => '/group-chats/${_params.contextId}',
+      _ => null,
+    };
+    if (base == null || AppConfig.demoMode) {
+      setDisappearTimer(seconds);
+      return null;
+    }
+    try {
+      await apiClient.put('$base/disappearing', {'seconds': seconds ?? 0});
+      if (mounted) setDisappearTimer(seconds);
+      return null;
+    } on ApiException catch (e) {
+      return e.statusCode < 500 && e.code != null
+          ? e.message
+          : 'Not changed. Try again.';
+    } catch (_) {
+      return 'Not changed. Check your connection and try again.';
+    }
+  }
+
+  /// What the server says the chat's timer is. An older server says nothing,
+  /// and what this phone holds stays.
+  void _readTimer(Map<String, dynamic> body) {
+    if (body.containsKey('disappearAfterSeconds')) {
+      setDisappearTimer((body['disappearAfterSeconds'] as num?)?.toInt());
+    }
+  }
+
+  /// The timer new messages carry, as the chat has it.
   void setDisappearTimer(int? seconds) {
+    if (state.disappearAfterSeconds == seconds) return;
     state = state.copyWith(
       disappearAfterSeconds: seconds,
       clearDisappear: seconds == null,
@@ -1711,61 +1970,137 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     });
   }
 
-  // ── REACT TO MESSAGE ─────────────────────────────────────────────────────
-  void reactToMessage(String messageId, String emoji) {
-    if (messageId.isEmpty) return;
-    final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) _demoEcho(messageId, (m) => _toggled(m, emoji));
-      return;
+  // ── REACT, EDIT, DELETE ──────────────────────────────────────────────────
+  // Nothing changes on screen before the server says it did, and an act that
+  // did not happen is said in [notices].
+
+  void reactToMessage(String messageId, String emoji) => _act(
+    'react_to_message',
+    messageId,
+    {'emoji': emoji},
+    demo: (m) => _toggled(m, emoji),
+  );
+
+  void editMessage(String messageId, String newContent) => _act(
+    'edit_message',
+    messageId,
+    {'newContent': newContent},
+    demo: (m) => m.copyWith(text: newContent, isEdited: true),
+  );
+
+  /// Deletes for everyone in the chat.
+  void deleteMessage(String messageId) => _act(
+    'delete_message',
+    messageId,
+    const {},
+    demo: (m) => m.copyWith(isDeleted: true),
+  );
+
+  final _starring = <String>{};
+
+  /// This member's own star, on or off. Nobody else is told.
+  Future<void> toggleStar(ChatMessage message) async {
+    if (message.id.isEmpty || !_starring.add(message.id)) return;
+    try {
+      final now = await MessageActionService.toggleStar(
+        context: _params.context == ChatContext.group ? 'group' : 'direct',
+        messageId: message.id,
+      );
+      if (!mounted) return;
+      _updateMessageById(
+        message.id,
+        (m) => m.copyWith(isStarred: now['isStarred'] == true),
+      );
+    } catch (e) {
+      if (mounted) _notices.add('The star did not change. ${plainError(e)}');
+    } finally {
+      _starring.remove(message.id);
     }
-    socket.emit('react_to_message', {
-      'messageId': messageId,
-      'emoji': emoji,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
-    });
   }
 
-  // ── EDIT MESSAGE ─────────────────────────────────────────────────────────
-  void editMessage(String messageId, String newContent) {
+  static const _actTimeout = Duration(seconds: 12);
+
+  /// Acts sent and not yet answered, by event and message (and emoji).
+  final _acts = <(String, String), Timer>{};
+
+  void _act(
+    String event,
+    String messageId,
+    Map<String, dynamic> extra, {
+    required ChatMessage Function(ChatMessage) demo,
+  }) {
     if (messageId.isEmpty) return;
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) {
-        _demoEcho(
-          messageId,
-          (m) => m.copyWith(text: newContent, isEdited: true),
+    if (socket == null && AppConfig.demoMode) {
+      _demoEcho(messageId, demo);
+      return;
+    }
+    // Sent now, it would wait in the socket and happen at some later moment.
+    if (socket == null || !socket.connected) {
+      _notices.add(_actRefused(event, 'offline'));
+      return;
+    }
+    final emoji = extra['emoji'];
+    final key = (event, emoji == null ? messageId : '$messageId $emoji');
+    if (_acts.containsKey(key)) return;
+    _acts[key] = Timer(_actTimeout, () {
+      if (!_settleAct(key, reason: 'no_answer')) return;
+      // It may have happened all the same: the chat is read again.
+      unawaited(catchUp());
+    });
+    socket.emitWithAck(
+      event,
+      {
+        'messageId': messageId,
+        ...extra,
+        'userId': _myUserId,
+        'context': _params.context.name,
+        'contextId': _params.contextId,
+      },
+      ack: ([dynamic reply]) {
+        if (!mounted) return;
+        final done = reply is Map && reply['ok'] == true;
+        final settled = _settleAct(
+          key,
+          reason: done
+              ? null
+              : (reply is Map ? reply['reason']?.toString() : null) ?? 'failed',
         );
-      }
-      return;
-    }
-    socket.emit('edit_message', {
-      'messageId': messageId,
-      'newContent': newContent,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
-    });
+        // The room's event says the same; this does not wait for it. A
+        // reaction adds up, so only the event with the full count draws it.
+        if (settled && done && event != 'react_to_message') {
+          _updateMessageById(messageId, demo);
+        }
+      },
+    );
   }
 
-  // ── DELETE MESSAGE ───────────────────────────────────────────────────────
-  void deleteMessage(String messageId) {
-    if (messageId.isEmpty) return;
-    final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) {
-        _demoEcho(messageId, (m) => m.copyWith(isDeleted: true));
-      }
-      return;
-    }
-    socket.emit('delete_message', {
-      'messageId': messageId,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
-    });
+  /// Ends the wait for [key], saying why when it was refused. False when
+  /// nothing was waiting.
+  bool _settleAct((String, String) key, {String? reason}) {
+    final timer = _acts.remove(key);
+    if (timer == null) return false;
+    timer.cancel();
+    if (reason != null) _notices.add(_actRefused(key.$1, reason));
+    return true;
+  }
+
+  static String _actRefused(String event, String? reason) {
+    final not = switch (event) {
+      'edit_message' => 'Not changed.',
+      'delete_message' => 'Not deleted.',
+      _ => 'Reaction not added.',
+    };
+    return switch (reason) {
+      'too_old' => 'You can only edit a message for 15 minutes.',
+      'not_member' => kNoLongerInGroup,
+      kCannotContactCode => kCannotContactMessage,
+      'offline' => '$not You are offline.',
+      'no_answer' => 'No answer yet. Check the message before trying again.',
+      'gone' => '$not This message is no longer here.',
+      'not_allowed' || 'not_allowed_in_trade' => '$not This one is kept.',
+      _ => '$not Try again.',
+    };
   }
 
   /// The other person has read everything the server has from this member.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FlutterView;
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/chat/people_sheet.dart';
@@ -26,7 +28,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/theme/az_motion.dart';
@@ -37,14 +38,16 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/inbox/inbox_swipe_row.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
 import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/inbox/search_friendship.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
+import 'package:azaman/widgets/friends/add_friend_sheet.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
+import 'package:azaman/widgets/inbox/inbox_search_results.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
-import 'package:azaman/widgets/chat_avatar.dart';
 import 'context_inbox.dart';
 import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel;
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
@@ -254,157 +257,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     showPeopleSheet(context);
   }
 
-  void _showAddFriendDialog(Map<String, dynamic> user) {
-    final colors = ref.read(themeProvider).colors;
-    final messageController = TextEditingController();
-
-    // NEW-B: Panel weight. A keyboard-bound form with a free-text message —
-    // unbounded height, and a Send commit that must survive the keyboard
-    // opening. The weight owns surface, radius, safe-area and the handle.
-    AzamanSheet.showPanel<void>(
+  /// Asks somebody from the search to be friends.
+  Future<void> _addFriend(Map<String, dynamic> user) async {
+    final id = int.tryParse('${user['id']}');
+    if (id == null) return;
+    final name = PersonName.of(user) ?? '—';
+    final messenger = ScaffoldMessenger.of(context);
+    final sent = await showAddFriendSheet(
       context,
-      builder: (ctx, scrollController) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: colors.softSurface,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    (user['username'] ?? '?')[0].toUpperCase(),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                NameWithTeamBadge(
-                  badge: TeamBadge.parse(user['teamBadge']),
-                  ink: colors.textPrimary,
-                  paper: colors.surface,
-                  name: Text(
-                    user['username'] ?? 'Unknown',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'ID: ${user['id']}',
-                  style: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Container(
-                  decoration: BoxDecoration(
-                    color: colors.softSurface,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: TextField(
-                    controller: messageController,
-                    maxLength: 200,
-                    maxLines: 3,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Say something... (optional)',
-                      hintStyle: TextStyle(
-                        color: colors.textTertiary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      contentPadding: const EdgeInsets.all(14),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      counterStyle: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: GestureDetector(
-                    onTap: () async {
-                      final success = await ref
-                          .read(friendProvider)
-                          .sendRequest(
-                            user['id'],
-                            messageController.text.trim(),
-                          );
-                      if (!ctx.mounted || !mounted) return;
-                      Navigator.pop(ctx);
-                      if (success) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Friend request sent to ${user['username']}!',
-                            ),
-                          ),
-                        );
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              ref.read(friendProvider).error ??
-                                  'The friend request could not be sent.',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      decoration: BoxDecoration(
-                        color: colors.accent,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        'Send Friend Request',
-                        style: TextStyle(
-                          color: colors.isDark ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        );
-      },
-    ).whenComplete(() {
-      messageController.dispose();
-    });
+      userId: id,
+      name: name,
+      handle: PersonName.handle(user['username']?.toString()),
+      avatarUrl: user['profilePictureUrl']?.toString(),
+      badge: TeamBadge.parse(user['teamBadge']),
+    );
+    if (sent) {
+      messenger.showSnackBar(
+        azMessage('Friend request sent to $name', kind: AzMessageKind.done),
+      );
+    }
   }
 
   final _searchRegion = Object();
@@ -754,7 +625,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                       : IconButton.filled(
                           key: const ValueKey('inbox_search_button'),
                           tooltip: const [
-                            'Search people',
+                            'Search chats, messages and people',
                             'Search work chats',
                             'Search marketplace chats',
                           ][_channel],
@@ -835,7 +706,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
     if (picked == null || !mounted) return;
     final friendshipId = picked.friendshipId;
-    final name = picked.username ?? picked.displayName ?? 'them';
+    final name = picked.displayName ?? picked.username ?? 'them';
     if (friendshipId == null || friendshipId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Add $name as a friend first to chat and pay.')),
@@ -845,7 +716,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final entry = InboxEntry(
       kind: InboxKind.friend,
       id: friendshipId,
-      title: picked.username ?? name,
+      title: name,
       friendId: picked.userId,
     );
     _openEntry(entry, startAction: action);
@@ -853,7 +724,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
 
   // ── Swipe actions ────────────────────────────────────────────────────────
 
-  Future<void> _setPreference(
+  /// The people or the groups could not be read, so an empty list means
+  /// nothing.
+  bool get _listFailed =>
+      ref.read(friendProvider).friendsFailed ||
+      ref.read(groupListProvider).hasError;
+
+  void _readAgain() {
+    ref.invalidate(groupListProvider);
+    unawaited(ref.read(friendProvider).refreshAll());
+  }
+
+  /// Whether the server took the change.
+  Future<bool> _setPreference(
     InboxEntry e, {
     bool? muted,
     bool? archived,
@@ -868,16 +751,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             .read(friendProvider)
             .setChatPreference(e.id, muted: muted, archived: archived);
       }
+      return mounted;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Couldn't save that. Try again.")),
       );
+      return false;
     }
   }
 
-  void _toggleMute(InboxEntry e) {
-    _setPreference(e, muted: !e.muted);
+  Future<void> _toggleMute(InboxEntry e) async {
+    if (!await _setPreference(e, muted: !e.muted) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(e.muted ? '${e.title} unmuted' : '${e.title} muted'),
@@ -886,9 +771,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
   }
 
-  void _toggleArchive(InboxEntry e) {
+  Future<void> _toggleArchive(InboxEntry e) async {
     final archiving = !e.archived;
-    _setPreference(e, archived: archiving);
+    if (!await _setPreference(e, archived: archiving) || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(archiving ? 'Chat archived' : 'Chat moved back'),
@@ -1069,7 +954,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   isCollapsed: true,
                   filled: false,
                   hintText: const [
-                    'Search by username or ID',
+                    'Search chats, messages, people',
                     'Search work chats',
                     'Search marketplace chats',
                   ][_channel],
@@ -1112,239 +997,26 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   }
 
   Widget _buildSearchResults(InboxTone tone, FriendProvider provider) {
-    return ColoredBox(
-      color: tone.lowerFill,
-      child: _searchResultsBody(tone, provider),
-    );
-  }
-
-  /// Results messages sit near the top, where the keyboard leaves room.
-  Widget _belowHeader({required Widget child}) => Align(
-    alignment: Alignment.topCenter,
-    child: Padding(padding: const EdgeInsets.only(top: 28), child: child),
-  );
-
-  Widget _searchResultsBody(InboxTone tone, FriendProvider provider) {
-    final colors = tone.lower;
-    if (provider.isSearchingUsers) {
-      return _belowHeader(
-        child: CircularProgressIndicator(color: colors.accent, strokeWidth: 2),
-      );
-    }
-
-    if (provider.searchError != null) {
-      return _belowHeader(
-        child: Text(
-          provider.searchError!,
-          style: TextStyle(color: colors.textPrimary),
-        ),
-      );
-    }
-    if (_searchController.text.trim().length < 2) {
-      return _belowHeader(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              HugeIconsSolid.userSearch01,
-              size: 44,
-              color: colors.textTertiary,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Search by username or ID',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Type at least 2 characters',
-              style: TextStyle(
-                color: colors.textTertiary,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (provider.searchResults.isEmpty) {
-      return _belowHeader(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(HugeIconsSolid.search01, size: 44, color: colors.textTertiary),
-            const SizedBox(height: 14),
-            Text(
-              'No users found',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      key: const ValueKey('friends_search_results_list'),
-      // Live band clearance (see lib/theme/nav_band_clearance.dart) plus
-      // breathing room — replaces the previous hardcoded 120.
-      padding: EdgeInsets.fromLTRB(20, 8, 20, _bottomClearance(context)),
-      itemCount: provider.searchResults.length,
-      itemBuilder: (context, index) {
-        final user = provider.searchResults[index];
-        final status = searchFriendshipState(user);
-        final requestSent = status == SearchFriendship.requestSent;
-        final isFriend = status == SearchFriendship.friends;
-
-        return TapRegion(
-          groupId: _searchRegion,
-          child: InkWell(
-            key: ValueKey('search-person-${user['id']}'),
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => _openPersonFromSearch(user, status),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  ChatAvatar(
-                    imageUrl: user['profilePictureUrl']?.toString(),
-                    name: (user['username'] ?? '?').toString(),
-                    size: 48,
-                    cornerRadius: 14,
-                    fallbackFill: tone.muted,
-                    fallbackInk: tone.mutedInk,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NameWithTeamBadge(
-                          badge: TeamBadge.parse(user['teamBadge']),
-                          ink: colors.textPrimary,
-                          paper: tone.lowerFill,
-                          name: Text(
-                            user['username'] ?? 'Unknown',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          // The handle, never the raw numeric database id.
-                          '@${user['username'] ?? ''}',
-                          style: TextStyle(
-                            color: tone.secondaryInk,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isFriend)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.success.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'Friends',
-                        style: TextStyle(
-                          color: colors.success,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    )
-                  else if (status == SearchFriendship.requestedYou)
-                    Container(
-                      key: const ValueKey('search-requested-you'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'Requested you',
-                        style: TextStyle(
-                          color: colors.accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    )
-                  else if (requestSent)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.softSurface,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'Sent',
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    )
-                  else
-                    GestureDetector(
-                      onTap: () => _showAddFriendDialog(user),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.accent,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'Add',
-                          style: TextStyle(
-                            color: colors.isDark ? Colors.black : Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+    return TapRegion(
+      groupId: _searchRegion,
+      child: ColoredBox(
+        color: tone.lowerFill,
+        child: InboxSearchResults(
+          words: _searchController.text,
+          chats: _entries(
+            provider,
+            ref.watch(groupListProvider).valueOrNull ?? const [],
           ),
-        );
-      },
+          people: provider,
+          tone: tone,
+          bottom: _bottomClearance(context),
+          onChat: (chat, {messageId}) => _openEntry(chat, messageId: messageId),
+          onPerson: _openPersonFromSearch,
+          onAdd: _addFriend,
+          onSearchPeopleAgain: () =>
+              provider.searchUsers(_searchController.text),
+        ),
+      ),
     );
   }
 
@@ -1546,7 +1218,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   if (active.isEmpty && archived.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
-                      child: _emptyInbox(tone.lower),
+                      child: _listFailed
+                          ? LoadFailedState(
+                              title: 'Your chats could not be read',
+                              message:
+                                  'They are safe. Check your internet, then '
+                                  'try again.',
+                              onRetry: _readAgain,
+                            )
+                          : _emptyInbox(tone.lower),
                     )
                   else
                     // No dividers: even spacing carries the rhythm.
@@ -1631,7 +1311,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final rawId = user['id'];
     final id = rawId is int ? rawId : int.tryParse('$rawId');
     if (id == null) return;
-    final username = (user['username'] ?? '').toString();
+    final username = PersonName.of(user) ?? '';
     if (status == SearchFriendship.friends) {
       final e = _friendEntryFor(id);
       if (e != null) {
@@ -1652,15 +1332,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     if (status == SearchFriendship.unavailable) return;
     pushWithVerticalTransition(
       context,
-      PersonProfileScreen(
-        userId: id,
-        username: username,
-        requestSent: status == SearchFriendship.requestSent,
-        onAddFriend: () {
-          Navigator.of(context).pop();
-          _showAddFriendDialog(user);
-        },
-      ),
+      PersonProfileScreen(userId: id, username: username),
     );
   }
 
@@ -1674,11 +1346,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     return null;
   }
 
-  void _openEntry(InboxEntry e, {ChatStartAction? startAction}) {
+  void _openEntry(
+    InboxEntry e, {
+    ChatStartAction? startAction,
+    String? messageId,
+  }) {
     HapticFeedback.selectionClick();
     _openRow.value = null;
     if (e.kind == InboxKind.group) {
-      pushWithVerticalTransition(context, GroupChatScreen(groupId: e.id));
+      pushWithVerticalTransition(
+        context,
+        GroupChatScreen(groupId: e.id, messageId: messageId),
+      );
       return;
     }
     pushWithVerticalTransition(
@@ -1688,6 +1367,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         friendUsername: e.title,
         friendId: e.friendId ?? 0,
         startAction: startAction,
+        messageId: messageId,
       ),
     ).then((_) {
       if (!mounted) return;

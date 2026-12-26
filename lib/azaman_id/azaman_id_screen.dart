@@ -18,6 +18,7 @@
 //   * squircle avatar, no glow, Hugeicons, 48dp targets, text that wraps.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,9 +209,8 @@ class _Upper extends ConsumerWidget {
     final variant = ref.watch(themeProvider).cardVariant;
     final accent = azSealAppAccent(variant);
     final name = data.name ?? '—';
-    final handle = (data.username?.isNotEmpty ?? false)
-        ? '@${data.username}'
-        : '—';
+    final known = PersonName.handle(data.username);
+    final handle = known.isEmpty ? '—' : known;
     final copy = azamanIdSealCopy(data.seal);
     final sealWord = switch (data.seal) {
       AzamanIdSeal.verified => 'verified',

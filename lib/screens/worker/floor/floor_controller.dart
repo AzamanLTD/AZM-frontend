@@ -33,8 +33,7 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
     this._socket, {
     Duration? fallbackRefresh,
     this.branch,
-  })
-    : super(const AsyncValue.loading()) {
+  }) : super(const AsyncValue.loading()) {
     _socket.onFloorEvent(_onEvent);
     _socket.joinBusinessKitchen();
     _timer = Timer.periodic(
@@ -112,7 +111,9 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   }
 
   void _onEvent(String event, Map<String, dynamic> payload) {
-    if (event == 'waiter_pass_ready' || event == 'waiter_confirm_needed') {
+    if (event == 'waiter_pass_ready' ||
+        event == 'waiter_confirm_needed' ||
+        event == 'waiter_bill_asked') {
       final text = payload['text']?.toString();
       if (text != null && text.isNotEmpty && !_buzzes.isClosed) {
         _buzzes.add(FloorBuzz(event, text, payload['tabId']?.toString()));

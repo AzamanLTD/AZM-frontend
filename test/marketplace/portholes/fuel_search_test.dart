@@ -37,6 +37,9 @@ class _Location extends NearbyLocationResolver {
 }
 
 class _Api extends BusinessService {
+  /// What each station says it has, by its name.
+  Map<String, List<Map<String, dynamic>>> boards = {};
+  Map<String, String> open = {};
   final slow = Completer<BusinessPage>();
   final terms = <String>[];
   int nearby = 0;
@@ -92,6 +95,7 @@ class _Api extends BusinessService {
           'Unverified',
           'Wrong',
           'Unknown',
+          ...boards.keys.where((k) => k != 'Central'),
         ])
           BusinessLocation.fromJson({
             'id': label,
@@ -99,6 +103,8 @@ class _Api extends BusinessService {
             'label': label,
             'address': 'Market Road',
             'isActive': label != 'Closed',
+            'openState': ?open[label],
+            'fuel': ?boards[label],
             'latitude': 5.52,
             'longitude': -.19,
             if (label != 'Unknown') 'distanceKm': label == 'Far' ? 12.0 : 2.1,
@@ -193,6 +199,66 @@ void main() {
       expect(find.text('First station'), findsOneWidget);
     },
   );
+  testWidgets('a driver picks a fuel and sees only who has it now', (t) async {
+    Map<String, dynamic> line(
+      String grade,
+      String label,
+      bool has,
+      int hours,
+    ) => {
+      'grade': grade,
+      'label': label,
+      'unit': 'litre',
+      'state': has ? 'AVAILABLE' : 'FINISHED',
+      'saidAt': DateTime.now()
+          .subtract(Duration(hours: hours))
+          .toIso8601String(),
+      'priceGhs': has ? '15.50' : null,
+      'pricedAt': has ? DateTime.now().toIso8601String() : null,
+    };
+    final api = _Api()
+      ..open = {'Central': 'open', 'Kasoa': 'closed'}
+      ..boards = {
+        'Central': [
+          line('PETROL', 'Petrol', true, 1),
+          line('DIESEL', 'Diesel', false, 1),
+        ],
+        // Yesterday's word is no answer for a driver.
+        'Kasoa': [line('DIESEL', 'Diesel', true, 26)],
+        'Tema': <Map<String, dynamic>>[],
+      };
+    await _open(t, api, _Location());
+    await t.tap(find.text('Near me'));
+    await t.pumpAndSettle();
+    Future<void> pick(String need) async {
+      final chip = find.byKey(ValueKey('fuel-need-$need'));
+      await t.ensureVisible(chip);
+      await t.pumpAndSettle();
+      await t.tap(chip);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.textContaining('15.50'), findsOneWidget);
+    expect(find.text('Diesel finished'), findsOneWidget);
+    expect(find.text('Fuel not confirmed'), findsOneWidget);
+
+    await pick('Petrol');
+    expect(find.text('Central'), findsOneWidget);
+    expect(find.text('Kasoa'), findsNothing);
+    expect(find.text('Tema'), findsNothing);
+
+    await pick('Diesel');
+    expect(find.text('Central'), findsNothing);
+    expect(find.byKey(const ValueKey('fuel-need-none')), findsOneWidget);
+    expect(find.textContaining('Call one before you go'), findsOneWidget);
+
+    await pick('Diesel');
+    await pick('Open now');
+    expect(find.text('Central'), findsOneWidget);
+    expect(find.text('Kasoa'), findsNothing);
+    // One search. Choosing asks the server nothing more.
+    expect(api.nearby, 1);
+  });
   testWidgets('Location refusal still allows searching by name', (t) async {
     final api = _Api();
     await _open(t, api, const FailingNearbyLocationResolver());

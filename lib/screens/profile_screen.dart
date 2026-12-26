@@ -43,9 +43,10 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/story_highlights_screen.dart';
+import 'package:azaman/services/story_highlights.dart';
+import 'package:azaman/widgets/stories/highlights/highlight_tiles.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -150,7 +151,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _refresh() async {
     ref.invalidate(azamanIdProvider);
-    ref.invalidate(storyHighlightProvider);
+    ref.invalidate(storyHighlightsProvider(null));
     await Future.wait([_fetchProfile(), _fetchFriends()]);
   }
 
@@ -1324,126 +1325,76 @@ class _Highlights extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = tone.lower;
-    final async = ref.watch(storyHighlightProvider);
-    final list = async.asData?.value ?? const <Map<String, dynamic>>[];
+    final ink = tone.lower.textPrimary;
+    final async = ref.watch(storyHighlightsProvider(null));
+    final list = async.valueOrNull ?? const <StoryHighlight>[];
+    final owner = ref.watch(myHighlightOwnerProvider);
 
-    Widget tile({
-      required String label,
-      required Widget child,
-      required VoidCallback onTap,
-      Key? key,
-    }) {
-      return Semantics(
-        button: true,
-        label: label,
-        excludeSemantics: true,
-        child: ScaleTap(
-          key: key,
-          onTap: onTap,
-          child: SizedBox(
-            width: 76,
-            child: Column(
-              children: [
-                child,
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget squircle(Widget inner) => ClipPath(
-      clipper: const ShapeBorderClipper(
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(26)),
-        ),
-      ),
-      child: SizedBox(width: 68, height: 68, child: inner),
-    );
-
-    void open() {
-      AzamanHaptics.nav();
-      context.push(AzRoutes.storyHighlights);
-    }
-
-    return SizedBox(
-      height: 104,
-      child: ListView(
-        key: const ValueKey('profile-highlights'),
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
+    // Grows with the letters, so a large size never cuts a name off.
+    return SingleChildScrollView(
+      key: const ValueKey('profile-highlights'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          tile(
+          HighlightTile(
             key: const ValueKey('profile-highlight-new'),
             label: 'New',
-            onTap: open,
-            child: squircle(
-              ColoredBox(
-                color: tone.lowerCard,
-                child: Icon(
-                  HugeIconsStroke.add01,
-                  color: c.textPrimary,
-                  size: 26,
-                ),
-              ),
+            ink: ink,
+            onTap: () => newHighlight(context),
+            cover: HighlightCover(
+              size: 68,
+              fill: tone.lowerCard,
+              ink: ink,
+              icon: HugeIconsStroke.add01,
             ),
           ),
-          if (list.isEmpty && async.hasValue)
+          if (list.isEmpty && (async.hasValue || async.hasError))
             Padding(
-              padding: const EdgeInsets.only(left: 14, right: 8, bottom: 28),
+              padding: const EdgeInsets.only(left: 14, right: 8, top: 14),
               child: SizedBox(
                 width: 200,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Keep your best stories on your profile.',
-                    style: TextStyle(
-                      color: tone.lowerSecondaryInk,
-                      fontSize: 13,
-                      height: 1.35,
-                    ),
+                child: Text(
+                  async.hasError
+                      ? 'Your highlights did not load. Pull down to try again.'
+                      : 'Keep your best stories on your profile.',
+                  style: TextStyle(
+                    color: tone.lowerSecondaryInk,
+                    fontSize: 13,
+                    height: 1.35,
                   ),
                 ),
               ),
             ),
           for (final h in list) ...[
             const SizedBox(width: 12),
-            tile(
-              label: h['title']?.toString() ?? '',
-              onTap: open,
-              child: squircle(() {
-                final items = (h['items'] as List? ?? const []);
-                final url = items.isNotEmpty
-                    ? ((items.first as Map?) ?? const {})['mediaUrl']
-                          ?.toString()
-                    : h['coverUrl']?.toString();
-                final fallback = ColoredBox(
-                  color: tone.lowerCard,
-                  child: Icon(
-                    HugeIconsStroke.image02,
-                    color: tone.lowerSecondaryInk,
-                    size: 24,
-                  ),
-                );
-                if (url == null || url.isEmpty) return fallback;
-                return AzamanNetworkImage(
-                  imageUrl: url,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => fallback,
-                );
-              }()),
+            OpeningHighlightTile(
+              key: ValueKey('highlight-${h.id}'),
+              highlight: h,
+              owner: owner,
+              size: 68,
+              fill: tone.lowerCard,
+              ink: ink,
+              softInk: tone.lowerSecondaryInk,
+            ),
+          ],
+          if (list.isNotEmpty) ...[
+            const SizedBox(width: 12),
+            HighlightTile(
+              key: const ValueKey('profile-highlights-all'),
+              label: 'See all',
+              ink: ink,
+              onTap: () {
+                AzamanHaptics.nav();
+                context.push(AzRoutes.storyHighlights);
+              },
+              cover: HighlightCover(
+                size: 68,
+                fill: tone.lowerCard,
+                ink: ink,
+                icon: HugeIconsStroke.arrowRight01,
+              ),
             ),
           ],
         ],

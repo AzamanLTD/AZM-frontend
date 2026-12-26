@@ -1,96 +1,88 @@
 // =============================================================================
-// AZAMAN — Story Highlights Screen
-//
-// View, create, and manage permanent story highlight collections.
-// Shows highlight circles on profile with cover images.
-//
-// Reference: Instagram story highlights, Snapchat Spotlight collections
+// My highlights: the stories I keep after their day. Tap one to play it; it is
+// changed from the menu of the story that is playing.
 // =============================================================================
 
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import '../theme/nav_band_clearance.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/story_highlights.dart';
+import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_loading.dart';
-import 'package:azaman/widgets/azaman_confirm_sheet.dart';
-import 'package:azaman/widgets/az_squircle.dart';
-import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/azaman_button.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/stories/highlights/highlight_tiles.dart';
+import 'package:azaman/widgets/stories/highlights/keep_story_sheet.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
-// ── State ─────────────────────────────────────────────────────────────────────
-
-final storyHighlightProvider =
-    StateNotifierProvider.autoDispose<
-      StoryHighlightNotifier,
-      AsyncValue<List<Map<String, dynamic>>>
-    >((ref) {
-      return StoryHighlightNotifier()..load();
-    });
-
-class StoryHighlightNotifier
-    extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
-  StoryHighlightNotifier() : super(const AsyncValue.loading());
-
-  Future<void> load() async {
-    state = const AsyncValue.loading();
-    try {
-      final res = await apiClient.get('/stories/highlights');
-      if (res.statusCode != 200) throw Exception('Failed');
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final list = (body['data'] as List? ?? [])
-          .map((h) => h as Map<String, dynamic>)
-          .toList();
-      state = AsyncValue.data(list);
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-    }
-  }
-
-  Future<void> createHighlight(String title, List<int> storyIds) async {
-    try {
-      await apiClient.post('/stories/highlights', {
-        'title': title,
-        'storyIds': storyIds,
-      });
-      await load();
-    } catch (_) {}
-  }
-
-  Future<void> deleteHighlight(int id) async {
-    try {
-      await apiClient.delete('/stories/highlights/$id');
-      state.whenData((list) {
-        state = AsyncValue.data(list.where((h) => h['id'] != id).toList());
-      });
-    } catch (_) {}
+/// Makes a new highlight and says so where it was asked for.
+Future<void> newHighlight(BuildContext context) async {
+  AzamanHaptics.nav();
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final done = await showNewHighlightSheet(context);
+  if (done != null && messenger != null && messenger.mounted) {
+    messenger.showSnackBar(azMessage(done));
   }
 }
 
-// ── Screen ────────────────────────────────────────────────────────────────────
+/// The member themself, as the viewer names them.
+final myHighlightOwnerProvider = Provider.autoDispose<HighlightOwner>((ref) {
+  final user = ref.watch(authProvider.select((a) => a.user));
+  return (
+    id: int.tryParse('${user?.id}') ?? 0,
+    name: user?.profileName ?? '',
+    avatarUrl: user?.profilePictureUrl,
+  );
+});
 
-class StoryHighlightsScreen extends ConsumerStatefulWidget {
-  final int? userId;
-
-  const StoryHighlightsScreen({super.key, this.userId});
+class StoryHighlightsScreen extends ConsumerWidget {
+  const StoryHighlightsScreen({super.key});
 
   @override
-  ConsumerState<StoryHighlightsScreen> createState() =>
-      _StoryHighlightsScreenState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final c = tone.page;
+    final list = ref.watch(storyHighlightsProvider(null));
+    final owner = ref.watch(myHighlightOwnerProvider);
+    final rows = list.valueOrNull;
 
-class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
-  @override
-  Widget build(BuildContext context) {
-    final colors = AzTwoTone.of(ref.watch(themeProvider)).page;
-    final highlights = ref.watch(storyHighlightProvider);
+    Widget said(String title, String line, String label, VoidCallback act) =>
+        // Scrollable so large text never pushes the button off the screen.
+        Center(
+          child: SingleChildScrollView(
+            padding: navBandScrollPadding(context),
+            child: Padding(
+              padding: const EdgeInsets.all(AzSpace.xl),
+              child: Column(
+                children: [
+                  Icon(HugeIconsStroke.star, size: 44, color: c.textSecondary),
+                  const SizedBox(height: AzSpace.md),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: AzText.title.copyWith(color: c.textPrimary),
+                  ),
+                  const SizedBox(height: AzSpace.xs),
+                  Text(
+                    line,
+                    textAlign: TextAlign.center,
+                    style: AzText.body.copyWith(color: c.textSecondary),
+                  ),
+                  const SizedBox(height: AzSpace.lg),
+                  AzamanButton(label: label, onPressed: act),
+                ],
+              ),
+            ),
+          ),
+        );
 
     return AzTwoTonePage(
       title: 'Highlights',
@@ -99,248 +91,58 @@ class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
         AzFrameIconButton(
           icon: HugeIconsStroke.plusSign,
           label: 'New highlight',
-          onTap: () => _showCreateDialog(context, ref),
+          onTap: () => newHighlight(context),
         ),
       ],
-      body: highlights.when(
-        loading: () => AzLoadingRows(),
-        error: (e, _) => Center(
-          child: Text(
-            'Failed to load highlights',
-            style: TextStyle(color: colors.textSecondary),
-          ),
-        ),
-        data: (list) {
-          if (list.isEmpty) {
-            return _EmptyState(
-              colors: colors,
-              onCreate: () => _showCreateDialog(context, ref),
-            );
-          }
-          return GridView.builder(
-            padding: const EdgeInsets.all(16),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.8,
-            ),
-            itemCount: list.length,
-            itemBuilder: (_, i) => _HighlightTile(
-              highlight: list[i],
-              colors: colors,
-              onTap: () => _viewHighlight(list[i]),
-              onLongPress: () => _showDeleteDialog(list[i]),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _showCreateDialog(BuildContext context, WidgetRef ref) {
-    final titleCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ref.read(themeProvider).colors.surface,
-        title: Text(
-          'New Highlight',
-          style: TextStyle(color: ref.read(themeProvider).colors.textPrimary),
-        ),
-        content: TextField(
-          controller: titleCtrl,
-          maxLength: 50,
-          decoration: InputDecoration(
-            hintText: 'Highlight title',
-            hintStyle: TextStyle(
-              color: ref.read(themeProvider).colors.textTertiary,
-            ),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(
-                color: ref.read(themeProvider).colors.border,
-              ),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(
-                color: ref.read(themeProvider).colors.accent,
-              ),
-            ),
-          ),
-          style: TextStyle(color: ref.read(themeProvider).colors.textPrimary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: ref.read(themeProvider).colors.textSecondary,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              if (titleCtrl.text.trim().isNotEmpty) {
-                AzamanHaptics.nav();
-                ref
-                    .read(storyHighlightProvider.notifier)
-                    .createHighlight(titleCtrl.text.trim(), []);
-                Navigator.pop(ctx);
-              }
-            },
-            child: Text(
-              'Create',
-              style: TextStyle(
-                color: ref.read(themeProvider).colors.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _viewHighlight(Map<String, dynamic> highlight) {
-    // Show a fullscreen viewer for the highlight items
-    final items = (highlight['items'] as List? ?? []);
-    if (items.isEmpty) return;
-    // Navigate to story viewer with highlight items
-  }
-
-  Future<void> _showDeleteDialog(Map<String, dynamic> highlight) async {
-    AzamanHaptics.confirm();
-    final notifier = ref.read(storyHighlightProvider.notifier);
-    final yes = await AzamanConfirmSheet.show(
-      context,
-      title: 'Delete highlight?',
-      message: 'This will permanently remove "${highlight['title']}".',
-      confirmLabel: 'Delete',
-      destructive: true,
-    );
-    if (yes == true) await notifier.deleteHighlight(highlight['id']);
-  }
-}
-
-// ── Widgets ───────────────────────────────────────────────────────────────────
-
-class _EmptyState extends StatelessWidget {
-  final AzamanColors colors;
-  final VoidCallback onCreate;
-  const _EmptyState({required this.colors, required this.onCreate});
-
-  @override
-  Widget build(BuildContext context) {
-    // Scrollable so large text never pushes the button off the screen.
-    return Center(
-      child: SingleChildScrollView(
-        padding: navBandScrollPadding(context),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(HugeIconsSolid.star, size: 48, color: colors.textTertiary),
-            const SizedBox(height: 12),
-            Text(
-              'No highlights yet',
-              style: TextStyle(color: colors.textSecondary, fontSize: 16),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Save your stories to permanent collections',
-              style: TextStyle(color: colors.textTertiary, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            TextButton.icon(
-              onPressed: onCreate,
-              icon: Icon(
-                HugeIconsSolid.plusSign,
-                size: 18,
-                color: colors.accent,
-              ),
-              label: Text(
-                'New Highlight',
-                style: TextStyle(color: colors.accent),
-              ),
-            ),
-          ],
-        ).animate().fadeIn(),
-      ),
-    );
-  }
-}
-
-class _HighlightTile extends StatelessWidget {
-  final Map<String, dynamic> highlight;
-  final AzamanColors colors;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  const _HighlightTile({
-    required this.highlight,
-    required this.colors,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final items = (highlight['items'] as List? ?? []);
-    final coverUrl = items.isNotEmpty
-        ? ((items[0] as Map?) ?? {})['mediaUrl']?.toString()
-        : highlight['coverUrl']?.toString();
-
-    return GestureDetector(
-      onTap: () {
-        AzamanHaptics.nav();
-        onTap();
-      },
-      onLongPress: onLongPress,
-      child: Column(
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            clipBehavior: Clip.antiAlias,
-            decoration: ShapeDecoration(
-              shape: azSquircle(
-                80,
-                border: BorderSide(color: colors.border, width: 2),
-              ),
-              gradient: LinearGradient(
-                colors: [colors.accent, colors.accent.withValues(alpha: 0.6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-            child: coverUrl != null && coverUrl.isNotEmpty
-                ? AzamanNetworkImage(
-                    imageUrl: coverUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => _placeholder(),
+      body: rows == null
+          ? list.isLoading
+                ? const AzLoadingRows()
+                : said(
+                    'Your highlights did not load',
+                    'Check your connection.',
+                    'Try again',
+                    () => ref.invalidate(storyHighlightsProvider(null)),
                   )
-                : _placeholder(),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            highlight['title']?.toString() ?? '',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+          : rows.isEmpty
+          ? said(
+              'No highlights yet',
+              'Keep a story on your profile after its day is over.',
+              'New highlight',
+              () => newHighlight(context),
+            )
+          : AzPullToRefresh(
+              onRefresh: () =>
+                  ref.refresh(storyHighlightsProvider(null).future),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: navBandScrollPadding(
+                  context,
+                  base: const EdgeInsets.all(AzSpace.lg),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final across = (box.maxWidth / 128).floor().clamp(2, 6);
+                    final size = box.maxWidth / across - AzSpace.lg;
+                    return Wrap(
+                      spacing: AzSpace.sm,
+                      runSpacing: AzSpace.lg,
+                      children: [
+                        for (final row in rows)
+                          OpeningHighlightTile(
+                            key: ValueKey('highlight-${row.id}'),
+                            highlight: row,
+                            owner: owner,
+                            size: size,
+                            fill: c.softSurface,
+                            ink: c.textPrimary,
+                            softInk: c.textSecondary,
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ).animate().fadeIn(delay: 100.ms * (0)),
-    );
-  }
-
-  Widget _placeholder() {
-    return Container(
-      color: colors.surface,
-      child: Icon(HugeIconsSolid.image02, color: colors.textTertiary, size: 28),
     );
   }
 }

@@ -23,17 +23,70 @@ const personalStickers = {
   'assets/stickers/animated/money.json': 'Cedi coin',
 };
 
-Map<String, String> _pack(String id, String title, int count) => {
-  for (var i = 1; i <= count; i++)
-    'assets/stickers/packs/$id-${i.toString().padLeft(2, '0')}.tgs':
-        '$title $i',
+Map<String, String> _pack(String id, Map<int, String> names) => {
+  for (final MapEntry(key: number, value: name) in names.entries)
+    'assets/stickers/packs/$id-${number.toString().padLeft(2, '0')}.tgs': name,
 };
 
 bool animatedSticker(String path) =>
     path.endsWith('.json') || path.endsWith('.tgs');
+
+/// The stickers a person can send, each named by what it shows, so a screen
+/// reader says "Hug" and not "number 17". The missing numbers were taken out:
+/// they showed self-harm, smoking, rude gestures, undress, politics or another
+/// company's logo. One already sent reads "Sticker unavailable".
 final stickerTabs = {
-  'Boys Club': _pack('BoysClub', 'Boys Club', 30),
-  'Resistance Dog': _pack('ResistanceDog', 'Resistance Dog', 27),
+  'Boys Club': _pack('BoysClub', {
+    1: 'Laughing till I cry',
+    2: 'Big kiss',
+    3: 'Thumbs up',
+    4: 'Nervous',
+    5: 'Having a drink',
+    6: 'Listening',
+    8: 'Love',
+    9: 'Thinking',
+    10: 'Time out',
+    11: 'Good night',
+    13: 'Not impressed',
+    14: 'Oh really',
+    15: 'Feeling sick',
+    16: 'Crying',
+    17: 'Hug',
+    19: 'Rich',
+    22: 'Asleep',
+    23: 'Fainting',
+    24: 'What',
+    25: 'Adoring',
+    26: 'Up to something',
+    27: 'Working',
+    28: 'Dressed up',
+    29: 'Dizzy',
+    30: 'Popcorn',
+  }),
+  'Resistance Dog': _pack('ResistanceDog', {
+    1: 'Ha ha',
+    2: 'Sending love',
+    3: 'Like',
+    4: 'Scream',
+    5: 'Hey',
+    6: 'Taking it easy',
+    7: 'Heart',
+    8: 'OK',
+    10: 'Why so serious',
+    11: 'This is fine',
+    13: 'Good',
+    14: 'Cheers',
+    15: 'Travelling',
+    16: 'Hmm',
+    17: 'Do it',
+    18: 'Not today',
+    19: 'Call me',
+    20: 'Feeling strong',
+    21: 'Wow',
+    23: 'Knock knock',
+    24: "Let's go",
+    25: 'Looking out',
+  }),
 };
 final chatStickers = Map<String, String>.unmodifiable({
   for (final pack in stickerTabs.values) ...pack,

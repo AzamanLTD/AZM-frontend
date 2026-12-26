@@ -537,6 +537,14 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['message_search_screen.dart'],
   ),
   _r(
+    'contacts',
+    'Contacts',
+    DemoGroups.chat,
+    AzRoutes.contacts,
+    AzRoutes.contacts,
+    files: ['contacts_screen.dart'],
+  ),
+  _r(
     'referral',
     'Invite friends',
     DemoGroups.chat,
@@ -1104,6 +1112,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'business-fuel',
+    'Fuel and prices of a station',
+    DemoGroups.business,
+    '/business-fuel',
+    '/business-fuel?business=biz-fuel-001',
+    files: ['fuel_board_screen.dart', 'fuel_steps.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'business-stock',
     'Stock of a shop',
     DemoGroups.business,
@@ -1218,6 +1235,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
       'good_choice.dart',
       'pick_good.dart',
     ],
+    depth: DemoDepth.shell,
+  ),
+  _r(
+    'business-news',
+    'News to followers',
+    DemoGroups.business,
+    '/business-news',
+    '/business-news?business=biz-restaurant-001',
+    files: ['news_screen.dart', 'news_step.dart'],
     depth: DemoDepth.shell,
   ),
   _r(

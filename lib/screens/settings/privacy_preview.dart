@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/presence_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/choices/privacy_choices.dart';
 import 'package:azaman/screens/settings/settings_controls.dart';
@@ -139,9 +140,7 @@ String seenLine(PrivacyChoices choices, {required bool friend}) {
   };
   if (!shown) return 'Last seen is hidden';
   final now = previewNow();
-  final h = now.hour % 12 == 0 ? 12 : now.hour % 12;
-  final m = '${now.minute}'.padLeft(2, '0');
-  return 'Last seen today at $h:$m ${now.hour < 12 ? 'am' : 'pm'}';
+  return lastSeenWords(now, now);
 }
 
 String friendLine(PrivacyChoices choices) {

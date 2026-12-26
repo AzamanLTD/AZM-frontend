@@ -369,7 +369,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(FuelEntranceScreen), findsOneWidget);
       expect(find.textContaining('not open yet'), findsOneWidget);
-      expect(find.text('Price per litre: —'), findsOneWidget);
+      expect(find.text('Each station says its own prices.'), findsOneWidget);
       // Back leaves the way it came.
       await tester.tap(find.bySemanticsLabel('Back to the marketplace'));
       await tester.pump();

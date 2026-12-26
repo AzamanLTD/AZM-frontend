@@ -4,6 +4,7 @@
 // GET /api/business-os/hotel/front-desk (hotelOpsService.getFrontDeskOverview).
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/stay_when.dart';
 
 String? _str(Object? v) {
@@ -221,7 +222,7 @@ class FrontDeskStay {
       id: _str(json['id']) ?? '',
       status: (_str(json['status']) ?? '').toUpperCase(),
       reference: _str(json['reservationRef']),
-      guestName: customer is Map ? _str(customer['username']) : null,
+      guestName: customer is Map ? _str(PersonName.of(customer)) : null,
       start: _time(json['startDatetime']),
       end: _time(json['endDatetime']),
       partySize: json['partySize'] is num

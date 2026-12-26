@@ -35,6 +35,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart' show XFile;
 
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
 import 'package:azaman/screens/presence/nearby_presence_screen.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
@@ -135,6 +136,8 @@ import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/business_people/shifts_screen.dart';
 import 'package:azaman/business_invoices/invoices_screen.dart';
 import 'package:azaman/business_money/money_screen.dart';
+import 'package:azaman/business_fuel/fuel_board_screen.dart';
+import 'package:azaman/business_news/news_screen.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
@@ -415,6 +418,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: 'verify-phone',
       builder: (context, state) => PhoneVerificationScreen(
         opensBusiness: state.uri.queryParameters['then'] == 'business',
+        opensFriends: state.uri.queryParameters['then'] == 'friends',
       ),
     ),
     GoRoute(
@@ -551,6 +555,11 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         // MessagesHubScreen has been removed.
         child: const FriendsHubScreen(),
       ),
+    ),
+    GoRoute(
+      path: AzRoutes.contacts,
+      name: AzRouteNames.contacts,
+      builder: (context, state) => const ContactsScreen(),
     ),
     GoRoute(
       path: '/referral',
@@ -711,8 +720,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     // A receipt's own link, printed or sent. Anybody who holds it may read it.
     GoRoute(
       path: '/r/:token',
-      builder: (_, state) =>
-          TillPhonePage.link(state.pathParameters['token']!),
+      builder: (_, state) => TillPhonePage.link(state.pathParameters['token']!),
     ),
 
     // ── At a till, on the customer's own phone ────────────────────────────
@@ -1210,6 +1218,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           StockScreen(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
+      path: '/business-fuel',
+      name: AzRouteNames.businessFuel,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          FuelBoardScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
       path: '/business-invoices',
       name: AzRouteNames.businessInvoices,
       redirect: (_, state) =>
@@ -1321,6 +1339,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       ),
     ),
     GoRoute(
+      path: '/business-news',
+      name: AzRouteNames.businessNews,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          NewsScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
       path: '/business-reviews',
       name: AzRouteNames.businessReviews,
       redirect: (_, state) =>
@@ -1340,7 +1368,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/business/search',
       name: AzRouteNames.businessSearch,
-      builder: (_, __) => const BusinessSearchScreen(),
+      builder: (_, state) =>
+          BusinessSearchScreen(words: state.uri.queryParameters['q']),
     ),
     // Saved businesses wishlist (Marketplace Premium Upgrade, 2026-06-21).
     // Mounted under /biz/ (not /business/) so it never collides with the

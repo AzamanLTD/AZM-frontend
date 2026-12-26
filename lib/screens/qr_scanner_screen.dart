@@ -12,17 +12,17 @@
 //   5. Sends friend request on confirm
 //
 // Accessible from:
-//   - ShareProfileScreen (future "Scan" tab)
 //   - Settings drawer QR button (long-press or second tap)
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:mobile_scanner/mobile_scanner.dart' hide PersonName;
 
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
@@ -228,7 +228,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
     Map<String, dynamic> user,
     AzamanColors colors,
   ) {
-    final username = user['username'] ?? 'Unknown';
+    final username = PersonName.of(user) ?? 'Unknown';
     final tradesCompleted = user['tradesCompleted'] ?? 0;
 
     // Migration note: Whisper weight — a single confirm/cancel decision on a
@@ -328,7 +328,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
       if (response.statusCode == 200 || response.statusCode == 201) {
         HapticFeedback.heavyImpact();
         _showSnack(
-          'Friend request sent to @${user['username']}!',
+          'Friend request sent to ${PersonName.of(user)}!',
           isSuccess: true,
         );
         // Close scanner after success

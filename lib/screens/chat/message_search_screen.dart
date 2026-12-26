@@ -1,33 +1,37 @@
 // =============================================================================
-// AZAMAN — Message Search Screen (Phase 3.3.4)
+// AZAMAN: SEARCH IN ONE CHAT
 //
-// Full-text search across all chat messages (direct + group).
-// Shows results with sender info, message preview, and context.
-// Tap a result to jump to the conversation.
-//
-// Reference: WhatsApp search, Telegram global search
+// Finds what was written in one friend or group chat. A tap goes back to the
+// chat with the message's id, and the chat goes to it.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:azaman/services/message_action_service.dart';
-import 'package:azaman/widgets/az_avatar.dart';
-import 'package:azaman/widgets/team_badge.dart';
-import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/providers/found_messages_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/chat/found_text_line.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/load_failed_state.dart';
+import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class MessageSearchScreen extends ConsumerStatefulWidget {
-  final String? conversationId;
-  final String? conversationContext; // 'direct' | 'group' — to scope search
-
   const MessageSearchScreen({
     super.key,
     this.conversationId,
     this.conversationContext,
   });
+
+  final String? conversationId;
+
+  /// 'direct' or 'group'. A link that does not say means a friend's chat.
+  final String? conversationContext;
 
   @override
   ConsumerState<MessageSearchScreen> createState() =>
@@ -36,52 +40,16 @@ class MessageSearchScreen extends ConsumerStatefulWidget {
 
 class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
   final _controller = TextEditingController();
-  List<Map<String, dynamic>> _results = [];
-  bool _isLoading = false;
-  bool _hasSearched = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(_onSearchChanged);
-  }
+  String get _words => _controller.text.trim();
 
-  void _onSearchChanged() {
-    final query = _controller.text.trim();
-    if (query.length < 2) {
-      setState(() {
-        _results = [];
-        _hasSearched = false;
-      });
-      return;
-    }
-
-    _performSearch(query);
-  }
-
-  void _performSearch(String query) async {
-    setState(() {
-      _isLoading = true;
-      _hasSearched = true;
-    });
-
-    try {
-      final results = await MessageActionService.searchMessages(
-        query: query,
-        context: widget.conversationContext ?? 'all',
-        conversationId: widget.conversationId,
-      );
-      if (mounted) {
-        setState(() {
-          _results = results;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+  FoundWhere get _where {
+    final group = widget.conversationContext == 'group';
+    return (
+      words: _words,
+      group: group ? widget.conversationId : null,
+      friendship: group ? null : widget.conversationId,
+    );
   }
 
   @override
@@ -94,16 +62,17 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
   Widget build(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     return AzTwoTonePage(
-      title: 'Search messages',
+      title: 'Search this chat',
       doodles: DoodlePage.chat,
       upper: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
         child: TextField(
           controller: _controller,
           autofocus: true,
+          onChanged: (_) => setState(() {}),
           style: TextStyle(color: tone.upper.textPrimary),
           decoration: InputDecoration(
-            hintText: 'Search messages…',
+            hintText: 'Words in a message',
             hintStyle: TextStyle(color: tone.upper.textSecondary),
             prefixIcon: Icon(
               HugeIconsStroke.search01,
@@ -119,13 +88,7 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
                       color: tone.upper.textPrimary,
                       size: 20,
                     ),
-                    onPressed: () {
-                      _controller.clear();
-                      setState(() {
-                        _results = [];
-                        _hasSearched = false;
-                      });
-                    },
+                    onPressed: () => setState(_controller.clear),
                   ),
             filled: true,
             fillColor: tone.chipFill,
@@ -137,207 +100,164 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
           textInputAction: TextInputAction.search,
         ),
       ),
-      body: _buildBody(),
+      body: _results(tone.lower),
     );
   }
 
-  Widget _buildBody() {
-    if (!_hasSearched) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              HugeIconsStroke.search01,
-              size: 64,
-              color: Theme.of(context).disabledColor,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Search across all your chats',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
-        ),
+  Widget _results(AzamanColors colors) {
+    if (_words.length < 2) {
+      return _Said(
+        icon: HugeIconsStroke.search01,
+        title: 'Find what was written here',
+        line: 'Type at least two letters.',
+        colors: colors,
       );
     }
-
-    if (_isLoading) {
-      return const AzLoadingRows(rows: 3);
-    }
-
-    if (_results.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              HugeIconsStroke.sad01,
-              size: 48,
-              color: Theme.of(context).disabledColor,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No results found',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      itemCount: _results.length,
-      itemBuilder: (context, index) {
-        final msg = _results[index];
-        return _SearchResultItem(message: msg);
-      },
-    );
+    return ref
+        .watch(foundMessagesProvider(_where))
+        .when(
+          loading: () => const AzLoadingRows(rows: 3),
+          error: (e, _) => ListView(
+            children: [
+              const SizedBox(height: 40),
+              LoadFailedState(
+                title: "Couldn't search this chat",
+                message: plainError(e),
+                onRetry: () => ref.invalidate(foundMessagesProvider(_where)),
+              ),
+            ],
+          ),
+          data: (found) => found.isEmpty
+              ? _Said(
+                  icon: HugeIconsStroke.search01,
+                  title: 'Nothing found for “$_words”',
+                  line: 'Try another word from the message.',
+                  colors: colors,
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.only(top: 8, bottom: 32),
+                  itemCount: found.length,
+                  itemBuilder: (context, i) => _FoundRow(
+                    found: found[i],
+                    words: _words,
+                    colors: colors,
+                    onTap: () => Navigator.of(context).pop(found[i].id),
+                  ),
+                ),
+        );
   }
 }
 
-class _SearchResultItem extends StatelessWidget {
-  final Map<String, dynamic> message;
+class _Said extends StatelessWidget {
+  const _Said({
+    required this.icon,
+    required this.title,
+    required this.line,
+    required this.colors,
+  });
 
-  const _SearchResultItem({required this.message});
+  final IconData icon;
+  final String title;
+  final String line;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(32, 48, 32, 32),
+    children: [
+      Icon(icon, size: 44, color: colors.textSecondary),
+      const SizedBox(height: 14),
+      Text(
+        title,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        line,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+      ),
+    ],
+  );
+}
+
+class _FoundRow extends StatelessWidget {
+  const _FoundRow({
+    required this.found,
+    required this.words,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final FoundText found;
+  final String words;
+  final AzamanColors colors;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final senderName = message['senderName'] as String? ?? 'Unknown';
-    final content = message['content'] as String? ?? '';
-    final mediaUrl = message['mediaUrl'] as String?;
-    final messageType = message['messageType'] as String? ?? 'TEXT';
-    final createdAt = DateTime.tryParse(message['createdAt'] as String? ?? '');
-    final groupName = message['groupName'] as String?;
-    final isStarred = message['isStarred'] as bool? ?? false;
-
-    final isMedia = messageType != 'TEXT' || mediaUrl != null;
-
-    return ListTile(
-      leading: AzAvatar(name: senderName, size: 40),
-      title: Row(
-        children: [
-          Expanded(
-            child: NameWithTeamBadge(
-              badge: TeamBadge.parse(message['senderTeamBadge']),
-              ink: Theme.of(context).colorScheme.onSurface,
-              paper: Theme.of(context).colorScheme.surface,
-              name: Text(
-                senderName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    final name = found.senderName.isEmpty ? '—' : found.senderName;
+    return InkWell(
+      key: ValueKey('found-${found.id}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AzAvatar(name: name, imageUrl: found.senderAvatar, size: 40),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: NameWithTeamBadge(
+                          badge: found.badge,
+                          ink: colors.textPrimary,
+                          paper: colors.surface,
+                          name: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        InboxEntry.relativeTime(found.at),
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  FoundTextLine(
+                    found: found,
+                    words: words,
+                    ink: colors.textSecondary,
+                    strongInk: colors.textPrimary,
+                  ),
+                ],
               ),
             ),
-          ),
-          if (createdAt != null) ...[
-            const SizedBox(width: 8),
-            Text(
-              _formatDate(createdAt),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
           ],
-        ],
+        ),
       ),
-      subtitle: Row(
-        children: [
-          if (isMedia) ...[
-            Icon(
-              _mediaIcon(messageType),
-              size: 16,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(width: 4),
-          ],
-          Expanded(
-            child: Text(
-              content.isEmpty && isMedia ? _mediaLabel(messageType) : content,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          if (groupName != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                groupName,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Theme.of(context).colorScheme.onSecondaryContainer,
-                ),
-              ),
-            ),
-          ],
-          if (isStarred) ...[
-            const SizedBox(width: 4),
-            Icon(
-              HugeIconsSolid.star,
-              size: 14,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ],
-        ],
-      ),
-      onTap: () {
-        // Navigate to the conversation and scroll to the message
-        Navigator.of(context).pop(message);
-      },
     );
-  }
-
-  IconData _mediaIcon(String type) {
-    switch (type) {
-      case 'IMAGE':
-        return HugeIconsStroke.image01;
-      case 'VIDEO':
-        return HugeIconsStroke.video01;
-      case 'AUDIO':
-        return HugeIconsStroke.headphones;
-      case 'DOCUMENT':
-        return HugeIconsStroke.file02;
-      case 'LINK':
-        return HugeIconsStroke.link01;
-      default:
-        return HugeIconsStroke.attachment01;
-    }
-  }
-
-  String _mediaLabel(String type) {
-    switch (type) {
-      case 'IMAGE':
-        return 'Photo';
-      case 'VIDEO':
-        return 'Video';
-      case 'AUDIO':
-        return 'Voice message';
-      case 'DOCUMENT':
-        return 'Document';
-      case 'LINK':
-        return 'Link';
-      default:
-        return 'Attachment';
-    }
-  }
-
-  String _formatDate(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inDays == 0) {
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } else if (diff.inDays == 1) {
-      return 'Yesterday';
-    } else if (diff.inDays < 7) {
-      return '${diff.inDays}d';
-    } else {
-      return '${dt.day}/${dt.month}';
-    }
   }
 }

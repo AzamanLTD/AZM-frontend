@@ -108,6 +108,7 @@ class _FixedTier extends AzTierController {
 Finder _inLogin(Type type) =>
     find.descendant(of: find.byType(LoginScreen), matching: find.byType(type));
 
+/// The print of the card in front. A card on its way out is drawn after it.
 WelcomePrintPainter _print(WidgetTester tester) => tester
     .widgetList<CustomPaint>(
       find.descendant(
@@ -117,7 +118,7 @@ WelcomePrintPainter _print(WidgetTester tester) => tester
     )
     .map((paint) => paint.painter)
     .whereType<WelcomePrintPainter>()
-    .single;
+    .first;
 
 /// Top-to-bottom centre of a keyed widget, in global coordinates.
 double _centerY(WidgetTester tester, Key key) =>

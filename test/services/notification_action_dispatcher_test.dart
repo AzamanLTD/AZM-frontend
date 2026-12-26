@@ -638,6 +638,10 @@ void main() {
         {'type': 'WAITER_CONFIRM_NEEDED', 'tabId': 't1', 'orderId': 'o1'},
         '/worker',
       ),
+      'a table asks for its bill': (
+        {'type': 'WAITER_BILL_ASKED', 'tabId': 't1'},
+        '/worker',
+      ),
       'payment record': ({'route': '/payment-requests'}, '/payment-requests'),
       'deposit confirmed': (
         {'action': 'OPEN_WALLET', 'reference': 'dep-1'},

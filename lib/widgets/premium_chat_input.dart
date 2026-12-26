@@ -10,15 +10,13 @@ import 'dart:async';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
@@ -32,20 +30,10 @@ class PremiumChatInput extends ConsumerStatefulWidget {
   final ChatMessage? replyTo;
   final VoidCallback? onClearReply;
   final void Function(String text) onSendText;
-  final void Function({
-    required String mediaUrl,
-    required String mediaType,
-    required String messageType,
-    String? mimeType,
-    int? size,
-    int? duration,
-    List<int>? waveformPeaks,
-    Map<String, dynamic>? linkPreview,
-    String? caption,
-    int? width,
-    int? height,
-  })
-  onSendMedia;
+
+  /// Sends a photo, video, voice note or document. It is in the chat at once
+  /// and goes up from there, so nothing here waits for it.
+  final void Function(ChatFileToSend file) onSendFile;
 
   /// Sends the chosen sticker. Null hides the sticker button: only personal
   /// friend and group chats take stickers.
@@ -63,7 +51,7 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     this.replyTo,
     this.onClearReply,
     required this.onSendText,
-    required this.onSendMedia,
+    required this.onSendFile,
     this.onSendSticker,
     required this.onTypingChanged,
     this.controller,
@@ -82,8 +70,6 @@ class _State extends ConsumerState<PremiumChatInput> {
   late TextEditingController _ctrl;
   late FocusNode _focus;
   bool _hasText = false;
-  bool _isUploading = false;
-  double _uploadProgress = 0;
   Timer? _typingTimer;
   final VoiceRecorderController _voice = VoiceRecorderController();
 
@@ -153,7 +139,7 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   bool _choosing = false;
   Future<void> _pickImage(ImageSource source, {bool video = false}) async {
-    if (_choosing || _isUploading) return;
+    if (_choosing) return;
     _choosing = true;
     try {
       final picker = ImagePicker();
@@ -179,80 +165,89 @@ class _State extends ConsumerState<PremiumChatInput> {
       if (!mounted) return;
       final send = await confirmChatCapture(context, file, clip);
       if (send != true || !mounted) return;
-      setState(() {
-        _isUploading = true;
-        _uploadProgress = 0;
-      });
-      final bytes = await file.readAsBytes();
-      final r = await ChatMediaService.instance.uploadCapture(
-        bytes,
-        name: file.name,
-        type: type,
-      );
-      if (!mounted) return;
-      if (r.url.isEmpty) throw StateError('Upload was not confirmed');
       // The photo's own shape, so every bubble can be laid out before the
-      // picture loads: the upload's measurement, else the bytes we hold.
-      final size = (r.width != null && r.height != null)
-          ? (width: r.width!, height: r.height!)
-          : (clip ? null : await measureChatPhoto(bytes));
+      // picture loads.
+      final size = clip
+          ? null
+          : await measureChatPhoto(await file.readAsBytes());
+      final weight = await file.length();
       if (!mounted) return;
-      widget.onSendMedia(
-        mediaUrl: r.url,
-        mediaType: type.type,
-        messageType: clip ? 'VIDEO' : 'IMAGE',
-        mimeType: r.mimeType,
-        size: r.size,
-        width: size?.width,
-        height: size?.height,
+      widget.onSendFile(
+        ChatFileToSend(
+          path: file.path,
+          kind: clip ? MessageKind.video : MessageKind.image,
+          mimeType: type.mimeType,
+          size: weight,
+          width: size?.width,
+          height: size?.height,
+        ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           azMessage(
             e is FormatException
-                ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
-                : _isUploading
-                ? 'Upload failed. Try again.'
+                ? 'Choose a photo up to 10 MB or a video up to 50 MB.'
                 : 'Cannot open media. Check camera access or choose from your gallery.',
           ),
         );
       }
     } finally {
       _choosing = false;
-      if (mounted && _isUploading) setState(() => _isUploading = false);
     }
   }
 
+  /// What the server takes as a document.
+  static const _documents = [
+    'pdf',
+    'doc',
+    'docx',
+    'xls',
+    'xlsx',
+    'ppt',
+    'pptx',
+    'txt',
+    'csv',
+  ];
+
   Future<void> _pickDocument() async {
-    final result = await FilePicker.platform.pickFiles(withData: false);
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.first.path;
-    if (path == null) return;
-    setState(() {
-      _isUploading = true;
-      _uploadProgress = 0;
-    });
+    if (_choosing) return;
+    _choosing = true;
+    String? problem;
     try {
-      final r = await ChatMediaService.instance.uploadDocument(File(path));
-      widget.onSendMedia(
-        mediaUrl: r.url,
-        mediaType: 'document',
-        messageType: 'DOCUMENT',
-        mimeType: r.mimeType,
-        size: r.size,
-        // The message has no field of its own for a file name; it travels as
-        // the caption (see documentName).
-        caption: r.filename ?? result.files.first.name,
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: _documents,
       );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Upload failed. Try again.'));
+      final file = result?.files.firstOrNull;
+      final path = file?.path;
+      if (file == null || path == null || !mounted) return;
+      if (!_documents.contains(file.name.split('.').last.toLowerCase())) {
+        problem =
+            'Choose a PDF, Word, Excel, PowerPoint, text or CSV document.';
+      } else if (file.size > 25 * 1024 * 1024) {
+        problem = 'Choose a document up to 25 MB.';
+      } else if (file.size == 0) {
+        problem = 'This document is empty.';
+      } else {
+        widget.onSendFile(
+          ChatFileToSend(
+            path: path,
+            kind: MessageKind.document,
+            size: file.size,
+            // The message has no field of its own for a file name; it travels
+            // as the caption (see documentName).
+            caption: file.name,
+          ),
+        );
       }
+    } catch (_) {
+      problem = 'Your documents could not be opened. Try again.';
     } finally {
-      if (mounted) setState(() => _isUploading = false);
+      _choosing = false;
+    }
+    if (problem != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(azMessage(problem));
     }
   }
 
@@ -317,21 +312,6 @@ class _State extends ConsumerState<PremiumChatInput> {
                 onClose: widget.onClearReply,
               ),
             ),
-          // ── Upload progress bar ──────────────────────────────────────────
-          if (_isUploading)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: _uploadProgress > 0 ? _uploadProgress : null,
-                  backgroundColor: tone.systemFill,
-                  valueColor: AlwaysStoppedAnimation<Color>(tone.accent),
-                  minHeight: 2,
-                ),
-              ),
-            ),
-
           // ── Composer: three separate shapes ──────────────────────────────
           // A round glass + (attachments and money), a rounded glass field,
           // and a round accent mic (or send, once there is text). They sit
@@ -501,45 +481,15 @@ class _State extends ConsumerState<PremiumChatInput> {
                                 size: _kShape,
                                 solid: true,
                                 controller: _voice,
-                                onRecorded:
-                                    (
-                                      File file,
-                                      int duration,
-                                      List<int> peaks,
-                                    ) async {
-                                      final messenger = ScaffoldMessenger.of(
-                                        context,
-                                      );
-                                      setState(() => _isUploading = true);
-                                      try {
-                                        final r = await ChatMediaService
-                                            .instance
-                                            .uploadAudio(
-                                              file,
-                                              durationSeconds: duration,
-                                              waveformPeaks: peaks,
-                                            );
-                                        widget.onSendMedia(
-                                          mediaUrl: r.url,
-                                          mediaType: 'audio',
-                                          messageType: 'AUDIO',
-                                          mimeType: r.mimeType,
-                                          duration: r.duration ?? duration,
-                                          waveformPeaks:
-                                              r.waveformPeaks ?? peaks,
-                                        );
-                                      } catch (e) {
-                                        if (mounted) {
-                                          messenger.showSnackBar(
-                                            azMessage('Voice upload failed.'),
-                                          );
-                                        }
-                                      } finally {
-                                        if (mounted) {
-                                          setState(() => _isUploading = false);
-                                        }
-                                      }
-                                    },
+                                onRecorded: (file, duration, peaks) =>
+                                    widget.onSendFile(
+                                      ChatFileToSend(
+                                        path: file.path,
+                                        kind: MessageKind.audio,
+                                        duration: duration,
+                                        waveformPeaks: peaks,
+                                      ),
+                                    ),
                               ),
                       ),
                     ),

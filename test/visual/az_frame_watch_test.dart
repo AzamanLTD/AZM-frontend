@@ -79,7 +79,6 @@ void main() {
     Future<AzTierState> launch(AzFrameVerdict? verdict) async {
       final container = ProviderContainer(
         overrides: [
-          azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
           azFrameWatcherProvider.overrideWithValue((report) {
             if (verdict != null) report(verdict);
           }),

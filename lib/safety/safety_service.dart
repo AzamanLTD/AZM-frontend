@@ -27,6 +27,7 @@ enum ReportTargetType {
   story('STORY'),
   businessStory('BUSINESS_STORY'),
   business('BUSINESS'),
+  product('PRODUCT'),
   review('REVIEW');
 
   const ReportTargetType(this.wire);

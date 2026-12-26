@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import 'package:azaman/marketplace/browse/browse_card.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -102,9 +103,13 @@ class _TiltedCarouselState extends State<TiltedCarousel>
 
   void _go(int by) => _settle((_at.value.round() + by).toDouble());
 
-  void _settle(double to) {
+  /// [speed], in cards per second, is what a finger left behind; without it the
+  /// row turns by itself.
+  void _settle(double to, [double? speed]) {
     if (_still) {
       _at.value = to;
+    } else if (speed != null) {
+      _at.release(to, velocity: speed, response: .44, point: 1 / _step);
     } else {
       _at.animateTo(
         to,
@@ -127,7 +132,7 @@ class _TiltedCarouselState extends State<TiltedCarousel>
         ? (v > 0 ? _at.value.floor() + 1 : _at.value.ceil() - 1)
         : _at.value.round();
     if (to != _at.value.round() || v.abs() > 2) AzamanHaptics.selection();
-    _settle(to.toDouble());
+    _settle(to.toDouble(), v);
   }
 
   @override
@@ -148,7 +153,7 @@ class _TiltedCarouselState extends State<TiltedCarousel>
       onHorizontalDragUpdate: (d) =>
           _at.value = _at.value - (d.primaryDelta ?? 0) / _step,
       onHorizontalDragEnd: _end,
-      onHorizontalDragCancel: () => _settle(_at.value.roundToDouble()),
+      onHorizontalDragCancel: () => _settle(_at.value.roundToDouble(), 0),
       child: AnimatedBuilder(
         animation: _at,
         builder: (context, _) {

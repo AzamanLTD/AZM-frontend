@@ -117,6 +117,16 @@ class FriendProvider with ChangeNotifier {
       }),
     );
 
+    // The message changed may be the last one the list shows.
+    for (final event in ['message_deleted', 'message_edited']) {
+      _socketUnsubscribers.add(
+        _socket!.on(event, (data) {
+          if (data is! Map || data['context'] != 'friend') return;
+          if (_listRead) fetchFriends();
+        }),
+      );
+    }
+
     // Whatever was sent while the connection was down never came as an event.
     _socketUnsubscribers.add(
       _socket!.on('connect', (_) {
@@ -127,7 +137,11 @@ class FriendProvider with ChangeNotifier {
 
   void _handleFriendRequestReceived(dynamic data) {
     if (data is Map<String, dynamic>) {
-      pendingRequests.insert(0, data);
+      // The event names the request `friendshipId`, the list names it `id`.
+      final id = requestIdOf(data);
+      if (id.isEmpty) return;
+      pendingRequests.removeWhere((r) => requestIdOf(r) == id);
+      pendingRequests.insert(0, {...data, 'id': id});
       notifyListeners();
     }
   }
@@ -136,7 +150,7 @@ class FriendProvider with ChangeNotifier {
     if (data is Map<String, dynamic>) {
       // Remove from pending, add to friends
       pendingRequests.removeWhere(
-        (r) => r['id'].toString() == data['friendshipId'].toString(),
+        (r) => requestIdOf(r) == data['friendshipId'].toString(),
       );
       fetchFriends();
       notifyListeners();
@@ -149,11 +163,16 @@ class FriendProvider with ChangeNotifier {
       // here: it is never unread for them.
       final senderId = data['senderId']?.toString();
       final fromMe = senderId != null && senderId == _userId?.toString();
-      if (!fromMe) unreadMessageCount++;
+      // A line about the chat itself is nothing to read.
+      final note = data['messageType'] == 'SYSTEM';
+      if (!fromMe && !note) unreadMessageCount++;
       // The same preview the REST list sends: a money or media message reads
       // as its type ("[TRANSFER SENT]"), and keeps its type for the signal.
       final messageType = data['messageType']?.toString();
-      final isText = messageType == null || messageType == 'TEXT';
+      final isText =
+          messageType == null ||
+          messageType == 'TEXT' ||
+          messageType == 'SYSTEM';
 
       // Update the friend's last message preview in the list
       final friendshipId = data['friendshipId']?.toString();
@@ -184,7 +203,7 @@ class FriendProvider with ChangeNotifier {
             'latestMessage': newLatest,
             'lastMessage': newLatest['content'],
             'lastMessageTime': newLatest['createdAt'],
-            'unreadCount': fromMe ? unreadInt : unreadInt + 1,
+            'unreadCount': fromMe || note ? unreadInt : unreadInt + 1,
           };
           // Re-sort by latest message time so the row jumps to the top.
           friends.sort((a, b) {

@@ -7,6 +7,7 @@
 // comes from the server.
 // =============================================================================
 
+import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/models/kitchen_state.dart';
 
 String _s(Object? v) => v?.toString() ?? '';
@@ -94,7 +95,7 @@ class BillPerson {
     if (m == null || m['id'] == null) return null;
     return BillPerson(
       id: _s(m['id']),
-      name: _sn(m['username']) ?? 'Someone',
+      name: _sn(PersonName.of(m)) ?? 'Someone',
       avatarUrl: _sn(m['profilePictureUrl']),
       role: _sn(m['role']),
       paid: m['paid'] == true,

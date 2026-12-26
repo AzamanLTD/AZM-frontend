@@ -75,8 +75,9 @@ class _Api extends ApiClient {
   @override
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) {
     expect(endpoint, '/users/profile/avatar');
     sent = request;
     return (upload = Completer<http.Response>()).future;

@@ -124,10 +124,7 @@ class GroupIdentityAvatar extends StatelessWidget {
                       pictured,
                 )
                 .take(3))
-          _Face(
-            name: m.username ?? group.name,
-            url: m.profilePictureUrl?.trim(),
-          ),
+          _Face(name: m.name ?? group.name, url: m.profilePictureUrl?.trim()),
     ];
     Widget disc(double x, double y, Widget child) => Positioned(
       left: size * x,
@@ -199,7 +196,7 @@ class GroupIdentityAvatar extends StatelessWidget {
     }
     for (final m in group.members) {
       if (m.removedAt != null) continue;
-      out.add(_Face(name: m.username ?? '', url: m.profilePictureUrl));
+      out.add(_Face(name: m.name ?? '', url: m.profilePictureUrl));
       if (out.length == 2) break;
     }
     return out;

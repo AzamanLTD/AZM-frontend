@@ -7,11 +7,14 @@
 //
 // It is alive. Every few seconds one of the cards slides, leans or is tapped
 // back into line, as if somebody nudged the pile; the moves and the waits
-// differ, so it never ticks like a clock. A finger on it nudges it too.
+// differ, so it never ticks like a clock. A finger on it nudges it too, and the
+// front card can be taken: it goes with the finger and is thrown off the pile,
+// or springs back when it is let go of too soon.
 //
 //   Full   all of the moves, and the printed card travels when it is changed
 //   Lite   one small lean now and then, changes fade
-//   Still  nothing moves; reduced motion is always Still
+//   Still  nothing moves, a swipe just changes the card; reduced motion is
+//          always Still
 //
 // It rests, with no timer and no frames, while somebody types, while another
 // page or sheet covers it, while it is scrolled away and while the app is in
@@ -31,7 +34,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_still.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/home/welcome_card_flight.dart';
@@ -126,7 +131,7 @@ class EntryCardDeck extends ConsumerStatefulWidget {
 }
 
 class EntryCardDeckState extends ConsumerState<EntryCardDeck>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const _cardSize = Size(202, 126);
   static const _board = Size(264, 180);
   static const _prints = [
@@ -145,6 +150,14 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
     vsync: this,
     value: 1,
   );
+
+  /// How far the front card is from the pile, on the board.
+  late final _held = AnimationController.unbounded(vsync: this);
+
+  /// The card that was thrown off, on its way out over the new one.
+  late final _thrown = AnimationController.unbounded(vsync: this);
+  BalanceCardVariant? _thrownCard;
+  final _boardKey = GlobalKey(debugLabel: 'entry-board');
   Timer? _wait;
   ScrollPosition? _watched;
   int _turn = 0;
@@ -192,6 +205,8 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
     FocusManager.instance.removeListener(_onFocus);
     WidgetsBinding.instance.removeObserver(this);
     _nudge.dispose();
+    _held.dispose();
+    _thrown.dispose();
     super.dispose();
   }
 
@@ -327,6 +342,65 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
     _plan();
   }
 
+  /// What one point of the board is on the screen.
+  double get _scale {
+    final board = _boardKey.currentContext?.findRenderObject();
+    if (board is! RenderBox || !board.hasSize) return 1;
+    final shown = MatrixUtils.transformRect(
+      board.getTransformTo(null),
+      Offset.zero & board.size,
+    );
+    final scale = shown.width / board.size.width;
+    return scale > 0 ? scale : 1;
+  }
+
+  void _take(DragStartDetails d) {
+    _drag = 0;
+    _held.stop();
+    _wait?.cancel();
+  }
+
+  void _carry(DragUpdateDetails d) {
+    _drag += d.delta.dx;
+    if (_tier == AzTier.still) return;
+    // During a sign-in the card stays; it only gives a little.
+    _held.value += d.delta.dx / _scale * (widget.busy ? .15 : 1);
+  }
+
+  void _letGo(DragEndDetails d) {
+    final speed = d.primaryVelocity ?? 0;
+    final landing = azLanding(_drag, speed);
+    final changes = !widget.busy && landing.abs() > 34;
+    if (changes) {
+      final direction = landing < 0 ? 1 : -1;
+      AzamanHaptics.selection();
+      if (_tier != AzTier.still) _throw(-direction.toDouble(), speed / _scale);
+      _change(direction);
+    } else {
+      _backOnThePile(speed / _scale);
+    }
+  }
+
+  void _backOnThePile([double speed = 0]) {
+    if (_held.value != 0) {
+      _held.release(0, velocity: speed, response: .40, damping: .68);
+    }
+    _plan();
+  }
+
+  void _throw(double side, double speed) {
+    _thrownCard = _card;
+    _thrown.value = _held.value;
+    _held.value = 0;
+    _thrown
+        .release(side * 330, velocity: speed, response: .5, damping: 1)
+        .whenCompleteOrCancel(() {
+          if (mounted && !_thrown.isAnimating) {
+            setState(() => _thrownCard = null);
+          }
+        });
+  }
+
   /// Lifts the card off this page; Home's wallet takes it in. Call it right
   /// before going to Home. Only Full flies.
   void sendHome() {
@@ -334,7 +408,6 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
     final box = _frontCardKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
     final variant = _card;
-    final inks = entryCardInks(variant);
     WelcomeCardFlight.launch(
       overlay: Overlay.of(context, rootOverlay: true),
       from: MatrixUtils.transformRect(
@@ -342,23 +415,7 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
         Offset.zero & box.size,
       ),
       variant: variant,
-      face: FittedBox(
-        fit: BoxFit.fill,
-        child: Container(
-          width: _cardSize.width,
-          height: _cardSize.height,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: inks.body,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: _printed(
-            _dotOf(variant, inks),
-            0,
-            Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
-          ),
-        ),
-      ),
+      face: FittedBox(fit: BoxFit.fill, child: _face(variant)),
     );
   }
 
@@ -398,18 +455,22 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
   Widget _cards(BalanceCardVariant variant, AzTier tier, Duration duration) {
     final inks = entryCardInks(variant);
     final dot = _dotOf(variant, inks);
-    Widget card(Color color, Widget child) => AnimatedContainer(
-      duration: duration,
-      curve: Curves.easeOut,
-      width: _cardSize.width,
-      height: _cardSize.height,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: child,
-    );
+    // The card that comes to the front lies under the one going away, so it is
+    // solid from the start: a colour halfway between two cards looks like dirt.
+    final solid = tier == AzTier.full;
+    Widget card(Color color, Widget child, {bool front = false}) =>
+        AnimatedContainer(
+          duration: front && solid ? Duration.zero : duration,
+          curve: Curves.easeOut,
+          width: _cardSize.width,
+          height: _cardSize.height,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: child,
+        );
     return TweenAnimationBuilder<double>(
       key: ValueKey(variant),
       tween: Tween(begin: tier == AzTier.still ? 1 : 0, end: 1),
@@ -419,6 +480,7 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
         final travel = tier == AzTier.full ? 1 - p : 0.0;
         return Stack(
           alignment: Alignment.center,
+          clipBehavior: Clip.none,
           children: [
             Transform.translate(
               offset: const Offset(-13, -6),
@@ -446,26 +508,30 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
               ),
             ),
             Transform.translate(
-              offset: Offset(44 * _direction * travel, 12 * travel),
+              offset: Offset(16 * _direction * travel, 9 * travel),
               child: _nudged(
                 _Place.front,
-                Transform.rotate(
-                  angle: .13 * _direction * travel,
-                  child: Opacity(
-                    key: _frontCardKey,
-                    opacity: .55 + .45 * p,
-                    child: card(
-                      inks.body,
-                      _printed(
-                        dot,
-                        travel,
-                        Center(
-                          child: Transform.scale(
-                            scale: 1 - travel * .28,
-                            child: StaticAzamanMark(
-                              key: const Key('login-brand-mark'),
-                              size: 57,
-                              color: inks.paper,
+                _carried(
+                  _held,
+                  Transform.rotate(
+                    angle: .07 * _direction * travel,
+                    child: Opacity(
+                      key: _frontCardKey,
+                      opacity: solid ? 1 : .55 + .45 * p,
+                      child: card(
+                        front: true,
+                        inks.body,
+                        _printed(
+                          dot,
+                          travel,
+                          Center(
+                            child: Transform.scale(
+                              scale: 1 - travel * .28,
+                              child: StaticAzamanMark(
+                                key: const Key('login-brand-mark'),
+                                size: 57,
+                                color: inks.paper,
+                              ),
                             ),
                           ),
                         ),
@@ -475,9 +541,49 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
                 ),
               ),
             ),
+            if (_thrownCard case final gone?)
+              IgnorePointer(child: _carried(_thrown, _face(gone))),
           ],
         );
       },
+    );
+  }
+
+  /// [child] where the finger, or the spring after it, has taken it.
+  Widget _carried(AnimationController at, Widget child) => AnimatedBuilder(
+    animation: at,
+    child: child,
+    builder: (context, child) {
+      final x = at.value;
+      return Transform.translate(
+        offset: Offset(x, x.abs() * .07),
+        child: Transform.rotate(
+          angle: (x * .0016).clamp(-.36, .36),
+          child: Opacity(
+            opacity: (1.9 - x.abs() / 150).clamp(0.0, 1.0),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+
+  /// A whole card at rest.
+  Widget _face(BalanceCardVariant variant) {
+    final inks = entryCardInks(variant);
+    return Container(
+      width: _cardSize.width,
+      height: _cardSize.height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: inks.body,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: _printed(
+        _dotOf(variant, inks),
+        0,
+        Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
+      ),
     );
   }
 
@@ -519,6 +625,7 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
       child: RepaintBoundary(
         child: FittedBox(
           child: SizedBox.fromSize(
+            key: _boardKey,
             size: _board,
             child: _cards(variant, tier, duration),
           ),
@@ -534,16 +641,10 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
         onTapDown: _onTouch,
-        onHorizontalDragStart: choosing ? (_) => _drag = 0 : null,
-        onHorizontalDragUpdate: choosing ? (d) => _drag += d.delta.dx : null,
-        onHorizontalDragEnd: choosing
-            ? (d) {
-                final dx = d.primaryVelocity ?? 0;
-                if (dx.abs() > 350 || _drag.abs() > 32) {
-                  _change((dx.abs() > 350 ? dx : _drag) < 0 ? 1 : -1);
-                }
-              }
-            : null,
+        onHorizontalDragStart: choosing ? _take : null,
+        onHorizontalDragUpdate: choosing ? _carry : null,
+        onHorizontalDragEnd: choosing ? _letGo : null,
+        onHorizontalDragCancel: choosing ? _backOnThePile : null,
         child: deck,
       );
     }
@@ -562,7 +663,12 @@ class EntryCardDeckState extends ConsumerState<EntryCardDeck>
     Widget arrow(int dir) => IconButton(
       tooltip: dir < 0 ? 'Previous card' : 'Next card',
       visualDensity: VisualDensity.standard,
-      onPressed: widget.busy ? null : () => _change(dir),
+      onPressed: widget.busy
+          ? null
+          : () {
+              if (_tier == AzTier.full) _throw(-dir.toDouble(), 0);
+              _change(dir);
+            },
       icon: Icon(
         dir < 0 ? HugeIconsStroke.arrowLeft01 : HugeIconsStroke.arrowRight01,
         size: 19,

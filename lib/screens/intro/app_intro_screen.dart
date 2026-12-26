@@ -33,11 +33,13 @@ import 'package:azaman/screens/intro/intro_art.dart';
 import 'package:azaman/screens/intro/intro_liquid_turn.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 
 import 'package:azaman/widgets/entry/entry_card_deck.dart';
+import 'package:azaman/widgets/entry/less_movement_link.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// One page of the public tour: a short promise, a plain sentence of what it
@@ -208,26 +210,35 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     _runTurn(1);
   }
 
-  void _runTurn(double to) {
+  /// [speed], in pages per second, is what a finger left behind; without it the
+  /// page turns by the button.
+  void _runTurn(double to, {double? speed, double width = 1}) {
     final tokens = AzMotion.tokens(context);
     final distance = (to - _turn.value).abs();
     final duration = _travel
         ? tokens.page * math.max(distance, 0.25)
         : MotionTokens.control;
-    _turn
-        .animateTo(
-          to,
-          duration: duration,
-          curve: _travel ? tokens.standard : Curves.linear,
-        )
-        .then((_) {
-          if (!mounted) return;
-          if (to >= 1) {
-            _commit();
-          } else {
-            setState(() => _target = null);
-          }
-        });
+    final turning = speed != null && _travel
+        ? _turn.release(
+            to,
+            velocity: speed,
+            response: .56,
+            damping: 1,
+            point: 1 / width,
+          )
+        : _turn.animateTo(
+            to,
+            duration: duration,
+            curve: _travel ? tokens.standard : Curves.linear,
+          );
+    turning.then((_) {
+      if (!mounted) return;
+      if (to >= 1) {
+        _commit();
+      } else {
+        setState(() => _target = null);
+      }
+    });
   }
 
   void _commit() {
@@ -275,10 +286,11 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     final v = d.velocity.pixelsPerSecond.dx;
     final flung = _forward ? v < -600 : v > 600;
     final along = (_forward ? -_dragDx : _dragDx) / width;
+    final speed = (_forward ? -v : v) / width;
     if (along > 0.3 || (flung && along > 0)) {
-      _runTurn(1);
+      _runTurn(1, speed: speed, width: width);
     } else if (_travel) {
-      _runTurn(0);
+      _runTurn(0, speed: speed, width: width);
     } else {
       setState(() => _target = null);
     }
@@ -320,7 +332,8 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     final largeText = mq.textScaler.scale(10) > 12.5;
     final buttonH = math.max(56.0, mq.textScaler.scale(15) * 1.35 + 22);
     final bottomReserve = 16 + 8 + 20 + buttonH + 16 + mq.padding.bottom;
-    final topReserve = mq.padding.top + 56;
+    // "Less movement" stands under Skip, only where the phone asks for it.
+    final topReserve = mq.padding.top + (LessMovementLink.isNeeded ? 96 : 56);
     final last = _index >= kIntroSlides.length - 1;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -444,6 +457,11 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                     ),
                     child: const Text('Skip'),
                   ),
+                ),
+                Positioned(
+                  top: mq.padding.top + 48,
+                  right: 8,
+                  child: LessMovementLink(color: tone.upper.textSecondary),
                 ),
                 Positioned(
                   left: 0,

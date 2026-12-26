@@ -390,6 +390,9 @@ void main() {
           tier = t;
         },
       );
+      // Every app starts at Full until the stored choice is read; the sensor is
+      // let go in the frame after.
+      await tester.pump();
       expect(tier, AzTier.lite);
       expect(last, lightForTime(at(12)));
       expect(controller.hasListener, isFalse);

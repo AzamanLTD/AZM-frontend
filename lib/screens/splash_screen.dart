@@ -102,11 +102,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   /// Reduced motion skips the travel: the mark cross-fades to the finished
   /// lockup and boot continues.
-  late final bool _reduceMotion = WidgetsBinding
-      .instance
-      .platformDispatcher
-      .accessibilityFeatures
-      .disableAnimations;
+  late final bool _reduceMotion = WidgetsBinding.instance.disableAnimations;
 
   void _onIntroRevealed() {
     if (!_introRevealed.isCompleted) _introRevealed.complete();

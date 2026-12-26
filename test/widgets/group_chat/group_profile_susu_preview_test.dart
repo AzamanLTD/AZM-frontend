@@ -179,7 +179,7 @@ void main() {
     ];
     await _pump(tester, group: GroupSummary.fromJson(json));
     await tester.scrollUntilVisible(
-      find.text('@esi'),
+      find.text('esi'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
@@ -187,7 +187,7 @@ void main() {
     expect(find.byType(TeamBadgePill), findsOneWidget);
     expect(
       tester.getCenter(find.byType(TeamBadgePill)).dy,
-      closeTo(tester.getCenter(find.text('@esi')).dy, 4),
+      closeTo(tester.getCenter(find.text('esi')).dy, 4),
     );
   });
 

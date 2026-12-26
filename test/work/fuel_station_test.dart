@@ -447,6 +447,47 @@ void main() {
       expect(server.paths.where((p) => p.contains('/fuel/')), isEmpty);
     });
 
+    testWidgets('who may say what there is says it on top, in one tap', (
+      tester,
+    ) async {
+      final server = _Server(
+        (r) => r.url.path.contains('/fuel/')
+            ? http.Response(
+                jsonEncode({
+                  'success': true,
+                  'everyStation': false,
+                  'grades': <Object>[],
+                  'stations': [
+                    {
+                      'id': 's1',
+                      'label': 'Tema Road',
+                      'address': '12 Harbour Road',
+                      'board': [
+                        {
+                          'grade': 'PETROL',
+                          'label': 'Petrol',
+                          'unit': 'litre',
+                          'state': 'AVAILABLE',
+                          'isAvailable': true,
+                          'saidAt': '2026-12-22T09:55:00.000Z',
+                        },
+                      ],
+                    },
+                  ],
+                }),
+                200,
+              )
+            : _ok([_publicRow()]),
+      );
+      await show(tester, server, station({'fuel.board.manage'}));
+      expect(textOf(tester, 'fuel-words-s1-PETROL'), 'Available, 5 min ago');
+      expect(
+        find.byKey(const ValueKey('fuel-s1-PETROL-finished')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('station-s1')), findsOneWidget);
+    });
+
     testWidgets('status, the week, holidays, directions, call and copy', (
       tester,
     ) async {

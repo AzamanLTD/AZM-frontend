@@ -8,6 +8,7 @@
 
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -16,7 +17,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
-import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart' show kChatPhotoMaxWidth;
 import 'package:azaman/services/screen_turning.dart';
@@ -46,7 +46,15 @@ class MediaViewerItem {
   final String type; // IMAGE | VIDEO
   final String? caption;
 
-  const MediaViewerItem({required this.url, required this.type, this.caption});
+  /// The phone's own copy, used instead of the address while it is there.
+  final String? file;
+
+  const MediaViewerItem({
+    required this.url,
+    required this.type,
+    this.caption,
+    this.file,
+  });
 }
 
 class _MediaViewerScreenState extends State<MediaViewerScreen>
@@ -80,27 +88,47 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
     setState(() => _showUI = !_showUI);
   }
 
+  /// The picture or video as a file this app may hand on.
+  Future<File> _fileOf(MediaViewerItem item) async {
+    final own = item.file;
+    if (own != null && await File(own).exists()) return File(own);
+    final res = await http.get(Uri.parse(_resolveUrl(item.url)));
+    if (res.statusCode != 200) throw Exception('Download failed');
+    final kind = res.headers['content-type']?.split(';').first.trim();
+    final ending = switch (kind) {
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      'image/gif' => 'gif',
+      'image/heic' => 'heic',
+      'video/quicktime' => 'mov',
+      'video/webm' => 'webm',
+      _ => item.type == 'VIDEO' ? 'mp4' : 'jpg',
+    };
+    final dir = await getTemporaryDirectory();
+    final file = File(
+      '${dir.path}/azaman_${DateTime.now().millisecondsSinceEpoch}.$ending',
+    );
+    return file.writeAsBytes(res.bodyBytes);
+  }
+
   Future<void> _saveMedia() async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     HapticFeedback.lightImpact();
     try {
       final item = widget.items[_currentIndex];
-      final url = _resolveUrl(item.url);
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode != 200) throw Exception('Download failed');
-
-      final ext = item.type == 'VIDEO' ? 'mp4' : 'png';
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/azaman_media_${DateTime.now().millisecondsSinceEpoch}.$ext',
+      final file = await _fileOf(item);
+      // The phone asks where to keep it. A copy in the app's own temporary
+      // folder is one nobody can find again.
+      final kept = await FilePicker.platform.saveFile(
+        fileName: file.uri.pathSegments.last,
+        bytes: await file.readAsBytes(),
       );
-      await file.writeAsBytes(res.bodyBytes);
-
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Saved to ${file.path}'));
+      if (kept != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          azMessage('Saved to this phone.', kind: AzMessageKind.done),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -117,17 +145,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
     HapticFeedback.lightImpact();
     try {
       final item = widget.items[_currentIndex];
-      final url = _resolveUrl(item.url);
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode != 200) throw Exception('Download failed');
-
-      final ext = item.type == 'VIDEO' ? 'mp4' : 'png';
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/azaman_share_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await file.writeAsBytes(res.bodyBytes);
-
+      final file = await _fileOf(item);
       await Share.shareXFiles([XFile(file.path)], text: item.caption);
     } catch (e) {
       if (mounted) {
@@ -157,11 +175,13 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                 if (item.type == 'VIDEO') {
                   return _VideoViewer(
                     url: _resolveUrl(item.url),
+                    file: item.file,
                     heroTag: isCurrent ? widget.heroTag : null,
                   );
                 }
                 return _ImageViewer(
                   url: _resolveUrl(item.url),
+                  file: item.file,
                   heroTag: isCurrent ? '${widget.heroTag}_$i' : null,
                 );
               },
@@ -289,13 +309,14 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
 // ─────────────────────────────────────────────────────────────────────────────
 class _ImageViewer extends StatelessWidget {
   final String url;
+  final String? file;
   final String? heroTag;
 
-  const _ImageViewer({required this.url, this.heroTag});
+  const _ImageViewer({required this.url, this.file, this.heroTag});
 
   @override
   Widget build(BuildContext context) {
-    Widget image = AzamanNetworkImage(
+    final fromServer = AzamanNetworkImage(
       imageUrl: url,
       fit: BoxFit.contain,
       fullSize: true,
@@ -311,6 +332,15 @@ class _ImageViewer extends StatelessWidget {
         ),
       ),
     );
+    final own = file;
+    Widget image = own == null
+        ? fromServer
+        : Image.file(
+            File(own),
+            fit: BoxFit.contain,
+            semanticLabel: 'Photo',
+            errorBuilder: (_, __, ___) => fromServer,
+          );
 
     // Wrap in InteractiveViewer for pinch-zoom
     image = InteractiveViewer(
@@ -334,9 +364,10 @@ class _ImageViewer extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _VideoViewer extends StatefulWidget {
   final String url;
+  final String? file;
   final String? heroTag;
 
-  const _VideoViewer({required this.url, this.heroTag});
+  const _VideoViewer({required this.url, this.file, this.heroTag});
 
   @override
   State<_VideoViewer> createState() => _VideoViewerState();
@@ -355,7 +386,10 @@ class _VideoViewerState extends State<_VideoViewer> {
   }
 
   void _initController() {
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    final own = widget.file;
+    _controller = own != null && File(own).existsSync()
+        ? VideoPlayerController.file(File(own))
+        : VideoPlayerController.networkUrl(Uri.parse(widget.url));
     _controller!
         .initialize()
         .then((_) {
