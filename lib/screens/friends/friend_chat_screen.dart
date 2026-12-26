@@ -138,6 +138,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void Function(dynamic)? _onTicketPresence;
   void Function(dynamic)? _onTicketStatus;
 
+  /// What did not happen to a message, said in words.
+  StreamSubscription<String>? _notices;
+
   @override
   void initState() {
     super.initState();
@@ -159,6 +162,24 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       if (ref.read(friendProvider).blockedByMe(widget.friendId) == null) {
         ref.read(blockedPeopleProvider.notifier).ensureLoaded();
       }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _notices = ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.friend,
+                contextId: widget.friendshipId,
+              ),
+            ).notifier,
+          )
+          .notices
+          .listen((notice) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(azMessage(notice));
+          });
     });
 
     final start = widget.startAction;
@@ -219,6 +240,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     _scrollController.dispose();
     _typingTimer?.cancel();
     _presenceTimeout?.cancel();
+    _notices?.cancel();
     final socket = SocketService.instance.rawSocket;
     // Scoped removal: only the callbacks THIS screen registered come off.
     // Any other component's listener stays attached.

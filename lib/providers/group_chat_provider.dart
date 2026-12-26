@@ -318,6 +318,12 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
       socket.on('connect', (_) => catchUp()),
       socket.on('group_activity', _onActivity),
       socket.on('group_changed', _onChanged),
+      // The message changed may be the last one the list shows.
+      for (final event in ['message_deleted', 'message_edited'])
+        socket.on(event, (data) {
+          if (data is! Map || data['context'] != 'group') return;
+          if (state.hasValue) unawaited(catchUp());
+        }),
     ];
     _offConnect = () {
       for (final off in offs) {

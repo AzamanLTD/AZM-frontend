@@ -507,6 +507,7 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
                           for (final r in rows)
                             _ActionRow(
                               row: r,
+                              sent: widget.message.id.isNotEmpty,
                               colors: c,
                               height: rowHeight,
                               onTap: () => _run(r),
@@ -588,12 +589,14 @@ enum _Row {
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.row,
+    required this.sent,
     required this.colors,
     required this.height,
     required this.onTap,
   });
 
   final _Row row;
+  final bool sent;
   final AzamanColors colors;
   final double height;
   final VoidCallback onTap;
@@ -602,9 +605,13 @@ class _ActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final danger = row == _Row.delete || row == _Row.block;
     final ink = danger ? colors.danger : colors.textPrimary;
+    // One that was never sent is only on this phone.
+    final label = row == _Row.delete && sent
+        ? 'Delete for everyone'
+        : row.label;
     return Semantics(
       button: true,
-      label: row.label,
+      label: label,
       excludeSemantics: true,
       child: InkWell(
         key: ValueKey('chat_menu_${row.name}'),
@@ -617,7 +624,7 @@ class _ActionRow extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    row.label,
+                    label,
                     style: TextStyle(
                       color: ink,
                       fontSize: 15,

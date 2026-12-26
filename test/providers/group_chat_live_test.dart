@@ -231,6 +231,46 @@ void main() {
       expect(told, ['You can only edit a message for 15 minutes.']);
     });
 
+    test('a delete shows only when the server says it happened', () async {
+      final notifier = await open();
+      final told = <String>[];
+      notifier.notices.listen(told.add);
+      ChatMessage m2() => chat().messages.firstWhere((m) => m.id == 'm2');
+
+      notifier.deleteMessage('m2');
+      expect(m2().isDeleted, isFalse);
+      socket.acks['delete_message']!({'ok': false, 'reason': 'failed'});
+      await pumpEventQueue();
+      expect(m2().isDeleted, isFalse);
+      expect(told, ['Not deleted. Try again.']);
+
+      notifier.deleteMessage('m2');
+      socket.acks['delete_message']!({'ok': true});
+      expect(m2().isDeleted, isTrue);
+      expect(told, hasLength(1));
+    });
+
+    test(
+      'a refusal said twice is told once, and offline is not sent',
+      () async {
+        final notifier = await open();
+        final told = <String>[];
+        notifier.notices.listen(told.add);
+        notifier.editMessage('m2', 'later');
+        socket.receive('edit_error', {'reason': 'too_old', 'messageId': 'm2'});
+        socket.acks['edit_message']!({'ok': false, 'reason': 'too_old'});
+        await pumpEventQueue();
+        expect(told, ['You can only edit a message for 15 minutes.']);
+
+        final before = socket.sent.length;
+        socket.connected = false;
+        notifier.reactToMessage('m2', '🔥');
+        await pumpEventQueue();
+        expect(told.last, 'Reaction not added. You are offline.');
+        expect(socket.sent, hasLength(before));
+      },
+    );
+
     test(
       'a send refused because I am out says so and offers it back',
       () async {

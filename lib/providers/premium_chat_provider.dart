@@ -393,6 +393,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       timer.cancel();
     }
     _ackTimers.clear();
+    for (final timer in _acts.values) {
+      timer.cancel();
+    }
+    _acts.clear();
     _demoPeer?.dispose();
     for (final t in _demoTimers) {
       t.cancel();
@@ -1462,17 +1466,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
     });
 
-    // An edit the server did not make: nothing on screen changed, so say why.
+    // The word of a server that answers a refused edit with an event only.
     _onSocket('edit_error', (data) {
       if (data is! Map) return;
       final id = data['messageId']?.toString() ?? '';
       if (!state.messages.any((m) => m.id.isNotEmpty && m.id == id)) return;
-      _notices.add(switch (data['reason']) {
-        'too_old' => 'You can only edit a message for 15 minutes.',
-        'not_member' => kNoLongerInGroup,
-        kCannotContactCode => kCannotContactMessage,
-        _ => "Couldn't edit that message. Try again.",
-      });
+      final reason = data['reason']?.toString();
+      if (!_settleAct(('edit_message', id), reason: reason)) {
+        _notices.add(_actRefused('edit_message', reason));
+      }
     });
 
     if (_params.context == ChatContext.group) {
@@ -1711,61 +1713,115 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     });
   }
 
-  // ── REACT TO MESSAGE ─────────────────────────────────────────────────────
-  void reactToMessage(String messageId, String emoji) {
+  // ── REACT, EDIT, DELETE ──────────────────────────────────────────────────
+  // Nothing changes on screen before the server says it did, and an act that
+  // did not happen is said in [notices].
+
+  void reactToMessage(String messageId, String emoji) => _act(
+    'react_to_message',
+    messageId,
+    {'emoji': emoji},
+    demo: (m) => _toggled(m, emoji),
+  );
+
+  void editMessage(String messageId, String newContent) => _act(
+    'edit_message',
+    messageId,
+    {'newContent': newContent},
+    demo: (m) => m.copyWith(text: newContent, isEdited: true),
+  );
+
+  /// Deletes for everyone in the chat.
+  void deleteMessage(String messageId) => _act(
+    'delete_message',
+    messageId,
+    const {},
+    demo: (m) => m.copyWith(isDeleted: true),
+  );
+
+  static const _actTimeout = Duration(seconds: 12);
+
+  /// Acts sent and not yet answered, by event and message (and emoji).
+  final _acts = <(String, String), Timer>{};
+
+  void _act(
+    String event,
+    String messageId,
+    Map<String, dynamic> extra, {
+    required ChatMessage Function(ChatMessage) demo,
+  }) {
     if (messageId.isEmpty) return;
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) _demoEcho(messageId, (m) => _toggled(m, emoji));
+    if (socket == null && AppConfig.demoMode) {
+      _demoEcho(messageId, demo);
       return;
     }
-    socket.emit('react_to_message', {
-      'messageId': messageId,
-      'emoji': emoji,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
+    // Sent now, it would wait in the socket and happen at some later moment.
+    if (socket == null || !socket.connected) {
+      _notices.add(_actRefused(event, 'offline'));
+      return;
+    }
+    final emoji = extra['emoji'];
+    final key = (event, emoji == null ? messageId : '$messageId $emoji');
+    if (_acts.containsKey(key)) return;
+    _acts[key] = Timer(_actTimeout, () {
+      if (!_settleAct(key, reason: 'no_answer')) return;
+      // It may have happened all the same: the chat is read again.
+      unawaited(catchUp());
     });
-  }
-
-  // ── EDIT MESSAGE ─────────────────────────────────────────────────────────
-  void editMessage(String messageId, String newContent) {
-    if (messageId.isEmpty) return;
-    final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) {
-        _demoEcho(
-          messageId,
-          (m) => m.copyWith(text: newContent, isEdited: true),
+    socket.emitWithAck(
+      event,
+      {
+        'messageId': messageId,
+        ...extra,
+        'userId': _myUserId,
+        'context': _params.context.name,
+        'contextId': _params.contextId,
+      },
+      ack: ([dynamic reply]) {
+        if (!mounted) return;
+        final done = reply is Map && reply['ok'] == true;
+        final settled = _settleAct(
+          key,
+          reason: done
+              ? null
+              : (reply is Map ? reply['reason']?.toString() : null) ?? 'failed',
         );
-      }
-      return;
-    }
-    socket.emit('edit_message', {
-      'messageId': messageId,
-      'newContent': newContent,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
-    });
+        // The room's event says the same; this does not wait for it. A
+        // reaction adds up, so only the event with the full count draws it.
+        if (settled && done && event != 'react_to_message') {
+          _updateMessageById(messageId, demo);
+        }
+      },
+    );
   }
 
-  // ── DELETE MESSAGE ───────────────────────────────────────────────────────
-  void deleteMessage(String messageId) {
-    if (messageId.isEmpty) return;
-    final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
-      if (AppConfig.demoMode) {
-        _demoEcho(messageId, (m) => m.copyWith(isDeleted: true));
-      }
-      return;
-    }
-    socket.emit('delete_message', {
-      'messageId': messageId,
-      'userId': _myUserId,
-      'context': _params.context.name,
-      'contextId': _params.contextId,
-    });
+  /// Ends the wait for [key], saying why when it was refused. False when
+  /// nothing was waiting.
+  bool _settleAct((String, String) key, {String? reason}) {
+    final timer = _acts.remove(key);
+    if (timer == null) return false;
+    timer.cancel();
+    if (reason != null) _notices.add(_actRefused(key.$1, reason));
+    return true;
+  }
+
+  static String _actRefused(String event, String? reason) {
+    final not = switch (event) {
+      'edit_message' => 'Not changed.',
+      'delete_message' => 'Not deleted.',
+      _ => 'Reaction not added.',
+    };
+    return switch (reason) {
+      'too_old' => 'You can only edit a message for 15 minutes.',
+      'not_member' => kNoLongerInGroup,
+      kCannotContactCode => kCannotContactMessage,
+      'offline' => '$not You are offline.',
+      'no_answer' => 'No answer yet. Check the message before trying again.',
+      'gone' => '$not This message is no longer here.',
+      'not_allowed' || 'not_allowed_in_trade' => '$not This one is kept.',
+      _ => '$not Try again.',
+    };
   }
 
   /// The other person has read everything the server has from this member.

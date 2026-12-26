@@ -28,6 +28,20 @@ class FakeChatSocket extends Fake implements io.Socket {
   @override
   void emit(String event, [dynamic data]) => sent.add((event, data));
 
+  /// The answers the app waits for, by event.
+  final acks = <String, Function>{};
+
+  @override
+  void emitWithAck(
+    String event,
+    dynamic data, {
+    Function? ack,
+    bool binary = false,
+  }) {
+    sent.add((event, data));
+    if (ack != null) acks[event] = ack;
+  }
+
   @override
   Function() on(String event, dynamic Function(dynamic) handler) {
     final handlers = _handlers.putIfAbsent(event, () => [])..add(handler);

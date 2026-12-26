@@ -1218,7 +1218,7 @@ class _ContextMenuSheet extends StatelessWidget {
             ),
             _ActionRow(
               icon: HugeIconsSolid.delete01,
-              label: 'Delete',
+              label: message.id.isEmpty ? 'Delete' : 'Delete for everyone',
               colors: colors,
               isDestructive: true,
               onTap: () {

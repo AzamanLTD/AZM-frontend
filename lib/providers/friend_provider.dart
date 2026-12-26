@@ -117,6 +117,16 @@ class FriendProvider with ChangeNotifier {
       }),
     );
 
+    // The message changed may be the last one the list shows.
+    for (final event in ['message_deleted', 'message_edited']) {
+      _socketUnsubscribers.add(
+        _socket!.on(event, (data) {
+          if (data is! Map || data['context'] != 'friend') return;
+          if (_listRead) fetchFriends();
+        }),
+      );
+    }
+
     // Whatever was sent while the connection was down never came as an event.
     _socketUnsubscribers.add(
       _socket!.on('connect', (_) {
