@@ -1,13 +1,17 @@
 // lib/business_news/news_screen.dart
 // =============================================================================
 // NEWS TO FOLLOWERS: how many want it, how many may still go out this week, and
-// what went out. Writing one is a question on its own page.
+// what went out. Writing one is a question on its own page, and so is showing a
+// picture for a day among their stories.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_news/day_data.dart';
+import 'package:azaman/business_news/day_pictures.dart';
+import 'package:azaman/business_news/day_step.dart';
 import 'package:azaman/business_news/news_data.dart';
 import 'package:azaman/business_news/news_step.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
@@ -44,6 +48,7 @@ class NewsScreen extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(handsProvider(businessId));
       ref.invalidate(newsDeskProvider(businessId));
+      ref.invalidate(dayPicturesProvider(businessId));
       try {
         await ref.read(newsDeskProvider(businessId).future);
       } catch (_) {
@@ -100,6 +105,23 @@ class NewsScreen extends ConsumerWidget {
                 const SizedBox(height: 10),
               ],
               SettingsNote(_mayGoOut(desk), look: look),
+              if (mayShowDay(hands)) ...[
+                const SizedBox(height: 12),
+                SettingsButton(
+                  key: const ValueKey('day-new'),
+                  look: look,
+                  icon: HugeIconsStroke.image01,
+                  label: 'Show a picture for a day',
+                  onTap: () => pushWithVerticalTransition<bool>(
+                    context,
+                    ShowDayStep(
+                      businessId: businessId,
+                      name: hands!.businessName,
+                    ),
+                  ),
+                ),
+                DayPictures(businessId: businessId, tone: tone, look: look),
+              ],
               if (desk.sent.isNotEmpty) ...[
                 SettingsGroupTitle('What you sent', look: look),
                 for (final one in desk.sent)

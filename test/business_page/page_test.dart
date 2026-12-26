@@ -180,7 +180,9 @@ void main() {
   group('the settings', () {
     test('what the phone does not know goes back untouched', () {
       final look = PageLook('RETAIL', {
-        'presentation': {..._lookbook, 'heading': 'Hello', 'later': 7},
+        'presentation': {..._lookbook}
+          ..['heading'] = 'Hello'
+          ..['later'] = 7,
         'motionTempo': 'calm',
       });
       final next = look.wearing('drop').inColour('plum');
