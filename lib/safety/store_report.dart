@@ -16,6 +16,41 @@ Future<void> reportStore(BuildContext context, BusinessProfile business) =>
       reportWhat: business.businessName,
     );
 
+/// A quiet "Report" under what a shop or a restaurant sells.
+class ReportGoodLink extends StatelessWidget {
+  const ReportGoodLink({
+    super.key,
+    required this.product,
+    required this.color,
+    this.what = 'product',
+  });
+
+  final BusinessProduct product;
+  final Color color;
+
+  /// "product" or "dish".
+  final String what;
+
+  @override
+  Widget build(BuildContext context) => product.id.isEmpty
+      ? const SizedBox.shrink()
+      : TextButton.icon(
+          key: ValueKey('report-good-${product.id}'),
+          onPressed: () => showReportSheet(
+            context,
+            target: ReportTarget(ReportTargetType.product, product.id),
+            reportWhat: product.name,
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: color,
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          ),
+          icon: const Icon(HugeIconsStroke.flag01, size: 18),
+          label: Text('Report this $what'),
+        );
+}
+
 /// The small "more" button on a review: report it, or block who wrote it.
 /// Not shown on the member's own review.
 class ReviewSafetyButton extends ConsumerWidget {

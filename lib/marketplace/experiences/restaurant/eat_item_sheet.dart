@@ -23,6 +23,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -335,6 +336,15 @@ class _EatItemSheetState extends State<EatItemSheet> {
                   ),
                 ),
               ],
+              const SizedBox(height: AzSpace.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ReportGoodLink(
+                  product: product,
+                  what: 'dish',
+                  color: c.textSecondary,
+                ),
+              ),
             ],
           ),
         ),

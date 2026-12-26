@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -821,6 +822,11 @@ class _RestaurantNativeMenuJourneyState
                       _addLabel(product, canAdd, unit, _unitGhs(dish, product)),
                     ),
                   ),
+                ),
+                ReportGoodLink(
+                  product: product,
+                  what: 'dish',
+                  color: widget.colors.textSecondary,
                 ),
               ],
             ),

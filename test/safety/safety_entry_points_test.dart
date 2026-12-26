@@ -375,6 +375,25 @@ void main() {
     expect(key('report_block'), findsNothing);
   });
 
+  testWidgets('what a shop sells: the product itself', (tester) async {
+    final product = BusinessProduct.fromJson({
+      'id': 'p1',
+      'name': 'Fake phone',
+      'businessProfileId': 'biz-row-1',
+    });
+    await show(
+      tester,
+      Scaffold(
+        body: ReportGoodLink(product: product, color: Colors.black),
+      ),
+    );
+    await tap(tester, find.text('Report this product'));
+    expect(find.text('Report Fake phone'), findsOneWidget);
+    final target = await sendReport(tester);
+    expect((target.type, target.id), (ReportTargetType.product, 'p1'));
+    expect(key('report_block'), findsNothing);
+  });
+
   group('a story', () {
     Future<void> open(
       WidgetTester tester, {

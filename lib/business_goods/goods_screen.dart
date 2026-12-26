@@ -414,7 +414,7 @@ class _GoodRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = good;
     final says = [
-      if (g.hidden) 'Hidden',
+      if (g.hiddenByAzaman) 'Hidden by Azaman' else if (g.hidden) 'Hidden',
       if (g.soldOut)
         'Sold out'
       else if (g.counted && g.left != null)

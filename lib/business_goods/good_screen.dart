@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:uuid/uuid.dart';
 
@@ -24,6 +25,7 @@ import 'package:azaman/models/story_sale.dart';
 import 'package:azaman/models/story_shop.dart' show StoryShopItemKind;
 import 'package:azaman/photo_studio/photo_studio.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/store_story_screen.dart';
@@ -332,7 +334,18 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
                   saving: _saving == 'sale',
                   onChanged: gone ? null : (on) => _sale(g, on),
                 ),
-              if (may)
+              if (g.hiddenByAzaman)
+                SettingsRow(
+                  key: const ValueKey('good-hidden-by-azaman'),
+                  look: look,
+                  icon: HugeIconsStroke.viewOffSlash,
+                  title: 'Azaman hid this ${words.one}',
+                  subtitle:
+                      'Customers cannot see it. Write to us if you think it '
+                      'is a mistake.',
+                  onTap: () => context.push(AzRoutes.support),
+                )
+              else if (may)
                 SettingsSwitchRow(
                   key: const ValueKey('good-show'),
                   look: look,
