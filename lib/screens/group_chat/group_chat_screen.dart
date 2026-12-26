@@ -745,6 +745,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
+                                      // What the tap writes.
+                                      Flexible(
+                                        child: Text(
+                                          '@${m.username}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: tone.incomingInk.withValues(
+                                              alpha: 0.7,
+                                            ),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
                                       if (m.role == 'ADMIN') ...[
                                         const SizedBox(width: 8),
                                         GroupAdminMark(
