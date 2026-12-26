@@ -112,6 +112,7 @@ abstract final class NotificationActionDispatcher {
     'ORDER_TRACKING',
     'WAITER_PASS_READY',
     'WAITER_CONFIRM_NEEDED',
+    'WAITER_BILL_ASKED',
     'COUNTER_PROPOSAL',
     'COUNTER_PROPOSAL_ACCEPTED',
     'TABLE_BOOKED',
@@ -420,9 +421,11 @@ abstract final class NotificationActionDispatcher {
             ? const NotificationAction.unsupportedAction()
             : NotificationAction.navigable('/business-market/dine-in/$tabId');
 
-      // The waiter's buzz: dishes on the pass, or waiting to be confirmed.
+      // The waiter's buzz: dishes on the pass, dishes waiting to be confirmed,
+      // or a table that asked for its bill.
       case 'WAITER_PASS_READY':
       case 'WAITER_CONFIRM_NEEDED':
+      case 'WAITER_BILL_ASKED':
         return const NotificationAction.navigable('/worker');
 
       // ── Susu deep-link actions (restored 2026-10-25, review 4.2) ────────

@@ -120,7 +120,14 @@ class RestaurantOrderModeSwitch extends StatelessWidget {
           children: [
             Icon(mode.icon, size: 14, color: ink),
             const SizedBox(width: AzSpace.xs),
-            Text(mode.label, style: AzText.label.copyWith(color: ink)),
+            Flexible(
+              child: Text(
+                mode.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AzText.label.copyWith(color: ink),
+              ),
+            ),
           ],
         ),
       ),

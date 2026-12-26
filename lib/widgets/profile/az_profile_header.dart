@@ -406,7 +406,14 @@ class AzProfileHeader extends ConsumerWidget {
                 Icon(a.icon, size: 19, color: ink),
                 if (a.label.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Text(a.label, style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w700)),
+                  Flexible(
+                    child: Text(
+                      a.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ],
               ],
             ),

@@ -394,9 +394,11 @@ class _Summary extends StatelessWidget {
                     child: Row(
                       children: [
                         Icon(
-                          buzz!.event == 'waiter_pass_ready'
-                              ? HugeIconsStroke.dish01
-                              : HugeIconsStroke.timer02,
+                          switch (buzz!.event) {
+                            'waiter_pass_ready' => HugeIconsStroke.dish01,
+                            'waiter_bill_asked' => HugeIconsStroke.invoice03,
+                            _ => HugeIconsStroke.timer02,
+                          },
                           color: Colors.white,
                           size: 20,
                         ),
