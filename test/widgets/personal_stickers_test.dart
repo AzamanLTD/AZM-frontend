@@ -13,9 +13,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('all 57 compressed motion stickers decode with actual layers', () async {
+  test('all 47 compressed motion stickers decode with actual layers', () async {
     final packs = chatStickers.keys.where((s) => s.endsWith('.tgs'));
-    expect(packs, hasLength(57));
+    expect(packs, hasLength(47));
     for (final path in packs) {
       final data = await rootBundle.load(path);
       final animation = await LottieComposition.decodeGZip(
@@ -107,7 +107,7 @@ void main() {
             child: Column(
               children: [
                 PersonalSticker('assets/stickers/packs/BoysClub-30.tgs'),
-                PersonalSticker('assets/stickers/packs/ResistanceDog-27.tgs'),
+                PersonalSticker('assets/stickers/packs/ResistanceDog-25.tgs'),
               ],
             ),
           ),
@@ -123,10 +123,25 @@ void main() {
     }
   });
 
+  testWidgets('a sticker taken out of a pack says so, and names say what is '
+      'shown', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: PersonalSticker('assets/stickers/packs/BoysClub-12.tgs'),
+        ),
+      ),
+    );
+    expect(find.text('Sticker unavailable'), findsOneWidget);
+    final names = chatStickers.values.toList();
+    expect(names.toSet(), hasLength(names.length));
+    expect(names.where((n) => n.contains(RegExp(r'\d'))), isEmpty);
+  });
+
   test('retired artwork stays in the archive and out of the app', () async {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final assets = manifest.listAssets();
-    expect(chatStickers.keys, hasLength(57));
+    expect(chatStickers.keys, hasLength(47));
     for (final path in personalStickers.keys) {
       expect(assets, isNot(contains(path)));
       expect(chatStickers, isNot(contains(path)));
@@ -207,7 +222,7 @@ void main() {
     )) {
       expect(item.animate, isFalse);
     }
-    await tester.tap(find.byTooltip('Send Resistance Dog 1 sticker'));
+    await tester.tap(find.byTooltip('Send Ha ha sticker'));
     await tester.pumpAndSettle();
     expect(selected, ['assets/stickers/packs/ResistanceDog-01.tgs']);
     expect(find.byType(StickerSheet), findsNothing);

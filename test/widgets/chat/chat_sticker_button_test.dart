@@ -164,7 +164,7 @@ void main() {
 
     await tester.tap(_button);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Send Boys Club 5 sticker'));
+    await tester.tap(find.byTooltip('Send Having a drink sticker'));
     await _settle(tester);
     expect(find.byType(StickerSheet), findsNothing);
     expect(sent, ['assets/stickers/packs/BoysClub-05.tgs']);
@@ -177,7 +177,7 @@ void main() {
     await _settle(tester);
     await tester.tap(_button);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Send Boys Club 3 sticker'));
+    await tester.tap(find.byTooltip('Send Thumbs up sticker'));
     await _settle(tester);
     expect(sent, ['assets/stickers/packs/BoysClub-03.tgs']);
     expect(find.text('Half a thought'), findsOneWidget);
@@ -243,16 +243,19 @@ void main() {
       await _settle(tester);
       await tester.tap(_button);
       await _settle(tester);
-      await tester.tap(find.byTooltip('Send Boys Club 2 sticker'));
+      await tester.tap(find.byTooltip('Send Big kiss sticker'));
       await _settle(tester);
       expect(sent, ['assets/stickers/packs/BoysClub-02.tgs']);
-      for (final pack in ['Boys Club', 'Resistance Dog']) {
+      for (final (pack, first) in [
+        ('Boys Club', 'Laughing till I cry'),
+        ('Resistance Dog', 'Ha ha'),
+      ]) {
         await tester.tap(_button);
         await _settle(tester);
         await tester.ensureVisible(find.text(pack));
         await tester.tap(find.text(pack));
         await _settle(tester);
-        final choice = find.byTooltip('Send $pack 1 sticker');
+        final choice = find.byTooltip('Send $first sticker');
         await tester.tap(choice);
         await tester.tap(choice, warnIfMissed: false);
         await _settle(tester);
