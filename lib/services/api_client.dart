@@ -703,14 +703,13 @@ class ApiClient {
 
   Future<http.Response> multipart(
     String endpoint,
-    http.MultipartRequest request,
-  ) async {
+    http.MultipartRequest request, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     return _executeWithRefresh(() async {
       final token = await _storage.read(key: 'auth_token');
       if (token != null) request.headers['Authorization'] = 'Bearer $token';
-      final streamedResponse = await request.send().timeout(
-        const Duration(seconds: 60),
-      );
+      final streamedResponse = await request.send().timeout(timeout);
       final responseData = await http.Response.fromStream(streamedResponse);
       return _handleResponse(responseData);
     });

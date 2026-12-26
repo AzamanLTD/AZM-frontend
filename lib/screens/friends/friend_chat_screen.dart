@@ -1033,46 +1033,22 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             setState(() => _replyTo = null);
                           }
                         },
-                  onSendMedia:
-                      ({
-                        required mediaUrl,
-                        required mediaType,
-                        required messageType,
-                        mimeType,
-                        size,
-                        duration,
-                        waveformPeaks,
-                        linkPreview,
-                        caption,
-                        width,
-                        height,
-                      }) {
-                        ref
-                            .read(premiumChatProvider(params).notifier)
-                            .sendMediaMessage(
-                              mediaUrl: mediaUrl,
-                              mediaType: mediaType,
-                              messageType: messageType,
-                              mimeType: mimeType,
-                              size: size,
-                              duration: duration,
-                              waveformPeaks: waveformPeaks,
-                              linkPreview: linkPreview,
-                              caption: caption,
-                              width: width,
-                              height: height,
-                              replyToId: replyTo?.id,
-                              replyToText: replyTo == null
-                                  ? null
-                                  : ChatMoneyEvent.of(replyTo)?.label ??
-                                        replyTo.quoteText,
-                              replyToSenderName: replyTo == null
-                                  ? null
-                                  : _senderNameOf(replyTo),
-                            );
-                        if (replyTo != null && mounted)
-                          setState(() => _replyTo = null);
-                      },
+                  onSendFile: (file) {
+                    ref
+                        .read(premiumChatProvider(params).notifier)
+                        .sendFile(
+                          file,
+                          replyToId: replyTo?.id,
+                          replyToText: replyTo == null
+                              ? null
+                              : ChatMoneyEvent.of(replyTo)?.label ??
+                                    replyTo.quoteText,
+                          replyToSenderName: replyTo == null
+                              ? null
+                              : _senderNameOf(replyTo),
+                        );
+                    if (replyTo != null) setState(() => _replyTo = null);
+                  },
                   onTypingChanged: (isTyping) => ref
                       .read(premiumChatProvider(params).notifier)
                       .sendTyping(isTyping),

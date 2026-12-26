@@ -868,43 +868,20 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               setState(() => _replyToMessage = null);
                             }
                           },
-                    onSendMedia:
-                        ({
-                          required mediaUrl,
-                          required mediaType,
-                          required messageType,
-                          mimeType,
-                          size,
-                          duration,
-                          waveformPeaks,
-                          linkPreview,
-                          caption,
-                          width,
-                          height,
-                        }) {
-                          final replyTo = _replyToMessage;
-                          ref
-                              .read(premiumChatProvider(params).notifier)
-                              .sendMediaMessage(
-                                mediaUrl: mediaUrl,
-                                mediaType: mediaType,
-                                messageType: messageType,
-                                mimeType: mimeType,
-                                size: size,
-                                duration: duration,
-                                waveformPeaks: waveformPeaks,
-                                linkPreview: linkPreview,
-                                caption: caption,
-                                width: width,
-                                height: height,
-                                replyToId: replyTo?.id,
-                                replyToText: replyTo?.quoteText,
-                                replyToSenderName: replyTo?.senderUsername,
-                              );
-                          if (replyTo != null) {
-                            setState(() => _replyToMessage = null);
-                          }
-                        },
+                    onSendFile: (file) {
+                      final replyTo = _replyToMessage;
+                      ref
+                          .read(premiumChatProvider(params).notifier)
+                          .sendFile(
+                            file,
+                            replyToId: replyTo?.id,
+                            replyToText: replyTo?.quoteText,
+                            replyToSenderName: replyTo?.senderUsername,
+                          );
+                      if (replyTo != null) {
+                        setState(() => _replyToMessage = null);
+                      }
+                    },
                     onTypingChanged: (isTyping) => ref
                         .read(premiumChatProvider(params).notifier)
                         .sendTyping(isTyping),

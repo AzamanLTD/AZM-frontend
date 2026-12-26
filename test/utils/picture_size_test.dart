@@ -53,4 +53,18 @@ void main() {
     expect(provider.width, 500);
     expect(provider.height, isNull);
   });
+
+  test('a video on the picture service has a first picture', () {
+    const base = 'https://res.cloudinary.com/azm/video/upload/';
+    expect(
+      videoStillUrl('${base}v12/chat/video/a.b.mp4'),
+      '${base}so_0,c_limit,q_auto,w_800/v12/chat/video/a.b.jpg',
+    );
+    expect(
+      videoStillUrl('${base}chat/a.mov', less: true),
+      '${base}so_0,c_limit,q_auto:eco,w_320/chat/a.jpg',
+    );
+    expect(videoStillUrl('${base}s--abc--/v1/a.mp4'), isNull);
+    expect(videoStillUrl('https://media.example.com/a.mp4'), isNull);
+  });
 }

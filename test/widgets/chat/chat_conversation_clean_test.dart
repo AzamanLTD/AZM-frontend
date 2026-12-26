@@ -60,20 +60,7 @@ PremiumChatInput _composer({ChatMessage? replyTo}) => PremiumChatInput(
   replyTo: replyTo,
   onClearReply: () {},
   onSendText: (_) {},
-  onSendMedia:
-      ({
-        required mediaUrl,
-        required mediaType,
-        required messageType,
-        mimeType,
-        size,
-        duration,
-        waveformPeaks,
-        linkPreview,
-        caption,
-        width,
-        height,
-      }) {},
+  onSendFile: (_) {},
   onTypingChanged: (_) {},
 );
 

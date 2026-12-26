@@ -85,6 +85,27 @@ String sizedPictureUrl(String url, num pixelWidth, {bool less = false}) {
   return '${match.group(1)}c_limit,f_auto,$quality,w_$width/$rest';
 }
 
+final RegExp _cloudinaryVideo = RegExp(
+  r'^(https?://res\.cloudinary\.com/[^/]+/video/upload/)(v\d+/)?([^?]+)\.\w{2,4}$',
+);
+
+/// The first picture of a video held on Cloudinary, or null when the address
+/// is anything else.
+String? videoStillUrl(String url, {bool less = false}) {
+  final match = _cloudinaryVideo.firstMatch(url);
+  if (match == null) return null;
+  final rest = match.group(3)!;
+  final first = rest.split('/').first;
+  // Signed, or already asking for something of its own.
+  if (match.group(2) == null &&
+      (first.startsWith('s--') ||
+          rest.contains('/') && _alreadySized.hasMatch(first))) {
+    return null;
+  }
+  final look = less ? 'q_auto:eco,w_320' : 'q_auto,w_800';
+  return '${match.group(1)}so_0,c_limit,$look/${match.group(2) ?? ''}$rest.jpg';
+}
+
 /// A provider for the few places that paint a picture without a widget. It
 /// asks for, and decodes, [pixelWidth] device pixels across.
 ImageProvider sizedPictureProvider(

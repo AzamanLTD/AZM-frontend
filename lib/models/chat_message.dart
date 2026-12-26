@@ -81,6 +81,16 @@ class ChatMessage {
   }
 
   final String? mediaUrl;
+
+  /// Where this phone holds the photo, video, voice note or document it is
+  /// sending. The bubble shows this copy, before and just after the upload.
+  final String? localFile;
+
+  bool get hasMedia => (mediaUrl ?? '').isNotEmpty || localFile != null;
+
+  /// Its file has not reached the server, so the message itself cannot have.
+  bool get needsUpload => localFile != null && (mediaUrl ?? '').isEmpty;
+
   final String? mediaType;
   final String? mediaMimeType;
   final int? mediaSize;
@@ -150,10 +160,18 @@ class ChatMessage {
       expiresAt != null &&
       DateTime.now().isAfter(expiresAt!);
 
-  /// What a reply quotes of this message. A sticker carries no text, so it is
-  /// named instead of quoted as an empty line.
-  String get quoteText =>
-      kind == MessageKind.sticker && text.trim().isEmpty ? 'Sticker' : text;
+  /// What a reply quotes of this message. A picture or a voice note without
+  /// words is named instead of quoted as an empty line.
+  String get quoteText => text.trim().isNotEmpty
+      ? text
+      : switch (kind) {
+          MessageKind.sticker => 'Sticker',
+          MessageKind.image => 'Photo',
+          MessageKind.video => 'Video',
+          MessageKind.audio => 'Voice note',
+          MessageKind.document => 'Document',
+          _ => text,
+        };
 
   /// Remaining seconds until expiry (0 if already expired or no timer).
   int get remainingSeconds {
@@ -175,6 +193,7 @@ class ChatMessage {
     required this.timestamp,
     this.status = MessageStatus.sending,
     this.mediaUrl,
+    this.localFile,
     this.mediaType,
     this.mediaMimeType,
     this.mediaSize,
@@ -404,6 +423,7 @@ class ChatMessage {
     required String text,
     MessageKind kind = MessageKind.text,
     String? mediaUrl,
+    String? localFile,
     String? mediaType,
     String? mediaMimeType,
     int? mediaSize,
@@ -430,6 +450,7 @@ class ChatMessage {
       timestamp: DateTime.now(),
       status: MessageStatus.sending,
       mediaUrl: mediaUrl,
+      localFile: localFile,
       mediaType: mediaType,
       mediaMimeType: mediaMimeType,
       mediaSize: mediaSize,
@@ -473,6 +494,10 @@ class ChatMessage {
     DateTime? timestamp,
     MessageStatus? status,
     String? mediaUrl,
+    String? localFile,
+    bool dropLocalFile = false,
+    String? mediaMimeType,
+    int? mediaSize,
     String? mediaType,
     int? mediaDuration,
     List<int>? waveformPeaks,
@@ -500,6 +525,7 @@ class ChatMessage {
       timestamp: timestamp ?? this.timestamp,
       status: status ?? this.status,
       mediaUrl: mediaUrl ?? this.mediaUrl,
+      localFile: dropLocalFile ? null : (localFile ?? this.localFile),
       mediaType: mediaType ?? this.mediaType,
       mediaDuration: mediaDuration ?? this.mediaDuration,
       waveformPeaks: waveformPeaks ?? this.waveformPeaks,
@@ -513,8 +539,8 @@ class ChatMessage {
       isStarred: isStarred ?? this.isStarred,
       isPinned: isPinned ?? this.isPinned,
       metadata: metadata ?? this.metadata,
-      mediaSize: mediaSize,
-      mediaMimeType: mediaMimeType,
+      mediaSize: mediaSize ?? this.mediaSize,
+      mediaMimeType: mediaMimeType ?? this.mediaMimeType,
       senderAvatar: senderAvatar,
       senderBadge: senderBadge,
       forwardedFromUser: forwardedFromUser,
