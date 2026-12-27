@@ -172,6 +172,7 @@ class ShopOrderView {
     this.createdAt,
     this.isTesting = false,
     this.paymentState,
+    this.awaitingShop = false,
     this.canStepBack = false,
     this.stageBefore,
     this.history = const [],
@@ -217,6 +218,7 @@ class ShopOrderView {
 
   /// NOT_PAID, PROOF_TO_CHECK or CONFIRMED; null from an older server.
   final String? paymentState;
+  final bool awaitingShop;
 
   /// The last step can be taken back, to [stageBefore] (null: just placed).
   final bool canStepBack;
@@ -247,7 +249,11 @@ class ShopOrderView {
   /// Whether the customer pays the shop itself and still has to, or waits for
   /// the shop to look at what they sent.
   bool get paysShop =>
-      currency == 'GHS' && payment == 'AT_STORE' && !paid && !_closed;
+      !awaitingShop &&
+      currency == 'GHS' &&
+      payment == 'AT_STORE' &&
+      !paid &&
+      !_closed;
 
   /// A cancelled order that was paid: the shop sends the money back.
   bool get moneyReturns =>
@@ -280,6 +286,8 @@ class ShopOrderView {
       ? 'Check the payment'
       : paid
       ? 'Paid'
+      : awaitingShop
+      ? 'Accept before payment'
       : 'Not paid';
 
   bool get isDelivery => fulfilment == 'DELIVERY';
@@ -342,6 +350,8 @@ class ShopOrderView {
       pickupLocked: json['pickupLocked'] == true,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       paymentState: _text(json['paymentState']),
+      awaitingShop:
+          json['awaitingShop'] == true && json['status'] == 'AWAITING_PAYMENT',
       canStepBack: json['canStepBack'] == true,
       stageBefore: _text(json['stageBefore']),
       history: readList(json['history'], ShopOrderEvent.fromJson),

@@ -69,6 +69,23 @@ void main() {
     expect(find.textContaining('AWAITING'), findsNothing);
   });
 
+  testWidgets(
+    'a new shop request can be accepted or cancelled before payment',
+    (tester) async {
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {'awaitingShop': true, 'canHandOver': false}),
+        ],
+      );
+      await _show(tester, server, order: 'a');
+      expect(find.text('Accept before payment'), findsOneWidget);
+      expect(byKey('order-handover-now'), findsNothing);
+      expect(byKey('order-cancel'), findsOneWidget);
+      await tapKey(tester, 'order-next');
+      expect(server.last.body, {'stage': 'ACCEPTED'});
+    },
+  );
+
   testWidgets('the next step is one tap and is sent once', (tester) async {
     final server = ShopServer();
     await _show(tester, server, order: 'a');

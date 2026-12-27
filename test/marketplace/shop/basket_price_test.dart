@@ -21,6 +21,7 @@ class _Shop extends BusinessServer {
   @override
   String get kind => 'RETAIL';
 
+  bool awaitingShop = false;
   int percent = 0;
   int left = 99;
   bool down = false;
@@ -127,6 +128,7 @@ class _Shop extends BusinessServer {
         'success': true,
         'data': {
           'order': {
+            'awaitingShop': awaitingShop,
             'id': 'ord-1',
             'orderRef': 'AZ-1',
             'currency': 'GHS',
@@ -185,6 +187,18 @@ Future<void> _order(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a pending shop request offers tracking instead of payment', (
+    tester,
+  ) async {
+    final shop = _Shop()..awaitingShop = true;
+    await _open(tester, shop);
+    await _order(tester);
+    expect(shop.orders, hasLength(1));
+    expect(byKey('order-pay-shop'), findsNothing);
+    expect(find.text('Track order'), findsOneWidget);
+    expect(find.textContaining('before paying'), findsOneWidget);
+  });
+
   testWidgets('an offer shows was, now and until when, and the order carries '
       'the total', (tester) async {
     final shop = _Shop()..percent = 20;

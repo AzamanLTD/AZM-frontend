@@ -306,6 +306,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Pay the shop directly'), findsOneWidget);
+    expect(find.textContaining('Wait for the shop to accept'), findsOneWidget);
     expect(find.textContaining('Pay outside Azaman'), findsOneWidget);
     expect(find.textContaining('upload proof'), findsOneWidget);
     expect(find.textContaining('payment is held'), findsNothing);

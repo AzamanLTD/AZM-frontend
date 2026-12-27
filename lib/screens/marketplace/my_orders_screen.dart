@@ -270,7 +270,9 @@ class _OrderCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              order.status.label.toUpperCase(),
+                              order.awaitingShop
+                                  ? 'WAITING FOR SHOP'
+                                  : order.status.label.toUpperCase(),
                               style: TextStyle(
                                 fontSize: 9,
                                 fontWeight: FontWeight.w800,
@@ -327,7 +329,8 @@ class _OrderCard extends StatelessWidget {
                         color: colors.accent,
                       ),
                     ),
-                    if (order.currency == 'GHS' &&
+                    if (!order.awaitingShop &&
+                        order.currency == 'GHS' &&
                         order.escrowId == null &&
                         order.status == BusinessOrderStatus.awaitingPayment)
                       TextButton(

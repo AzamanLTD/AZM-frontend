@@ -207,7 +207,11 @@ CartRecord _order(Map<String, dynamic> o, EditionMoney money) {
     id: id,
     name: name.isEmpty ? 'A store' : name,
     what: thing.isEmpty ? '${o['orderRef'] ?? 'Order'}' : thing,
-    state: moving ? shopStageWord(stage) : (word.isEmpty ? '—' : word),
+    state: o['awaitingShop'] == true && status == 'AWAITING_PAYMENT'
+        ? 'Waiting for shop'
+        : moving
+        ? shopStageWord(stage)
+        : (word.isEmpty ? '—' : word),
     amount: StoreOrderAmount.labelFor(
       o,
       (usdc) => money.amount(usdc: usdc, isGhs: false),

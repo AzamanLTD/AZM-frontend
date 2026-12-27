@@ -613,7 +613,14 @@ class _OrderCard extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  _StatusChip(status: status, tone: tone),
+                  _StatusChip(
+                    status:
+                        order['awaitingShop'] == true &&
+                            status == 'AWAITING_PAYMENT'
+                        ? 'Waiting for shop'
+                        : status,
+                    tone: tone,
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -694,7 +701,8 @@ class _OrderCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (order['currency'] == 'GHS' &&
+              if (order['awaitingShop'] != true &&
+                  order['currency'] == 'GHS' &&
                   order['escrowId'] == null &&
                   order['escrow'] == null &&
                   order['id'] != null &&
@@ -830,7 +838,13 @@ class _OrderDetailSheet extends StatelessWidget {
                 'Order Details',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              _StatusChip(status: status),
+              _StatusChip(
+                status:
+                    order['awaitingShop'] == true &&
+                        status == 'AWAITING_PAYMENT'
+                    ? 'Waiting for shop'
+                    : status,
+              ),
             ],
           ),
           const SizedBox(height: 20),
