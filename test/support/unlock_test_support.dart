@@ -16,6 +16,8 @@ class FakePhone extends PhoneLock {
     bool? secure,
     this.on = true,
     this.every = false,
+    this.asks = false,
+    this.fingersChanged = false,
   }) : secure = secure ?? finger;
 
   /// What the check says. Ignored while [sheet] is set.
@@ -27,6 +29,10 @@ class FakePhone extends PhoneLock {
   bool secure;
   bool on;
   bool every;
+
+  /// Nobody said yet whether a finger opens this account.
+  bool asks;
+  bool fingersChanged;
   final reasons = <String>[];
   final passcodes = <bool>[];
 
@@ -40,6 +46,12 @@ class FakePhone extends PhoneLock {
   Future<bool> get allowed async => on;
   @override
   Future<void> allow(bool value) async => on = value;
+  @override
+  Future<bool> get undecided async => asks;
+  @override
+  Future<bool> get changed async => fingersChanged;
+  @override
+  Future<void> notNow() async => asks = false;
   @override
   Future<bool> get everyPayment async => every;
   @override

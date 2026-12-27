@@ -221,14 +221,13 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys(), {
-      'az_money_biometrics',
       'biometric_lock_enabled',
       moneyOpenTimeKey('ama'),
     });
     const secrets = FlutterSecureStorage();
     expect(await secrets.readAll(), {'auth_token': 'mine'});
     // Every one of them has a name that is cleaned.
-    expect(retiredChoices, hasLength(3));
+    expect(retiredChoices, hasLength(4));
     expect(retiredSecrets, hasLength(2));
   });
 }

@@ -171,17 +171,22 @@ class _SecuritySettingsScreenState
     final phone = ref.read(phoneLockProvider);
     String? problem;
     try {
-      final proved = await phone.ask(
-        on
-            ? 'Use your fingerprint or face for your money'
-            : 'Stop using your fingerprint or face for your money',
-      );
-      if (proved) {
+      // The PIN says whose account it is. The phone can only say that it knows
+      // the finger. Off is stronger, so it needs neither.
+      final sure =
+          !on ||
+          await askIfItIsYou(
+            context,
+            title: 'Enter your PIN first',
+            reason: 'Use your fingerprint or face for your money',
+            pinOnly: true,
+          );
+      if (sure &&
+          on &&
+          !await phone.ask('Use your fingerprint or face for your money')) {
+        problem = 'Your phone did not confirm it was you. It is still off.';
+      } else if (sure) {
         await phone.allow(on);
-      } else {
-        problem =
-            'Your phone did not confirm it was you. It is still '
-            '${on ? 'off' : 'on'}.';
       }
     } on PhoneLockFault catch (e) {
       problem = e.message;

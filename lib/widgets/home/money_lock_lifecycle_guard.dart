@@ -20,6 +20,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/services/money_open_time.dart';
+import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/services/retired_locks.dart';
 
 /// The identity an unlock belongs to. `out` is a signed-out device.
@@ -141,7 +142,12 @@ class _MoneyLockLifecycleGuardState
   /// across an identity boundary.
   void _syncIdentity(AuthProvider auth) {
     final key = moneyAccessIdentityKey(auth);
-    final relock = identityChangeRequiresRelock(_identityKey, key);
+    final before = _identityKey;
+    final relock = identityChangeRequiresRelock(before, key);
+    // Not while it is only not known who it is.
+    if (relock && key != 'unknown' && before != 'out' && before != 'unknown') {
+      unawaited(PhoneLock.leave(before!));
+    }
     _identityKey = key;
     if (relock) _lock();
   }

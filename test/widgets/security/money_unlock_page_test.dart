@@ -42,6 +42,15 @@ class _Resets implements PinReset {
   }
 }
 
+class _SlowServer extends FakeUnlockServer {
+  final gate = Completer<void>();
+  @override
+  Future<void> verifyPin(String value) async {
+    await gate.future;
+    return super.verifyPin(value);
+  }
+}
+
 class _Google implements SsoGateway {
   @override
   Future<String> acquireGoogleIdToken() async => 'fresh-google';
@@ -571,6 +580,99 @@ void main() {
     });
   });
 
+  group('whose finger it is', () {
+    testWidgets('a friend\'s finger opens nothing: the pad is all there is', (
+      tester,
+    ) async {
+      await open(tester, phoneLock: FakePhone(on: false, answer: true));
+      expect(phone.asked, 0);
+      expectStillLocked();
+    });
+
+    testWidgets('after the first right PIN it is offered once', (tester) async {
+      await open(
+        tester,
+        phoneLock: FakePhone(on: false, answer: true, asks: true),
+      );
+      await typeUnlockPin(tester, '2468');
+      expectStillLocked();
+      await tester.tap(find.byKey(const ValueKey('unlock-finger-yes')));
+      await tester.pumpAndSettle();
+      expect(phone.on, isTrue);
+      expectOpen(tester);
+    });
+
+    testWidgets('no keeps the PIN, and money still opens', (tester) async {
+      await open(
+        tester,
+        phoneLock: FakePhone(on: false, answer: true, asks: true),
+      );
+      await typeUnlockPin(tester, '2468');
+      await tester.tap(find.byKey(const ValueKey('unlock-finger-no')));
+      await tester.pumpAndSettle();
+      expect(phone.on, isFalse);
+      expect(phone.asks, isFalse);
+      expect(phone.asked, 0);
+      expectOpen(tester);
+    });
+
+    testWidgets('changed fingers lead to the PIN, and it says why', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        phoneLock: FakePhone(answer: true, fingersChanged: true),
+      );
+      expect(phone.asked, 0);
+      expect(find.textContaining('have changed'), findsOneWidget);
+      expectStillLocked();
+    });
+  });
+
+  group('leaving the app', () {
+    void go(WidgetTester tester, List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    const out = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    const back = [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ];
+
+    testWidgets('a PIN answered after they left opens nothing', (tester) async {
+      final slow = _SlowServer();
+      await open(tester, gateway: slow);
+      await tester.enterText(unlockPin(), '2468');
+      await tester.pump();
+      go(tester, out);
+      slow.gate.complete();
+      go(tester, back);
+      await tester.pumpAndSettle();
+      expectStillLocked();
+      await typeUnlockPin(tester, '2468');
+      expectOpen(tester);
+    });
+
+    testWidgets('leaving at the finger question asks for the PIN again', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        phoneLock: FakePhone(on: false, answer: true, asks: true),
+      );
+      await typeUnlockPin(tester, '2468');
+      go(tester, out);
+      go(tester, back);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('unlock-finger-yes')), findsNothing);
+      expectStillLocked();
+    });
+  });
+
   testWidgets('nothing overflows at 200% text on a small phone', (
     tester,
   ) async {
@@ -579,9 +681,12 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await open(tester, phoneLock: FakePhone());
+    await open(tester, phoneLock: FakePhone(on: false, asks: true));
     expect(tester.takeException(), isNull);
     expectStillLocked();
+    await typeUnlockPin(tester, '2468');
+    expect(find.byKey(const ValueKey('unlock-finger-yes')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the demo says it is a demo', (tester) async {

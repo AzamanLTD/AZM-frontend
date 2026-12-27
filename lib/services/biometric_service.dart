@@ -62,24 +62,23 @@ class BiometricService {
         const Duration(milliseconds: 600);
   }
 
-  static const _forMoneyKey = 'az_money_biometrics';
   static const _everyPaymentKey = 'biometric_lock_enabled';
 
-  /// A finger or a face opens money. On until the person turns it off.
-  Future<bool> get opensMoney async =>
-      (await SharedPreferences.getInstance()).getBool(_forMoneyKey) ?? true;
-
-  Future<void> setOpensMoney(bool on) async =>
-      (await SharedPreferences.getInstance()).setBool(_forMoneyKey, on);
-
   /// The person wants to be asked again at each payment, even while money is
-  /// unlocked. Off until they turn it on.
-  Future<bool> get asksEveryPayment async =>
-      (await SharedPreferences.getInstance()).getBool(_everyPaymentKey) ??
-      false;
+  /// unlocked. Off until they turn it on, for each account of its own. What was
+  /// chosen for the whole phone before that counts until they choose again.
+  Future<bool> asksEveryPayment(String? account) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('$_everyPaymentKey.$account') ??
+        prefs.getBool(_everyPaymentKey) ??
+        false;
+  }
 
-  Future<void> setAsksEveryPayment(bool on) async =>
-      (await SharedPreferences.getInstance()).setBool(_everyPaymentKey, on);
+  Future<void> setAsksEveryPayment(String? account, bool on) async =>
+      (await SharedPreferences.getInstance()).setBool(
+        '$_everyPaymentKey.$account',
+        on,
+      );
 
   /// Show the system biometric prompt with an action-specific reason.
   ///
@@ -106,9 +105,16 @@ class BiometricService {
   /// False means the person said no or was not known. A phone that could not
   /// ask at all throws a [PhoneLockFault]: said as a no, a fault of ours would
   /// never be found.
-  Future<bool> authenticate({String? reason, bool passcode = true}) async {
+  ///
+  /// [by] asks in another way than `local_auth`, with the same answers.
+  Future<bool> authenticate({
+    String? reason,
+    bool passcode = true,
+    Future<bool> Function()? by,
+  }) async {
     _open++;
     try {
+      if (by != null) return await by();
       return await _auth.authenticate(
         localizedReason: reason ?? 'Authenticate to access Azaman',
         options: AuthenticationOptions(

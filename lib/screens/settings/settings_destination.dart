@@ -118,7 +118,7 @@ enum SettingsDestination {
   ),
   biometrics(
     'Fingerprint or face',
-    'Opens your money before your PIN is asked',
+    'Every one saved on this phone opens your money',
     'biometric touch id face id unlock money lock',
     page: 'Security',
   ),

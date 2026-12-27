@@ -14,6 +14,10 @@
 // steps and back (pin_reset_steps.dart). An account with no PIN makes its first
 // one here, and one with an authenticator can use its code.
 //
+// A finger or a face opens nothing until this account's own PIN was given on
+// this phone (services/finger_owner.dart). After the first right PIN the page
+// asks, once, whether they should open it from then on.
+//
 // On a money page that locked again while the person was away the page rests:
 // it asks nothing until they touch it, because opening the app never asks.
 // =============================================================================
@@ -30,6 +34,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
+import 'package:azaman/services/biometric_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/phone_lock.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -45,7 +50,7 @@ import 'package:azaman/widgets/security/step_slider.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// In the order they slide.
-enum _Step { resting, pin, create, again, authenticator, forgot }
+enum _Step { resting, pin, create, again, authenticator, forgot, finger }
 
 class MoneyUnlockPage extends ConsumerStatefulWidget {
   const MoneyUnlockPage({
@@ -55,6 +60,7 @@ class MoneyUnlockPage extends ConsumerStatefulWidget {
     this.title = 'Unlock your money',
     this.reason = 'Unlock your money',
     this.resting = false,
+    this.pinOnly = false,
   });
 
   /// The phone, or the server, said it was them.
@@ -70,11 +76,15 @@ class MoneyUnlockPage extends ConsumerStatefulWidget {
   /// Starts asking only when the person touches Unlock.
   final bool resting;
 
+  /// Asks for the PIN and offers no finger.
+  final bool pinOnly;
+
   @override
   ConsumerState<MoneyUnlockPage> createState() => _MoneyUnlockPageState();
 }
 
-class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
+class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage>
+    with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
@@ -91,6 +101,11 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
   bool _askingPhone = false;
   bool _checking = false;
   bool _proved = false;
+  bool _left = false;
+
+  /// Counts the times the person left the app. An answer to what was asked
+  /// before that opens nothing: somebody else may be holding the phone.
+  int _away = 0;
   String? _error;
 
   /// The first of the two entries of a new PIN. Never shown, sent or logged.
@@ -99,30 +114,52 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_askServer());
     unawaited(_lookAtPhone(ask: !widget.resting));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _first = '';
     _input.dispose();
     _focus.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused || _left) return;
+    // The phone's own sheet covers the app too.
+    if (_askingPhone || BiometricService.sheetUp) return;
+    _away++;
+    if (_step != _Step.finger) return;
+    _proved = _checking = false;
+    _go(_home);
+  }
+
   // ── The phone ──────────────────────────────────────────────────────────────
 
   Future<void> _lookAtPhone({required bool ask}) async {
+    if (widget.pinOnly) return;
     final phone = ref.read(phoneLockProvider);
-    var finger = false;
+    var finger = false, changed = false;
     try {
-      finger = await phone.hasFinger && await phone.allowed;
+      changed = await phone.changed;
+      finger = !changed && await phone.hasFinger && await phone.allowed;
     } catch (_) {
       // No answer is no fingerprint: the pad is already there.
     }
     if (!mounted) return;
-    setState(() => _finger = finger);
+    setState(() {
+      _finger = finger;
+      if (changed) {
+        _error =
+            'The fingerprints or faces on this phone have changed. Enter your '
+            'PIN.';
+      }
+    });
     if (ask && finger) await _askPhone();
   }
 
@@ -136,7 +173,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     if (!mounted) return;
     setState(() => _askingPhone = false);
     // Refused or cancelled needs no words: the pad is still here.
-    if (ok) _done();
+    if (ok) _leave();
   }
 
   Future<bool> _phoneSays(String reason, {bool passcode = false}) async {
@@ -184,6 +221,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
       _checking = true;
       _error = null;
     });
+    final away = _away;
     String? error;
     var noPin = false;
     try {
@@ -197,6 +235,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     }
     if (!mounted) return;
     setState(() => _checking = false);
+    if (away != _away) return _refuse('You left the app. Enter it again.');
     if (error == null) return _done();
     _refuse(error);
     if (noPin) await _askServer();
@@ -257,6 +296,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     if (!mounted) return;
     final gateway = _gateway;
     if (gateway is! PinCreationGateway) return;
+    final away = _away;
     var saved = false;
     try {
       await (gateway as PinCreationGateway).createPin(pin);
@@ -293,6 +333,10 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     }
     if (!mounted) return;
     setState(() => _checking = false);
+    if (away != _away) {
+      _go(_Step.pin);
+      return _refuse('Your PIN is saved. Enter it to unlock.');
+    }
     _done();
   }
 
@@ -320,11 +364,62 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     _focus.requestFocus();
   }
 
-  void _done() {
+  /// The server said yes. Money is theirs; one question may come first.
+  Future<void> _done() async {
     if (_proved) return;
     _proved = true;
+    final away = _away;
+    var ask = false;
+    if (!widget.pinOnly) {
+      final phone = ref.read(phoneLockProvider);
+      try {
+        ask = await phone.hasFinger && await phone.undecided;
+      } catch (_) {
+        // No answer is no question.
+      }
+    }
+    if (!mounted) return;
+    if (away != _away) {
+      _proved = false;
+      return;
+    }
+    ask ? _go(_Step.finger) : _leave();
+  }
+
+  void _leave() {
+    if (_left) return;
+    _left = _proved = true;
     AzamanHaptics.confirm();
     widget.onProved();
+  }
+
+  Future<void> _letFinger(bool yes) async {
+    if (_checking || _askingPhone) return;
+    final phone = ref.read(phoneLockProvider);
+    final away = _away;
+    setState(() => _checking = true);
+    String? problem;
+    try {
+      if (!yes) {
+        await phone.notNow();
+      } else if (await phone.ask(
+        'Use your fingerprint or face for your money',
+      )) {
+        await phone.allow(true);
+      } else {
+        problem = 'Your phone did not confirm it was you.';
+      }
+    } on PhoneLockFault catch (e) {
+      problem = e.message;
+    } catch (_) {
+      problem = yes ? 'Not saved. Try again, or do it later.' : null;
+    }
+    if (!mounted || away != _away) return;
+    if (problem == null) return _leave();
+    setState(() {
+      _checking = false;
+      _error = problem;
+    });
   }
 
   /// One step back, or null at the first one.
@@ -332,6 +427,8 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
     _Step.again => () => _go(_Step.create),
     _Step.forgot => () => _go(_Step.pin),
     _Step.authenticator when _home != _step => () => _go(_home),
+    // The PIN was right already: leaving the question is not a refusal.
+    _Step.finger => _leave,
     _ => null,
   };
 
@@ -355,7 +452,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
             key: const ValueKey('unlock-close'),
             icon: HugeIconsStroke.cancel01,
             label: 'Close',
-            onTap: widget.onClose,
+            onTap: _step == _Step.finger ? _leave : widget.onClose,
           ),
         ],
         upper: (context, tone) => Padding(
@@ -431,6 +528,11 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
                 'not do. Not 1234 or 0000.',
     ),
     _Step.again => ('Type it again', 'The same four digits once more.'),
+    _Step.finger => (
+      'Use your finger or face next time?',
+      'Every fingerprint and face saved on this phone will open this account. '
+          'Say yes only on your own phone.',
+    ),
     _Step.authenticator => (
       'Authenticator code',
       'The six digits your authenticator app shows now.',
@@ -500,7 +602,25 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
               ),
             ),
           ),
-        if (_step == _Step.authenticator) ...[
+        if (_step == _Step.finger) ...[
+          const SizedBox(height: 6),
+          SettingsButton(
+            key: const ValueKey('unlock-finger-yes'),
+            look: look,
+            solid: true,
+            icon: _phoneIcon,
+            label: 'Yes, this is my phone',
+            busy: _checking,
+            onTap: () => unawaited(_letFinger(true)),
+          ),
+          const SizedBox(height: 10),
+          SettingsButton(
+            key: const ValueKey('unlock-finger-no'),
+            look: look,
+            label: 'No, keep asking for my PIN',
+            onTap: _checking ? null : () => unawaited(_letFinger(false)),
+          ),
+        ] else if (_step == _Step.authenticator) ...[
           CodeBoxTones(
             ink: look.ink,
             fill: tone.lowerCard,
@@ -565,7 +685,7 @@ class _MoneyUnlockPageState extends ConsumerState<MoneyUnlockPage> {
               ),
             ),
           ),
-        if (forgot || code || back != null) ...[
+        if (_step != _Step.finger && (forgot || code || back != null)) ...[
           const SizedBox(height: 8),
           Wrap(
             alignment: forgot && code
