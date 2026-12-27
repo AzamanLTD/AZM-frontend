@@ -24,6 +24,7 @@ import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'dart:convert';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/az_squircle.dart';
@@ -134,6 +135,11 @@ class SharedVaultMember {
 // ── Provider ────────────────────────────────────────────────────────────────
 
 final sharedVaultsProvider = FutureProvider<List<SharedVault>>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData([]);
+    ref.state = const AsyncLoading();
+  }
   final res = await apiClient.get('/shared-vaults');
   if (res.statusCode != 200) return [];
   final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -147,6 +153,11 @@ final sharedVaultDetailProvider = FutureProvider.family<SharedVault?, String>((
   ref,
   id,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(null);
+    ref.state = const AsyncLoading();
+  }
   final res = await apiClient.get('/shared-vaults/$id');
   if (res.statusCode != 200) return null;
   final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -194,7 +205,7 @@ class _SharedVaultScreenState extends ConsumerState<SharedVaultScreen> {
         backgroundColor: colors.card,
         onRefresh: () async => ref.refresh(sharedVaultsProvider),
         child: vaultsAsync.when(
-          loading: () => AzLoadingRows(),
+          loading: () => const AzLoadingRows(),
           error: (_, __) => _buildEmptyState(colors),
           data: (vaults) {
             if (vaults.isEmpty) return _buildEmptyState(colors);
@@ -614,7 +625,7 @@ class _CreateSharedVaultSheetState
       if (!mounted) return;
       if (res.statusCode == 200 || res.statusCode == 201) {
         Navigator.pop(context);
-        ref.refresh(sharedVaultsProvider);
+        ref.invalidate(sharedVaultsProvider);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(azMessage('Shared vault created! Invitations sent.'));
@@ -961,7 +972,7 @@ class _SharedVaultDetailScreenState
       // Key lifecycle owned by postFinancial (409 keeps, answered retires).
       if (res.statusCode == 200) {
         Navigator.pop(context); // close deposit sheet
-        ref.refresh(sharedVaultDetailProvider(widget.vaultId));
+        ref.invalidate(sharedVaultDetailProvider(widget.vaultId));
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(azMessage('Deposited $amount USDC! 🎉'));
@@ -986,7 +997,7 @@ class _SharedVaultDetailScreenState
       title: 'Shared Vault',
       doodles: DoodlePage.save,
       body: vaultAsync.when(
-        loading: () => AzLoadingRows(),
+        loading: () => const AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Failed to load',
@@ -994,13 +1005,14 @@ class _SharedVaultDetailScreenState
           ),
         ),
         data: (vault) {
-          if (vault == null)
+          if (vault == null) {
             return Center(
               child: Text(
                 'Vault not found',
                 style: TextStyle(color: colors.textSecondary),
               ),
             );
+          }
           final progress = vault.progress;
           final maxContributor = vault.members.isNotEmpty
               ? vault.members.reduce(

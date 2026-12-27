@@ -25,6 +25,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/bills/http_bills_gateway.dart';
@@ -541,6 +542,12 @@ Provider<DemoBillsGateway> get demoBillsGatewayProvider => _demoGatewayProvider;
 /// What the Hub reads. A failed read is NOT the same as "no bills": the Hub
 /// distinguishes them so a network problem never looks like an empty account.
 final billsHubProvider = FutureProvider<BillsHubSnapshot>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  // Riverpod otherwise keeps the previous snapshot during a dependency reload.
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(BillsHubSnapshot.empty);
+    ref.state = const AsyncLoading();
+  }
   // Private member data. The lock has to stop the FETCH, not merely the paint:
   // a gate that hides a widget while the provider above it still runs leaves a
   // full saved-account snapshot resident in memory and on the wire. Watching the
@@ -557,6 +564,12 @@ final billsHubProvider = FutureProvider<BillsHubSnapshot>((ref) async {
 final savedBillAccountsProvider = FutureProvider<List<SavedBillAccount>>((
   ref,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  // Riverpod otherwise keeps the previous snapshot during a dependency reload.
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData([]);
+    ref.state = const AsyncLoading();
+  }
   // Same rule as the Hub: masked is not public.
   if (!ref.watch(moneyAccessProvider).canViewMoney) return const [];
   return ref.watch(billsGatewayProvider).savedAccounts();

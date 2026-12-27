@@ -10,10 +10,12 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'member_records.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/auth_provider.dart';
 
 // ── Models ─────────────────────────────────────────────────────────────────
 
@@ -167,7 +169,7 @@ double _num(dynamic v) {
 
 // ── Providers ──────────────────────────────────────────────────────────────
 
-class VaultsNotifier extends AsyncNotifier<List<Vault>> {
+class VaultsNotifier extends MemberRecords<List<Vault>> {
   // r42 key lifecycle: per-target keys (deposit / break per vault), held on
   // the notifier so they persist across the user's retries of the same
   // logical action. A lost response may mean the server already committed
@@ -184,7 +186,7 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
   final Map<String, FinancialOperationRef> _depositRefs = {};
   final Map<String, FinancialOperationRef> _breakRefs = {};
   @override
-  Future<List<Vault>> build() => _fetch();
+  Future<List<Vault>> build() => loadForMember(const [], _fetch);
 
   Future<List<Vault>> _fetch() async {
     final res = await apiClient.get('/vaults');
@@ -196,10 +198,7 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
     return list.map((e) => Vault.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(_fetch);
-  }
+  Future<void> refresh() => refreshRecords(_fetch);
 
   Future<Vault> create({
     required String name,
@@ -207,6 +206,7 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
     required DateTime maturityDate,
     Map<String, dynamic>? autoRule,
   }) async {
+    final ticket = session;
     final res = await apiClient.post('/vaults', {
       'name': name,
       'targetAmountUsdc': targetAmountUsdc,
@@ -214,11 +214,13 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
       'rulesAccepted': true,
       if (autoRule != null) 'autoRule': autoRule,
     });
+    requireSession(ticket);
     if (res.statusCode != 201) {
       final msg = _msg(res.body);
       throw Exception(msg);
     }
     await refresh();
+    requireSession(ticket);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     return Vault.fromJson(body['vault']);
   }
@@ -226,14 +228,17 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
   Future<void> deposit(String vaultId, double amountUsdc) async {
     // r42: vault deposits lock USDC — one key per logical deposit,
     // reused across retries of that deposit.
+    final ticket = session;
     final res = await apiClient.postFinancial(
       '/vaults/$vaultId/deposit',
       {'amountUsdc': amountUsdc},
       operationType: _depositAction(vaultId),
       ref: _depositRefs.putIfAbsent(vaultId, () => FinancialOperationRef()),
     );
+    requireSession(ticket);
     if (res.statusCode != 200) throw Exception(_msg(res.body));
     await refresh();
+    requireSession(ticket);
   }
 
   Future<void> setAutoRule(
@@ -242,29 +247,35 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
     double? amountUsdc,
     String? frequency,
   }) async {
+    final ticket = session;
     final res = await apiClient.post('/vaults/$vaultId/auto-rule', {
       'enabled': enabled,
       if (amountUsdc != null) 'amountUsdc': amountUsdc,
       if (frequency != null) 'frequency': frequency,
     });
+    requireSession(ticket);
     if (res.statusCode != 200) throw Exception(_msg(res.body));
     await refresh();
+    requireSession(ticket);
   }
 
   Future<void> breakEarly(String vaultId) async {
     // r42: breaking early moves the locked funds back — one key per
     // logical break action, reused across retries of that break.
+    final ticket = session;
     final res = await apiClient.postFinancial(
       '/vaults/$vaultId/break',
       {'confirmedBreak': true},
       operationType: _breakAction(vaultId),
       ref: _breakRefs.putIfAbsent(vaultId, () => FinancialOperationRef()),
     );
+    requireSession(ticket);
     if (res.statusCode != 200) {
       // Answered, but not the expected 200: the server's own words.
       throw ApiException(message: _msg(res.body), statusCode: res.statusCode);
     }
     await refresh();
+    requireSession(ticket);
   }
 
   String _msg(String body) {
@@ -286,6 +297,11 @@ final vaultDetailProvider = FutureProvider.family<Vault?, String>((
   ref,
   vaultId,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(null);
+    ref.state = const AsyncLoading();
+  }
   final res = await apiClient.get('/vaults/$vaultId');
   if (res.statusCode != 200) return null;
   final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -294,6 +310,11 @@ final vaultDetailProvider = FutureProvider.family<Vault?, String>((
 
 final vaultDepositsProvider = FutureProvider.family<List<VaultDeposit>, String>(
   (ref, vaultId) async {
+    ref.watch(authProvider.select((auth) => auth.user?.id));
+    if (ref.state.hasValue) {
+      ref.state = const AsyncData([]);
+      ref.state = const AsyncLoading();
+    }
     final res = await apiClient.get('/vaults/$vaultId/deposits?limit=50');
     if (res.statusCode != 200) return const [];
     final body = jsonDecode(res.body) as Map<String, dynamic>;
