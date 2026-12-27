@@ -285,11 +285,7 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
 
   void _openReceipt(ActivityEntry entry) {
     AzamanHaptics.nav();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TransactionReceiptScreen(entry: entry),
-      ),
-    );
+    TransactionReceiptScreen.open(context, entry);
   }
 
   void _leave() {

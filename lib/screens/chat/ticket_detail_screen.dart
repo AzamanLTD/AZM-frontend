@@ -211,11 +211,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
   }
 
   void _openReceipt() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TransactionReceiptScreen(entry: d.receiptEntry()),
-      ),
-    );
+    TransactionReceiptScreen.open(context, d.receiptEntry());
   }
 
   Future<void> _share() async {

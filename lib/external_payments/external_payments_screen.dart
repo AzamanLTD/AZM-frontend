@@ -386,10 +386,7 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
             status: entry.status == ActivityStatus.completed
                 ? 'Completed'
                 : entry.statusWord ?? '\u2014',
-            onTap: () => _openPaymentPage<void>(
-              context,
-              TransactionReceiptScreen(entry: entry),
-            ),
+            onTap: () => TransactionReceiptScreen.open(context, entry),
           ),
         );
       }

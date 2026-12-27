@@ -23,6 +23,9 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/screens/activity/activity_entry.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -33,7 +36,40 @@ import 'package:azaman/widgets/seal/az_seal.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class TransactionReceiptScreen extends ConsumerStatefulWidget {
-  const TransactionReceiptScreen({super.key, required this.entry});
+  const TransactionReceiptScreen._({required this.entry, required this.owner});
+
+  final String? owner;
+
+  /// A receipt carries the actual record. Rebuilding the route after an
+  /// account switch must never give the new member the old record.
+  static Future<void> open(BuildContext context, ActivityEntry entry) {
+    final owner = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(authProvider).user?.id;
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => Consumer(
+          builder: (context, ref, _) {
+            final current = ref.watch(
+              authProvider.select((auth) => auth.user?.id),
+            );
+            if (current != owner) {
+              return Scaffold(
+                appBar: AppBar(),
+                body: const Center(
+                  child: Text('This receipt is no longer available.'),
+                ),
+              );
+            }
+            return MoneyRouteGuard(
+              child: TransactionReceiptScreen._(entry: entry, owner: owner),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   final ActivityEntry entry;
 
@@ -58,7 +94,8 @@ class _TransactionReceiptScreenState
     return AzTwoToneFrame(
       title: 'Receipt',
       doodles: DoodlePage.bills,
-      upper: (context, tone) => _Hero(entry: e, tone: tone, cediFirst: cediFirst),
+      upper: (context, tone) =>
+          _Hero(entry: e, tone: tone, cediFirst: cediFirst),
       lower: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Column(
@@ -126,7 +163,13 @@ class _TransactionReceiptScreenState
     if (mounted) setState(() => _copied = false);
   }
 
-  Future<File> _pdfFile(Directory dir) async {
+  bool get _canExport =>
+      mounted &&
+      ref.read(moneyAccessProvider).canViewMoney &&
+      ref.read(authProvider).user?.id == widget.owner;
+
+  Future<File?> _pdfFile(Directory dir) async {
+    if (!_canExport) return null;
     final doc = pw.Document();
     pw.Widget row(String l, String v) => pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 6),
@@ -172,16 +215,22 @@ class _TransactionReceiptScreenState
     );
     final name = e.reference.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
     final file = File('${dir.path}/azaman_receipt_$name.pdf');
-    await file.writeAsBytes(await doc.save());
+    final bytes = await doc.save();
+    if (!_canExport) return null;
+    await file.writeAsBytes(bytes);
     return file;
   }
 
   Future<void> _share() async {
     try {
       final file = await _pdfFile(await getTemporaryDirectory());
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Azaman receipt ${e.reference}');
+      if (file == null || !_canExport) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text: 'Azaman receipt ${e.reference}',
+        ),
+      );
     } catch (_) {
       if (mounted) setState(() => _note = 'We could not share this receipt.');
     }
@@ -190,6 +239,7 @@ class _TransactionReceiptScreenState
   Future<void> _save() async {
     try {
       final file = await _pdfFile(await getApplicationDocumentsDirectory());
+      if (file == null || !_canExport) return;
       await OpenFilex.open(file.path);
     } catch (_) {
       if (mounted) setState(() => _note = 'We could not save this receipt.');
@@ -244,15 +294,16 @@ class _Hero extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(
               entry.amountText(cediFirst: cediFirst),
-              style: AzText.money(
-                failed ? c.textSecondary : c.textPrimary,
-                size: 46,
-                weight: FontWeight.w600,
-                tracking: -1,
-                height: 1.1,
-              ).copyWith(
-                decoration: failed ? TextDecoration.lineThrough : null,
-              ),
+              style:
+                  AzText.money(
+                    failed ? c.textSecondary : c.textPrimary,
+                    size: 46,
+                    weight: FontWeight.w600,
+                    tracking: -1,
+                    height: 1.1,
+                  ).copyWith(
+                    decoration: failed ? TextDecoration.lineThrough : null,
+                  ),
             ),
           ),
           const SizedBox(height: 12),
@@ -333,12 +384,17 @@ class _Paper extends StatelessWidget {
         entry.altAmountText(cediFirst: cediFirst),
       ),
       if (r.rateAtInitiation > 0)
-        ('Rate used', '1 USDC = GH\u{20B5} ${r.rateAtInitiation.toStringAsFixed(2)}'),
+        (
+          'Rate used',
+          '1 USDC = GH\u{20B5} ${r.rateAtInitiation.toStringAsFixed(2)}',
+        ),
     ];
     return Container(
       decoration: ShapeDecoration(
         color: tone.lowerCard,
-        shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(52)),
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(52),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -347,7 +403,8 @@ class _Paper extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 22, 22, 6),
             child: Column(
               children: [
-                for (final (l, v) in rows) _Line(label: l, value: v, tone: tone),
+                for (final (l, v) in rows)
+                  _Line(label: l, value: v, tone: tone),
                 _Line(
                   label: 'Reference',
                   value: entry.reference,
@@ -471,7 +528,7 @@ class _Line extends StatelessWidget {
 /// A dashed line with a notch bitten out of each side, like a torn receipt.
 /// Shared with the ticket detail page.
 class ReceiptTearLine extends StatelessWidget {
-  const ReceiptTearLine({required this.tone});
+  const ReceiptTearLine({super.key, required this.tone});
   final AzTwoTone tone;
 
   @override
@@ -481,16 +538,8 @@ class ReceiptTearLine extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            left: -14,
-            top: 0,
-            child: _Notch(color: tone.lowerFill),
-          ),
-          Positioned(
-            right: -14,
-            top: 0,
-            child: _Notch(color: tone.lowerFill),
-          ),
+          Positioned(left: -14, top: 0, child: _Notch(color: tone.lowerFill)),
+          Positioned(right: -14, top: 0, child: _Notch(color: tone.lowerFill)),
           Positioned.fill(
             left: 22,
             right: 22,
