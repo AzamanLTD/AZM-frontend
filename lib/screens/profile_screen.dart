@@ -75,6 +75,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String _email = '';
   String _bio = '';
   String _phone = '';
+  bool _verifiedPhone = false;
   String? _avatarUrl;
   String _azamanId = '';
 
@@ -114,6 +115,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _email = (user['email'] ?? '').toString();
         _azamanId = (user['azamanId'] ?? '').toString();
         _bio = (user['bio'] ?? '').toString();
+        _verifiedPhone = user['phoneVerified'] == true;
         _phone = (user['phoneNumber'] ?? user['phone'] ?? '').toString();
         if (photoRevision == _photoRevision) {
           // The server's field is `profilePictureUrl`.
@@ -158,14 +160,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _submitProfileEdit({
     required String displayName,
     required String bio,
-    required String phone,
   }) async {
     final owner = ref.read(authProvider).user?.id;
     if (!_loaded || owner == null) return;
     final changes = {
       if (displayName != _displayName) 'displayName': displayName,
       if (bio != _bio) 'bio': bio,
-      if (phone != _phone) 'phoneNumber': phone,
     };
     if (changes.isEmpty) return;
     try {
@@ -280,7 +280,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final colors = ref.read(themeProvider).colors;
     final nameCtrl = TextEditingController(text: _displayName);
     final bioCtrl = TextEditingController(text: _bio);
-    final phoneCtrl = TextEditingController(text: _phone);
 
     showModalBottomSheet(
       context: context,
@@ -335,8 +334,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               HugeIconsStroke.pencilEdit02,
               maxLines: 3,
             ),
-            const SizedBox(height: 12),
-            _field(colors, phoneCtrl, 'Phone', HugeIconsStroke.call),
             const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
@@ -348,7 +345,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _submitProfileEdit(
                     displayName: nameCtrl.text.trim(),
                     bio: bioCtrl.text.trim(),
-                    phone: phoneCtrl.text.trim(),
                   );
                 },
                 style: FilledButton.styleFrom(
@@ -460,9 +456,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       lower: (context, tone) => _Lower(
         tone: tone,
         email: _email,
-        phone: _phone,
+        phone: _phone.isEmpty || _verifiedPhone
+            ? _phone
+            : '$_phone · Verify number',
         seal: seal,
-        onEdit: _showEditSheet,
+        onEdit: () async {
+          await context.push<bool>(AzRoutes.verifyPhone);
+          if (mounted) await _fetchProfile();
+        },
       ),
     );
   }
@@ -1295,7 +1296,7 @@ class _Lower extends ConsumerWidget {
                 tone: tone,
                 icon: HugeIconsStroke.call,
                 title: 'Phone',
-                subtitle: phone.isEmpty ? 'Add a number' : phone,
+                subtitle: phone.isEmpty ? 'Add and verify a number' : phone,
                 onTap: onEdit,
               ),
               AzRow(

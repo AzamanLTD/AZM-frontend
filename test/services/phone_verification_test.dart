@@ -45,6 +45,7 @@ Map<String, dynamic> _sendOk({String? testOtp}) => {
   'message': 'OTP sent successfully. Check your phone.',
   'expiresAt': '2026-10-28T21:35:00.000Z',
   if (testOtp != null) 'testOtp': testOtp,
+  if (testOtp == null) 'supportRef': 'abcdef123456',
 };
 
 void main() {
@@ -59,6 +60,7 @@ void main() {
       final result = await service.sendOtp('0244123456');
 
       expect(result.status, OtpSendStatus.sent);
+      expect(result.supportRef, 'abcdef123456');
       expect(result.testCode, isNull);
       expect(result.expiresAt, DateTime.parse('2026-10-28T21:35:00.000Z'));
       expect(result.isDeliverable, isTrue);
