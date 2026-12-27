@@ -186,9 +186,17 @@ final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
     ref.state = const AsyncLoading();
   }
   // A network error is distinct from a confirmed absence of staff access.
-  return ref
+  final selected = ref.watch(activeWorkplaceProvider);
+  final access = await ref
       .watch(businessServiceProvider)
-      .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
+      .getStaffAccess(workplaceId: selected);
+  if (selected != null &&
+      access != null &&
+      access.business.id != selected &&
+      !(AppConfig.demoMode && access.business.id == 'biz-$selected')) {
+    throw const FormatException('The workplace could not be confirmed.');
+  }
+  return access;
 });
 
 final workerDashboardProvider = _workRecords<WorkerDashboard?>(null, (

@@ -101,6 +101,7 @@ Future<_Server> _pump(
   bool shift = true,
   bool failAccessOnce = false,
   bool floorAccess = false,
+  Set<String>? eatRights,
   String? station,
   Set<String>? hotelRights,
   WorkSchedule schedule = WorkSchedule.unknown,
@@ -180,14 +181,14 @@ Future<_Server> _pump(
               permissions: hotelRights,
             );
           }
-          if (floorAccess) {
+          if (floorAccess || eatRights != null) {
             return StaffAccess(
               business: BusinessProfile.fromJson({
                 'id': 'eat',
                 'businessName': 'Restaurant',
                 'category': 'FOOD_BEVERAGE',
               }),
-              permissions: const {'restaurant.floor.serve'},
+              permissions: eatRights ?? const {'restaurant.floor.serve'},
             );
           }
           return null;
@@ -313,6 +314,34 @@ void main() {
   });
 
   testWidgets(
+    'a marketer can find reviews without a contradictory empty state',
+    (tester) async {
+      await _pump(tester, gm: false, eatRights: {'marketing.view'});
+      await tester.tap(find.byKey(const ValueKey('work-tab-Work')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-reviews')), findsOneWidget);
+      expect(find.textContaining('No tools for your role'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'the active tab follows a waiter from Floor to Bookings and back',
+    (tester) async {
+      await _pump(tester, gm: false, floorAccess: true);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Floor')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('eat-view-bookings')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-Bookings')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('eat-view-floor')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-Floor')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'A failed staff lookup allows a retry before declaring no tools',
     (tester) async {
       await _pump(tester, gm: false, failAccessOnce: true);
@@ -397,6 +426,40 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Today opens the permitted station without going through the tools list',
+    (tester) async {
+      await _pump(tester, gm: false, floorAccess: true);
+      final open = find.byKey(const ValueKey('today-station'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await _settle(tester);
+      expect(find.text('My tables'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'a staff member can open the till directly from Today when authorised',
+    (tester) async {
+      await _pump(
+        tester,
+        gm: false,
+        eatRights: {
+          'orders.manage',
+          'restaurant.menu.view',
+          'restaurant.dinein.manage',
+          'restaurant.kitchen.view',
+        },
+      );
+      final till = find.byKey(const ValueKey('today-till'));
+      await tester.ensureVisible(till);
+      await tester.tap(till);
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-Till')), findsOneWidget);
+      expect(find.text('Takeaway till'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('staff land on Today with no My Business switch', (tester) async {
     await _pump(tester, gm: false);
     expect(find.byKey(const ValueKey('work-mode-business')), findsNothing);

@@ -73,9 +73,7 @@ class ServiceScene extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (view == EatView.bookings) {
       final coming = ref
-          .watch(
-            dayBookingsProvider(TableBookingService.dayKey(accraToday())),
-          )
+          .watch(dayBookingsProvider(TableBookingService.dayKey(accraToday())))
           .valueOrNull
           ?.where((b) => b.isBooked)
           .length;
@@ -125,8 +123,11 @@ class WorkHeaderArt extends ConsumerWidget {
     this.steady = false,
     this.hotel = false,
     this.motifs,
+    this.foreground = Colors.white,
+    this.secondary = Colors.white70,
   });
   final String title, caption, asset;
+  final Color foreground, secondary;
   final bool compact, hotel, steady;
   final List<IconData>? motifs;
   @override
@@ -182,11 +183,11 @@ class WorkHeaderArt extends ConsumerWidget {
                           fit: BoxFit.scaleDown,
                           child: Text(
                             title,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 32,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -1,
-                              color: Colors.white,
+                              color: foreground,
                             ),
                           ),
                         ),
@@ -195,10 +196,7 @@ class WorkHeaderArt extends ConsumerWidget {
                     const SizedBox(height: 5),
                     Text(
                       caption,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                      ),
+                      style: TextStyle(color: secondary, fontSize: 14),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -223,11 +221,7 @@ class WorkHeaderArt extends ConsumerWidget {
                     ),
                   ),
                   child: asset.isEmpty
-                      ? const Icon(
-                          HugeIconsStroke.user,
-                          size: 52,
-                          color: Colors.white70,
-                        )
+                      ? Icon(HugeIconsStroke.user, size: 52, color: secondary)
                       : Image.asset(
                           asset.startsWith('assets/')
                               ? asset
