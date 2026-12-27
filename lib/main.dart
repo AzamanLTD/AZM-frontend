@@ -79,6 +79,8 @@ import 'package:azaman/services/preferences_load.dart';
 import 'package:azaman/services/session_reconfirm.dart';
 import 'package:azaman/services/warm_connections.dart';
 import 'package:azaman/services/startup_coordinator.dart';
+import 'package:azaman/business_chats/business_unread.dart'
+    show OpenBusinessChat;
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/azaman_connectivity_banner.dart';
@@ -949,7 +951,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     }
 
     socketService.onNewNotification((data) {
-      if (!mounted) return;
+      if (!mounted || OpenBusinessChat.isAbout(data['actionPayload'])) return;
       HapticFeedback.lightImpact();
       ref.read(trade_pkg.tradeProvider).incrementNotificationCount();
       _showSocketNotificationBanner(

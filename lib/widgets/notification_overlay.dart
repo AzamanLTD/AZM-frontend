@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,7 +24,6 @@ import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -54,15 +55,22 @@ class NotificationRevealController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Release past the opening threshold: settle open.
-  void commit() {
+  double _velocity = 0;
+
+  /// The finger's speed at release, in dp a second, down the screen.
+  double get velocity => _velocity;
+
+  /// Release past the opening threshold: settle open, at the finger's speed.
+  void commit([double velocity = 0]) {
+    _velocity = velocity;
     _command = 1;
     notifyListeners();
   }
 
   /// Release below the threshold (or an interrupted/cancelled gesture):
   /// settle closed and remove the entry.
-  void cancel() {
+  void cancel([double velocity = 0]) {
+    _velocity = velocity;
     _command = 2;
     notifyListeners();
   }
@@ -119,12 +127,26 @@ class NotificationOverlay extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<NotificationOverlay>
     with TickerProviderStateMixin, WidgetsBindingObserver, NotificationCenter {
-  late AnimationController _slideCtrl;
-  late Animation<Offset> _slideAnim;
+  /// Where the panel is, as a part of the screen's height: 0 is open, below 0
+  /// is above the top edge. ONE value for the finger, the arrival and the
+  /// leaving, so each goes on from where the last one left the panel. Moving it
+  /// never builds the panel's rows again.
+  late final AnimationController _place = AnimationController.unbounded(
+    vsync: this,
+    value: _away,
+  );
 
-  /// How far the finger has moved the panel. The panel's position listens to
-  /// it, so a drag moves the panel without building its rows again.
-  final ValueNotifier<double> _drag = ValueNotifier<double>(0);
+  /// Just out of sight: the panel is 0.92 of the screen high.
+  static const double _away = -0.92;
+
+  /// Critically damped: quick, and never past the place it goes to.
+  static final SpringDescription _spring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 340,
+  );
+
+  /// Whether the panel is on its way out.
+  bool _leaving = false;
 
   /// The short message at the foot of the panel. The app's own snack bar
   /// lies under the panel, where nobody would read it.
@@ -146,26 +168,12 @@ class _State extends ConsumerState<NotificationOverlay>
   /// second navigation for the same notification.
   bool _closing = false;
 
-  // WORKSTREAM A — driven reveal state. In driven mode the panel's
-  // vertical fraction (dy of screen height; 0 = open, negative = above
-  // the top edge) is derived from the controller's reveal value. On
-  // commit/cancel a short settle animation takes over FROM THE LIVE
-  // FRACTION so the hand-off is continuous — never a jump to a canned
-  // position.
-  bool _drivenMode = false;
+  // Driven by the finger that pulls the panel down from a page's top: the
+  // controller's reveal sets [_place]; at release a spring takes over from
+  // there.
   bool _entranceStarted = false;
   NotificationRevealController? _driver;
 
-  /// The continuous settle from a driven state (or the downward
-  /// dismissal): animates a raw dy fraction from → to. The CONTROLLER is
-  /// persistent (one per State — the panel's rebuild listener watches it,
-  /// so it must never be swapped mid-flight); the TWEEN is re-created per
-  /// settle with the live from/to fractions.
-  late final AnimationController _settleCtrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-  );
-  Animation<double>? _settleAnim;
   @override
   void initState() {
     super.initState();
@@ -179,35 +187,16 @@ class _State extends ConsumerState<NotificationOverlay>
     ref.read(launcherDraftsProvider.notifier).loadForUser(uid);
     // Opening the panel asks the server again, so it never shows a list that
     // was fresh an hour ago as if it were fresh now.
-    Future.microtask(() {
-      if (mounted) ref.read(notificationProvider.notifier).refresh();
-    });
+    // It asks once the panel has arrived: an answer that lands on the way would
+    // build the rows again under the finger.
     // FIX 3 — submitted deposit continuations have NO five-minute clock:
     // they load on every open and leave only on authoritative
     // resolution. Same for the foreground-return sweep below.
     ref.read(depositContinuationsProvider.notifier).loadForUser(uid);
-    _slideCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
     _driver = widget.drivenReveal;
-    _drivenMode = _driver != null;
-    if (_drivenMode) {
-      _driver!.addListener(_onDriverCommand);
-      // Driven panels mount HIDDEN — the entrance animation never runs;
-      // the finger supplies the position.
-      _slideCtrl.value = 1.0;
-    }
-    // The non-driven entrance starts in didChangeDependencies: forward()
-    // captures the controller's duration at call time, and the accessible
-    // (reduced-motion) duration is only resolvable once the inherited
-    // MediaQuery is available — starting it here would lock in the 420ms
-    // default and animate under reduced motion.
-    _slideAnim = Tween<Offset>(
-      begin: const Offset(0, -1),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _slideCtrl, curve: Curves.easeOutQuart));
-    _slideCtrl.forward();
+    _driver?.addListener(_onDriver);
+    // Not driven: the arrival starts in didChangeDependencies, where it is
+    // known whether the person asked for less movement.
     // REVIEW 4.1 — the grab handle no longer bobs on a repeating idle
     // loop. Idle motion exists only to be looked at; the handle is a
     // dismissal affordance, and its affordance is communicated by its
@@ -219,11 +208,10 @@ class _State extends ConsumerState<NotificationOverlay>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _driver?.removeListener(_onDriverCommand);
+    _driver?.removeListener(_onDriver);
     NotificationOverlay._panelMounted = false;
-    _settleCtrl.dispose();
-    _slideCtrl.dispose();
-    _drag.dispose();
+    _place.dispose();
+    _askLater?.cancel();
     _messageTimer?.cancel();
     super.dispose();
   }
@@ -243,79 +231,110 @@ class _State extends ConsumerState<NotificationOverlay>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // WORKSTREAM A: reduced motion receives direct state transitions — the
-    // entrance/dismissal slide collapses to zero duration. MediaQuery is
-    // not readable in initState, so the duration lands here (the first
-    // build happens after dependencies resolve, before any animation can
-    // matter — the same pattern the notification bell documents).
-    _slideCtrl.duration = MotionTokens.accessibleDuration(
-      context,
-      const Duration(milliseconds: 420),
-    );
-    _settleCtrl.duration = MotionTokens.accessibleDuration(
-      context,
-      const Duration(milliseconds: 260),
-    );
-    if (!_entranceStarted && !_drivenMode) {
-      _entranceStarted = true;
-      _slideCtrl.forward();
-    }
+    if (_entranceStarted) return;
+    _entranceStarted = true;
+    // The finger may have moved, or let go, before this first frame.
+    _driver == null ? _open() : _onDriver();
   }
 
-  /// The driven command channel: every controller notification lands
-  /// here. A reveal update is a plain position change; commit/cancel are
-  /// consumed once and hand the panel to a continuous settle from the
-  /// live fraction.
-  void _onDriverCommand() {
+  void _onDriver() {
     if (!mounted) return;
-    switch (_driver!.command) {
-      case 1: // commit
-        _driver!.update(_driver!.reveal); // keep position; clear command
-        _startSettle(from: _currentDrivenDy(), to: 0.0, thenRemove: false);
-        break;
-      case 2: // cancel
-        _driver!.update(_driver!.reveal);
-        _startSettle(from: _currentDrivenDy(), to: -0.92, thenRemove: true);
-        break;
+    final driver = _driver!;
+    final speed = driver.velocity / MediaQuery.sizeOf(context).height;
+    switch (driver.command) {
+      case 1:
+        _letGoOfDriver();
+        _open(speed);
+      case 2:
+        _letGoOfDriver();
+        _dismiss(speed);
       default:
-        // The panel's position listens to the driver itself.
-        break;
+        _place.value = _away * (1 - driver.reveal);
     }
   }
 
-  /// The live dy fraction while driven.
-  double _currentDrivenDy() => -(1 - (_driver?.reveal ?? 0)) * 0.92;
+  void _letGoOfDriver() {
+    _driver?.removeListener(_onDriver);
+    _driver = null;
+  }
 
-  /// Animates the raw dy fraction [from] → [to]; when [thenRemove] the
-  /// entry is removed at the end (settle-closed). Continuous with the
-  /// live position — the settle always starts from where the panel
-  /// actually is (the finger's last reveal, or the drag offset), never
-  /// from a canned position.
-  void _startSettle({
-    required double from,
-    required double to,
-    required bool thenRemove,
-  }) {
-    _drivenMode = false;
-    _settleAnim = Tween<double>(
-      begin: from,
-      end: to,
-    ).animate(CurvedAnimation(parent: _settleCtrl, curve: Curves.easeOutCubic));
-    if (thenRemove) {
-      _settleCtrl.forward(from: 0).then((_) {
-        if (mounted) widget.onClose();
-      });
+  bool _arrived = false;
+  Timer? _askLater;
+
+  /// Moves the panel from where it is to [to]. [speed] is in screens a second.
+  /// With less movement asked for, it is simply there.
+  Future<void> _moveTo(double to, double speed) async {
+    if (MotionTokens.accessibleDuration(context, const Duration(seconds: 1)) ==
+        Duration.zero) {
+      _place.value = to;
+      return;
+    }
+    await _place.animateWith(
+      SpringSimulation(_spring, _place.value, to, speed),
+    );
+  }
+
+  void _open([double speed = 0]) {
+    _leaving = false;
+    unawaited(_moveTo(0, speed.clamp(0, 6)));
+    if (_arrived) return;
+    _arrived = true;
+    _askLater = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) ref.read(notificationProvider.notifier).refresh();
+    });
+  }
+
+  /// Sends the panel up and away from where it is, at the finger's speed. It is
+  /// gone the moment it is out of sight.
+  void _dismiss([double speed = 0]) => _leave(_away, math.min(speed, 0));
+
+  void _leave(double edge, double speed) {
+    if (_leaving) return;
+    _leaving = true;
+    late final VoidCallback watch;
+    void gone() {
+      _place.removeListener(watch);
+      if (mounted && _leaving) widget.onClose();
+    }
+
+    watch = () {
+      if (!_leaving) {
+        // Caught by the finger on the way out.
+        _place.removeListener(watch);
+      } else if (_place.value.abs() >= edge.abs()) {
+        gone();
+      }
+    };
+    _place.addListener(watch);
+    // It aims past the edge, so it is still quick when it gets there.
+    unawaited(_moveTo(edge * 1.3, speed));
+  }
+
+  void _dragStart(DragStartDetails _) {
+    if (_closing) return;
+    _leaving = false;
+    _place.stop();
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    if (_closing) return;
+    _place.value += (d.primaryDelta ?? 0) / MediaQuery.sizeOf(context).height;
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    if (_closing) return;
+    final height = MediaQuery.sizeOf(context).height;
+    final v = d.primaryVelocity ?? 0;
+    final moved = _place.value * height;
+    if (v < -350 || (moved < -80 && v < 200)) {
+      _dismiss(v / height);
+    } else if (v > 700 || moved > 90) {
+      // Pushed down: it goes on down and out.
+      _leave(1, math.max(v / height, 0));
     } else {
-      _settleCtrl.forward(from: 0).then((_) {
-        // At rest. The panel answers to the finger and to its own closing
-        // slide again, which an old settle would have held still.
-        if (mounted && !_closing) setState(() => _settleAnim = null);
-      });
+      unawaited(_moveTo(0, 0));
     }
-    setState(() {});
   }
-
-  void _dismiss() => _slideCtrl.reverse().then((_) => widget.onClose());
 
   /// Closes the panel, then goes. The page stacks on what was under the
   /// panel, never on the panel while it is leaving. Whatever [go] needs is
@@ -930,10 +949,8 @@ class _State extends ConsumerState<NotificationOverlay>
     final theme = ref.watch(themeProvider);
     final colors = theme.colors;
     final tone = AzTwoTone.of(theme);
-    // The panel's glass follows the shared tier rule: under Reduce effects
-    // or high contrast it drops the blur and its fill turns opaque, with a
-    // real edge, so the list never sits on a flat tint over sharp content.
-    final solid = AzGlass.tierOf(context, ref) == AzGlassTier.solid;
+    // One solid ground. A live blur of the page behind had to be worked out
+    // again on every frame of the way in and out, and a phone could not keep up.
     final topPad = MediaQuery.paddingOf(context).top;
     final screenH = MediaQuery.sizeOf(context).height;
 
@@ -944,71 +961,59 @@ class _State extends ConsumerState<NotificationOverlay>
           borderRadius: const BorderRadius.vertical(
             bottom: Radius.circular(24),
           ),
-          child: AzGlassBackdrop(
-            sigma: 28,
-            child: DefaultTextStyle(
-              // The panel floats over the app with no page of its own, so it
-              // takes the app's type from the theme.
-              style:
-                  (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
-                      .copyWith(decoration: TextDecoration.none),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: solid
-                      ? tone.upperFill
-                      : colors.isDark
-                      ? Colors.black.withValues(alpha: 0.75)
-                      : Colors.white.withValues(alpha: 0.72),
-                  border: solid
-                      ? Border.all(
-                          color: MediaQuery.highContrastOf(context)
-                              ? colors.textSecondary
-                              : colors.border,
-                        )
-                      : null,
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(24),
-                  ),
+          child: DefaultTextStyle(
+            // The panel floats over the app with no page of its own, so it
+            // takes the app's type from the theme.
+            style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+                .copyWith(decoration: TextDecoration.none),
+            child: Container(
+              decoration: BoxDecoration(
+                color: tone.upperFill,
+                border: MediaQuery.highContrastOf(context)
+                    ? Border.all(color: colors.textSecondary)
+                    : null,
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(24),
                 ),
-                child: AzTwoToneScope(
-                  tone: tone,
-                  child: Stack(
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(height: topPad),
-                          Stack(
-                            children: [
-                              Positioned.fill(
-                                child: AzDoodleWallpaper(
-                                  page: DoodlePage.home,
-                                  ink: tone.upper.textPrimary,
-                                ),
+              ),
+              child: AzTwoToneScope(
+                tone: tone,
+                child: Stack(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(height: topPad),
+                        Stack(
+                          children: [
+                            Positioned.fill(
+                              child: AzDoodleWallpaper(
+                                page: DoodlePage.home,
+                                ink: tone.upper.textPrimary,
                               ),
-                              HomePanelScope(
-                                colors: tone.upper,
-                                child: _header(tone),
-                              ),
-                            ],
-                          ),
-                          Expanded(child: _body(tone)),
-                        ],
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: _handle(tone),
-                      ),
-                      Positioned(
-                        left: 18,
-                        right: 18,
-                        bottom: 40,
-                        child: _messageBar(tone),
-                      ),
-                    ],
-                  ),
+                            ),
+                            HomePanelScope(
+                              colors: tone.upper,
+                              child: _header(tone),
+                            ),
+                          ],
+                        ),
+                        Expanded(child: _body(tone)),
+                      ],
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _handle(tone),
+                    ),
+                    Positioned(
+                      left: 18,
+                      right: 18,
+                      bottom: 40,
+                      child: _messageBar(tone),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1024,60 +1029,22 @@ class _State extends ConsumerState<NotificationOverlay>
           child: Container(color: Colors.transparent),
         ),
         AnimatedBuilder(
-          // Everything that moves the panel. The panel itself is the child,
-          // so moving it never builds its rows again.
-          animation: Listenable.merge([
-            _slideAnim,
-            _settleCtrl,
-            _drag,
-            _driver,
-          ]),
+          animation: _place,
           child: GestureDetector(
-            // WORKSTREAM A — the chrome's drag is BIDIRECTIONAL and
-            // finger-attached. Upward stays the legacy dismissal; downward
-            // now follows the finger too (the panel hangs from the top edge —
-            // dragging it back down toward its origin dismisses it, matching
-            // how it arrived). Drags that START on the notification list
-            // itself are claimed by the list's own scrollable and never reach
-            // this recognizer, so list scrolling stays a normal scroll.
-            onVerticalDragStart: (_) => _drag.value = 0,
-            onVerticalDragUpdate: (d) => _drag.value += d.primaryDelta ?? 0,
-            onVerticalDragCancel: () => _drag.value = 0,
-            onVerticalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              final drag = _drag.value;
-              _drag.value = 0;
-              if (v < -350 || drag < -80) {
-                // Legacy upward dismissal.
-                _dismiss();
-              } else if (drag > 90 || v > 700) {
-                // Downward dismissal: the panel settles DOWN past its origin
-                // and the entry is removed.
-                _startSettle(from: 0, to: 0.92, thenRemove: true);
-              }
+            // The panel follows the finger both ways. A drag that starts on the
+            // list is the list's own and scrolls it.
+            onVerticalDragStart: _dragStart,
+            onVerticalDragUpdate: _dragUpdate,
+            onVerticalDragCancel: () {
+              if (!_closing && !_leaving) unawaited(_moveTo(0, 0));
             },
+            onVerticalDragEnd: _dragEnd,
             child: panel,
           ),
-          builder: (_, child) {
-            // WORKSTREAM A — one priority order for the panel's vertical
-            // fraction: an in-flight settle (driven hand-off or downward
-            // dismissal) wins; then the live driven reveal; then the
-            // legacy finger drag; then the canned entrance animation.
-            final double dy;
-            if (_settleAnim != null) {
-              dy = _settleAnim!.value;
-            } else if (_drivenMode) {
-              dy = _currentDrivenDy();
-            } else if (_drag.value != 0) {
-              dy = _drag.value / screenH;
-            } else {
-              dy = _slideAnim.value.dy;
-            }
-            return Transform.translate(
-              offset: Offset(0, dy * screenH),
-              child: child,
-            );
-          },
+          builder: (_, child) => Transform.translate(
+            offset: Offset(0, _place.value * screenH),
+            child: child,
+          ),
         ),
       ],
     );

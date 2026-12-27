@@ -3,9 +3,11 @@ import 'package:azaman/screens/friends/context_inbox.dart';
 import 'package:azaman/screens/marketplace/order_comparison.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/business_chats/business_unread.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,6 +47,7 @@ class _Api extends ApiClient {
     return http.Response(
       jsonEncode({
         'success': true,
+        'unreadCount': 3,
         'canChat': allowed,
         'messages': [
           message,
@@ -176,6 +179,80 @@ void main() {
     expect(find.text('Bring towels'), findsOneWidget);
     expect(find.textContaining('Add friend'), findsNothing);
     expect(find.byTooltip('Send reply'), findsOneWidget);
+  });
+  testWidgets('a business that answered shows how many wait, until read', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = await _open(t, _inbox(work: false));
+    expect(find.text('2'), findsOneWidget);
+    await t.tap(find.text('Bay Hotel'));
+    await t.pumpAndSettle();
+    expect(api.reads, ['/direct-messages/my-thread/read null null']);
+    // A notice about the chat on screen makes no banner; any other does.
+    const about = {'type': 'STORE_MESSAGE', 'businessId': 'b'};
+    expect(OpenBusinessChat.isAbout(about), isTrue);
+    expect(OpenBusinessChat.isAbout({...about, 'businessId': 'c'}), isFalse);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(OpenBusinessChat.isAbout(about), isFalse);
+  });
+  testWidgets('answers read behind a closed screen are not marked seen', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    final api = await _open(
+      t,
+      const ProductQuestionScreen.support(
+        businessId: 'b',
+        name: 'Bay Hotel',
+        canReply: true,
+      ),
+    );
+    expect(api.reads, isEmpty);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(api.reads, hasLength(1));
+  });
+  testWidgets('the name at the top of the chat opens the business', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const ProductQuestionScreen.support(
+            businessId: 'b',
+            name: 'Bay Hotel',
+            canReply: true,
+          ),
+        ),
+        GoRoute(
+          path: '/business/:id',
+          builder: (_, state) =>
+              Scaffold(body: Text('page of ${state.pathParameters['id']}')),
+        ),
+      ],
+    );
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(_Api()),
+          shopReplyEventsProvider.overrideWithValue(const Stream.empty()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('business-chat-heading')));
+    await t.pumpAndSettle();
+    expect(find.text('page of b'), findsOneWidget);
+    router.pop();
+    await t.pumpAndSettle();
+    expect(find.text('Bring towels'), findsOneWidget);
   });
   testWidgets('search narrows the loaded rows without another request', (
     t,

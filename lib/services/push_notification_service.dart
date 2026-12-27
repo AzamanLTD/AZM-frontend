@@ -5,8 +5,8 @@
 // Responsibilities:
 //   1. Request OS notification permissions (iOS + Android 13+).
 //   2. Fetch and refresh the device FCM token, then POST it to the
-//      backend so server.js can push notifications when a recipient is
-//      offline. (Backend route: PUT /api/auth/fcm-token.)
+//      backend so it can send alerts while the app is not on screen.
+//      (Backend route: PUT /api/auth/fcm-token.)
 //   3. Wire foreground, tapped-from-background, and launched-from-terminated
 //      message handlers so trade / chat notifications can deep-link.
 //
@@ -16,6 +16,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'package:azaman/services/api_client.dart';
 
@@ -68,6 +69,7 @@ class PushNotificationService {
 
   Future<void> _initialize() async {
     try {
+      await _makeAlertsChannel();
       final settings = await _messaging.requestPermission(
         alert: true,
         badge: true,
@@ -107,6 +109,29 @@ class PushNotificationService {
       _initialization = null;
       debugPrint('⚠️ [Push] init failed: $e');
       rethrow;
+    }
+  }
+
+  /// Android shows an alert on top of the screen, with a sound, only on a
+  /// channel that was made loud. The server and the manifest name the same one.
+  static const alertsChannel = AndroidNotificationChannel(
+    'azaman_alerts',
+    'Messages and alerts',
+    description: 'Messages, orders and payments',
+    importance: Importance.high,
+  );
+
+  Future<void> _makeAlertsChannel() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.createNotificationChannel(alertsChannel);
+    } catch (e) {
+      // Alerts still come, on the phone's ordinary channel.
+      debugPrint('⚠️ [Push] alerts channel not made: $e');
     }
   }
 

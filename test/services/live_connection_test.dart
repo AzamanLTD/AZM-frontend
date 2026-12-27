@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
@@ -62,6 +63,19 @@ void main() {
 
     await connected.future.timeout(const Duration(seconds: 8));
     expect(asked, ['websocket'], reason: 'one request, and it is a web socket');
+  });
+
+  test('the server learns when the app is put away, and not from a glance', () {
+    expect(SocketService.onScreenIn(AppLifecycleState.resumed), isTrue);
+    for (final away in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.detached,
+    ]) {
+      expect(SocketService.onScreenIn(away), isFalse);
+    }
+    // The phone's own shade drawn over the app.
+    expect(SocketService.onScreenIn(AppLifecycleState.inactive), isNull);
   });
 
   test('a phone never asks for polling, a browser may fall back to it', () {

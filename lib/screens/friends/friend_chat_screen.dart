@@ -418,6 +418,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       final token = ref.read(authProvider).user?.token;
       if (token == null) return _markLost(mark);
       await _service.markAsRead(widget.friendshipId, token);
+      if (mounted) ref.read(friendProvider).chatRead(widget.friendshipId);
       // Refresh unread count in provider
       if (mounted) ref.read(friendProvider).fetchUnreadCount();
     } on ApiException catch (e) {

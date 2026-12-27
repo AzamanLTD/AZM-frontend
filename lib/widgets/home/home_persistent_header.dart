@@ -48,7 +48,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/notification_bell.dart';
-import 'package:azaman/widgets/notification_overlay.dart';
+import 'package:azaman/widgets/notification_pull_down.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
 class HomePersistentHeader extends ConsumerStatefulWidget {
@@ -83,114 +83,12 @@ class HomePersistentHeader extends ConsumerStatefulWidget {
   static double bandHeightOf(BuildContext context) =>
       bandHeightFor(HomeFit.of(context).squeeze);
 
-  /// Drag distance that maps to a fully revealed notification centre.
-  static const double _openFraction = 0.55;
-
-  /// The reveal fraction at which a release commits to opening.
-  static const double _commitReveal = 0.4;
-
-  /// A deliberate downward pull commits at lower distance.
-  static const double _commitVelocity = 700;
-
   @override
   ConsumerState<HomePersistentHeader> createState() =>
       _HomePersistentHeaderState();
 }
 
 class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
-  NotificationRevealController? _reveal;
-  double _dragDy = 0;
-  bool _commitArmed = false;
-
-  /// The raw pointer that owns the live reveal session, and the
-  /// cancellation flag it raises. Flutter delivers an ACCEPTED drag's
-  /// PointerCancelEvent as onDragEnd (indistinguishable from a release
-  /// at the gesture level), so the raw Listener below marks the cancel
-  /// first — it sits DEEPER in the band's subtree, so its handleEvent
-  /// runs before the recognizer's end callback within the same event
-  /// dispatch. The end handler then funnels to the cancel path.
-  int? _sessionPointer;
-  bool _pointerCancelled = false;
-
-  void _onBandPointerDown(PointerDownEvent e) {
-    _sessionPointer ??= e.pointer;
-  }
-
-  void _onBandPointerCancel(PointerCancelEvent e) {
-    if (_reveal != null && e.pointer == _sessionPointer) {
-      _pointerCancelled = true;
-    }
-  }
-
-  @override
-  void dispose() {
-    // An interrupted gesture (route change, lifecycle, pointer loss) must
-    // never leave a half-revealed panel behind: settle it closed.
-    _reveal?.cancel();
-    _reveal = null;
-    super.dispose();
-  }
-
-  double get _openDistance =>
-      MediaQuery.sizeOf(context).height * HomePersistentHeader._openFraction;
-
-  void _onDragStart(DragStartDetails _) {
-    if (_reveal != null) return;
-    _dragDy = 0;
-    _commitArmed = false;
-    _pointerCancelled = false;
-    _reveal = NotificationOverlay.beginReveal(context);
-  }
-
-  void _onDragUpdate(DragUpdateDetails d) {
-    final s = _reveal;
-    if (s == null) return;
-    _dragDy += d.primaryDelta ?? 0;
-    if (_dragDy < 0) _dragDy = 0; // the reveal never dips below closed
-    final r = (_dragDy / _openDistance).clamp(0.0, 1.0);
-    // One threshold haptic when the pull crosses the commit boundary —
-    // the same "meaningful interaction" rule the handoff uses.
-    if (!_commitArmed && r >= HomePersistentHeader._commitReveal) {
-      _commitArmed = true;
-      AzamanHaptics.threshold();
-    } else if (_commitArmed && r < HomePersistentHeader._commitReveal) {
-      _commitArmed = false;
-    }
-    s.update(r);
-  }
-
-  void _onDragEnd(DragEndDetails d) {
-    final s = _reveal;
-    _reveal = null;
-    if (s == null) return;
-    // A raw pointer cancellation (system interruption) arrived with this
-    // same event: funnel to the cancel path — never commit on a lost
-    // pointer, regardless of threshold or velocity.
-    if (_pointerCancelled) {
-      _sessionPointer = null;
-      s.cancel();
-      return;
-    }
-    _sessionPointer = null;
-    final v = d.primaryVelocity ?? 0;
-    final r = (_dragDy / _openDistance).clamp(0.0, 1.0);
-    if (_commitArmed ||
-        r >= HomePersistentHeader._commitReveal ||
-        v > HomePersistentHeader._commitVelocity) {
-      s.commit();
-    } else {
-      s.cancel();
-    }
-  }
-
-  void _onDragCancel() {
-    final s = _reveal;
-    _reveal = null;
-    _sessionPointer = null;
-    _pointerCancelled = false;
-    s?.cancel();
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = homeColors(context, ref);
@@ -299,24 +197,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     }
 
     // The bounded pull-down surface, then the handoff departure on top.
-    final draggable = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragStart: _onDragStart,
-      onVerticalDragUpdate: _onDragUpdate,
-      onVerticalDragEnd: _onDragEnd,
-      onVerticalDragCancel: _onDragCancel,
-      // Raw pointer plumbing (see _onBandPointerCancel): sits deeper than
-      // the GestureDetector so its cancel marks the session BEFORE the
-      // recognizer's end callback reads the flag.
-      child: Listener(
-        // Opaque: the band's own subtree is sparsely hit-testable, and
-        // deferToChild would starve the listener of the raw events.
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: _onBandPointerDown,
-        onPointerCancel: _onBandPointerCancel,
-        child: band,
-      ),
-    );
+    final draggable = NotificationPullDown(child: band);
 
     return AnimatedBuilder(
       animation: widget.handoff,

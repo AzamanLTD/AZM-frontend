@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -187,7 +188,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
     final name = person?.name ?? business;
     final unread = row['unreadCount'];
     final tile = ListTile(
-      trailing: widget.work && unread is int && unread > 0
+      trailing: unread is int && unread > 0
           ? ChatUnreadBadge(count: unread, glow: false, entrance: false)
           : null,
       leading: ChatAvatar(
@@ -224,7 +225,10 @@ class ContextInboxState extends ConsumerState<ContextInbox>
             ),
           );
         }
-        if (mounted) await _load();
+        if (mounted) {
+          if (person == null) ref.invalidate(businessUnreadProvider);
+          await _load();
+        }
       },
     );
     return TapRegion(

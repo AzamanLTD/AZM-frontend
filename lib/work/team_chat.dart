@@ -91,17 +91,22 @@ class _WorkUnreadLabelState extends ConsumerState<WorkUnreadLabel>
     final count = foreground && ModalRoute.of(context)?.isCurrent == true
         ? ref.watch(workUnreadProvider).asData?.value
         : null;
-    if (count == null || count <= 0) return widget.label;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        widget.label,
-        const SizedBox(width: 4),
-        ChatUnreadBadge(count: count, glow: false, entrance: false),
-      ],
-    );
+    return withUnread(widget.label, count);
   }
 }
+
+/// [label] with how many wait beside it; alone when nothing waits or nobody
+/// could say.
+Widget withUnread(Widget label, int? count) => count == null || count <= 0
+    ? label
+    : Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          label,
+          const SizedBox(width: 4),
+          ChatUnreadBadge(count: count, glow: false, entrance: false),
+        ],
+      );
 
 class Colleague {
   Colleague(Map m, {this.canChat = false})

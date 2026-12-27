@@ -49,7 +49,7 @@ import 'package:azaman/widgets/inbox/inbox_row.dart';
 import 'package:azaman/widgets/inbox/inbox_search_results.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
 import 'context_inbox.dart';
-import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel;
+import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel, withUnread;
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
@@ -58,6 +58,8 @@ import 'package:azaman/widgets/stories/story_rail_strip.dart'
     show StoryRailMetrics, StoryRailStrip, StoryPersonActions;
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/business_chats/business_unread.dart';
+import 'package:azaman/widgets/notification_pull_down.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 import 'package:azaman/router/back_layers.dart';
 
@@ -338,27 +340,31 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ColoredBox(
-                      color: tone.upperFill,
-                      child: Stack(
-                        children: [
-                          // Owner (8 Dec 2026): the chat doodle pack on the
-                          // upper tone (white or black), never on the coloured
-                          // tone under the conversations.
-                          Positioned.fill(
-                            child: AzDoodleWallpaper(
-                              page: DoodlePage.chat,
-                              ink: tone.upper.textPrimary,
-                              // Thinned out to nothing above the pills' lower
-                              // edge, so the conversations start on a clean tone.
-                              fadeBottom: 72,
+                    // Sliding down anywhere here draws the notification
+                    // centre, as on Home.
+                    NotificationPullDown(
+                      child: ColoredBox(
+                        color: tone.upperFill,
+                        child: Stack(
+                          children: [
+                            // Owner (8 Dec 2026): the chat doodle pack on the
+                            // upper tone (white or black), never on the coloured
+                            // tone under the conversations.
+                            Positioned.fill(
+                              child: AzDoodleWallpaper(
+                                page: DoodlePage.chat,
+                                ink: tone.upper.textPrimary,
+                                // Thinned out to nothing above the pills' lower
+                                // edge, so the conversations start on a clean tone.
+                                fadeBottom: 72,
+                              ),
                             ),
-                          ),
-                          SafeArea(
-                            bottom: false,
-                            child: _buildHeader(tone, provider),
-                          ),
-                        ],
+                            SafeArea(
+                              bottom: false,
+                              child: _buildHeader(tone, provider),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     Expanded(
@@ -880,6 +886,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final selected = index == _channel;
     final label = labels[index];
     final icon = Icon(icons[index], size: 20);
+    final counted = switch (index) {
+      1 => WorkUnreadLabel(icon),
+      2 => Consumer(
+        child: icon,
+        builder: (context, ref, icon) =>
+            withUnread(icon!, ref.watch(businessUnreadProvider).valueOrNull),
+      ),
+      _ => icon,
+    };
     return Semantics(
       selected: selected,
       child: TextButton(
@@ -898,7 +913,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (index == 1) WorkUnreadLabel(icon) else icon,
+                  counted,
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -910,10 +925,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   ),
                 ],
               )
-            : Tooltip(
-                message: label,
-                child: index == 1 ? WorkUnreadLabel(icon) : icon,
-              ),
+            : Tooltip(message: label, child: counted),
       ),
     );
   }

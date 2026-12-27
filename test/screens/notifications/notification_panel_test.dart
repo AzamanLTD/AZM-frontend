@@ -293,6 +293,95 @@ void main() {
     expect(_panel, findsNothing);
   });
 
+  testWidgets('let go, it closes from where the finger left it', (
+    tester,
+  ) async {
+    await _open(tester);
+    final open = tester.getTopLeft(_title).dy;
+    final finger = await tester.startGesture(tester.getCenter(_title));
+    for (var i = 0; i < 8; i++) {
+      await finger.moveBy(const Offset(0, -25));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    var last = tester.getTopLeft(_title).dy;
+    expect(last, lessThan(open - 120));
+    await finger.up();
+    // Never back down towards the open place, and gone within a quarter second.
+    var frames = 0;
+    while (_panel.evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (_panel.evaluate().isEmpty) break;
+      final now = tester.getTopLeft(_title).dy;
+      expect(now, lessThanOrEqualTo(last + 0.01), reason: 'frame $frames');
+      last = now;
+      expect(++frames, lessThan(16));
+    }
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('moved a little, it goes back open from there', (tester) async {
+    await _open(tester);
+    final open = tester.getTopLeft(_title).dy;
+    final finger = await tester.startGesture(tester.getCenter(_title));
+    await finger.moveBy(const Offset(0, -20));
+    await finger.moveBy(const Offset(0, -20));
+    await tester.pump(const Duration(milliseconds: 200));
+    final left = tester.getTopLeft(_title).dy;
+    expect(left, lessThan(open));
+    await finger.up();
+    await tester.pump();
+    expect(tester.getTopLeft(_title).dy, closeTo(left, 6));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(_title).dy, closeTo(open, 0.5));
+  });
+
+  testWidgets('a finger catches it on the way out', (tester) async {
+    await _open(tester);
+    final open = tester.getTopLeft(_title).dy;
+    await tester.tapAt(const Offset(200, 1180)); // the page under the panel
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    final going = tester.getTopLeft(_title).dy;
+    expect(going, lessThan(open));
+    // On the handle: a drag on the list is the list's own.
+    final finger = await tester.startGesture(
+      tester.getCenter(find.bySemanticsLabel('Close notifications')),
+    );
+    for (var i = 0; i < 6; i++) {
+      await finger.moveBy(const Offset(0, 60));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(_panel, findsOneWidget);
+    expect(tester.getTopLeft(_title).dy, closeTo(open, 0.5));
+  });
+
+  testWidgets('moves that come before its first picture are not lost', (
+    tester,
+  ) async {
+    final rig = await _pump(tester);
+    final height =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final reveal = NotificationOverlay.beginReveal(rig.page)!..update(0.5);
+    await tester.pump();
+    final half = tester.getTopLeft(_title).dy;
+    reveal.update(1);
+    await tester.pump();
+    expect(tester.getTopLeft(_title).dy - half, closeTo(height * 0.46, 1));
+    reveal.cancel();
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+
+    // Let go in the very frame it began: it still goes away by itself.
+    NotificationOverlay.beginReveal(rig.page)!
+      ..update(0.1)
+      ..cancel();
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+  });
+
   testWidgets('a reveal let go too early leaves nothing behind', (
     tester,
   ) async {
