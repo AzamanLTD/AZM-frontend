@@ -1,7 +1,8 @@
 name: Flutter Quality
 
-# One job, one check. It installs dependencies, runs the analyzer and runs the
-# complete normal test suite with coverage against the CHECKED-IN golden images.
+# One check, "quality". Three machines share the complete normal test suite,
+# with coverage, against the CHECKED-IN golden images; the first one also runs
+# the analyzer. "quality" passes only when all three did.
 #
 # Golden maintenance is deliberately not part of this workflow. When a change
 # intentionally alters a capture, regenerate it locally with the pinned Flutter
@@ -24,11 +25,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
+  tests:
     runs-on: ubuntu-latest
-    # The full coverage run was still completing tests at 25 minutes on
-    # ubuntu-latest. Allow for variable runner speed while retaining a cap.
+    # On one machine the suite outgrew 40 minutes.
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -53,18 +57,28 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
+        if: matrix.shard == 0
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Test with coverage
-        run: flutter test --coverage
+        run: flutter test --coverage --total-shards=3 --shard-index=${{ matrix.shard }}
 
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flutter-coverage
+          name: flutter-coverage-${{ matrix.shard }}
           path: coverage/lcov.info
           if-no-files-found: ignore
 
       # Android compilation is intentionally kept out of this job. It runs in
       # the dedicated Android Integration workflow.
+
+  quality:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: test "${{ needs.tests.result }}" = success
