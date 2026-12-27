@@ -104,6 +104,24 @@ class ExternalPaymentsApi {
       ? '$_root/shop/orders/${Uri.encodeComponent(id)}'
       : '$_root/${Uri.encodeComponent(id)}';
 
+  Future<String> registeredName(String network, String number) async {
+    final body = await _envelope(
+      () => _client.post('/saved-momo/lookup', {
+        'provider': network,
+        'phoneNumber': number,
+      }),
+    );
+    final name = (body['name'] as String?)?.trim();
+    if (body['msisdn'] != number ||
+        body['provider'] != network ||
+        name == null ||
+        name.isEmpty ||
+        name == 'MOCK ACCOUNT HOLDER') {
+      throw const FormatException('Unconfirmed mobile money account');
+    }
+    return name;
+  }
+
   Future<PaymentJson> _envelope(Future<http.Response> Function() send) async {
     _requireLiveSession();
     final response = await send();

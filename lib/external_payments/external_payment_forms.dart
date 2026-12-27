@@ -80,6 +80,7 @@ class _PaymentFormState extends State<_PaymentForm> {
   late final _accountNumber = TextEditingController(
     text: widget.method?.accountNumber,
   );
+  MomoMatch? _match;
   late String _channel = widget.method?.channel == 'BANK' ? 'BANK' : 'MOMO';
   String _reason = 'NOT_RECEIVED';
   Uint8List? _receipt;
@@ -272,12 +273,20 @@ class _PaymentFormState extends State<_PaymentForm> {
       return;
     }
     if (mode == 'METHOD') {
+      final mobile = _channel == 'MOMO';
+      if (mobile && _match == null) {
+        setState(
+          () => _error =
+              'Enter a Ghana mobile number and select its network to confirm the registered name.',
+        );
+        return;
+      }
       return _changeMethod(
         ReceivingMethod(
           channel: _channel,
-          provider: _provider.text.trim(),
-          accountName: _accountName.text.trim(),
-          accountNumber: _accountNumber.text.trim(),
+          provider: mobile ? _match!.network : _provider.text.trim(),
+          accountName: mobile ? _match!.name : _accountName.text.trim(),
+          accountNumber: mobile ? _match!.number : _accountNumber.text.trim(),
         ),
       );
     }
@@ -481,18 +490,31 @@ class _PaymentFormState extends State<_PaymentForm> {
                 'Receiving method',
                 const {'MOMO': 'Mobile money', 'BANK': 'Bank transfer'},
                 _channel,
-                (value) => _channel = value,
+                (value) {
+                  if (value == _channel) return;
+                  _channel = value;
+                  _match = null;
+                  _provider.clear();
+                  _accountName.clear();
+                  _accountNumber.clear();
+                },
               ),
-              _text(
-                _channel == 'BANK' ? 'Bank name' : 'MoMo provider',
-                _provider,
-              ),
-              _text('Account name', _accountName),
+              if (_channel == 'BANK') ...[
+                _text('Bank name', _provider),
+                _text('Account name', _accountName),
+              ],
               _text(
                 _channel == 'BANK' ? 'Account number' : 'Mobile money number',
                 _accountNumber,
                 keyboard: TextInputType.phone,
               ),
+              if (_channel == 'MOMO')
+                MomoCheck(
+                  controller: _accountNumber,
+                  api: widget.api,
+                  enabled: !_busy,
+                  onMatch: (value) => _match = value,
+                ),
               if (widget.method != null)
                 TextButton(
                   onPressed: _busy ? null : _stopSharing,
