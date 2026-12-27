@@ -101,6 +101,13 @@ void main() {
     await launch(
       tester,
       MockClient((request) async {
+        if (request.url.path.endsWith('/security/sign-in-methods')) {
+          return response({'hasPassword': true});
+        }
+        if (request.method == 'PUT' || request.method == 'DELETE') {
+          expect(jsonDecode(request.body)['password'], 'sample-password');
+        }
+
         if (request.url.path.endsWith('/method')) {
           if (request.method == 'DELETE') removed = true;
           return response({
@@ -123,6 +130,19 @@ void main() {
     await tap(tester, 'Remove receiving details');
     expect(removed, isFalse);
     await tap(tester, 'Stop sharing');
+    expect(removed, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(removed, isFalse);
+    await tap(tester, 'Remove receiving details');
+    await tap(tester, 'Stop sharing');
+    await tester.enterText(
+      find.byKey(const ValueKey('second-factor-field')),
+      'sample-password',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('second-factor-submit')));
+    await tester.pumpAndSettle();
     expect(removed, isTrue);
     expect(find.text('Remove receiving details'), findsNothing);
   });

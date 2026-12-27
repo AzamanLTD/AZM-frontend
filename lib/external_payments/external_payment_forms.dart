@@ -196,38 +196,59 @@ class _PaymentFormState extends State<_PaymentForm> {
       cancelLabel: 'Cancel',
     );
     if (!mounted || confirmed != true || _busy) return;
-    if (!await _proved() || !mounted || _busy) return;
-    setState(() => _busy = true);
+    await _changeMethod(null);
+  }
+
+  // Confirm the exact details on the same server request that writes them.
+  Future<void> _changeMethod(ReceivingMethod? method) async {
+    if (_busy) return;
+    final scope = ProviderScope.containerOf(context, listen: false);
+    final member = scope.read(authProvider).user?.id;
+    bool current() => mounted && scope.read(authProvider).user?.id == member;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await widget.api.removeMethod();
-      if (mounted) Navigator.of(context).pop();
+      final methods = await widget.api.signInMethods();
+      if (!mounted || !current()) return;
+      ReceivingMethod? saved;
+      final ok = await proveOwner(
+        context,
+        methods: methods,
+        title: 'Confirm it is you',
+        actionLabel: method == null ? 'Remove' : 'Save',
+        notProved: 'Your identity could not be confirmed.',
+        send: (proof) async {
+          if (!current()) throw StateError('Account changed');
+          if (method == null) {
+            await widget.api.removeMethod(proof);
+          } else {
+            saved = await widget.api.saveMethod(method, proof);
+          }
+        },
+      );
+      if (mounted && ok && current()) Navigator.of(context).pop(saved);
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = _paymentError(error, 'remove receiving details');
-        });
+      if (current()) {
+        setState(
+          () => _error = _paymentError(error, 'change receiving details'),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  /// Where this person is paid always asks afresh. The rest ask when money is
-  /// locked, and every time for who chose that.
-  Future<bool> _proved() => widget.mode == 'METHOD'
-      ? askIfItIsYou(
-          context,
-          title: 'Show it is you',
-          reason: 'Change where you are paid',
-        )
-      : askBeforePaying(
-          context,
-          reason: switch (widget.mode) {
-            'PROOF' => 'Say you have paid',
-            'CONFIRM' => 'Say the money arrived',
-            'DISPUTE' => 'Report this payment',
-            _ => 'Save this payment record',
-          },
-        );
+  Future<bool> _proved() => askBeforePaying(
+    context,
+    reason: switch (widget.mode) {
+      'PROOF' => 'Say you have paid',
+      'CONFIRM' => 'Say the money arrived',
+      'DISPUTE' => 'Report this payment',
+      _ => 'Save this payment record',
+    },
+  );
 
   Future<void> _submit() async {
     if (_busy || _picking || !_form.currentState!.validate()) return;
@@ -250,6 +271,16 @@ class _PaymentFormState extends State<_PaymentForm> {
       );
       return;
     }
+    if (mode == 'METHOD') {
+      return _changeMethod(
+        ReceivingMethod(
+          channel: _channel,
+          provider: _provider.text.trim(),
+          accountName: _accountName.text.trim(),
+          accountNumber: _accountNumber.text.trim(),
+        ),
+      );
+    }
     if (!await _proved() || !mounted || _busy) return;
     setState(() {
       _busy = true;
@@ -262,15 +293,6 @@ class _PaymentFormState extends State<_PaymentForm> {
     try {
       final Object result;
       switch (mode) {
-        case 'METHOD':
-          result = await widget.api.saveMethod(
-            ReceivingMethod(
-              channel: _channel,
-              provider: _provider.text.trim(),
-              accountName: _accountName.text.trim(),
-              accountNumber: _accountNumber.text.trim(),
-            ),
-          );
         case 'PROOF':
           result = await widget.api.uploadProof(
             record!,

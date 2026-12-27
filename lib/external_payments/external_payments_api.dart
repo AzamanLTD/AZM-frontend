@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/services/account_deletion_service.dart';
+import 'package:azaman/services/owner_proof_data.dart';
 import 'package:azaman/providers/transaction_history_provider.dart'
     show TransactionRecord;
 import 'package:azaman/services/api_client.dart';
@@ -139,17 +141,27 @@ class ExternalPaymentsApi {
     (await _envelope(() => _client.get('$_root/method')))['method'],
   );
 
-  Future<void> removeMethod() async {
-    await _envelope(() => _client.delete('$_root/method'));
+  Future<SignInMethods> signInMethods() {
+    _requireLiveSession();
+    return AccountDeletionService(_client).signInMethods();
   }
 
-  Future<ReceivingMethod> saveMethod(ReceivingMethod method) async =>
-      ReceivingMethod.fromJson(
-        (await _envelope(
-              () => _client.put('$_root/method', method.toJson()),
-            ))['method']
-            as PaymentJson,
-      );
+  Future<void> removeMethod(OwnerProof proof) async {
+    await _envelope(() => _client.deleteWith('$_root/method', proof.toWire()));
+  }
+
+  Future<ReceivingMethod> saveMethod(
+    ReceivingMethod method,
+    OwnerProof proof,
+  ) async => ReceivingMethod.fromJson(
+    (await _envelope(
+          () => _client.put('$_root/method', {
+            ...method.toJson(),
+            ...proof.toWire(),
+          }),
+        ))['method']
+        as PaymentJson,
+  );
 
   ExternalPaymentsApi get shopPayments =>
       ExternalPaymentsApi(client: _client, shop: true);

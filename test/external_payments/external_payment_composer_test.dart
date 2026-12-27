@@ -189,6 +189,13 @@ void main() {
     PaymentJson? method;
     final record = {...paymentRecord(role: 'RECIPIENT'), 'kind': 'REQUEST'};
     await open(tester, (request) async {
+      if (request.url.path.endsWith('/security/sign-in-methods')) {
+        return response({'hasPassword': true});
+      }
+      if (request.method == 'PUT' || request.method == 'DELETE') {
+        expect(jsonDecode(request.body)['password'], 'sample-password');
+      }
+
       if (request.method == 'POST') {
         posts.add(jsonDecode(request.body) as PaymentJson);
         return response({'success': true, 'record': record});
@@ -227,6 +234,14 @@ void main() {
     await tester.enterText(fields.at(1), 'Ama Mensah');
     await tester.enterText(fields.at(2), '0240000001');
     await tap(tester, 'Save receiving details');
+    expect(method, isNull);
+    await tester.enterText(
+      find.byKey(const ValueKey('second-factor-field')),
+      'sample-password',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('second-factor-submit')));
+    await tester.pumpAndSettle();
 
     expect(shownNumber(tester), '0240000001');
     expect(posts, isEmpty);
