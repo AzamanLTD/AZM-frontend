@@ -24,6 +24,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:azaman/screens/settings/contact_details.dart';
 import 'package:azaman/widgets/momo_check.dart';
 import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -168,6 +169,7 @@ class _PhoneVerificationScreenState
 
     switch (result.status) {
       case OtpVerifyStatus.verified:
+        ref.invalidate(contactDetailsProvider);
         setState(() {
           _busy = false;
           _stage = _Stage.done;
