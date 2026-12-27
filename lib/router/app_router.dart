@@ -71,6 +71,7 @@ import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/screens/auth/reset_password_screen.dart';
 import 'package:azaman/screens/auth/reset_pin_screen.dart';
 import 'package:azaman/screens/force_update_screen.dart';
+import 'package:azaman/services/version_gate_service.dart';
 // The canonical app shell: MainWrapper is the router-owned '/home' page —
 // it must be importable here like every other route destination.
 import 'package:azaman/main.dart' show MainWrapper;
@@ -424,12 +425,13 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: AzRoutes.forceUpdate,
       name: AzRouteNames.forceUpdate,
-      builder: (context, state) => ForceUpdateScreen(
-        message:
-            state.uri.queryParameters['message'] ??
-            'A new version of Azaman is available. Please update to continue.',
-        updateUrl: state.uri.queryParameters['updateUrl'],
-        minVersion: state.uri.queryParameters['minVersion'],
+      // Only when our server demanded it. A link here opens the start page.
+      redirect: (_, _) =>
+          VersionGateResult.demanded == null && !AppConfig.demoMode
+          ? '/'
+          : null,
+      builder: (_, _) => ForceUpdateScreen(
+        update: VersionGateResult.demanded ?? VersionGateResult.noUpdate(),
       ),
     ),
 

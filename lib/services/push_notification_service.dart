@@ -150,6 +150,15 @@ class PushNotificationService {
     }
   }
 
+  /// Takes the app's notices out of the phone's tray.
+  static Future<void> clearTray() async {
+    try {
+      await FlutterLocalNotificationsPlugin().cancelAll();
+    } catch (e) {
+      debugPrint('[Push] tray not cleared: $e');
+    }
+  }
+
   /// Fetch the current FCM token and upload it to the backend. Called
   /// from AuthProvider.setUser after login, and safe to call again on
   /// token refresh.

@@ -26,6 +26,30 @@ class VersionGateResult {
     this.message,
   });
 
+  /// What our own server demanded when the app started. The update page shows
+  /// this and nothing else: a link may not choose its words or its address.
+  static VersionGateResult? demanded;
+
+  /// The pages an update may come from.
+  static const _homes = {
+    'play.google.com',
+    'apps.apple.com',
+    'azaman.tech',
+    'www.azaman.tech',
+  };
+
+  /// Where the update is, or null when the address is not one of ours.
+  Uri? get page {
+    final uri = Uri.tryParse(updateUrl ?? '');
+    final ours =
+        uri != null &&
+        uri.scheme == 'https' &&
+        uri.userInfo.isEmpty &&
+        uri.port == 443 &&
+        _homes.contains(uri.host);
+    return ours ? uri : null;
+  }
+
   factory VersionGateResult.noUpdate() =>
       const VersionGateResult(updateRequired: false);
 }
