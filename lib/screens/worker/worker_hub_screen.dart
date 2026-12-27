@@ -36,7 +36,7 @@ class WorkerHubScreen extends ConsumerWidget {
       title: dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
       doodles: DoodlePage.settings,
       body: dashAsync.when(
-        loading: () => AzLoadingRows(),
+        loading: () => const AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Unable to load dashboard',
@@ -575,7 +575,8 @@ class WorkToolsSection extends ConsumerWidget {
                     'Take a product\'s picture, cut out the background and upload it',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const ProductPhotosScreen(),
+                    builder: (_) =>
+                        ProductPhotosScreen(workplaceId: access.business.id),
                   ),
                 ),
               ),

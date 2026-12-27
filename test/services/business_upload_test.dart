@@ -36,6 +36,22 @@ void main() {
 
   const saved = '{"success":true,"url":"https://media.example/room.png"}';
 
+  test('photo-only staff upload to the selected catalogue', () async {
+    final client = MockClient((request) async {
+      expect(request.headers['x-azaman-business'], 'second');
+      expect(request.url.queryParameters['folder'], 'products');
+      return http.Response(saved, 200);
+    });
+    final service = BusinessService(
+      apiClient: ApiClient(client: client),
+      catalogueWorkplace: 'second',
+    );
+    expect(
+      await service.uploadBusinessImage(photo),
+      'https://media.example/room.png',
+    );
+  });
+
   test('renewal sends the framed bytes and the same workplace twice', () async {
     var attempts = 0;
     final result = await upload(

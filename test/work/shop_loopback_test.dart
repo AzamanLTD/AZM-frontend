@@ -64,7 +64,7 @@ void main() {
     final product = await onShelf();
     expect(product.pesewas, 1250);
     expect(product.sellable, isTrue);
-    expect(product.left, isNull);
+    expect(product.left, 10);
     final before = await scan();
     expect(before.id, product.id);
     expect(before.stock, 10);
@@ -101,6 +101,7 @@ void main() {
     );
     expect(retried.orderRef, paid.orderRef);
     expect((await scan()).stock, 7);
+    expect((await onShelf()).left, 7);
 
     // A cashier rings up; only stock staff read the history or set a figure.
     await expectLater(till.stockMovements(), refused(403));
@@ -170,12 +171,14 @@ void main() {
     final gone = await onShelf();
     expect(gone.soldOut, isTrue);
     expect(gone.sellable, isFalse);
+    expect(gone.left, 0);
   }, skip: !_lab || _step != 'correct');
 
   test('sell again after the portal received a delivery', () async {
     final product = await onShelf();
     expect(product.sellable, isTrue);
     expect((await scan()).stock, 12);
+    expect(product.left, 12);
     worker = _keeper;
     expect(await till.lowStock(), isEmpty);
     final received = (await till.stockMovements(

@@ -66,7 +66,11 @@ class BusinessService {
   /// fix in this PR): production callers use the bare `BusinessService()`
   /// and keep their own client; tests inject a fake so route-level tests
   /// can exercise the real screens against a controlled backend.
-  BusinessService({ApiClient? apiClient}) : _client = apiClient ?? ApiClient();
+  BusinessService({ApiClient? apiClient, String? catalogueWorkplace})
+    : _client = apiClient ?? ApiClient(),
+      _catalogueHeaders = workplaceHeaders(catalogueWorkplace);
+
+  final Map<String, String>? _catalogueHeaders;
 
   // ── IMAGE UPLOAD ───────────────────────────────────────────────────────────
 
@@ -104,7 +108,7 @@ class BusinessService {
 
     final response = await _client.uploadFile(() async {
       final request = http.MultipartRequest('POST', uri);
-      request.headers.addAll({...?headers});
+      request.headers.addAll({...?headers, ...?_catalogueHeaders});
 
       request.files.add(
         await http.MultipartFile.fromPath(
@@ -315,7 +319,10 @@ class BusinessService {
       'limit': '$limit',
       if (cursor != null) 'cursor': cursor,
     });
-    final res = await _client.get('/business/products$query');
+    final res = await _client.get(
+      '/business/products$query',
+      headers: _catalogueHeaders,
+    );
     final body = _ok(res.body, res.statusCode, 'Products failed');
     return _productPage(body);
   }
@@ -332,7 +339,11 @@ class BusinessService {
     String id,
     Map<String, dynamic> data,
   ) async {
-    final res = await _client.patch('/business/products/$id', body: data);
+    final res = await _client.patch(
+      '/business/products/$id',
+      body: data,
+      headers: _catalogueHeaders,
+    );
     final body = _ok(res.body, res.statusCode, 'Update product failed');
     return BusinessProduct.fromJson(body['product'] as Map<String, dynamic>);
   }
@@ -352,6 +363,7 @@ class BusinessService {
     };
     final res = await _client.patch(
       '/business/products/$id/photos',
+      headers: _catalogueHeaders,
       body: data,
     );
     if (res.statusCode == 404) return updateProduct(id, data);

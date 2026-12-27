@@ -306,9 +306,14 @@ class _GoodStepsState extends ConsumerState<GoodSteps> {
 
   Future<void> _takePhoto() async {
     final accent = ref.read(themeProvider).colors.accent;
+    final api = ref.read(goodsApiProvider(widget.businessId));
     final photo =
         await (widget.makePhoto?.call(context) ??
-            openProductPhotoStudio(context, accent: accent));
+            openProductPhotoStudio(
+              context,
+              accent: accent,
+              upload: (file) => api.picture(file, folder: 'products'),
+            ));
     if (photo != null && mounted) setState(() => _photo = photo);
   }
 
