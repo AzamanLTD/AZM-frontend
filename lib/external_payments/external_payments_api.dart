@@ -43,7 +43,8 @@ class ReceivingMethod {
 
 class ExternalPayment {
   ExternalPayment.fromJson(PaymentJson json)
-    : id = json['id'] as String,
+    : archived = json['archived'] == true,
+      id = json['id'] as String,
       friendshipId = json['friendshipId'] as String? ?? '',
       revision = json['revision'] as String?,
       kind = json['kind'] as String,
@@ -60,6 +61,7 @@ class ExternalPayment {
       dispute = json['dispute'] as PaymentJson?,
       received = json['received'] as String?;
 
+  final bool archived;
   final String id;
   final String? revision;
   final String friendshipId;

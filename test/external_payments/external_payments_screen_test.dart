@@ -67,6 +67,33 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'}),
   );
 
+  testWidgets(
+    'archived payment shows its outcome without opening private details',
+    (tester) async {
+      var opens = 0;
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('/record-1')) opens++;
+        return response({
+          'success': true,
+          'records': [
+            {
+              ...paymentRecord(status: 'RECIPIENT_CONFIRMED', version: 3),
+              'archived': true,
+              'otherName': null,
+              'description': 'Archived payment',
+            },
+          ],
+        });
+      });
+      await launch(tester, client);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirmed by recipient'), findsOneWidget);
+      await tester.tap(find.text('Payment as payer'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(opens, 0);
+    },
+  );
+
   testWidgets('removing a destination waits for explicit confirmation', (
     tester,
   ) async {
