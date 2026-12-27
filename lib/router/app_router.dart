@@ -131,13 +131,16 @@ import 'package:azaman/screens/marketplace/my_orders_screen.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/business_payments/shop_payments_page.dart';
+import 'package:azaman/business_people/guests_screen.dart';
 import 'package:azaman/business_people/people_screen.dart';
 import 'package:azaman/business_people/shifts_screen.dart';
+import 'package:azaman/business_people/wages_screen.dart';
 import 'package:azaman/business_invoices/invoices_screen.dart';
 import 'package:azaman/business_money/money_screen.dart';
 import 'package:azaman/business_fuel/fuel_board_screen.dart';
 import 'package:azaman/business_news/news_screen.dart';
 import 'package:azaman/business_page/page_screen.dart';
+import 'package:azaman/business_page/visitors_screen.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
@@ -1206,6 +1209,36 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           MoneyScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-wages',
+      name: AzRouteNames.businessWages,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          WagesScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-guests',
+      name: AzRouteNames.businessGuests,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          GuestsScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-visitors',
+      name: AzRouteNames.businessVisitors,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          VisitorsScreen(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
       path: '/business-stock',

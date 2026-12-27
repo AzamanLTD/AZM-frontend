@@ -590,6 +590,83 @@ class _PageTile extends ConsumerWidget {
   }
 }
 
+/// The way to the month's wages, for those who may read them.
+class _WagesTile extends ConsumerWidget {
+  const _WagesTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('payroll.view')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-wages'),
+      icon: HugeIconsStroke.money01,
+      title: 'Wages',
+      body: 'What each person earned, and who is paid',
+      onTap: () => context.push(AzRoutes.businessWages(access.business.id)),
+    );
+  }
+}
+
+/// The way to a restaurant's guests, for those who look after its tables.
+class _GuestsTile extends ConsumerWidget {
+  const _GuestsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null ||
+        !_isA(access, const ['FOOD_BEVERAGE', 'RESTAURANT']) ||
+        !access.can('restaurant.dinein.manage')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-guests'),
+      icon: HugeIconsStroke.userMultiple,
+      title: 'Guest book',
+      body: 'Find somebody who has eaten here',
+      onTap: () => context.push(AzRoutes.businessGuests(access.business.id)),
+    );
+  }
+}
+
+/// The way to how many saw the page, for those who look after it.
+class _VisitorsTile extends ConsumerWidget {
+  const _VisitorsTile({required this.colors, required this.tone});
+
+  final AzamanColors colors;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.can('storefront.manage')) {
+      return const SizedBox.shrink();
+    }
+    return _RowTile(
+      colors: colors,
+      tone: tone,
+      tileKey: const ValueKey('work-visitors'),
+      icon: HugeIconsStroke.view,
+      title: 'Visitors',
+      body: 'Who opened your page, and what they did',
+      onTap: () => context.push(AzRoutes.businessVisitors(access.business.id)),
+    );
+  }
+}
+
 /// The way to the place itself: hours, branches, tables, pictures.
 class _PlaceTile extends ConsumerWidget {
   const _PlaceTile({required this.colors, required this.tone});
@@ -1229,9 +1306,11 @@ class WorkToolsTab extends ConsumerWidget {
         _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
+        _GuestsTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
         _NewsTile(colors: colors, tone: tone),
         _PageTile(colors: colors, tone: tone),
+        _VisitorsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!hasTask && !hasExtras)
@@ -1306,6 +1385,7 @@ class WorkTeamTab extends ConsumerWidget {
         _SalesTile(colors: colors, tone: tone),
         _InvoicesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
+        _WagesTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         if (people.isNotEmpty && !people.first.canChat)
           const Padding(
@@ -1891,6 +1971,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _SalesTile(colors: colors, tone: tone),
         _InvoicesTile(colors: colors, tone: tone),
         _PeopleTile(colors: colors, tone: tone),
+        _WagesTile(colors: colors, tone: tone),
         _ShiftsTile(colors: colors, tone: tone),
         _TripsTile(colors: colors, tone: tone),
         _VehiclesTile(colors: colors, tone: tone),
@@ -1898,9 +1979,11 @@ class WorkMyBusinessTab extends ConsumerWidget {
         _OrdersTile(colors: colors, tone: tone),
         _GoodsTile(colors: colors, tone: tone),
         _StockTile(colors: colors, tone: tone),
+        _GuestsTile(colors: colors, tone: tone),
         _ReviewsTile(colors: colors, tone: tone),
         _NewsTile(colors: colors, tone: tone),
         _PageTile(colors: colors, tone: tone),
+        _VisitorsTile(colors: colors, tone: tone),
         _PlaceTile(colors: colors, tone: tone),
         _PaymentsTile(colors: colors, tone: tone),
         if (!eat && !stay && !shop && !ride) ...[

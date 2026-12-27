@@ -757,6 +757,12 @@ class _BusinessDashboardScreenState
           HugeIconsStroke.restaurantTable,
           () => context.push(AzRoutes.businessService(profile.id)),
         ),
+      if (eat)
+        (
+          'Guest book',
+          HugeIconsStroke.userMultiple,
+          () => context.push(AzRoutes.businessGuests(profile.id)),
+        ),
       if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
         (
           'Routes',
@@ -839,6 +845,11 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessPage(profile.id)),
       ),
       (
+        'Visitors',
+        HugeIconsStroke.view,
+        () => context.push(AzRoutes.businessVisitors(profile.id)),
+      ),
+      (
         'Invoices',
         HugeIconsStroke.invoice01,
         () => context.push(AzRoutes.businessInvoices(profile.id)),
@@ -848,6 +859,11 @@ class _BusinessDashboardScreenState
         'People',
         HugeIconsStroke.userGroup,
         () => context.push(AzRoutes.businessPeople(profile.id)),
+      ),
+      (
+        'Wages',
+        HugeIconsStroke.money01,
+        () => context.push(AzRoutes.businessWages(profile.id)),
       ),
       (
         'Shifts',
