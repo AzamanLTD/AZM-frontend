@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/version_gate_service.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -14,20 +15,15 @@ import 'package:hugeicons_pro/hugeicons.dart';
 // =============================================================================
 
 class ForceUpdateScreen extends ConsumerWidget {
-  final String message;
-  final String? updateUrl;
-  final String? minVersion;
+  const ForceUpdateScreen({super.key, required this.update});
 
-  const ForceUpdateScreen({
-    super.key,
-    required this.message,
-    this.updateUrl,
-    this.minVersion,
-  });
+  final VersionGateResult update;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
+    final minVersion = update.minVersion;
+    final page = update.page;
 
     return PopScope(
       canPop: false, // Block back button
@@ -72,7 +68,9 @@ class ForceUpdateScreen extends ConsumerWidget {
 
                 // Message from backend
                 Text(
-                  message,
+                  update.message ??
+                      'A new version of Azaman is available. Please update to '
+                          'continue.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textSecondary,
@@ -92,12 +90,12 @@ class ForceUpdateScreen extends ConsumerWidget {
                 const Spacer(flex: 2),
 
                 // Update button
-                if (updateUrl != null && updateUrl!.isNotEmpty)
+                if (page != null)
                   SizedBox(
                     width: double.infinity,
                     height: 56,
                     child: ElevatedButton(
-                      onPressed: () => _openUpdateUrl(context, colors),
+                      onPressed: () => _openUpdateUrl(context, page),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.accent,
                         foregroundColor: colors.isDark
@@ -134,8 +132,7 @@ class ForceUpdateScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _openUpdateUrl(BuildContext context, AzamanColors colors) async {
-    final uri = Uri.parse(updateUrl!);
+  Future<void> _openUpdateUrl(BuildContext context, Uri uri) async {
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {

@@ -69,7 +69,10 @@ import 'package:azaman/providers/text_size_provider.dart';
 import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/nav_page_focus.dart';
+import 'package:azaman/services/account_end.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/services/push_notification_service.dart';
 
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
@@ -295,6 +298,21 @@ Future<void> _bootstrap() async {
   runApp(const ScreenTurningHost(child: DemoSessionHost(child: AzamanApp())));
 }
 
+/// Nothing of the person who left stays for the next one.
+void _forNextPerson({Color? between}) {
+  openTransactionsNotifier.value = [];
+  completedTransactionsNotifier.value = [];
+  PushTaps.forget();
+  unawaited(PushNotificationService.clearTray());
+  unawaited(
+    clearSavedPictures().catchError((Object e) {
+      debugPrint('[Session] saved pictures not cleared: $e');
+      return 0;
+    }),
+  );
+  DemoSessionHost.restart(between: between);
+}
+
 final ValueNotifier<Object?> _lastFrameworkError = ValueNotifier<Object?>(null);
 
 class AzamanApp extends ConsumerWidget {
@@ -379,11 +397,15 @@ class AzamanApp extends ConsumerWidget {
                     // depth 0, when no shell is engaged, and whenever an
                     // imperative route covers the top router page.
                     child: NavBandChrome(
-                      overlays: const [
-                        AssistantHost(),
+                      overlays: [
+                        const AssistantHost(),
                         // App-wide money privacy gate: relocks when the app
                         // leaves the foreground. Paints nothing itself.
-                        MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                        const MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                        AccountEndWatch(
+                          router: appRouter,
+                          startAgain: _forNextPerson,
+                        ),
                       ],
                       // Pushed pages see the band's footprint in their
                       // MediaQuery, so nothing ends up underneath it.

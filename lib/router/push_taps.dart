@@ -42,6 +42,9 @@ abstract final class PushTaps {
     openNotification(held);
   }
 
+  /// A tap of the person who left is not for the next one.
+  static void forget() => _held = null;
+
   @visibleForTesting
   static void clearForTest() => _held = null;
 }

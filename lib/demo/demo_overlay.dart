@@ -33,7 +33,8 @@ import 'package:azaman/router/app_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Wraps the app's [ProviderScope] so "Reset demo data" can start every
-/// provider again from nothing. Outside demo mode it is a plain pass-through.
+/// provider again from nothing, and so the app can when an account leaves
+/// (services/account_end.dart).
 class DemoSessionHost extends StatefulWidget {
   const DemoSessionHost({super.key, required this.child});
 
@@ -43,21 +44,51 @@ class DemoSessionHost extends StatefulWidget {
   static final ValueNotifier<int> epoch = ValueNotifier<int>(0);
 
   /// Drops every provider's state and starts the app from its first screen.
-  static void restart() => epoch.value += 1;
+  /// [between] fills the one frame in which nothing is there.
+  static void restart({Color? between}) {
+    _between = between;
+    epoch.value += 1;
+  }
+
+  static Color? _between;
 
   @override
   State<DemoSessionHost> createState() => _DemoSessionHostState();
 }
 
 class _DemoSessionHostState extends State<DemoSessionHost> {
+  bool _gap = false;
+
   @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: DemoSessionHost.epoch,
-      builder: (context, epoch, _) =>
-          ProviderScope(key: ValueKey<int>(epoch), child: widget.child),
-    );
+  void initState() {
+    super.initState();
+    DemoSessionHost.epoch.addListener(_restarted);
   }
+
+  @override
+  void dispose() {
+    DemoSessionHost.epoch.removeListener(_restarted);
+    super.dispose();
+  }
+
+  /// The pages leave for one frame. The navigator has a global key, so without
+  /// it they would move into the new scope, and a page on its way out would
+  /// load its lists there for nobody.
+  void _restarted() {
+    if (!mounted) return;
+    setState(() => _gap = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _gap = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _gap
+      ? ColoredBox(color: DemoSessionHost._between ?? const Color(0x00000000))
+      : ProviderScope(
+          key: ValueKey<int>(DemoSessionHost.epoch.value),
+          child: widget.child,
+        );
 }
 
 /// Mounted once, above the navigator. It marks the session as live demo data

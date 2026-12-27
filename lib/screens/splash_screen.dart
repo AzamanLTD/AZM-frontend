@@ -271,7 +271,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     return await setup ? AzRoutes.onboarding : null;
   }
 
-  /// The forced-update page with the server's words, or null.
+  /// The forced-update page, or null. It shows what the server said.
   Future<String?> _forcedUpdate() async {
     final result = await (widget.versionGate ?? versionGateService)
         .check()
@@ -280,15 +280,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           onTimeout: () => VersionGateResult.noUpdate(),
         );
     if (!result.updateRequired) return null;
-    final q = <String>[
-      if (result.message != null)
-        'message=${Uri.encodeComponent(result.message!)}',
-      if (result.updateUrl != null)
-        'updateUrl=${Uri.encodeComponent(result.updateUrl!)}',
-      if (result.minVersion != null)
-        'minVersion=${Uri.encodeComponent(result.minVersion!)}',
-    ].join('&');
-    return '${AzRoutes.forceUpdate}${q.isEmpty ? '' : '?$q'}';
+    VersionGateResult.demanded = result;
+    return AzRoutes.forceUpdate;
   }
 
   @override
