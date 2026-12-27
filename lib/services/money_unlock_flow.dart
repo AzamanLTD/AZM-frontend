@@ -105,16 +105,19 @@ Future<bool> askForMoney(BuildContext context) async {
 }
 
 /// Asks even when money is unlocked, for a change that must not be made by
-/// somebody who was handed an open phone.
+/// somebody who was handed an open phone. With [pinOnly] no finger will do: it
+/// is what a finger is vouched for with.
 Future<bool> askIfItIsYou(
   BuildContext context, {
   required String title,
   required String reason,
+  bool pinOnly = false,
 }) => _openPage(
   context,
   (context) => MoneyUnlockPage(
     title: title,
     reason: reason,
+    pinOnly: pinOnly,
     onProved: () => Navigator.of(context).pop(true),
     onClose: () => Navigator.of(context).pop(false),
   ),

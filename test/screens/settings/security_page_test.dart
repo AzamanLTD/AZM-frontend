@@ -337,13 +337,41 @@ void main() {
     expect(phone.every, isFalse);
   });
 
+  testWidgets('a finger alone never turns itself on: the PIN comes first', (
+    tester,
+  ) async {
+    final phone = FakePhone(on: false, answer: true);
+    await _pump(tester, _Server(), phone: phone, caps: FakeUnlockServer());
+    final row = find.byKey(const ValueKey('fingerprint-switch'));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(unlockPage(), findsOneWidget);
+    expect(phone.asked, 0, reason: 'no finger will do here');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(phone.on, isFalse);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await typeUnlockPin(tester, '2468');
+    expect(phone.on, isTrue);
+
+    // Off is stricter, so it asks nobody.
+    final asked = phone.asked;
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(phone.on, isFalse);
+    expect(phone.asked, asked);
+  });
+
   testWidgets('a fingerprint the phone refused changes nothing', (
     tester,
   ) async {
     final phone = FakePhone(on: false);
-    await _pump(tester, _Server(), phone: phone);
+    await _pump(tester, _Server(), phone: phone, caps: FakeUnlockServer());
     await tester.tap(find.byKey(const ValueKey('fingerprint-switch')));
-    await _settle(tester);
+    await tester.pumpAndSettle();
+    await typeUnlockPin(tester, '2468');
     expect(phone.on, isFalse);
     expect(
       find.text('Your phone did not confirm it was you. It is still off.'),

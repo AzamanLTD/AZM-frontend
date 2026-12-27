@@ -56,7 +56,10 @@ class _SlowLogoutAuth extends AuthProvider {
 
 /// The sensor needs a real phone; the stored choice does not.
 class _PhoneWithFinger extends PhoneLock {
-  const _PhoneWithFinger();
+  const _PhoneWithFinger(this.on) : super(account: '1');
+  final bool on;
+  @override
+  Future<bool> get allowed async => on;
   @override
   Future<bool> get hasFinger async => true;
 }
@@ -318,8 +321,8 @@ void main() {
     // read where it is made.
     Future<void> shows(bool enabled) async {
       SharedPreferences.setMockInitialValues({
-        'az_money_biometrics': enabled,
-        'biometric_lock_enabled': !enabled,
+        'biometric_lock_enabled': enabled, // before each account had its own
+        'biometric_lock_enabled.1': !enabled,
       });
       final p = (await tester.runAsync(loadedProvider))!;
       await tester.pumpWidget(
@@ -327,7 +330,9 @@ void main() {
           p,
           user: testUser(),
           home: const SecuritySettingsScreen(),
-          more: [phoneLockProvider.overrideWithValue(const _PhoneWithFinger())],
+          more: [
+            phoneLockProvider.overrideWithValue(_PhoneWithFinger(enabled)),
+          ],
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));

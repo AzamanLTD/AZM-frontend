@@ -184,6 +184,9 @@ dependencies {
     // The theme behind Flutter (NormalTheme), which the fingerprint sheet needs.
     implementation("androidx.appcompat:appcompat:1.6.1")
 
+    // Asking for a finger or a face with a key (FingerMark.kt).
+    implementation("androidx.biometric:biometric:1.1.0")
+
     // Reading a payment message from a picture (ReadTextChannel.kt), same way.
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 }

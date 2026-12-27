@@ -37,10 +37,27 @@ class MainActivity : FlutterFragmentActivity() {
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         result.success(null)
                     }
+                    // Whose finger opens the money: lib/services/finger_owner.dart.
+                    "fingerMark" -> answer(result) { FingerMark.make(call.arguments as String) }
+                    "fingerMarkHolds" -> answer(result) { FingerMark.holds(call.argument<String>("name")!!) }
+                    "askFinger" -> try {
+                        FingerMark.ask(this, call.argument<String>("name")!!, call.argument<String>("reason")!!, result)
+                    } catch (e: Exception) {
+                        result.error("finger_mark", e.javaClass.simpleName, null)
+                    }
+                    "forgetFingerMark" -> answer(result) { FingerMark.forget(call.arguments as String); null }
                     else -> result.notImplemented()
                 }
             }
         readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    private fun answer(result: MethodChannel.Result, ask: () -> Any?) {
+        try {
+            result.success(ask())
+        } catch (e: Exception) {
+            result.error("finger_mark", e.javaClass.simpleName, null)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

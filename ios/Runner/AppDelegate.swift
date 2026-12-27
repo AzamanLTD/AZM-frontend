@@ -1,5 +1,6 @@
 import Flutter
 import GoogleMaps
+import LocalAuthentication
 import UIKit
 
 @main
@@ -39,11 +40,31 @@ import UIKit
       case "privateScreen":
         PrivateCover.shared.isNeeded = (call.arguments as? Bool) ?? false
         result(nil)
+      // Whose face or finger opens the money: lib/services/finger_owner.dart.
+      case "fingerMark":
+        result(FingerMark.now())
+      case "fingerMarkHolds":
+        let mark = (call.arguments as? [String: Any])?["mark"] as? String
+        result(mark != nil && mark == FingerMark.now())
+      case "forgetFingerMark":
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+/// The system's stamp of the faces and fingers it knows. It changes when one is
+/// added or taken away, and is nil when there is none.
+enum FingerMark {
+  static func now() -> String? {
+    let context = LAContext()
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+      return nil
+    }
+    return context.evaluatedPolicyDomainState?.base64EncodedString()
   }
 }
 

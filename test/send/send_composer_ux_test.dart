@@ -132,6 +132,17 @@ void _mockLocalAuth({
             return null;
         }
       });
+  // The finger this account allowed: on Android it answers here.
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(const MethodChannel('azaman/phone'), (
+        call,
+      ) async {
+        return switch (call.method) {
+          'fingerMarkHolds' => true,
+          'askFinger' => authenticate,
+          _ => null,
+        };
+      });
 }
 
 Widget _wrap(ThemeProvider tp, Widget screen, User authUser) => ProviderScope(

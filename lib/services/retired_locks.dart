@@ -11,6 +11,8 @@ const retiredChoices = [
   'az_app_lock.',
   'az_app_lock_after.',
   'azm.money_unlock.preferred.',
+  // Let any finger the phone knew open whichever account was signed in.
+  'az_money_biometrics',
 ];
 
 /// Each held a secret that signed this phone in.
