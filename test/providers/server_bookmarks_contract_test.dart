@@ -22,6 +22,7 @@
 //    call (the demo interceptor must never answer for this contract).
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
@@ -128,6 +129,28 @@ Future<void> _drain() => Future<void>.delayed(Duration.zero);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final removing in [false, true]) {
+    test(
+      'late bookmark response is harmless after disposal (remove $removing)',
+      () async {
+        final h = _Harness();
+        await _drain();
+        final gate = Completer<http.Response>();
+        h.api.onGet = (_) async =>
+            http.Response(_pageJson([_dto('u1')], total: 1), 200);
+        await h.notifier.hydrate();
+        h.api.onPost = (_, __) => gate.future;
+        h.api.onDelete = (_) => gate.future;
+        final pending = removing
+            ? h.notifier.remove('u1')
+            : h.notifier.save('u2');
+        h.dispose();
+        gate.complete(http.Response('{}', 500));
+        expect(await pending, isFalse);
+      },
+    );
+  }
 
   group('hydrate — GET /api/bookmarks', () {
     test(

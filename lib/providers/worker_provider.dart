@@ -101,6 +101,20 @@ class Workplace {
   );
 }
 
+/// A change of member can leave the default workplace id unchanged. Watch
+/// both identities and clear Riverpod's retained value before the next read,
+/// including when that read fails or the new member has no workplace.
+FutureProvider<T> _workRecords<T>(T empty, Future<T> Function(Ref ref) load) {
+  return FutureProvider<T>((ref) {
+    ref.watch(authProvider.select((auth) => auth.user?.id));
+    if (ref.state.hasValue) {
+      ref.state = AsyncData(empty);
+      ref.state = const AsyncLoading();
+    }
+    return load(ref);
+  });
+}
+
 /// The job the member picked in the hub. Null means the server's default (the
 /// first one it lists), which is also the only one for most people.
 final activeWorkplaceProvider = StateProvider<String?>((ref) {
@@ -111,8 +125,9 @@ final activeWorkplaceProvider = StateProvider<String?>((ref) {
 /// GET /business-os/employees/my-workplaces. A server that does not list
 /// workplaces answers with an error and the list is empty, so no switcher
 /// shows and the hub works as it always has.
-final myWorkplacesProvider = FutureProvider<List<Workplace>>((ref) async {
-  ref.watch(authProvider.select((auth) => auth.user?.id));
+final myWorkplacesProvider = _workRecords<List<Workplace>>(const [], (
+  ref,
+) async {
   final client = ref.read(apiClientProvider);
   try {
     final res = await client.get('/business-os/employees/my-workplaces');
@@ -165,13 +180,20 @@ String _at(Ref ref, String path) {
 final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
   ref,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(null);
+    ref.state = const AsyncLoading();
+  }
   // A network error is distinct from a confirmed absence of staff access.
   return ref
       .watch(businessServiceProvider)
       .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
 });
 
-final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
+final workerDashboardProvider = _workRecords<WorkerDashboard?>(null, (
+  ref,
+) async {
   final client = ref.read(apiClientProvider);
   final selected = ref.watch(activeWorkplaceProvider);
   if (selected != null &&
@@ -193,8 +215,7 @@ final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
   return WorkerDashboard.fromJson(dash as Map<String, dynamic>);
 });
 
-final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
-  ref.watch(authProvider.select((auth) => auth.user?.id));
+final myEmployeeProvider = _workRecords<BusinessEmployee?>(null, (ref) async {
   final client = ref.read(apiClientProvider);
   try {
     final res = await client.get(
@@ -223,7 +244,7 @@ final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
 /// does not narrow this list, so a screen keeps only the rows of
 /// [scheduleBusinessIdProvider]. A failed read, or a row that cannot be read,
 /// is an error and never an empty or shorter schedule.
-final myShiftsProvider = FutureProvider<List<Shift>>((ref) async {
+final myShiftsProvider = _workRecords<List<Shift>>(const [], (ref) async {
   final client = ref.read(apiClientProvider);
   final res = await client.get(
     _at(ref, '/business-os/employees/my-shifts'),
@@ -283,43 +304,48 @@ Future<List<T>> _personalRows<T>(
   }).toList();
 }
 
-final myPayrollProvider = FutureProvider<List<PayrollRecord>>(
-  (ref) => _personalRows(
+final myPayrollProvider = _workRecords<List<PayrollRecord>>(const [], (ref) {
+  return _personalRows(
     ref,
     '/business-os/employees/my-payroll',
     'records',
     PayrollRecord.fromJson,
-  ),
-);
-
-final myEwaProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  final body = await _workerRead(ref, '/business-os/employees/my-earnings');
-  final eligibility = body['ewaEligible'];
-  if (body['ewaHistory'] is! List) {
-    throw const FormatException('Earnings unavailable.');
-  }
-  return {
-    ...body,
-    'ewaEligible': eligibility is Map
-        ? eligibility['eligible'] == true
-        : eligibility == true,
-  };
+  );
 });
 
-final myFeedbackProvider = FutureProvider<List<EmployeeFeedback>>(
-  (ref) => _personalRows(
+final myEwaProvider = _workRecords<Map<String, dynamic>>(
+  const <String, dynamic>{},
+  (ref) async {
+    final body = await _workerRead(ref, '/business-os/employees/my-earnings');
+    final eligibility = body['ewaEligible'];
+    if (body['ewaHistory'] is! List) {
+      throw const FormatException('Earnings unavailable.');
+    }
+    return {
+      ...body,
+      'ewaEligible': eligibility is Map
+          ? eligibility['eligible'] == true
+          : eligibility == true,
+    };
+  },
+);
+
+final myFeedbackProvider = _workRecords<List<EmployeeFeedback>>(const [], (
+  ref,
+) {
+  return _personalRows(
     ref,
     '/business-os/employees/my-feedback',
     'feedback',
     EmployeeFeedback.fromJson,
-  ),
-);
+  );
+});
 
-final myTimeOffProvider = FutureProvider<List<TimeOffRequest>>(
-  (ref) => _personalRows(
+final myTimeOffProvider = _workRecords<List<TimeOffRequest>>(const [], (ref) {
+  return _personalRows(
     ref,
     '/business-os/time-off/my-requests',
     'requests',
     TimeOffRequest.fromJson,
-  ),
-);
+  );
+});
