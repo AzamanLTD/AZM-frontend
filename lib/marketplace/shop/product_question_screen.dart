@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/config.dart';
 
@@ -12,6 +13,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -84,7 +86,8 @@ _Message _read(dynamic json) {
   throw const FormatException();
 }
 
-class _Questions extends ConsumerState<ProductQuestionScreen> {
+class _Questions extends ConsumerState<ProductQuestionScreen>
+    with WidgetsBindingObserver {
   final _draft = TextEditingController();
   final _scroll = ScrollController();
   List<_Message>? _history;
@@ -103,9 +106,54 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
   bool get _isTrip => widget.tripId != null;
   bool get _namesTrip => _isTrip && !_tripNamed;
 
+  String get _businessId => widget.businessId ?? widget.business!.id;
+
+  /// The newest answer of the business the server was told is seen.
+  String? _seen;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_busy && !_check) _request();
+  }
+
+  /// Tells the server the answers are seen. Only while this chat is really in
+  /// front of the person: it is also read again behind a closed screen.
+  Future<void> _markSeen() async {
+    final last = _history?.lastWhere(
+      (m) => !m.mine,
+      orElse: () => (id: '', text: '', mine: true, at: DateTime(0)),
+    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (AppConfig.demoMode ||
+        last == null ||
+        last.id.isEmpty ||
+        last.id == _seen ||
+        (state != null && state != AppLifecycleState.resumed) ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _seen = last.id;
+    try {
+      await ref.read(apiClientProvider).post(
+        '/direct-messages/my-thread/read',
+        {'businessId': _businessId},
+      );
+      if (mounted) ref.invalidate(businessUnreadProvider);
+    } catch (_) {
+      // Told again with the next look.
+      _seen = null;
+    }
+  }
+
+  /// The page of the business, over this chat: Back returns here.
+  void _openBusiness() =>
+      context.push('/business/${Uri.encodeComponent(_businessId)}');
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    OpenBusinessChat.id = _businessId;
     if (!AppConfig.demoMode) {
       _updates = ref.read(shopReplyEventsProvider).listen((_) {
         if (!mounted || _check) return;
@@ -121,6 +169,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (OpenBusinessChat.id == _businessId) OpenBusinessChat.id = null;
     _updates?.cancel();
     _draft.dispose();
     _scroll.dispose();
@@ -145,7 +195,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
     });
     try {
       final api = ref.read(apiClientProvider);
-      final id = widget.businessId ?? widget.business!.id;
+      final id = _businessId;
       final response = send
           ? await api.post(
               _namesTrip
@@ -185,6 +235,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
           _error = 'Check the latest messages before sending your draft again.';
         }
         _check = false;
+        unawaited(_markSeen());
       }
     } catch (e) {
       if (!mounted) return;
@@ -260,7 +311,38 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
       appBar: AppBar(
         backgroundColor: c.background,
         foregroundColor: c.textPrimary,
-        title: Text(shop, maxLines: 1, overflow: TextOverflow.ellipsis),
+        titleSpacing: 0,
+        // The name leads to the business (owner, 26 Dec 2026).
+        title: Semantics(
+          button: true,
+          hint: 'Opens the page of this business',
+          child: InkWell(
+            key: const ValueKey('business-chat-heading'),
+            onTap: _openBusiness,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      shop,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    HugeIconsStroke.arrowRight01,
+                    size: 20,
+                    color: c.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh messages',

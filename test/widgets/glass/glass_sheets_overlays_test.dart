@@ -3,7 +3,9 @@
 // contrast.
 //
 //   * AzamanSheet (panel and whisper) — a solid panel, so never a blur
-//   * the notification panel — its fill also turns opaque when solid
+//   * the notification panel — solid too: a live blur of the page had to be
+//     worked out again for every frame of a pull, and the panel fell behind
+//     the finger. High contrast gives it an edge
 //   * the balance card selector scrim — and its blur now follows the lift
 //     (it used to stay at 0 because build() read the animation once)
 //   * the P2P in-place flip card scrim
@@ -136,9 +138,10 @@ void main() {
         expect(title, findsOneWidget);
         expect(
           find.ancestor(of: title, matching: find.byType(BackdropFilter)),
-          _blurFor(mode),
+          // In no mode: the panel must keep up with the finger.
+          findsNothing,
         );
-        // The panel's own fill: translucent over the blur, opaque without it.
+        // With no blur behind it the fill lets nothing of the page through.
         final panel = tester
             .widgetList<Container>(
               find.ancestor(of: title, matching: find.byType(Container)),
@@ -150,13 +153,8 @@ void main() {
                   d.borderRadius ==
                   const BorderRadius.vertical(bottom: Radius.circular(24)),
             );
-        if (mode == _Mode.full) {
-          expect(panel.color!.a, lessThan(1));
-          expect(panel.border, isNull);
-        } else {
-          expect(panel.color!.a, 1);
-          expect(panel.border, isNotNull);
-        }
+        expect(panel.color!.a, 1);
+        expect(panel.border, mode == _Mode.highContrast ? isNotNull : isNull);
       });
 
       testWidgets('balance card selector scrim', (tester) async {

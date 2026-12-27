@@ -49,6 +49,7 @@ import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/notification_pull_down.dart';
 import 'package:azaman/widgets/marketplace/discovery/category_rooms.dart';
 import 'package:azaman/marketplace/browse/browse_card.dart';
 import 'package:azaman/marketplace/browse/browse_feed.dart';
@@ -1017,97 +1018,104 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // ── UPPER PANEL: the mode's tone, under the status bar too.
-                    ColoredBox(
-                      key: const ValueKey('marketplace-upper-panel'),
-                      color: panelFill,
-                      child: Stack(
-                        children: [
-                          // Owner (8 Dec 2026): the marketplace doodle pack
-                          // (the five verticals) on this upper tone, never on
-                          // the coloured tone where the listings are.
-                          Positioned.fill(
-                            child: AzDoodleWallpaper(
-                              page: DoodlePage.marketplace,
-                              ink: panelColors.textPrimary,
-                              // Thinned out to nothing by the search bar's
-                              // lower edge: the stories and listings below
-                              // start clean.
-                              fadeBottom: 64,
-                            ),
-                          ),
-                          Padding(
-                            padding: EdgeInsets.only(
-                              top: MediaQuery.paddingOf(context).top,
-                            ),
-                            child: HomePanelScope(
-                              colors: panelColors,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  // Each row keeps its own layer: while the
-                                  // panel folds they slide as finished
-                                  // pictures instead of drawing again.
-                                  RepaintBoundary(child: _header(panelColors)),
-                                  // The open story row: the row directly under
-                                  // the collapsed stories (the title's place).
-                                  // It opens here and pushes the search field
-                                  // and everything under it down. A fixed slot,
-                                  // so the search field keeps its element (and
-                                  // focus). Stories stay above the selectors
-                                  // and feed while Mix is active: Mix is an
-                                  // in-place mode of THIS page.
-                                  typing
-                                      ? const SizedBox.shrink()
-                                      : _storyRail(),
-                                  // An entrance reached through a porthole
-                                  // opens with that vertical's own hero in
-                                  // place of the blank upper tone.
-                                  // Fixed slots, so the search field keeps
-                                  // its element (and focus) when the hero
-                                  // folds away during a search.
-                                  !typing && _showEntranceHero()
-                                      ? ValueListenableBuilder<double>(
-                                          valueListenable: _scrollOffset,
-                                          builder: (_, _, hero) => ClipRect(
-                                            child: Align(
-                                              alignment: Alignment.bottomCenter,
-                                              heightFactor: 1 - _fold,
-                                              child: Opacity(
-                                                opacity: 1 - _fold,
-                                                child: hero,
-                                              ),
-                                            ),
-                                          ),
-                                          child: RepaintBoundary(
-                                            child: _entranceHero(panelColors),
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                  if (vertical != null && !typing)
-                                    RepaintBoundary(
-                                      child: _categoryActions(
-                                        vertical,
-                                        panelColors,
-                                      ),
-                                    ),
-                                  if (vertical == null)
-                                    RepaintBoundary(
-                                      child: _topSearch(panelColors),
-                                    ),
-                                  if (!typing &&
-                                      !widget.categoriesInNavigation &&
-                                      widget.initialCategory == null &&
-                                      !searchActive &&
-                                      !_mixActive &&
-                                      _viewMode == _ViewMode.list)
-                                    RepaintBoundary(
-                                      child: _portholes(panelColors),
-                                    ),
-                                ],
+                    // Sliding down anywhere on it draws the notification
+                    // centre, as on Home.
+                    NotificationPullDown(
+                      child: ColoredBox(
+                        key: const ValueKey('marketplace-upper-panel'),
+                        color: panelFill,
+                        child: Stack(
+                          children: [
+                            // Owner (8 Dec 2026): the marketplace doodle pack
+                            // (the five verticals) on this upper tone, never on
+                            // the coloured tone where the listings are.
+                            Positioned.fill(
+                              child: AzDoodleWallpaper(
+                                page: DoodlePage.marketplace,
+                                ink: panelColors.textPrimary,
+                                // Thinned out to nothing by the search bar's
+                                // lower edge: the stories and listings below
+                                // start clean.
+                                fadeBottom: 64,
                               ),
                             ),
-                          ),
-                        ],
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: MediaQuery.paddingOf(context).top,
+                              ),
+                              child: HomePanelScope(
+                                colors: panelColors,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // Each row keeps its own layer: while the
+                                    // panel folds they slide as finished
+                                    // pictures instead of drawing again.
+                                    RepaintBoundary(
+                                      child: _header(panelColors),
+                                    ),
+                                    // The open story row: the row directly under
+                                    // the collapsed stories (the title's place).
+                                    // It opens here and pushes the search field
+                                    // and everything under it down. A fixed slot,
+                                    // so the search field keeps its element (and
+                                    // focus). Stories stay above the selectors
+                                    // and feed while Mix is active: Mix is an
+                                    // in-place mode of THIS page.
+                                    typing
+                                        ? const SizedBox.shrink()
+                                        : _storyRail(),
+                                    // An entrance reached through a porthole
+                                    // opens with that vertical's own hero in
+                                    // place of the blank upper tone.
+                                    // Fixed slots, so the search field keeps
+                                    // its element (and focus) when the hero
+                                    // folds away during a search.
+                                    !typing && _showEntranceHero()
+                                        ? ValueListenableBuilder<double>(
+                                            valueListenable: _scrollOffset,
+                                            builder: (_, _, hero) => ClipRect(
+                                              child: Align(
+                                                alignment:
+                                                    Alignment.bottomCenter,
+                                                heightFactor: 1 - _fold,
+                                                child: Opacity(
+                                                  opacity: 1 - _fold,
+                                                  child: hero,
+                                                ),
+                                              ),
+                                            ),
+                                            child: RepaintBoundary(
+                                              child: _entranceHero(panelColors),
+                                            ),
+                                          )
+                                        : const SizedBox.shrink(),
+                                    if (vertical != null && !typing)
+                                      RepaintBoundary(
+                                        child: _categoryActions(
+                                          vertical,
+                                          panelColors,
+                                        ),
+                                      ),
+                                    if (vertical == null)
+                                      RepaintBoundary(
+                                        child: _topSearch(panelColors),
+                                      ),
+                                    if (!typing &&
+                                        !widget.categoriesInNavigation &&
+                                        widget.initialCategory == null &&
+                                        !searchActive &&
+                                        !_mixActive &&
+                                        _viewMode == _ViewMode.list)
+                                      RepaintBoundary(
+                                        child: _portholes(panelColors),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     // CORRECTION I: tapping anywhere on Marketplace content (while

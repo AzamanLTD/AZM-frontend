@@ -227,6 +227,16 @@ class FriendProvider with ChangeNotifier {
     }
   }
 
+  /// The chat is in front of the person: nothing in it waits any more.
+  void chatRead(String friendshipId) {
+    final i = friends.indexWhere(
+      (f) => f['friendshipId']?.toString() == friendshipId,
+    );
+    if (i < 0 || '${friends[i]['unreadCount'] ?? 0}' == '0') return;
+    friends[i] = {...friends[i], 'unreadCount': 0};
+    notifyListeners();
+  }
+
   void _handleTransferReceived(dynamic data) {
     // Refresh friends list to show transfer message in chat preview
     fetchFriends();

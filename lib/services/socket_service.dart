@@ -9,6 +9,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
@@ -491,6 +493,43 @@ class SocketService {
     return host;
   }
 
+  AppLifecycleListener? _screen;
+  bool _onScreen = true;
+
+  /// Tells the server whether the app is in front of the person. While it is,
+  /// the app shows what comes in itself and the phone does not ring; once it is
+  /// put away, every alert goes to the phone, also while this line still lives.
+  void _tellScreen(bool onScreen) {
+    _onScreen = onScreen;
+    final socket = _socket;
+    if (socket != null && socket.connected) {
+      socket.emit('app_on_screen', onScreen);
+    }
+  }
+
+  void _followScreen() {
+    if (_screen != null) return;
+    final now = WidgetsBinding.instance.lifecycleState;
+    _onScreen = now == null || onScreenIn(now) != false;
+    _screen = AppLifecycleListener(
+      onStateChange: (state) {
+        final onScreen = onScreenIn(state);
+        if (onScreen != null && onScreen != _onScreen) _tellScreen(onScreen);
+      },
+    );
+  }
+
+  /// Null for a moment that changes nothing: a call sheet or the phone's own
+  /// notification shade drawn over the app.
+  @visibleForTesting
+  static bool? onScreenIn(AppLifecycleState state) => switch (state) {
+    AppLifecycleState.resumed => true,
+    AppLifecycleState.inactive => null,
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => false,
+  };
+
   void init(WidgetRef ref) {
     _ref = ref;
     _connect();
@@ -543,8 +582,10 @@ class SocketService {
   }
 
   void _attachListeners(io.Socket socket) {
+    _followScreen();
     socket.onConnect((_) {
       _authBlocked = false;
+      socket.emit('app_on_screen', _onScreen);
       if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] connected id=${socket.id}');
       }

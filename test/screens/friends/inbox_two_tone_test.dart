@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/business_chats/business_unread.dart';
+import 'package:azaman/providers/chat_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
@@ -13,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/notification_overlay.dart';
 
 class _FakeFriends extends FriendProvider {
   _FakeFriends(super.ref) {
@@ -66,6 +69,7 @@ Future<ProviderContainer> _pump(
       friendProvider.overrideWith((ref) => _FakeFriends(ref)),
       storyFeedProvider.overrideWith((ref) => _FakeFeed()),
       groupListProvider.overrideWith(() => _FakeGroups()),
+      businessUnreadProvider.overrideWith((ref) async => 4),
     ],
   );
   addTearDown(container.dispose);
@@ -132,4 +136,83 @@ void main() {
       expect(find.byType(Divider), findsNothing);
     });
   }
+
+  testWidgets('sliding down on the top draws the notification centre', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      theme: AzamanTheme.light,
+      variant: BalanceCardVariant.blue,
+    );
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('inbox_title'))),
+    );
+    // The first move only says that it is a slide.
+    await finger.moveBy(const Offset(0, 30));
+    await finger.moveBy(const Offset(0, 20));
+    await tester.pump();
+    expect(find.byType(NotificationOverlay), findsOneWidget);
+    // Let go after a short way: nothing stays behind.
+    await finger.moveBy(const Offset(0, 10));
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byType(NotificationOverlay), findsNothing);
+  });
+
+  testWidgets('a tap on an empty part of the top opens nothing', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      theme: AzamanTheme.light,
+      variant: BalanceCardVariant.blue,
+    );
+    await tester.tap(find.byKey(const ValueKey('inbox_title')));
+    await tester.pump();
+    expect(find.byType(NotificationOverlay), findsNothing);
+  });
+
+  testWidgets('answers of businesses are on their tab and in the total', (
+    tester,
+  ) async {
+    final container = await _pump(
+      tester,
+      theme: AzamanTheme.light,
+      variant: BalanceCardVariant.blue,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('channel-2')),
+        matching: find.text('4'),
+      ),
+      findsOneWidget,
+    );
+    // 0 + 1 + 2 from people, 4 from businesses.
+    final total = container.listen(totalUnreadChatCountProvider, (_, _) {});
+    await tester.pump();
+    await tester.pump();
+    expect(total.read().value, 7);
+    // A chat that was read leaves the total at once.
+    container.read(friendProvider).chatRead('f2');
+    await tester.pump();
+    await tester.pump();
+    expect(total.read().value, 5);
+  });
+
+  test('a muted or put away chat is not in the total', () {
+    expect(
+      unreadAmong([
+        {'unreadCount': 2},
+        {'unreadCount': '3'},
+        {'unreadCount': 5, 'muted': true},
+        {'unreadCount': 7, 'archived': true},
+        {'unreadCount': null},
+      ]),
+      5,
+    );
+  });
 }
