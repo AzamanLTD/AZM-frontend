@@ -16,6 +16,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +52,25 @@ List<AuditDevice> get _devices =>
     : AuditDevice.deep;
 
 void main() {
+  // Pictures are saved in the phone's folders. Without them the first page with
+  // a picture fails, and which page is first depends on how the suite is split.
+  late Directory folder;
+  setUpAll(() {
+    folder = Directory.systemTemp.createTempSync('nav_band_audit');
+    TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => folder.path,
+        );
+  });
+  tearDownAll(() {
+    try {
+      folder.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Still being written to. It is a temporary folder.
+    }
+  });
+
   pushedScreenAudits();
   final entries = demoCatalog
       .where(
