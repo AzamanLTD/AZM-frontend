@@ -130,6 +130,19 @@ class _BusinessRegisterScreenState
   bool _more = false;
 
   File? _picture;
+  bool _ownsFrame = false;
+
+  void _releaseFrame() {
+    final file = _picture;
+    if (file == null || !_ownsFrame) return;
+    _ownsFrame = false;
+    // A pending retry may still need to read the file after token renewal.
+    unawaited(
+      (_sendingPicture ?? Future<String?>.value()).then(
+        (_) => discardFrame(file),
+      ),
+    );
+  }
 
   /// The picture on its way to the server: its address, or null when it did
   /// not arrive.
@@ -146,6 +159,7 @@ class _BusinessRegisterScreenState
 
   @override
   void dispose() {
+    _releaseFrame();
     for (final field in [_name, _address, _phone, _about, _website, _email]) {
       field.dispose();
     }
@@ -166,17 +180,22 @@ class _BusinessRegisterScreenState
 
   Future<void> _pick() async {
     final File? file;
+    final frame = pickBusinessPicture == _chooseLogo;
     try {
       final picked = await pickBusinessPicture();
       if (!mounted || picked == null) return;
-      file = pickBusinessPicture == _chooseLogo
-          ? await frameFile(context, picked, PhotoShape.logo)
-          : picked;
+      file = frame ? await frameFile(context, picked, PhotoShape.logo) : picked;
     } catch (_) {
       if (mounted) setState(() => _pictureFailed = true);
       return;
     }
-    if (file == null || !mounted) return;
+    if (file == null) return;
+    if (!mounted) {
+      if (frame) await discardFrame(file);
+      return;
+    }
+    _releaseFrame();
+    _ownsFrame = frame;
     _picture = file;
     _send(file);
   }

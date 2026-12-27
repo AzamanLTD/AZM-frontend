@@ -87,9 +87,6 @@ class BusinessService {
     final uri = Uri.parse(
       '${ApiClient.baseUrl}/business/upload/image?folder=$folder',
     );
-    final request = http.MultipartRequest('POST', uri);
-    request.headers.addAll({...?headers});
-
     // Determine mime type from extension
     final ext = file.path.toLowerCase().split('.').last;
     MediaType? contentType;
@@ -105,20 +102,36 @@ class BusinessService {
       contentType = MediaType('image', 'heic');
     }
 
-    request.files.add(
-      await http.MultipartFile.fromPath(
-        'file',
-        file.path,
-        contentType: contentType,
-      ),
-    );
+    final response = await _client.uploadFile(() async {
+      final request = http.MultipartRequest('POST', uri);
+      request.headers.addAll({...?headers});
 
-    final response = await _client.multipart(
-      '/business/upload/image?folder=$folder',
-      request,
-    );
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          file.path,
+          contentType: contentType,
+        ),
+      );
+
+      return request;
+    });
     final body = _ok(response.body, response.statusCode, 'Image upload failed');
-    return body['url'].toString();
+    final value = body['url'];
+    final url = value is String ? value.trim() : '';
+    final address = Uri.tryParse(url);
+    if (body['success'] != true ||
+        url.isEmpty ||
+        (folder != 'kyb' &&
+            (address == null ||
+                address.scheme != 'https' ||
+                address.host.isEmpty))) {
+      throw BusinessServiceException(
+        statusCode: response.statusCode,
+        message: 'The upload was not confirmed. Try again.',
+      );
+    }
+    return url;
   }
 
   // ── BUSINESS PROFILE ───────────────────────────────────────────────────────

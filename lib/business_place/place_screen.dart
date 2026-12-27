@@ -106,6 +106,11 @@ class _PlaceScreenState extends ConsumerState<PlaceScreen> {
 
   /// The logo or the wide picture: which one is asked, then it is chosen.
   Future<void> _picture() async {
+    final workplace = widget.businessId;
+    bool allowed() =>
+        mounted &&
+        widget.businessId == workplace &&
+        ref.read(placeProvider(workplace)).valueOrNull?.mayChange == true;
     if (_saving != null) return;
     final field = await AzamanSheet.showWhisper<String>(
       context,
@@ -148,14 +153,14 @@ class _PlaceScreenState extends ConsumerState<PlaceScreen> {
       picked,
       field == 'logoUrl' ? PhotoShape.logo : PhotoShape.banner,
     );
-    if (file == null || !mounted) return;
+    if (file == null) return;
     try {
-      await _act(
-        'picture',
-        (api) async =>
-            api.change({field: await api.picture(file, folder: 'logos')}),
-        'The picture is on.',
-      );
+      if (!allowed()) return;
+      await _act('picture', (api) async {
+        final url = await api.picture(file, folder: 'logos');
+        if (!allowed()) throw StateError('Workplace access changed.');
+        await api.change({field: url});
+      }, 'The picture is on.');
     } finally {
       await discardFrame(file);
     }

@@ -118,6 +118,15 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
   }
 
   Future<void> _addPicture(Vehicle v) async {
+    final workplace = widget.businessId;
+    bool allowed() =>
+        mounted &&
+        widget.businessId == workplace &&
+        ref
+                .read(handsProvider(workplace))
+                .valueOrNull
+                ?.can('transit.fleet.manage') ==
+            true;
     if (_sending) return;
     final XFile? picked;
     try {
@@ -136,10 +145,12 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
       File(picked.path),
       PhotoShape.gallery,
     );
-    if (file == null || !mounted) return;
+    if (file == null) return;
     try {
+      if (!allowed()) return;
       await _act((api) async {
         final url = await api.upload(file);
+        if (!allowed()) throw StateError('Workplace access changed.');
         await api.correct(v, {
           'imageUrls': [url, ...v.pictures.skip(1)],
         });

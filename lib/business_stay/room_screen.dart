@@ -83,15 +83,26 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
   );
 
   Future<void> _addPicture(Room r) async {
+    final workplace = widget.businessId;
+    bool allowed() =>
+        mounted &&
+        widget.businessId == workplace &&
+        ref
+                .read(handsProvider(workplace))
+                .valueOrNull
+                ?.can('hotel.rooms.manage') ==
+            true;
     if (_busy) return;
     try {
       final picked = await pickPicture(widget.picker);
       if (picked == null || !mounted) return;
       final file = await frameFile(context, picked, PhotoShape.gallery);
-      if (file == null || !mounted) return;
+      if (file == null) return;
       try {
+        if (!allowed()) return;
         await _act((api) async {
           final url = await api.picture(file, folder: 'rooms');
+          if (!allowed()) throw StateError('Workplace access changed.');
           await api.correct(r.id, {
             'imageUrls': [...r.pictures, url],
           });
