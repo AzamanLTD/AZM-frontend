@@ -49,6 +49,8 @@ import 'package:azaman/widgets/inbox/inbox_row.dart';
 import 'package:azaman/widgets/inbox/inbox_search_results.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
 import 'context_inbox.dart';
+import 'package:azaman/screens/settings/work_card.dart'
+    show workEntriesProvider;
 import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel, withUnread;
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
@@ -289,6 +291,12 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(workEntriesProvider.select((places) => places.isNotEmpty), (
+      _,
+      eligible,
+    ) {
+      if (!eligible && _channel == 1) _selectChannel(0);
+    });
     final theme = ref.watch(themeProvider);
     final tone = InboxTone.of(theme);
     final colors = tone.upper;
@@ -435,6 +443,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   /// Title (or the collapsed stories in its place), the search field and the action pills: all on the upper
   /// tone.
   Widget _buildHeader(InboxTone tone, FriendProvider provider) {
+    final showWork = ref.watch(
+      workEntriesProvider.select((places) => places.isNotEmpty),
+    );
     final colors = tone.upper;
     Widget circle({required IconData icon, double size = 20}) => Container(
       width: 40,
@@ -559,7 +570,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     child: _channelButton(tone, _channel),
                   ),
                 ),
-                for (final index in [0, 1, 2])
+                for (final index in [0, if (showWork) 1, 2])
                   if (index != _channel)
                     Padding(
                       padding: const EdgeInsets.only(left: 6),

@@ -1,3 +1,4 @@
+import 'package:azaman/screens/settings/work_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,6 +121,7 @@ Future<ScrollController> _pump(
   WidgetTester tester, {
   bool reducedMotion = false,
   int friends = 20,
+  StateProvider<List<WorkEntry>>? jobs,
   bool settle = true,
   Size size = const Size(360, 720),
   double textScale = 1.0,
@@ -128,6 +130,11 @@ Future<ScrollController> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        workEntriesProvider.overrideWith(
+          (ref) => jobs == null
+              ? const [WorkEntry(name: 'Test shop', owner: true)]
+              : ref.watch(jobs),
+        ),
         // No server here to look for messages.
         foundMessagesProvider.overrideWith((ref, where) async => const []),
         apiClientProvider.overrideWithValue(_FakeApi()),
@@ -169,6 +176,41 @@ List<Rect> _top(WidgetTester tester) => [
 ];
 
 void main() {
+  testWidgets(
+    'only owners and employees see Work and losing access closes it',
+    (tester) async {
+      final jobs = StateProvider<List<WorkEntry>>((_) => const []);
+      await _pump(tester, jobs: jobs);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FriendsHubScreen)),
+        listen: false,
+      );
+      final work = find.byKey(const ValueKey('channel-1'));
+      expect(work, findsNothing);
+      expect(find.byKey(const ValueKey('channel-2')), findsOneWidget);
+      for (final owner in [true, false]) {
+        container.read(jobs.notifier).state = [
+          WorkEntry(name: 'Shop', owner: owner),
+        ];
+        await tester.pumpAndSettle();
+        await tester.tap(work);
+        await tester.pumpAndSettle();
+        expect(find.text('Work'), findsOneWidget);
+        if (!owner) {
+          await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), 'Jo');
+          await tester.pump();
+        }
+        container.read(jobs.notifier).state = [];
+        await tester.pumpAndSettle();
+        expect(work, findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('Personal'), findsOneWidget);
+      }
+    },
+  );
+
   testWidgets('only the rows change between Personal, Work and Marketplace', (
     tester,
   ) async {

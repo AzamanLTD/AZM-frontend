@@ -8,6 +8,7 @@
 
 import 'package:azaman/config.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
@@ -102,12 +103,16 @@ class Workplace {
 
 /// The job the member picked in the hub. Null means the server's default (the
 /// first one it lists), which is also the only one for most people.
-final activeWorkplaceProvider = StateProvider<String?>((ref) => null);
+final activeWorkplaceProvider = StateProvider<String?>((ref) {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  return null;
+});
 
 /// GET /business-os/employees/my-workplaces. A server that does not list
 /// workplaces answers with an error and the list is empty, so no switcher
 /// shows and the hub works as it always has.
 final myWorkplacesProvider = FutureProvider<List<Workplace>>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
   final client = ref.read(apiClientProvider);
   try {
     final res = await client.get('/business-os/employees/my-workplaces');
@@ -189,6 +194,7 @@ final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
 });
 
 final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
   final client = ref.read(apiClientProvider);
   try {
     final res = await client.get(

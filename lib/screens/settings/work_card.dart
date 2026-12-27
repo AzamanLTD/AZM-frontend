@@ -29,8 +29,8 @@ class WorkEntry {
 /// else, and while it is not known.
 final workEntriesProvider = Provider<List<WorkEntry>>((ref) {
   final business = ref.watch(myBusinessProvider).profile;
-  final jobs = ref.watch(myWorkplacesProvider).valueOrNull ?? const [];
-  final employee = ref.watch(myEmployeeProvider).valueOrNull;
+  final jobs = ref.watch(myWorkplacesProvider).asData?.value ?? const [];
+  final employee = ref.watch(myEmployeeProvider).asData?.value;
   return [
     if (business != null) WorkEntry(name: business.businessName, owner: true),
     if (jobs.isNotEmpty)
