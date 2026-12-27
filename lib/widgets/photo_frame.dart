@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:azaman/widgets/az_message.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -27,8 +28,9 @@ Future<File?> frameFile(
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open the image. Try another photo.'),
+        azMessage(
+          'Could not open the image. Try another photo.',
+          kind: AzMessageKind.problem,
         ),
       );
     }
