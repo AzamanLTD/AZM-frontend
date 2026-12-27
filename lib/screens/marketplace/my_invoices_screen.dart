@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
@@ -37,6 +38,7 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   final _scrollCtrl = ScrollController();
+  late final SocketService _socket;
   late final void Function(Map<String, dynamic>) _invoicePaidHandler;
   late final void Function(Map<String, dynamic>) _invoiceReceivedHandler;
 
@@ -47,7 +49,7 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
     _tabs.addListener(() => setState(() {}));
     _scrollCtrl.addListener(_onScroll);
 
-    final socket = ref.read(socketServiceProvider);
+    _socket = ref.read(socketServiceProvider);
     _invoicePaidHandler = (_) {
       if (!mounted) return;
       // `invoice_paid` is a convergence signal. Reload the canonical invoice
@@ -60,19 +62,19 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
       // canonical API owns the invoice projection and pagination state.
       unawaited(ref.read(myInvoicesProvider.notifier).load());
     };
-    socket.onInvoicePaid(_invoicePaidHandler);
-    socket.onInvoiceReceived(_invoiceReceivedHandler);
+    _socket.onInvoicePaid(_invoicePaidHandler);
+    _socket.onInvoiceReceived(_invoiceReceivedHandler);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       ref.read(myInvoicesProvider.notifier).load();
     });
   }
 
   @override
   void dispose() {
-    final socket = ref.read(socketServiceProvider);
-    socket.removeInvoicePaidListener(_invoicePaidHandler);
-    socket.removeInvoiceReceivedListener(_invoiceReceivedHandler);
+    _socket.removeInvoicePaidListener(_invoicePaidHandler);
+    _socket.removeInvoiceReceivedListener(_invoiceReceivedHandler);
     _tabs.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -150,7 +152,9 @@ class _MyInvoicesScreenState extends ConsumerState<MyInvoicesScreen>
                     onTap: () async {
                       await pushWithVerticalTransition(
                         context,
-                        InvoiceDetailScreen(invoiceId: invoices[i].id),
+                        MoneyRouteGuard(
+                          child: InvoiceDetailScreen(invoiceId: invoices[i].id),
+                        ),
                       );
                       if (mounted) {
                         ref.read(myInvoicesProvider.notifier).load();

@@ -20,7 +20,10 @@
 // are swallowed by their catch blocks, as in production offline use.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:io';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,6 +107,7 @@ BusinessInvoice _invoice({
 /// not an extra request).
 class _CountingInvoiceService extends BusinessService {
   int invoiceCalls = 0;
+  Completer<void>? delay;
 
   @override
   Future<BusinessProfile?> getBusinessByBizId(String bizId) async =>
@@ -120,6 +124,7 @@ class _CountingInvoiceService extends BusinessService {
     String? cursor,
   }) async {
     invoiceCalls++;
+    if (delay != null) await delay!.future;
     return (
       invoices: [
         _invoice(businessProfileId: 'biz-1'),
@@ -131,9 +136,16 @@ class _CountingInvoiceService extends BusinessService {
   }
 }
 
-Future<void> _pumpScreen(WidgetTester tester, _CountingInvoiceService service) {
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  _CountingInvoiceService service, {
+  MoneyAccessController? access,
+}) {
+  final lock = access ?? MoneyAccessController();
+  if (access == null) lock.finishUnlock(lock.beginUnlock());
   return tester.pumpWidget(
     ProviderScope(
+      overrides: [moneyAccessProvider.overrideWith((ref) => lock)],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         home: BusinessProfileScreen(bizId: 'BIZ-TEST01', service: service),
@@ -166,6 +178,72 @@ void main() {
   tearDownAll(() {
     HttpOverrides.global = null;
   });
+
+  testWidgets(
+    'locked stores do not fetch bills and a late reply after relock stays hidden',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final service = _CountingInvoiceService();
+      final lock = MoneyAccessController();
+      await _pumpScreen(tester, service, access: lock);
+      await _settle(tester);
+      expect(service.invoiceCalls, 0);
+      expect(find.text('1 bill to pay'), findsNothing);
+      final pending = Completer<void>();
+      service.delay = pending;
+      lock.finishUnlock(lock.beginUnlock());
+      await tester.pump();
+      expect(service.invoiceCalls, 1);
+      lock.lock();
+      pending.complete();
+      await _settle(tester);
+      expect(find.text('1 bill to pay'), findsNothing);
+      expect(find.text('AZ-INV-001'), findsNothing);
+      service.delay = null;
+      lock.finishUnlock(lock.beginUnlock());
+      await _settle(tester);
+      expect(service.invoiceCalls, 2);
+      expect(find.text('1 bill to pay'), findsOneWidget);
+      lock.lock();
+      await tester.pump();
+      expect(find.text('1 bill to pay'), findsNothing);
+      expect(find.text('AZ-INV-001'), findsNothing);
+      await tester.tap(find.byKey(const Key('storefront-action-Invoices')));
+      await tester.pump();
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('money-guard-lock')), findsOneWidget);
+      expect(service.invoiceCalls, 2);
+    },
+  );
+
+  testWidgets(
+    'a bill opened from the shop hides behind the lock on return from background',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final lock = MoneyAccessController();
+      lock.finishUnlock(lock.beginUnlock());
+      await _pumpScreen(tester, _CountingInvoiceService(), access: lock);
+      await _settle(tester);
+      await tester.scrollUntilVisible(
+        find.text('AZ-INV-001'),
+        300,
+        scrollable: find
+            .descendant(of: _page(), matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.ensureVisible(find.text('AZ-INV-001'));
+      await _settle(tester);
+      await tester.tap(find.text('AZ-INV-001'));
+      await tester.pump();
+      await _settle(tester);
+      expect(find.byType(MoneyRouteGuard), findsOneWidget);
+      lock.lock();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('money-guard-lock')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'scrolling the store page never re-fires the invoice request (details '
@@ -228,6 +306,10 @@ void main() {
       expect(find.text('Storefront'), findsNothing);
       expect(find.text('1 bill to pay'), findsOneWidget);
       expect(find.byKey(const Key('storefront-action-Info')), findsOneWidget);
+      await tester.tap(find.text('1 bill to pay'));
+      await tester.pump();
+      await _settle(tester);
+      expect(find.byType(MoneyRouteGuard), findsOneWidget);
     },
   );
 }
