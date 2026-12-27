@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
@@ -130,13 +131,22 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
       return;
     }
     if (picked == null || !mounted) return;
-    final file = File(picked.path);
-    await _act((api) async {
-      final url = await api.upload(file);
-      await api.correct(v, {
-        'imageUrls': [url, ...v.pictures.skip(1)],
-      });
-    }, 'The picture is on. Passengers see it when they book.');
+    final file = await frameFile(
+      context,
+      File(picked.path),
+      PhotoShape.gallery,
+    );
+    if (file == null || !mounted) return;
+    try {
+      await _act((api) async {
+        final url = await api.upload(file);
+        await api.correct(v, {
+          'imageUrls': [url, ...v.pictures.skip(1)],
+        });
+      }, 'The picture is on. Passengers see it when they book.');
+    } finally {
+      await discardFrame(file);
+    }
   }
 
   @override

@@ -5,6 +5,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
@@ -84,14 +85,20 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
   Future<void> _addPicture(Room r) async {
     if (_busy) return;
     try {
-      final file = await pickPicture(widget.picker);
+      final picked = await pickPicture(widget.picker);
+      if (picked == null || !mounted) return;
+      final file = await frameFile(context, picked, PhotoShape.gallery);
       if (file == null || !mounted) return;
-      await _act((api) async {
-        final url = await api.picture(file, folder: 'rooms');
-        await api.correct(r.id, {
-          'imageUrls': [...r.pictures, url],
-        });
-      }, 'The picture is on.');
+      try {
+        await _act((api) async {
+          final url = await api.picture(file, folder: 'rooms');
+          await api.correct(r.id, {
+            'imageUrls': [...r.pictures, url],
+          });
+        }, 'The picture is on.');
+      } finally {
+        await discardFrame(file);
+      }
     } catch (e) {
       if (mounted) say(context, plainError(e), problem: true);
     }

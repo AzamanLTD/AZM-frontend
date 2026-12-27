@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -140,14 +141,24 @@ class _PlaceScreenState extends ConsumerState<PlaceScreen> {
       ),
     );
     if (field == null || !mounted) return;
-    final file = await (widget.choosePicture ?? pickPicture)();
-    if (file == null || !mounted) return;
-    await _act(
-      'picture',
-      (api) async =>
-          api.change({field: await api.picture(file, folder: 'logos')}),
-      'The picture is on.',
+    final picked = await (widget.choosePicture ?? pickPicture)();
+    if (picked == null || !mounted) return;
+    final file = await frameFile(
+      context,
+      picked,
+      field == 'logoUrl' ? PhotoShape.logo : PhotoShape.banner,
     );
+    if (file == null || !mounted) return;
+    try {
+      await _act(
+        'picture',
+        (api) async =>
+            api.change({field: await api.picture(file, folder: 'logos')}),
+        'The picture is on.',
+      );
+    } finally {
+      await discardFrame(file);
+    }
   }
 
   void _fact(

@@ -24,6 +24,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
@@ -202,6 +203,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             );
       if (picked == null || !mounted || auth.user?.id != owner) return;
 
+      final original = await picked.readAsBytes();
+      if (!mounted || auth.user?.id != owner) return;
+      final photo = pick == null
+          ? await framePhoto(context, original, PhotoShape.logo)
+          : original;
+      if (photo == null || !mounted || auth.user?.id != owner) return;
       HapticFeedback.lightImpact();
       setState(() => _isUploadingAvatar = true);
 
@@ -210,7 +217,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       // The server takes a photo only when both its name and its declared type
       // are an image's. Without a type the part goes out as
       // application/octet-stream and is refused.
-      final path = picked.path.toLowerCase();
+      final path = pick == null ? 'avatar.png' : picked.path.toLowerCase();
       final (ext, subtype) = path.endsWith('.png')
           ? ('png', 'png')
           : path.endsWith('.webp')
@@ -219,7 +226,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       request.files.add(
         http.MultipartFile.fromBytes(
           'avatar',
-          await picked.readAsBytes(),
+          photo,
           filename: 'avatar.$ext',
           contentType: MediaType('image', subtype),
         ),

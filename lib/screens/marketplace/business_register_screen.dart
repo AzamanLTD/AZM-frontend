@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -97,13 +98,14 @@ const businessKinds =
 
 /// Picks one picture; tests replace it.
 @visibleForTesting
-Future<File?> Function() pickBusinessPicture = () async {
+Future<File?> Function() pickBusinessPicture = _chooseLogo;
+Future<File?> _chooseLogo() async {
   final picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
     imageQuality: 85,
   );
   return picked == null ? null : File(picked.path);
-};
+}
 
 class BusinessRegisterScreen extends ConsumerStatefulWidget {
   const BusinessRegisterScreen({super.key});
@@ -165,7 +167,11 @@ class _BusinessRegisterScreenState
   Future<void> _pick() async {
     final File? file;
     try {
-      file = await pickBusinessPicture();
+      final picked = await pickBusinessPicture();
+      if (!mounted || picked == null) return;
+      file = pickBusinessPicture == _chooseLogo
+          ? await frameFile(context, picked, PhotoShape.logo)
+          : picked;
     } catch (_) {
       if (mounted) setState(() => _pictureFailed = true);
       return;
@@ -269,7 +275,7 @@ class _BusinessRegisterScreenState
           }
         });
       }
-      return Scaffold(body: AzLoadingRows());
+      return const Scaffold(body: AzLoadingRows());
     }
     return AzLeaveGuard(
       fields: [_name, _address, _phone, _about, _website, _email],
