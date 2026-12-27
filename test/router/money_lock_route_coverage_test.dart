@@ -20,8 +20,7 @@ const _mustBeGated = <String, String>{
   '/spending-insights': 'spending totals',
   '/round-up': 'round-up savings amounts',
   '/my-orders': 'order totals and payment state',
-  '/bookings': 'orders, trips, reservations and bills with their amounts',
-  '/marketplace/transit/my-trips': 'trip fares and payment state',
+  '/bookings': 'orders, tables and bills with their amounts',
   '/vault/:vaultId/yield': 'vault yield figures',
   '/storefront/staking': 'stake amounts and rewards',
   '/susu/completion': 'group payout amounts',
@@ -54,6 +53,9 @@ const _mustBeGated = <String, String>{
 
 /// Routes that must stay browsable: catalogue, social or configuration data.
 const _mustStayOpen = <String>[
+  '/marketplace/transit/my-trips',
+  '/marketplace/transit/boarding/:bookingId',
+  '/stays/:reservationId',
   '/bills',
   '/business-market',
   // Owner decisions, 2026-10-31: these three are browsable, and only their

@@ -132,7 +132,7 @@ List<CartRecord> cartRecords({
           }.contains(r.status.toUpperCase()),
           testing: r.isTesting,
           at: r.start,
-          route: hub(HubTab.reservations.name),
+          route: hub(r.category == 'HOSPITALITY' ? 'stays' : 'tables'),
         );
       }(),
     for (final t in tabs)

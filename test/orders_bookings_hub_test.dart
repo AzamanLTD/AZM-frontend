@@ -258,6 +258,7 @@ Future<GoRouter> _pumpHub(
   List<BusinessInvoice> bills = const [],
   List<DineInTab> tabs = const [],
   HubTab tab = HubTab.orders,
+  bool travelOnly = false,
   bool dark = true,
   _Bookings? bookings,
   _Storefront? storefront,
@@ -270,7 +271,14 @@ Future<GoRouter> _pumpHub(
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => OrdersBookingsHubScreen(initialTab: tab, now: _now),
+        builder: (_, _) => travelOnly
+            ? OrdersBookingsHubScreen.travel(initialTab: tab, now: _now)
+            : OrdersBookingsHubScreen(initialTab: tab, now: _now),
+      ),
+      GoRoute(
+        path: '/bookings',
+        builder: (_, s) =>
+            Scaffold(body: Text('Guarded ${s.uri.queryParameters['tab']}')),
       ),
       GoRoute(
         path: '/stays/:id',
@@ -323,10 +331,16 @@ Future<GoRouter> _pumpHub(
             'pickupCode': '246810',
           }),
         ),
-        myStoreOrdersProvider.overrideWith((ref) async => orders),
+        myStoreOrdersProvider.overrideWith((ref) async {
+          if (travelOnly) fail('Travel loaded orders');
+          return orders;
+        }),
         myTransitBookingsProvider.overrideWith((ref) async => trips),
         myReservationsProvider.overrideWith((ref) async => stays),
-        myInvoicesProvider.overrideWith((ref) => _Invoices(bills)),
+        myInvoicesProvider.overrideWith((ref) {
+          if (travelOnly) fail('Travel loaded invoices');
+          return _Invoices(bills);
+        }),
         myDineInTabsProvider.overrideWith((ref) async => tabs),
         if (bookings != null)
           marketplaceBookingServiceProvider.overrideWithValue(bookings),
@@ -362,6 +376,40 @@ void main() {
         .setMockMethodCallHandler(secureStorage, null);
     ApiClient.operationAccountOverride = null;
   });
+
+  testWidgets(
+    'quick access keeps other bookings and money out of the travel tabs',
+    (tester) async {
+      await _pumpHub(
+        tester,
+        travelOnly: true,
+        tab: HubTab.reservations,
+        trips: [_trip()],
+        stays: [
+          _stay(),
+          _stay(id: 'table', category: 'FOOD', nights: 0),
+          _stay(
+            id: 'late',
+            category: 'FOOD',
+            nights: 0,
+            start: DateTime(2026, 12, 5, 23),
+          ),
+        ],
+      );
+      expect(find.byKey(const ValueKey('reservation-r1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('reservation-table')), findsNothing);
+      expect(find.byKey(const ValueKey('reservation-late')), findsNothing);
+      expect(find.text('Orders'), findsNothing);
+      expect(find.text('Bills'), findsNothing);
+      expect(find.byType(NeedsYouStrip), findsNothing);
+      await tester.tap(find.text('Trips'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('VIP Jeoun'), findsWidgets);
+      await tester.tap(find.text('Tables'));
+      await tester.pumpAndSettle();
+      expect(find.text('Guarded tables'), findsOneWidget);
+    },
+  );
 
   group('what needs you', () {
     test('most urgent first, and only what is waiting', () {

@@ -60,7 +60,8 @@ class MyTransitTripsScreen extends ConsumerWidget {
 
 /// The trips list itself (Your trips, and the hub's Trips tab).
 class MyTransitTripsView extends ConsumerStatefulWidget {
-  const MyTransitTripsView({super.key});
+  const MyTransitTripsView({super.key, this.includeParcels = true});
+  final bool includeParcels;
 
   @override
   ConsumerState<MyTransitTripsView> createState() => _MyTransitTripsViewState();
@@ -138,7 +139,9 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
     final colors = tone.lower;
     final trips = ref.watch(myTransitBookingsProvider);
     final moved = ref.watch(movedTripsProvider).valueOrNull ?? const {};
-    final parcels = ref.watch(myParcelsProvider).valueOrNull ?? const [];
+    final parcels = widget.includeParcels
+        ? ref.watch(myParcelsProvider).valueOrNull ?? const []
+        : const [];
     return trips.when(
       loading: () => ActivitySkeleton(tone: tone),
       error: (e, _) {
@@ -164,7 +167,7 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
             )
           : RefreshIndicator(
               onRefresh: () {
-                ref.invalidate(myParcelsProvider);
+                if (widget.includeParcels) ref.invalidate(myParcelsProvider);
                 return ref.refresh(myTransitBookingsProvider.future);
               },
               child: ListView.separated(

@@ -1034,10 +1034,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/marketplace/transit/my-trips',
       name: AzRouteNames.myTransitTrips,
-      // Your trips now lives in Orders & bookings.
-      builder: (_, __) => const MoneyRouteGuard(
-        child: OrdersBookingsHubScreen(initialTab: HubTab.trips),
-      ),
+      builder: (_, __) =>
+          const OrdersBookingsHubScreen.travel(initialTab: HubTab.trips),
     ),
     GoRoute(
       path: '/marketplace/transit/boarding/:bookingId',
@@ -1534,11 +1532,19 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: MoneyRouteGuard(
-          child: OrdersBookingsHubScreen(
-            initialTab: hubTabFromQuery(state.uri.queryParameters['tab']),
+        child: switch (state.uri.queryParameters['tab']?.toLowerCase()) {
+          'trips' => const OrdersBookingsHubScreen.travel(
+            key: ValueKey('travel-trips'),
+            initialTab: HubTab.trips,
           ),
-        ),
+          'stays' || 'reservations' => const OrdersBookingsHubScreen.travel(
+            key: ValueKey('travel-stays'),
+            initialTab: HubTab.reservations,
+          ),
+          final tab => MoneyRouteGuard(
+            child: OrdersBookingsHubScreen(initialTab: hubTabFromQuery(tab)),
+          ),
+        },
       ),
     ),
     GoRoute(
