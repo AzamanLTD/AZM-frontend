@@ -124,9 +124,7 @@ Future<ScrollController> _pump(
     ),
   );
   if (settle) await tester.pumpAndSettle();
-  final scrollable = tester.widget<CustomScrollView>(
-    find.byKey(const ValueKey('inbox_scroll')),
-  );
+  final scrollable = tester.widget<CustomScrollView>(_scroll);
   return scrollable.controller!;
 }
 
