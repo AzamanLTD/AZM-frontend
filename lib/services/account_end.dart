@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 class AccountEndWatch extends ConsumerStatefulWidget {
   const AccountEndWatch({
@@ -75,9 +76,7 @@ class _AccountEndWatchState extends ConsumerState<AccountEndWatch> {
           if (tries > 0) _sayAgain(router, why, tries - 1);
           return;
         }
-        ScaffoldMessenger.maybeOf(
-          page,
-        )?.showSnackBar(SnackBar(content: Text(why)));
+        ScaffoldMessenger.maybeOf(page)?.showSnackBar(azMessage(why));
       });
 
   @override
