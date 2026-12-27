@@ -17,6 +17,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/business_kit/span_choice.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_sales/dishes_screen.dart';
 import 'package:azaman/business_sales/sales_data.dart';
@@ -138,9 +139,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SpanChoice(
+        SpanChoice(
           tone: tone,
           look: look,
+          name: 'sales',
+          spans: const {1: 'Day', 7: '7 days'},
           days: _days,
           onDays: (days) => _show(_day, days: days),
         ),
@@ -388,65 +391,6 @@ String _stepWords(DateTime at, bool byDay) => byDay
     ? DateFormat('EEEE d MMMM').format(at)
     : '${DateFormat('HH:mm').format(at)} to '
           '${DateFormat('HH:mm').format(at.add(const Duration(hours: 1)))}';
-
-/// One day, or seven.
-class _SpanChoice extends StatelessWidget {
-  const _SpanChoice({
-    required this.tone,
-    required this.look,
-    required this.days,
-    required this.onDays,
-  });
-
-  final AzTwoTone tone;
-  final SettingsLook look;
-  final int days;
-  final ValueChanged<int> onDays;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget one(int value, String words) {
-      final chosen = value == days;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: chosen,
-          child: Material(
-            color: chosen ? look.solid : Colors.transparent,
-            shape: settingsShape(16),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: ValueKey('sales-days-$value'),
-              onTap: chosen ? null : () => onDays(value),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Center(
-                  child: Text(
-                    words,
-                    style: TextStyle(
-                      color: chosen ? look.onSolid : look.upperQuietInk,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Material(
-      color: tone.chipFill,
-      shape: settingsShape(20),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Row(children: [one(1, 'Day'), one(7, '7 days')]),
-      ),
-    );
-  }
-}
 
 /// When it came in. A time that has not come yet is a dot on the ground line,
 /// a time when nothing came in is a short stub: they are not the same thing.

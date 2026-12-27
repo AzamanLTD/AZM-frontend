@@ -644,6 +644,28 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'written down by themselves.',
         [_work, _notifications],
       );
+    case 'business-wages':
+      return AssistantPage._(
+        'Wages',
+        'What each person earned in a month, and who is paid. Tap a name to '
+            'see how it was worked out. Working the month out and saying it '
+            'was paid are done on the website, under Payroll.',
+        [_work, _notifications],
+      );
+    case 'business-guests':
+      return AssistantPage._(
+        'Guest book',
+        'The people who have had a bill here. Find somebody by name or Azaman '
+            'ID, and tap them to copy the ID.',
+        [_work, _notifications],
+      );
+    case 'business-visitors':
+      return AssistantPage._(
+        'Visitors',
+        'How many times your page was opened in 7, 30 or 90 days, what people '
+            'did there, and how they found it.',
+        [_work, _notifications],
+      );
     case 'business-stock':
       return AssistantPage._(
         'Stock',

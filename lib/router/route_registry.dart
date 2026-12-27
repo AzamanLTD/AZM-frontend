@@ -114,6 +114,9 @@ abstract final class AzRouteNames {
   static const businessShifts = 'business-shifts';
   static const businessSales = 'business-sales';
   static const businessMoney = 'business-money';
+  static const businessWages = 'business-wages';
+  static const businessGuests = 'business-guests';
+  static const businessVisitors = 'business-visitors';
   static const businessStock = 'business-stock';
   static const businessFuel = 'business-fuel';
   static const businessNews = 'business-news';
@@ -352,6 +355,18 @@ abstract final class AzRoutes {
   /// One month: what came in, what went out and what is left.
   static String businessMoney(String business) =>
       '/business-money?business=${_encode(business)}';
+
+  /// What the team earned in a month, and who has been paid.
+  static String businessWages(String business) =>
+      '/business-wages?business=${_encode(business)}';
+
+  /// The people who have had a bill at a restaurant.
+  static String businessGuests(String business) =>
+      '/business-guests?business=${_encode(business)}';
+
+  /// How many looked at the business's page, and what they did there.
+  static String businessVisitors(String business) =>
+      '/business-visitors?business=${_encode(business)}';
 
   /// What runs low in a shop, what is on its way, and counting the shelves.
   static String businessStock(String business) =>
