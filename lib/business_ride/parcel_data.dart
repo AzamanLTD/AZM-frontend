@@ -218,6 +218,26 @@ class ParcelApi {
     ], page.nextCursor);
   }
 
+  Future<void> decline(ParcelRequest request, String reason) async {
+    if (!isParcelId(request.id) ||
+        request.status != 'REQUESTED' ||
+        !parcelDeclineReasons.containsKey(reason)) {
+      throw const FormatException('Check the parcel request.');
+    }
+    final result = await _api.post(
+      '/business-os/transit/parcel-requests/${inPath(request.id)}/decline',
+      {'reason': reason},
+    );
+    final saved = readMap(result['request']);
+    if (result['success'] != true ||
+        saved['id'] != request.id ||
+        saved['transitTripId'] != request.transitTripId ||
+        saved['status'] != 'DECLINED' ||
+        saved['declineReason'] != reason) {
+      throw const FormatException('The decline was not confirmed.');
+    }
+  }
+
   /// The parcel with this number, typed with or without "W-".
   Future<Parcel?> find(String number) async =>
       (await _list('?waybill=${inPath(number.trim())}')).firstOrNull;

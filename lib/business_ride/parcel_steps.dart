@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
 import 'package:azaman/business_ride/trip_data.dart';
@@ -187,6 +189,10 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   NewCode? _made;
 
   bool _agreed = false;
+  bool _declining = false;
+  String? _reason;
+  late final String? _openedBy;
+  late final String _business;
   _Ask get _first => widget.request != null
       ? _Ask.weight
       : widget.trip == null
@@ -196,6 +202,8 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   @override
   void initState() {
     super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+    _business = widget.businessId;
     final request = widget.request;
     if (request == null) return;
     _what.text = request.description;
@@ -302,16 +310,109 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
     }
   }
 
+  bool _allowed() {
+    final access = ref.read(handsProvider(_business));
+    return widget.businessId == _business &&
+        ref.read(authProvider).user?.id == _openedBy &&
+        !access.isLoading &&
+        !access.hasError &&
+        access.asData?.value.can('transit.cargo.manage') == true;
+  }
+
+  Future<void> _decline() async {
+    final reason = _reason;
+    if (_busy || !_declining || reason == null || !_allowed()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(parcelApiProvider(_business))
+          .decline(widget.request!, reason);
+      if (!mounted) return;
+      if (_allowed()) {
+        AzamanHaptics.confirm();
+        Navigator.of(context).pop();
+      } else {
+        setState(() => _busy = false);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error =
+            'Decline not confirmed. Go back to the queue and check the request before trying again.';
+      });
+    }
+  }
+
+  void _inspect() => setState(() {
+    _declining = false;
+    _reason = null;
+    _error = null;
+  });
+
   @override
   Widget build(BuildContext context) {
-    if (widget.request != null &&
-        !mayRide(ref, widget.businessId, workParcels)) {
+    if (widget.request != null) {
+      ref.watch(authProvider.select((s) => s.user?.id));
+      ref.watch(handsProvider(_business));
+    }
+    if (widget.request != null && !_allowed()) {
       return SettingsPage(
         title: 'Parcel requests',
         lower: (context, tone, look) => SettingsNote(
           'Only staff who take in parcels can inspect requests.',
           look: look,
         ),
+      );
+    }
+    if (_declining) {
+      final request = widget.request!;
+      return AskPage(
+        title: 'Decline request',
+        step: _Ask.values.length,
+        busy: _busy,
+        onBack: _inspect,
+        children: (tone, look) => [
+          StepQuestion(
+            'Why decline this parcel?',
+            look: look,
+            under:
+                '${request.description} · ${request.origin} → ${request.destination}\nThe sender will see your reason. This closes the request.',
+            error: _error,
+          ),
+          for (final entry in parcelDeclineReasons.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Semantics(
+                selected: _reason == entry.key,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: SettingsButton(
+                    key: ValueKey('parcel-reason-${entry.key}'),
+                    label: entry.value,
+                    look: look,
+                    solid: _reason == entry.key,
+                    onTap: _busy
+                        ? null
+                        : () => setState(() => _reason = entry.key),
+                  ),
+                ),
+              ),
+            ),
+          StepButtons(
+            nextKey: const ValueKey('parcel-confirm-decline'),
+            look: look,
+            busy: _busy,
+            label: 'Confirm decline',
+            onBack: _inspect,
+            onNext: _reason == null || _busy || _error != null
+                ? null
+                : _decline,
+          ),
+        ],
       );
     }
     return AskPage(
@@ -344,6 +445,22 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
                   busy: _busy,
                   onBack: _ask == _first ? null : _back,
                   onNext: _said ? _next : null,
+                ),
+              if (widget.request != null && _ask == _Ask.weight)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: SettingsButton(
+                    key: const ValueKey('parcel-decline'),
+                    label: 'Decline request',
+                    look: look,
+                    ink: look.danger,
+                    onTap: _busy
+                        ? null
+                        : () => setState(() {
+                            _declining = true;
+                            _error = null;
+                          }),
+                  ),
                 ),
             ],
     );

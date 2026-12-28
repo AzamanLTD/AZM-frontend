@@ -319,6 +319,8 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
     final words = switch (p.status) {
       'REQUESTED' => 'Bring it to the station for inspection',
       'ACCEPTED' => 'Taken in · See waybills',
+      'DECLINED' =>
+        'Declined · ${parcelDeclineReasons[p.declineReason] ?? 'Contact the station'}',
       'CANCELLED' => 'Cancelled',
       'EXPIRED' => 'Departure unavailable',
       _ => '—',
