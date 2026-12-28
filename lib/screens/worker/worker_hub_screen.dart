@@ -16,6 +16,7 @@ import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/screens/worker/hotel/room_inspections.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
@@ -500,6 +501,19 @@ List<WorkAction> workShortcuts(
         body: 'Arrivals and departures, check-in by ID, room moves',
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const FrontDeskScreen()),
+        ),
+      ),
+    if (access.canInspectRooms)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-inspections'),
+        icon: HugeIconsStroke.checkmarkCircle02,
+        title: 'Room inspections',
+        body: 'Review finished work and send back anything missed',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => RoomInspections(businessId: access.business.id),
+          ),
         ),
       ),
     if ((standalone || stay) && access.canKeepRooms && !hideRooms)

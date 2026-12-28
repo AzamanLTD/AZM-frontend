@@ -106,6 +106,11 @@ import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/screens/worker/hotel/room_inspections.dart';
+import 'package:azaman/providers/worker_provider.dart' show staffAccessProvider;
+import 'package:azaman/services/api_client.dart' show apiClientProvider;
+import 'package:azaman/services/hotel_staff_service.dart';
+import 'package:azaman/demo/handlers/work_handlers.dart' show demoStayAccess;
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
 
 DemoScreen _p(
@@ -601,6 +606,24 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.worker,
     'my_rooms_screen.dart',
     (_) => const MyRoomsScreen(),
+  ),
+  _p(
+    'room-inspections',
+    'Room inspections',
+    DemoGroups.worker,
+    'room_inspections.dart',
+    (_) => ProviderScope(
+      overrides: [
+        staffAccessProvider.overrideWith((ref) async => demoStayAccess()),
+        hotelStaffServiceProvider.overrideWith(
+          (ref) => HotelStaffService(
+            ref.watch(apiClientProvider),
+            workplaceId: 'stay',
+          ),
+        ),
+      ],
+      child: const RoomInspections(businessId: 'biz-stay'),
+    ),
   ),
   _p(
     'portal-companion',
