@@ -18,6 +18,7 @@ import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/data/demo_seed_marketplace.dart';
 import 'package:azaman/demo/demo_extras.dart';
 import 'package:azaman/demo/demo_fixtures.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/marketplace/shop/shop_aisles_screen.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
@@ -30,6 +31,7 @@ import 'package:azaman/rewards/voucher_code_screen.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/screens/marketplace/catalog_storefront_screen.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/screens/marketplace/parcel_request_screen.dart';
 import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
@@ -538,6 +540,28 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     depth: DemoDepth.live,
   ),
   _p(
+    'ride-parcel-request',
+    'Request a parcel inspection',
+    DemoGroups.ride,
+    'parcel_request_screen.dart',
+    (_) => ParcelRequestScreen(
+      trip: RideDeparture(
+        id: 'demo-parcel-departure',
+        businessProfileId: 'biz-transit-001',
+        operatorName: 'Azaman Transit',
+        routeName: 'Accra to Kumasi',
+        origin: 'Accra Circle',
+        destination: 'Kumasi Asafo',
+        departureAt: DateTime.now().toUtc().add(const Duration(days: 1)),
+        status: 'SCHEDULED',
+        seats: const RideSeats(left: 0, soldOut: true, nearlyFull: false),
+        bookable: false,
+        parcelRequestsOpen: true,
+      ),
+    ),
+    hint: 'Review the parcel form. The station must inspect it before intake.',
+  ),
+  _p(
     'fuel-pump-note',
     'A note for the pump attendant',
     DemoGroups.fuel,
@@ -658,8 +682,8 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'Photo viewer',
     DemoGroups.chat,
     'media_viewer_screen.dart',
-    (_) => MediaViewerScreen(
-      items: const [
+    (_) => const MediaViewerScreen(
+      items: [
         MediaViewerItem(
           url: DemoMedia.photoRestaurantA,
           type: 'IMAGE',
@@ -710,7 +734,7 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'Walk the aisles',
     DemoGroups.shop,
     'shop_aisles_screen.dart',
-    (_) => ShopAislesScreen(
+    (_) => const ShopAislesScreen(
       businessProfileId: 'retail-001',
       businessName: 'Mr. Price',
       retailOf: DemoFixtures.retailOf,
@@ -721,7 +745,7 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'A shelf',
     DemoGroups.shop,
     'shop_shelf_wall_screen.dart',
-    (_) => ShopShelfWallScreen(
+    (_) => const ShopShelfWallScreen(
       businessProfileId: 'retail-001',
       businessName: 'Mr. Price',
       shelfKey: 'more',

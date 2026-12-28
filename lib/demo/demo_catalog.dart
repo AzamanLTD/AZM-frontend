@@ -1140,6 +1140,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
+    'business-delivery',
+    'Shop pickup and delivery settings',
+    DemoGroups.business,
+    '/business-delivery',
+    '/business-delivery?business=biz-shop-001',
+    files: ['delivery_settings.dart'],
+    depth: DemoDepth.shell,
+  ),
+  _r(
     'business-stock',
     'Stock of a shop',
     DemoGroups.business,
