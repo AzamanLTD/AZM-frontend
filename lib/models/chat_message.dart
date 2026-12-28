@@ -235,8 +235,9 @@ class ChatMessage {
     Map<String, List<int>> parsedReactions = {};
     if (rawReactions is Map) {
       rawReactions.forEach((k, v) {
-        if (v is List)
+        if (v is List) {
           parsedReactions[k.toString()] = v.whereType<int>().toList();
+        }
       });
     }
     List<int>? waveform;
@@ -264,13 +265,19 @@ class ChatMessage {
       };
     }
 
+    final serverId = json['id']?.toString() ?? '';
+    // Client keys are scoped to a sender. Only our own echo can reconcile
+    // a pending send. A peer's persisted message uses its server identity
+    // both on the socket and after history is reloaded.
+    final clientId = json['localId']?.toString() ?? json['tempId']?.toString();
     return ChatMessage(
-      id: json['id']?.toString() ?? '',
+      id: serverId,
       localId:
-          json['localId']?.toString() ??
-          json['tempId']?.toString() ??
-          json['id']?.toString() ??
-          '',
+          (rawSenderId != myUserId && serverId.isNotEmpty) ||
+              clientId == null ||
+              clientId.isEmpty
+          ? serverId
+          : clientId,
       senderId: rawSenderId,
       senderUsername:
           PersonName.of({
@@ -403,15 +410,17 @@ class ChatMessage {
     if (replyToId != null) m['replyToId'] = replyToId;
     if (replyToText != null) m['replyToText'] = replyToText;
     if (replyToSenderName != null) m['replyToSenderName'] = replyToSenderName;
-    if (disappearAfterSeconds != null)
+    if (disappearAfterSeconds != null) {
       m['disappearAfterSeconds'] = disappearAfterSeconds;
+    }
     return m;
   }
 
   static DateTime _parseDate(dynamic raw) {
     if (raw == null) return DateTime.now();
-    if (raw is String)
+    if (raw is String) {
       return DateTime.tryParse(raw)?.toLocal() ?? DateTime.now();
+    }
     return DateTime.now();
   }
 

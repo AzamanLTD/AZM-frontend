@@ -142,6 +142,75 @@ void main() {
   });
 
   for (final kind in [ChatContext.friend, ChatContext.group]) {
+    final event = kind == ChatContext.group
+        ? 'new_group_message'
+        : 'friend_message';
+    chatTest(
+      '${kind.name}: a peer using the same client key cannot replace a pending send',
+      (tester) async {
+        await chat().sendTextMessage('mine');
+        await settle(tester);
+        final id = mine().single.localId;
+        final peer = row(6)..['localId'] = id;
+        server.messages.add(peer);
+        socket.receive(event, peer);
+        socket.receive(event, peer);
+        expect(open.read().messages.where((m) => m.id == 'm6'), hasLength(1));
+        await chat().catchUp();
+        await settle(tester);
+        expect(mine().single.text, 'mine');
+        expect(mine().single.id, isEmpty);
+        expect(
+          open.read().messages.map((m) => m.localId).toSet(),
+          hasLength(open.read().messages.length),
+        );
+        socket.receive('message_ack', {'localId': id, 'id': 'stored'});
+        expect(mine().single.id, 'stored');
+        expect(open.read().messages.where((m) => m.id == 'm6'), hasLength(1));
+      },
+      kind: kind,
+    );
+
+    chatTest(
+      '${kind.name}: an echo without a server ID cannot confirm delivery',
+      (tester) async {
+        await chat().sendTextMessage('mine');
+        await settle(tester);
+        final id = mine().single.localId;
+        socket.receive(event, {...row(6, from: me), 'localId': id, 'id': ''});
+        expect(statuses(), [MessageStatus.sending]);
+        server.messages.add({...row(6, from: me), 'localId': id, 'id': ''});
+        await chat().loadMessages();
+        await settle(tester);
+        expect(statuses(), [MessageStatus.sending]);
+        expect(kept, contains(ChatOutbox.storageKey));
+        socket.receive(event, {...row(6, from: me), 'localId': id});
+        expect(mine().single.id, 'm6');
+        expect(statuses(), [MessageStatus.sent]);
+      },
+      kind: kind,
+    );
+
+    chatTest(
+      '${kind.name}: a late acknowledgement preserves read status on a keyless echo',
+      (tester) async {
+        await chat().sendTextMessage('already seen');
+        await settle(tester);
+        final id = mine().single.localId;
+        socket.receive(event, {
+          ...row(6, from: me, isRead: true),
+          'localId': null,
+          'content': 'already seen',
+        });
+        for (var i = 0; i < 2; i++) {
+          socket.receive('message_ack', {'localId': id, 'id': 'm6'});
+          expect(mine().single.localId, id);
+          expect(statuses(), [MessageStatus.read]);
+        }
+      },
+      kind: kind,
+    );
+
     chatTest(
       '${kind.name}: messages written offline survive a restart and go out in '
       'order, each once',
