@@ -1,5 +1,5 @@
 // Requires the disposable stay server and the preceding portal step.
-// STAY_STEP is finish, rework or closed.
+// STAY_STEP is finish, rework, inspect or closed.
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
@@ -29,7 +29,13 @@ void main() {
   final api = ApiClient(
     client: MockClient((request) async {
       final uri = Uri.parse('$_origin${request.url.path}');
-      expect(uri.path, startsWith('/api/business-os/hotel/housekeeping/'));
+      expect(
+        uri.path,
+        anyOf(
+          '/api/business-os/hotel/housekeeping',
+          startsWith('/api/business-os/hotel/housekeeping/'),
+        ),
+      );
       expect(request.headers['x-azaman-business'], 'stay-lab');
       final outgoing = http.Request(request.method, uri)
         ..followRedirects = false
@@ -95,6 +101,29 @@ void main() {
     expect(done.needsRework, isFalse);
     expect(done.inspectionReason, isNull);
   }, skip: !_lab || _step != 'rework');
+
+  test('inspect the second clean from mobile with a version check', () async {
+    worker = 2;
+    final task = (await staff.inspections()).single;
+    expect(task.room!.number, '204');
+    expect(task.afterPhotoUrl, '$_origin/uploads/second.jpg');
+    worker = _housekeeper;
+    await expectLater(
+      staff.inspect(task, passed: true, note: ''),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 403)),
+    );
+    worker = 2;
+    await expectLater(
+      api.post(
+        '/business-os/hotel/housekeeping/${task.id}/inspect',
+        {'passed': true, 'expectedCompletedAt': '2000-01-01T00:00:00.000Z'},
+        headers: {'x-azaman-business': 'stay-lab'},
+      ),
+      refused('NOT_READY_TO_INSPECT'),
+    );
+    await staff.inspect(task, passed: true, note: 'Good');
+    expect(await staff.inspections(), isEmpty);
+  }, skip: !_lab || _step != 'inspect');
 
   test('see it passed, with nothing left to do', () async {
     final rooms = await staff.myRooms();

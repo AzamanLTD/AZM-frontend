@@ -785,6 +785,12 @@ class StaffAccess {
   /// A housekeeper's own rooms, and reporting a problem with a room.
   bool get canKeepRooms => can('hotel.housekeeping.manage');
 
+  /// The board and its inspection action have separate server gates.
+  bool get canInspectRooms =>
+      canKeepRooms &&
+      can('hotel.housekeeping.inspect') &&
+      const {'HOTEL', 'HOSPITALITY'}.contains(business.category.toUpperCase());
+
   /// Waiting tables: the floor on their phone (AZM-backend
   /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
   /// waiter's own right existed, so either one opens the floor.

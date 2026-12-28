@@ -50,6 +50,65 @@ class HotelStaffService {
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
+  static const _board = '/business-os/hotel/housekeeping';
+
+  Future<List<HousekeepingTask>> inspections() async {
+    if (workplaceId == null) throw StateError('Choose a hotel.');
+    final res = await _api.get(_board, headers: _headers);
+    final body = _decode(res.body);
+    if (body case {'success': true, 'board': {'completed': final List rows}}) {
+      return rows.map((row) {
+        if (row is! Map ||
+            row['businessProfileId'] != workplaceId ||
+            row['status'] != 'COMPLETED') {
+          throw const FormatException('Invalid inspection board.');
+        }
+        final task = HousekeepingTask.fromJson(row);
+        if (task.id.isEmpty ||
+            task.room == null ||
+            task.room!.id != row['roomId'] ||
+            task.completedAt == null) {
+          throw const FormatException('Incomplete inspection task.');
+        }
+        return task;
+      }).toList();
+    }
+    throw const FormatException('Missing inspection board.');
+  }
+
+  Future<void> inspect(
+    HousekeepingTask task, {
+    required bool passed,
+    required String note,
+  }) async {
+    final reason = note.trim();
+    if (workplaceId == null ||
+        task.status != 'COMPLETED' ||
+        task.completedAt == null ||
+        task.id.isEmpty ||
+        (!passed && reason.isEmpty) ||
+        reason.length > 500) {
+      throw const FormatException('Invalid inspection.');
+    }
+    final res = await _api
+        .post('$_board/${Uri.encodeComponent(task.id)}/inspect', {
+          'passed': passed,
+          'expectedCompletedAt': task.completedAt!.toUtc().toIso8601String(),
+          if (reason.isNotEmpty) 'notes': reason,
+        }, headers: _headers);
+    final body = _decode(res.body);
+    if (body case {'success': true, 'task': final Map saved}) {
+      if (saved['businessProfileId'] == workplaceId &&
+          saved['id'] == task.id &&
+          saved['roomId'] == task.room?.id &&
+          saved['inspectionPassed'] == passed &&
+          saved['status'] == (passed ? 'INSPECTED' : 'IN_PROGRESS')) {
+        return;
+      }
+    }
+    throw const FormatException('Inspection not confirmed.');
+  }
+
   Future<MyRooms> myRooms() async {
     final res = await _api.get(
       '/business-os/hotel/housekeeping/mine',
