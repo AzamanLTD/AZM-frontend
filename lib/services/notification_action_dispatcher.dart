@@ -495,6 +495,15 @@ abstract final class NotificationActionDispatcher {
       // ── Transit: "You were boarded by ID check" → confirm or report it ──
       // A parcel somebody sent or gets stands above their trips.
       case 'OPEN_PARCEL':
+        final parcel = payload['parcelId'];
+        if (payload['type'] == 'PARCEL_UPDATE' &&
+            parcel is String &&
+            _idPattern.hasMatch(parcel)) {
+          return NotificationAction.navigable(
+            '/bookings?tab=trips&parcel=$parcel',
+          );
+        }
+        return const NotificationAction.navigable('/bookings?tab=trips');
       case 'OPEN_TRANSIT_TRIPS':
         return const NotificationAction.navigable('/bookings?tab=trips');
 

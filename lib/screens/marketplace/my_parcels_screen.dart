@@ -35,7 +35,7 @@ class MyParcelsRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final all = ref.watch(myParcelsProvider).valueOrNull ?? const [];
+    final all = ref.watch(myParcelsProvider).asData?.value ?? const [];
     final first = ref.watch(myParcelRequestsProvider).asData?.value;
     final pending =
         first?.rows.where((r) => r.status == 'REQUESTED').length ?? 0;
@@ -121,7 +121,7 @@ class MyParcelsScreen extends ConsumerWidget {
               ),
             ),
         ...readRows(
-          ref.watch(myParcelsProvider),
+          ref.watch(myParcelsProvider).unwrapPrevious(),
           tone: tone,
           again: () => ref.invalidate(myParcelsProvider),
           rows: (all) => [
@@ -164,8 +164,9 @@ class MyParcelScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final read = ref.watch(myParcelsProvider);
-    void again() => ref.invalidate(myParcelsProvider);
+    final provider = myParcelProvider(parcelId);
+    final read = ref.watch(provider).unwrapPrevious();
+    void again() => ref.invalidate(provider);
     return SettingsPage(
       title: 'Parcel',
       onRefresh: () async => again(),
@@ -176,8 +177,7 @@ class MyParcelScreen extends ConsumerWidget {
             read,
             tone: tone,
             again: again,
-            rows: (all) {
-              final p = all.where((p) => p.id == parcelId).firstOrNull;
+            rows: (p) {
               return p == null
                   ? [
                       const SizedBox(height: 16),

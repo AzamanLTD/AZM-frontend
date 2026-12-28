@@ -2,6 +2,9 @@
 // handed over by the code, returned or not found with a reason, moved to
 // another trip; and what the sender and the receiver see.
 
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/business_ride/parcels_screen.dart';
 import 'package:azaman/business_ride/trip_data.dart' show Trip;
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
@@ -408,19 +411,104 @@ void main() {
   testWidgets('the receiver sees where it is and the code to say', (
     tester,
   ) async {
-    await showRide(tester, _MyParcels(), const MyParcelsScreen());
+    final account = _Member();
+    await showPage(
+      tester,
+      _MyParcels(),
+      const MyParcelsScreen(),
+      more: [authProvider.overrideWith((_) => account)],
+    );
     expect(find.text('From Esi · Arrived'), findsOneWidget);
     await tapKey(tester, 'my-parcel-m1');
     expect(find.text('Say this code to collect it'), findsOneWidget);
     expect(find.text('482915'), findsOneWidget);
     expect(find.text('On the way'), findsOneWidget);
+    account.signOut();
+    await settle(tester);
+    expect(find.text('482915'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  test('a parcel update opens its waybill and rejects unsafe ids', () {
+    String? route(String id) => NotificationActionDispatcher.resolve({
+      'type': 'PARCEL_UPDATE',
+      'action': 'OPEN_PARCEL',
+      'route': '/marketplace/transit/my-trips',
+      'parcelId': id,
+    }).route;
+    expect(route('m1'), '/bookings?tab=trips&parcel=m1');
+    for (final bad in ['', '../mine', 'a&tab=stays', '%2F']) {
+      expect(route(bad), '/bookings?tab=trips');
+    }
+  });
+
+  testWidgets('an unavailable parcel can be retried without showing a code', (
+    tester,
+  ) async {
+    final api = _MyParcels()..missing = true;
+    await showPage(
+      tester,
+      api,
+      const MyParcelScreen(parcelId: 'm1'),
+      more: [authProvider.overrideWith((_) => _Member())],
+    );
+    expect(find.text('482915'), findsNothing);
+    api.missing = false;
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(api.paths, List.filled(2, '/marketplace/transit/parcels/m1'));
+    expect(find.text('482915'), findsOneWidget);
+  });
+
+  for (final id in ['m1', 'other']) {
+    testWidgets('direct waybill checks the returned id for $id', (
+      tester,
+    ) async {
+      final api = _MyParcels();
+      await showPage(
+        tester,
+        api,
+        MyParcelScreen(parcelId: id),
+        more: [authProvider.overrideWith((_) => _Member())],
+      );
+      expect(api.paths, ['/marketplace/transit/parcels/$id']);
+      expect(find.text('482915'), id == 'm1' ? findsOneWidget : findsNothing);
+    });
+  }
+}
+
+class _Member extends AuthProvider {
+  @override
+  User? user = User.fromJson({
+    'id': '55',
+    'username': 'Ama',
+    'email': 'ama@example.test',
+    'role': 'USER',
+  });
+  void signOut() {
+    user = null;
+    notifyListeners();
+  }
 }
 
 class _MyParcels extends RideServer {
+  bool missing = false;
+  final paths = <String>[];
   @override
-  Answer read(String path, Map<String, String> query) => (
+  Answer read(String path, Map<String, String> query) {
+    if (!path.startsWith('/marketplace/transit/parcels')) {
+      return super.read(path, query);
+    }
+    paths.add(path);
+    if (missing) return (404, {'success': false, 'message': 'Unavailable'});
+    if (path == '/marketplace/transit/parcels') return _list;
+    return (
+      200,
+      {'success': true, 'parcel': (_list.$2['parcels'] as List).single},
+    );
+  }
+
+  Answer get _list => (
     200,
     {
       'success': true,
