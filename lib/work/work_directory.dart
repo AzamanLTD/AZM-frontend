@@ -170,17 +170,20 @@ class _WorkDirectoryState extends State<WorkDirectory> {
   @override
   Widget build(BuildContext context) {
     if (widget.actions.isEmpty) return const SizedBox.shrink();
-    final term = query?.trim().toLowerCase() ?? '';
-    final items = widget.actions
-        .where(
-          (a) => [
-            a.title,
-            a.group,
-            a.body ?? '',
-          ].any((s) => s.toLowerCase().contains(term)),
-        )
-        .toList();
-    final feature = widget.featured && term.isEmpty;
+    // Search the currently authorised actions, including those normally
+    // behind All tools. Words may span the name, category and description.
+    final terms = query?.trim().toLowerCase().split(RegExp(r'\s+'));
+    final items = terms == null
+        ? widget.actions
+        : widget.actions.where((action) {
+            final text = [
+              action.title,
+              action.group,
+              ?action.body,
+            ].join(' ').toLowerCase();
+            return terms.every((word) => text.contains(word));
+          }).toList();
+    final feature = widget.featured && query == null;
     final quick = feature ? items.skip(1).take(4).toList() : <WorkAction>[];
     final groups = <String, List<WorkAction>>{};
     for (final item in items.skip(feature ? 1 + quick.length : 0)) {

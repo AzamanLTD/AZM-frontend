@@ -42,6 +42,30 @@ String stayEventDetails(BusinessStory story, String venue) {
   return '$venue\n$from to $to GMT';
 }
 
+/// Keep the poster identity and linked business when opening the viewer.
+/// Only the displayed caption changes. The publisher's original tag is intact.
+StoryGroup stayEventGroup(BusinessStory story, String title, String venue) =>
+    storyGroupFromBusinessStories([
+      story,
+    ], displayCaption: (item) => '$title\n${stayEventDetails(item, venue)}');
+
+// A short detour into a venue, poster or Saved should not collapse the rail.
+// Keep successful reads briefly. Account changes still invalidate the provider.
+Future<T> _brieflyRetain<T>(Ref ref, Future<T> request) async {
+  var disposed = false;
+  Timer? expiry;
+  ref.onDispose(() {
+    disposed = true;
+    expiry?.cancel();
+  });
+  final value = await request;
+  if (!disposed) {
+    final link = ref.keepAlive();
+    expiry = Timer(const Duration(seconds: 30), link.close);
+  }
+  return value;
+}
+
 // The personal hub does not run a catalogue search. Read one small hotel
 // page independently so the rail cannot replace a shopper's search results.
 final upcomingEventHotels = FutureProvider.autoDispose<List<BusinessProfile>>((
@@ -49,9 +73,12 @@ final upcomingEventHotels = FutureProvider.autoDispose<List<BusinessProfile>>((
 ) async {
   final userId = ref.watch(authProvider.select((s) => s.user?.id));
   if (userId == null) return const [];
-  final page = await ref
-      .watch(businessServiceProvider)
-      .searchBusinesses(category: 'HOSPITALITY', limit: 20);
+  final page = await _brieflyRetain(
+    ref,
+    ref
+        .watch(businessServiceProvider)
+        .searchBusinesses(category: 'HOSPITALITY', limit: 20),
+  );
   return page.businesses.where(isEventHotel).toList();
 });
 
@@ -59,7 +86,10 @@ final stayEventStories = FutureProvider.autoDispose
     .family<List<BusinessStory>, String>((ref, id) {
       final userId = ref.watch(authProvider.select((s) => s.user?.id));
       if (userId == null) return const <BusinessStory>[];
-      return ref.watch(marketplaceBookingServiceProvider).getEventStories(id);
+      return _brieflyRetain(
+        ref,
+        ref.watch(marketplaceBookingServiceProvider).getEventStories(id),
+      );
     });
 
 bool isEventHotel(BusinessProfile h) =>
@@ -396,9 +426,7 @@ class _EventCard extends StatelessWidget {
       if (story.expiresAt.isAfter(DateTime.now())) {
         StoryViewerScreen.open(
           context,
-          groups: [
-            storyGroupFromBusinessStories([story]),
-          ],
+          groups: [stayEventGroup(story, title, hotel.businessName)],
         );
       }
     }

@@ -14,6 +14,8 @@ import 'package:azaman/business_news/day_pictures.dart';
 import 'package:azaman/business_news/day_step.dart';
 import 'package:azaman/business_news/news_data.dart';
 import 'package:azaman/business_news/news_step.dart';
+import 'package:azaman/business_news/stay_event_editor.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_place/place_data.dart' show dayWords;
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -30,8 +32,37 @@ class NewsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final hands = ref.watch(handsProvider(businessId)).valueOrNull;
-    if (hands != null && !maySeeNews(hands)) {
+    final access = ref.watch(handsProvider(businessId));
+    final hands = access.valueOrNull;
+    final canPost = mayPublishStayEvent(access.asData?.value);
+    final account = canPost
+        ? ref.watch(authProvider.select((s) => s.user?.id))
+        : null;
+    Widget events(AzTwoTone tone, SettingsLook look) => StayEventEditor(
+      key: ValueKey((account, businessId)),
+      id: businessId,
+      tone: tone,
+      look: look,
+    );
+    if (hands == null) {
+      return SettingsPage(
+        title: 'News',
+        lower: (context, tone, look) => access.hasError
+            ? SettingsProblem(
+                tone: tone,
+                text: plainError(access.error!),
+                onRetry: () => ref.invalidate(handsProvider(businessId)),
+              )
+            : const Center(child: AzTurning(size: 26)),
+      );
+    }
+    if (!maySeeNews(hands)) {
+      if (canPost) {
+        return SettingsPage(
+          title: 'Events',
+          lower: (context, tone, look) => events(tone, look),
+        );
+      }
       return SettingsPage(
         title: 'News',
         lower: (context, tone, look) => Padding(
@@ -67,6 +98,7 @@ class NewsScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 14),
+          if (canPost) events(tone, look),
           ...read.when(
             skipLoadingOnRefresh: true,
             skipError: true,
@@ -97,7 +129,7 @@ class NewsScreen extends ConsumerWidget {
                           context,
                           WriteNewsStep(
                             businessId: businessId,
-                            name: hands!.businessName,
+                            name: hands.businessName,
                             desk: desk,
                           ),
                         ),
@@ -116,7 +148,7 @@ class NewsScreen extends ConsumerWidget {
                     context,
                     ShowDayStep(
                       businessId: businessId,
-                      name: hands!.businessName,
+                      name: hands.businessName,
                     ),
                   ),
                 ),

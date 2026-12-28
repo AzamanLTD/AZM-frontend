@@ -702,6 +702,29 @@ class NeedsYouStrip extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, i) {
                 final t = tasks[i];
+                final titleStyle = TextStyle(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  fontFeatures: AzText.tabular,
+                );
+                // A clipped bill changes the visible amount. Let a large
+                // heading scroll with its card, never inside the card.
+                final measure = TextPainter(
+                  text: TextSpan(
+                    text: t.title,
+                    style: DefaultTextStyle.of(context).style.merge(titleStyle),
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                final needed = measure.width.ceilToDouble() + 82;
+                measure.dispose();
+                final available = MediaQuery.sizeOf(context).width - 40;
+                final base = tasks.length == 1
+                    ? math.min(available, 460.0)
+                    : math.min(available, 244.0);
                 return Semantics(
                   button: true,
                   label: '${t.title}. ${t.detail}',
@@ -710,7 +733,7 @@ class NeedsYouStrip extends StatelessWidget {
                     key: ValueKey('hub-task-${t.kind.name}-${t.id ?? i}'),
                     onTap: () => onOpen(t),
                     child: Container(
-                      width: 244,
+                      width: math.max(base, needed),
                       padding: const EdgeInsets.all(12),
                       decoration: ShapeDecoration(
                         color: tone.chipFill,
@@ -742,12 +765,7 @@ class NeedsYouStrip extends StatelessWidget {
                                   t.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: c.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 15,
-                                    fontFeatures: AzText.tabular,
-                                  ),
+                                  style: titleStyle,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(

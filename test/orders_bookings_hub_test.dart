@@ -10,6 +10,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -737,6 +738,51 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'at $scale');
       }
     });
+
+    testWidgets(
+      'the alert shows the full bill amount at phone and large text sizes',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const title = 'Bill · about GH₵ 450.63';
+        for (final width in [320.0, 390.0]) {
+          for (final scale in [1.0, 2.0]) {
+            tester.view.physicalSize = Size(width, 844);
+            await tester.pumpWidget(
+              ProviderScope(
+                child: MaterialApp(
+                  home: MediaQuery(
+                    data: MediaQueryData(
+                      size: Size(width, 844),
+                      textScaler: TextScaler.linear(scale),
+                    ),
+                    child: Scaffold(
+                      body: Consumer(
+                        builder: (_, ref, _) => NeedsYouStrip(
+                          tasks: const [
+                            HubTask(
+                              kind: HubTaskKind.payBill,
+                              title: title,
+                              detail: 'Test hotel',
+                              tab: HubTab.bills,
+                            ),
+                          ],
+                          tone: AzTwoTone.of(ref.watch(themeProvider)),
+                          onOpen: (_) {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            final text = tester.renderObject<RenderParagraph>(find.text(title));
+            expect(text.didExceedMaxLines, isFalse);
+            expect(tester.takeException(), isNull);
+          }
+        }
+      },
+    );
 
     testWidgets('nothing waiting: no Needs you strip', (tester) async {
       await _pumpHub(

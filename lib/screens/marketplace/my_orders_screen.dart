@@ -65,7 +65,7 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
     socket?.on('business_order_delivered', _orderDeliveredHandler);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(myOrdersProvider.notifier).load();
+      if (mounted) ref.read(myOrdersProvider.notifier).load();
     });
   }
 
@@ -81,6 +81,7 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
   }
 
   void _onScroll() {
+    if (ref.read(myOrdersProvider).error != null) return;
     if (_scrollCtrl.position.pixels >=
         _scrollCtrl.position.maxScrollExtent - 300) {
       ref.read(myOrdersProvider.notifier).loadMore();
@@ -112,6 +113,12 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
     final colors = ref.watch(themeProvider).colors;
     final state = ref.watch(myOrdersProvider);
     final orders = _filtered(state.orders);
+    final failed = state.error != null;
+    final footer = failed || state.hasMore;
+    Future<void> retry() {
+      final notifier = ref.read(myOrdersProvider.notifier);
+      return state.hasMore ? notifier.loadMore() : notifier.load();
+    }
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -146,26 +153,63 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
       body: state.isLoading
           ? const SkeletonList(itemHeight: 72, count: 5)
           : orders.isEmpty
-          ? const AzamanEmptyState(
+          ? AzamanEmptyState(
               icon: HugeIconsStroke.shoppingBag01,
-              title: 'No orders here',
-              subtitle: 'Your marketplace orders will appear here.',
+              title: failed
+                  ? 'Could not load orders'
+                  : state.isLoadingMore
+                  ? 'Checking older orders'
+                  : state.hasMore
+                  ? 'No matches yet'
+                  : 'No orders here',
+              subtitle: failed
+                  ? 'Try again to check your orders.'
+                  : state.hasMore
+                  ? 'Older orders may match this filter.'
+                  : 'Your marketplace orders will appear here.',
+              actionLabel: state.isLoadingMore
+                  ? null
+                  : failed
+                  ? 'Retry'
+                  : state.hasMore
+                  ? 'Load older orders'
+                  : 'Refresh',
+              onAction: state.isLoadingMore ? null : retry,
             )
           : AzPullToRefresh(
               onRefresh: () => ref.read(myOrdersProvider.notifier).load(),
               child: ListView.separated(
                 controller: _scrollCtrl,
                 padding: const EdgeInsets.all(16),
-                itemCount: orders.length,
+                itemCount: orders.length + (footer ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (_, i) => StaggeredItem(
-                  index: i,
-                  child: _OrderCard(
-                    order: orders[i],
-                    colors: colors,
-                    onTap: () => _openOrderWorkspace(orders[i]),
-                  ),
-                ),
+                itemBuilder: (_, i) {
+                  if (i == orders.length) {
+                    return TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: state.isLoadingMore ? null : retry,
+                      child: Text(
+                        state.isLoadingMore
+                            ? 'Loading older orders…'
+                            : failed
+                            ? state.hasMore
+                                  ? 'Retry older orders'
+                                  : 'Refresh orders'
+                            : 'Load older orders',
+                      ),
+                    );
+                  }
+                  return StaggeredItem(
+                    index: i,
+                    child: _OrderCard(
+                      order: orders[i],
+                      colors: colors,
+                      onTap: () => _openOrderWorkspace(orders[i]),
+                    ),
+                  );
+                },
               ),
             ),
     );

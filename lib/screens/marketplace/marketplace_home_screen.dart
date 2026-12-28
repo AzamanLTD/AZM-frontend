@@ -698,6 +698,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Future<void> _refresh() async {
     if (_showHub) {
+      ref.invalidate(stayEventStories);
       ref.invalidate(upcomingEventHotels);
       await Future.wait([
         ref.read(followingListProvider.notifier).load(),

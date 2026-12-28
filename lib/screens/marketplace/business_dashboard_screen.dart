@@ -887,7 +887,9 @@ class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
         () => context.push(AzRoutes.businessReviews(profile.id)),
       ),
       (
-        'News to followers',
+        profile.category == 'HOSPITALITY'
+            ? 'News and events'
+            : 'News to followers',
         HugeIconsStroke.megaphone01,
         () => context.push(AzRoutes.businessNews(profile.id)),
       ),
@@ -1007,7 +1009,10 @@ class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
               'Payment details' => 'Finances',
               'People' || 'Shifts' || 'Wages' => 'Team management',
               'View Reviews' || 'Customer chats' || 'Guest book' => 'Customers',
-              'News to followers' || 'Your page' || 'Visitors' => 'Storefront',
+              'News to followers' ||
+              'News and events' ||
+              'Your page' ||
+              'Visitors' => 'Storefront',
               _ => 'Daily operations',
             },
           ),

@@ -629,40 +629,57 @@ class MyOrdersNotifier extends StateNotifier<MyOrdersState> {
   final BusinessService _service;
   MyOrdersNotifier(this._service) : super(const MyOrdersState());
 
-  Future<void> load() async {
-    state = const MyOrdersState(isLoading: true);
-    try {
-      final page = await _service.getMyOrders();
-      if (!mounted) return;
-      state = state.copyWith(
-        orders: page.orders,
-        hasMore: page.hasMore,
-        nextCursor: page.nextCursor,
-        isLoading: false,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      state = state.copyWith(isLoading: false, error: plainError(e));
-    }
-  }
+  int _generation = 0;
+  final _usedCursors = <String>{};
+
+  Future<void> load() => _fetch(null);
 
   Future<void> loadMore() async {
-    if (state.isLoadingMore || !state.hasMore || state.nextCursor == null) {
+    final cursor = state.nextCursor;
+    if (state.isLoading ||
+        state.isLoadingMore ||
+        !state.hasMore ||
+        cursor == null) {
       return;
     }
-    state = state.copyWith(isLoadingMore: true);
+    await _fetch(cursor);
+  }
+
+  Future<void> _fetch(String? cursor) async {
+    final first = cursor == null;
+    final request = ++_generation;
+    if (first) _usedCursors.clear();
+    state = first
+        ? const MyOrdersState(isLoading: true)
+        : state.copyWith(isLoadingMore: true, clearError: true);
     try {
-      final page = await _service.getMyOrders(cursor: state.nextCursor);
-      if (!mounted) return;
-      state = state.copyWith(
-        orders: [...state.orders, ...page.orders],
-        hasMore: page.hasMore,
-        nextCursor: page.nextCursor,
-        isLoadingMore: false,
+      final page = await _service.getMyOrders(cursor: cursor);
+      if (!mounted || request != _generation) return;
+      if (cursor != null) _usedCursors.add(cursor);
+      final next = page.nextCursor;
+      final more =
+          page.hasMore &&
+          next != null &&
+          next.trim().isNotEmpty &&
+          !_usedCursors.contains(next);
+      final byId = {
+        for (final order in [...state.orders, ...page.orders]) order.id: order,
+      };
+      state = MyOrdersState(
+        orders: byId.values.toList(),
+        hasMore: more,
+        nextCursor: more ? next : null,
+        error: page.hasMore && !more
+            ? 'Refresh to check for older orders.'
+            : null,
       );
     } catch (e) {
-      if (!mounted) return;
-      state = state.copyWith(isLoadingMore: false, error: plainError(e));
+      if (!mounted || request != _generation) return;
+      state = state.copyWith(
+        isLoading: false,
+        isLoadingMore: false,
+        error: plainError(e),
+      );
     }
   }
 }

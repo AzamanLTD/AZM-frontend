@@ -412,6 +412,10 @@ void main() {
         'Live jazz',
       );
       expect(
+        stayEventGroup(story, 'Live jazz', 'Inn').stories.single.caption,
+        'Live jazz\nInn\n7 Jan 2027, 18:00 to 7 Jan 2027, 21:00 GMT',
+      );
+      expect(
         stayEventDetails(story, 'Inn'),
         'Inn\n7 Jan 2027, 18:00 to 7 Jan 2027, 21:00 GMT',
       );

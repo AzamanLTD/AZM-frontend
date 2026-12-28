@@ -29,6 +29,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_message.dart';
 
 class PremiumChatInput extends ConsumerStatefulWidget {
+  /// An inline correction temporarily replaces the controls. The original
+  /// composer keeps its selection, draft and reply while the edit is open.
+  final Widget? editBar;
   final ChatMessage? replyTo;
   final VoidCallback? onClearReply;
   final void Function(String text) onSendText;
@@ -50,6 +53,7 @@ class PremiumChatInput extends ConsumerStatefulWidget {
 
   const PremiumChatInput({
     super.key,
+    this.editBar,
     this.replyTo,
     this.onClearReply,
     required this.onSendText,
@@ -93,6 +97,13 @@ class _State extends ConsumerState<PremiumChatInput> {
   @override
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((oldWidget.editBar == null) != (widget.editBar == null)) {
+      _draftVersion++;
+      if (_typingTimer?.isActive ?? false) {
+        _typingTimer?.cancel();
+        oldWidget.onTypingChanged(false);
+      }
+    }
     if (widget.controller != oldWidget.controller) {
       _draftVersion++;
       _ctrl.removeListener(_onTextChanged);
@@ -336,7 +347,7 @@ class _State extends ConsumerState<PremiumChatInput> {
           // ── Reply preview ───────────────────────────────────────────────
           // A small quoted card above the composer: who is being replied to
           // and one line of what they said, in a soft glass fill. No side bar.
-          if (widget.replyTo != null)
+          if (widget.replyTo != null && widget.editBar == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               child: ChatReplyPreview(
@@ -362,6 +373,9 @@ class _State extends ConsumerState<PremiumChatInput> {
               listenable: _voice,
               builder: (context, _) {
                 final recording = _voice.active;
+                if (!recording && widget.editBar != null) {
+                  return widget.editBar!;
+                }
                 return Row(
                   key: const ValueKey('chat_composer_row'),
                   crossAxisAlignment: CrossAxisAlignment.end,
