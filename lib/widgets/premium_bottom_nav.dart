@@ -364,7 +364,7 @@ class PremiumBottomNav extends ConsumerWidget {
                 t;
         final opacity = 1 - (1 - NavScrollCompression.compressedOpacity) * t;
 
-        Widget normal(double spread) => LayoutBuilder(
+        Widget normal(double spread, double dx) => LayoutBuilder(
           builder: (context, box) {
             // Work at the left and an empty place at the right keep the
             // launcher on the screen's own centre line, with or without a job.
@@ -394,35 +394,38 @@ class PremiumBottomNav extends ConsumerWidget {
                           ),
                   ),
                   const SizedBox(width: 8),
-                  NavBubble(
-                    width: width,
-                    barHeight: h + NavBandMetrics.barExtra,
-                    atHome: selectedIndex == 0,
-                    onHome: () => _handleTap(0),
-                    launcher: launcher,
-                    holdFor: holdFor,
-                    onHoldWithoutActions: onHoldWithoutActions,
-                    spread: spread,
-                    opacity: opacity,
-                    left: _NavButton(
-                      index: 1,
-                      icon: HugeIconsStroke.message01,
-                      activeIcon: HugeIconsSolid.message01,
-                      label: 'Chat',
-                      isSelected: selectedIndex == 1,
-                      colors: colors,
-                      onTap: () => _handleTap(1),
-                      onLongPress: _longPress(1),
-                    ),
-                    right: _NavButton(
-                      index: 2,
-                      icon: HugeIconsStroke.store01,
-                      activeIcon: HugeIconsSolid.store01,
-                      label: 'Marketplace',
-                      isSelected: selectedIndex == 2,
-                      colors: colors,
-                      onTap: () => _handleTap(2),
-                      onLongPress: _longPress(2),
+                  Transform.translate(
+                    offset: Offset(dx, 0),
+                    child: NavBubble(
+                      width: width,
+                      barHeight: h + NavBandMetrics.barExtra,
+                      atHome: selectedIndex == 0,
+                      onHome: () => _handleTap(0),
+                      launcher: launcher,
+                      holdFor: holdFor,
+                      onHoldWithoutActions: onHoldWithoutActions,
+                      spread: spread,
+                      opacity: opacity,
+                      left: _NavButton(
+                        index: 1,
+                        icon: HugeIconsStroke.message01,
+                        activeIcon: HugeIconsSolid.message01,
+                        label: 'Chat',
+                        isSelected: selectedIndex == 1,
+                        colors: colors,
+                        onTap: () => _handleTap(1),
+                        onLongPress: _longPress(1),
+                      ),
+                      right: _NavButton(
+                        index: 2,
+                        icon: HugeIconsStroke.store01,
+                        activeIcon: HugeIconsSolid.store01,
+                        label: 'Marketplace',
+                        isSelected: selectedIndex == 2,
+                        colors: colors,
+                        onTap: () => _handleTap(2),
+                        onLongPress: _longPress(2),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8 + workSize),
@@ -702,7 +705,7 @@ class _BandModeSwitch extends StatefulWidget {
   final AzTier tier;
 
   /// The bubble, opened out by this much (1 = the whole bar).
-  final Widget Function(double spread) normal;
+  final Widget Function(double spread, double dx) normal;
 
   /// Null while the full bar shows.
   final _PageBar? page;
@@ -712,7 +715,16 @@ class _BandModeSwitch extends StatefulWidget {
 }
 
 class _BandModeSwitchState extends State<_BandModeSwitch>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  // Carry the launcher and the arriving controls on the same path. A direct
+  // Chat/Marketplace switch can move even when the bar is already focused.
+  late final AnimationController _travel = AnimationController(
+    vsync: this,
+    duration: MotionTokens.standard,
+    value: 1,
+  );
+  Animation<double> _offset = const AlwaysStoppedAnimation(0.0);
+
   /// 0 = the full bar, 1 = the page's bar.
   late final AnimationController _c = AnimationController(
     vsync: this,
@@ -727,6 +739,37 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
   @override
   void didUpdateWidget(_BandModeSwitch old) {
     super.didUpdateWidget(old);
+    final previous = old.page;
+    final next = widget.page;
+    if (widget.tier != AzTier.full) {
+      _travel.stop();
+      _offset = const AlwaysStoppedAnimation(0.0);
+    } else if (previous?.direction != next?.direction) {
+      final start = _offset.value;
+      final page = next ?? previous!;
+      final peak = page.direction * page.height * .25;
+      final returning = next == null && _travel.isAnimating;
+      _offset = _travel.drive(
+        TweenSequence<double>([
+          if (!returning)
+            TweenSequenceItem(
+              tween: Tween<double>(
+                begin: start,
+                end: peak,
+              ).chain(CurveTween(curve: MotionTokens.decelerate)),
+              weight: 45,
+            ),
+          TweenSequenceItem(
+            tween: Tween<double>(
+              begin: returning ? start : peak,
+              end: 0,
+            ).chain(CurveTween(curve: MotionTokens.symmetric)),
+            weight: 55,
+          ),
+        ]),
+      );
+      _travel.forward(from: 0);
+    }
     _last = widget.page ?? _last;
     final target = widget.page == null ? 0.0 : 1.0;
     if (widget.tier == AzTier.still) {
@@ -738,6 +781,7 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
 
   @override
   void dispose() {
+    _travel.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -747,7 +791,7 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
     final onPage = widget.page != null;
     final travels = widget.tier == AzTier.full;
     return AnimatedBuilder(
-      animation: _c,
+      animation: Listenable.merge([_c, _travel]),
       builder: (context, _) {
         final t = _c.value;
         final last = _last;
@@ -768,7 +812,7 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
                   child: Opacity(
                     // Closed into the mark first, gone after that.
                     opacity: travels ? ((1 - t) * 1.6).clamp(0.0, 1.0) : 1 - t,
-                    child: widget.normal(travels ? 1 - t : 1),
+                    child: widget.normal(travels ? 1 - t : 1, _offset.value),
                   ),
                 ),
               ),
@@ -783,7 +827,10 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
                       opacity: t,
                       child: Center(
                         key: const ValueKey('nav-band-focused'),
-                        child: _PageBarOpening(shown: t, child: last),
+                        child: Transform.translate(
+                          offset: Offset(_offset.value, 0),
+                          child: _PageBarOpening(shown: t, child: last),
+                        ),
                       ),
                     ),
                   ),
@@ -867,13 +914,8 @@ class _PageBar extends StatelessWidget {
       children: [
         side(-1, left),
         const SizedBox(width: gap),
-        // The launcher and the settled pill share the centre. Carry the
-        // focus briefly toward the chosen side, retracing it on reversal.
         Flexible(
-          child: Transform.translate(
-            offset: Offset(direction * height * away * (1 - away), 0),
-            child: Transform.scale(scale: 1 - 0.18 * away, child: _pill()),
-          ),
+          child: Transform.scale(scale: 1 - 0.18 * away, child: _pill()),
         ),
         const SizedBox(width: gap),
         side(1, right),
