@@ -147,6 +147,23 @@ class ShopOrderLine {
   );
 }
 
+typedef ShopCourier = ({String kind, String? name});
+
+ShopCourier? _courier(dynamic value) {
+  if (value is! Map) return null;
+  if (value['kind'] == 'IN_HOUSE') return (kind: 'IN_HOUSE', name: null);
+  final name = value['name'];
+  if (value['kind'] == 'COURIER' && name is String && name.trim().isNotEmpty) {
+    return (kind: 'COURIER', name: name);
+  }
+  return null;
+}
+
+Map<String, dynamic> _choice(ShopCourier value) => {
+  'kind': value.kind,
+  if (value.name != null) 'name': value.name,
+};
+
 /// One store order, as the customer or staff read it.
 class ShopOrderView {
   const ShopOrderView({
@@ -179,6 +196,8 @@ class ShopOrderView {
     this.cancelled,
     this.branch,
     this.branchNeeded = false,
+    this.courier,
+    this.courierOptions = const [],
     this.customerNotes,
     this.deliveryNotes,
     this.discountGhs,
@@ -229,6 +248,8 @@ class ShopOrderView {
 
   /// Several branches, and nobody said yet which one packs this.
   final bool branchNeeded;
+  final ShopCourier? courier;
+  final List<ShopCourier> courierOptions;
   final String? customerNotes;
   final String? deliveryNotes;
 
@@ -358,6 +379,12 @@ class ShopOrderView {
       cancelled: ShopCancelled.maybe(json['cancelled']),
       branch: ShopBranch.maybe(json['branch']),
       branchNeeded: json['branchNeeded'] == true,
+      courier: _courier(json['courier']),
+      courierOptions: (json['courierOptions'] as List? ?? const [])
+          .map(_courier)
+          .whereType<ShopCourier>()
+          .toSet()
+          .toList(),
       customerNotes: _text(json['customerNotes']),
       deliveryNotes: _text(json['deliveryNotes']),
       discountGhs: _text(json['discountGhs']),
@@ -564,6 +591,18 @@ class ShopFulfilmentApi {
   /// never undone by it.
   Future<ShopOrderView> stepBack(String orderId, {required String from}) =>
       _staffAct('/orders/${_in(orderId)}/stage/back', {'from': from});
+
+  Future<void> chooseCourier(ShopOrderView order, ShopCourier choice) async {
+    final saved = await _staffAct('/orders/${_in(order.id)}/courier', {
+      'courier': _choice(choice),
+      'previous': order.courier == null ? null : _choice(order.courier!),
+    });
+    if (saved.id != order.id || !saved.isDelivery || saved.courier != choice) {
+      throw const FormatException(
+        'Refresh the order and check the delivery service.',
+      );
+    }
+  }
 
   Future<ShopOrderView> chooseBranch(String orderId, String branchId) =>
       _staffAct('/orders/${_in(orderId)}/branch', {'locationId': branchId});
