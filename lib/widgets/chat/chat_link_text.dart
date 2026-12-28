@@ -14,10 +14,16 @@ import 'package:azaman/widgets/chat_product_preview.dart';
 import 'package:azaman/widgets/az_message.dart';
 
 class ChatLinkText extends StatefulWidget {
-  const ChatLinkText(this.text, {super.key, required this.style});
+  const ChatLinkText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.onDoubleTap,
+  });
 
   final String text;
   final TextStyle style;
+  final VoidCallback? onDoubleTap;
 
   @override
   State<ChatLinkText> createState() => _ChatLinkTextState();
@@ -67,8 +73,12 @@ class _ChatLinkTextState extends State<ChatLinkText> {
     final text = widget.text;
     if (_links.isEmpty) {
       final glyphs = chatGlyphs(text);
-      if (glyphs.children == null) return Text(text, style: widget.style);
-      return Text.rich(glyphs, style: widget.style);
+      final label = glyphs.children == null
+          ? Text(text, style: widget.style)
+          : Text.rich(glyphs, style: widget.style);
+      if (widget.onDoubleTap == null) return label;
+      // Link taps below must never wait for a second tap.
+      return GestureDetector(onDoubleTap: widget.onDoubleTap, child: label);
     }
     final spans = <InlineSpan>[];
     var at = 0;

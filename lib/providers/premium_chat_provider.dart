@@ -193,6 +193,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   bool _gap = false;
   bool _catchingUp = false;
   bool _catchUpAgain = false;
+  // A socket snapshot may arrive while a history page is in flight, even
+  // before its message first appears. Keep it only until that read finishes.
+  final _reactionReads = <Map<String, Map<String, List<int>>>>{};
   int _catchUpTries = 0;
   Timer? _catchUpTimer;
 
@@ -442,6 +445,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final epoch = _historyEpoch;
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;
+    final updates = <String, Map<String, List<int>>>{};
+    _reactionReads.add(updates);
     try {
       final res = await apiClient.get(_messagesEndpoint(loadMore: loadMore));
       if (!mounted) return;
@@ -462,6 +467,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final merged = _joined(
         loadMore ? state.messages : _stillThere(state.messages, loaded),
         loaded,
+        updates: updates,
       );
       _friendPage = page;
       _groupCursor = body['nextCursor']?.toString();
@@ -495,6 +501,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
       if (_refused(e)) unawaited(_checkMembership());
     } finally {
+      _reactionReads.remove(updates);
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
@@ -543,6 +550,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
 
     _catchingUp = true;
+    final updates = <String, Map<String, List<int>>>{};
+    _reactionReads.add(updates);
     _gap = false;
     try {
       final rows = <ChatMessage>[];
@@ -582,7 +591,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _syncedThrough(rows);
       _catchUpTries = 0;
       state = state.copyWith(
-        messages: _joined(held, rows),
+        messages: _joined(held, rows, updates: updates),
         hasMore: state.hasMore || _olderUnread,
       );
       _olderUnread = false;
@@ -598,6 +607,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
     } finally {
       _catchingUp = false;
+      _reactionReads.remove(updates);
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
@@ -647,9 +657,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// [held] and the server's [rows] as one list, newest first, each message
   /// once.
-  List<ChatMessage> _joined(List<ChatMessage> held, List<ChatMessage> rows) {
+  List<ChatMessage> _joined(
+    List<ChatMessage> held,
+    List<ChatMessage> rows, {
+    Map<String, Map<String, List<int>>> updates = const {},
+  }) {
     final merged = [...held];
-    for (final row in rows) {
+    for (final original in rows) {
+      final newer = updates[original.id];
+      final row = newer == null
+          ? original
+          : original.copyWith(reactions: newer);
       final i = merged.indexWhere((m) => _sameMessage(m, row));
       if (i < 0) {
         merged.add(row);
@@ -1793,13 +1811,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _onSocket('reaction_updated', (data) {
       if (data is! Map) return;
       final msgId = data['messageId']?.toString() ?? '';
-      final rawR = data['reactions'];
-      if (rawR is! Map) return;
-      final newReactions = <String, List<int>>{};
-      rawR.forEach((k, v) {
-        if (v is List) newReactions[k.toString()] = v.whereType<int>().toList();
-      });
-      _updateMessageById(msgId, (m) => m.copyWith(reactions: newReactions));
+      if (msgId.isEmpty ||
+          (data['context'] != null &&
+              data['context'] != _params.context.name)) {
+        return;
+      }
+      final snapshot = ChatMessage.parseReactions(data['reactions']);
+      if (snapshot == null) return;
+      for (final updates in _reactionReads) {
+        updates[msgId] = snapshot;
+      }
+      final index = state.messages.indexWhere((m) => m.id == msgId);
+      if (index < 0) return;
+      final messages = [...state.messages];
+      messages[index] = messages[index].copyWith(reactions: snapshot);
+      state = state.copyWith(messages: messages);
     });
 
     // message_edited
@@ -2063,7 +2089,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final emoji = extra['emoji'];
     final key = (event, emoji == null ? messageId : '$messageId $emoji');
     if (_acts.containsKey(key)) return;
-    _acts[key] = Timer(_actTimeout, () {
+    final attempt = _acts[key] = Timer(_actTimeout, () {
       if (!_settleAct(key, reason: 'no_answer')) return;
       // It may have happened all the same: the chat is read again.
       unawaited(catchUp());
@@ -2078,7 +2104,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         'contextId': _params.contextId,
       },
       ack: ([dynamic reply]) {
-        if (!mounted) return;
+        if (!mounted || !identical(_acts[key], attempt)) return;
         final done = reply is Map && reply['ok'] == true;
         final settled = _settleAct(
           key,

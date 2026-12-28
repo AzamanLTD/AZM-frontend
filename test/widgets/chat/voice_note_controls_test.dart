@@ -1,0 +1,201 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:azaman/widgets/chat_media_bubble.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Player extends Fake implements AudioPlayer {
+  final states = StreamController<PlayerState>.broadcast();
+  final seeks = <Duration>[];
+  final speeds = <double>[];
+  bool failSource = false;
+  int resumes = 0;
+  int pauses = 0;
+  Completer<void>? loading;
+  @override
+  Stream<Duration> get onPositionChanged => const Stream.empty();
+  @override
+  Stream<PlayerState> get onPlayerStateChanged => states.stream;
+  @override
+  Future<void> setSource(Source source) async {
+    if (failSource) throw StateError('Audio unavailable');
+    await loading?.future;
+  }
+
+  @override
+  Future<void> pause() async {
+    pauses++;
+    states.add(PlayerState.paused);
+  }
+
+  @override
+  Future<void> resume() async {
+    resumes++;
+    states.add(PlayerState.playing);
+  }
+
+  @override
+  Future<Duration?> getDuration() async => const Duration(seconds: 100);
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+  @override
+  Future<void> setPlaybackRate(double playbackRate) async =>
+      speeds.add(playbackRate);
+  @override
+  Future<void> dispose() async => states.close();
+}
+
+void main() {
+  late _Player player;
+  late int created;
+  setUp(() {
+    player = _Player();
+    created = 0;
+  });
+  Future<void> show(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          voiceNotePlayerFactory.overrideWithValue(() {
+            created++;
+            return player;
+          }),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 210,
+                child: ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(
+                    type: 'AUDIO',
+                    duration: 100,
+                    url: 'https://example.org/audio',
+                    waveformPeaks: List.filled(50, 50),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  final wave = find.byKey(const ValueKey('voice_note_waveform'));
+  final play = find.byTooltip('Play voice note');
+  testWidgets(
+    'cue is relative to the waveform, and play applies the cue and speed',
+    (tester) async {
+      await show(tester);
+      final bounds = tester.getRect(wave);
+      expect(bounds.height, 48);
+      await tester.tapAt(bounds.centerLeft + Offset(bounds.width * .25, 0));
+      await tester.pump();
+      expect(find.text('0:25'), findsOneWidget);
+      await tester.tap(find.byTooltip('Playback speed'));
+      await tester.pump();
+      expect(created, 0);
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(player.seeks, [const Duration(seconds: 25)]);
+      expect(player.speeds, [1.5]);
+      expect(player.resumes, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(player.pauses, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    },
+  );
+  testWidgets(
+    'drag previews locally and commits one seek, cancellation commits none',
+    (tester) async {
+      await show(tester);
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(wave);
+      for (final cancel in [true, false]) {
+        final gesture = await tester.startGesture(
+          bounds.centerLeft + const Offset(1, 0),
+        );
+        await gesture.moveBy(const Offset(24, 0));
+        await gesture.moveTo(bounds.center);
+        await tester.pump();
+        expect(player.seeks, isEmpty);
+        expect(find.text('0:50'), findsOneWidget);
+        if (cancel) {
+          await gesture.cancel();
+        } else {
+          await gesture.up();
+        }
+        await tester.pump();
+      }
+      expect(player.seeks, [const Duration(seconds: 50)]);
+    },
+  );
+  testWidgets('backgrounding during source preparation prevents a late start', (
+    tester,
+  ) async {
+    await show(tester);
+    player.loading = Completer<void>();
+    await tester.tap(play);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    player.loading!.complete();
+    await tester.pumpAndSettle();
+    expect(player.resumes, 0);
+  });
+
+  for (final preparing in [true, false]) {
+    testWidgets(
+      'covering chat pauses voice notes during ${preparing ? "loading" : "playback"}',
+      (tester) async {
+        await show(tester);
+        if (preparing) player.loading = Completer<void>();
+        final navigator = Navigator.of(tester.element(wave));
+        await tester.tap(play);
+        await tester.pump();
+        await tester.pump();
+        expect(player.resumes, preparing ? 0 : 1);
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(player.pauses, 1);
+        navigator.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        player.loading?.complete();
+        await tester.pumpAndSettle();
+        expect(player.resumes, preparing ? 0 : 1);
+        expect(play, findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'source failure offers an inline retry without opening another app',
+    (tester) async {
+      await show(tester);
+      player.failSource = true;
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not play this voice note. Tap play to retry.'),
+        findsOneWidget,
+      );
+      expect(player.resumes, 0);
+      player.failSource = false;
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(player.resumes, 1);
+    },
+  );
+}

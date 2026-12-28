@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/models/chat_message.dart';
@@ -46,6 +47,120 @@ const List<String> kChatQuickReactions = [
   '🔥',
   '✅',
 ];
+
+/// A device preference per signed-in member. An empty string turns it off.
+String _key(int member) => 'chat.doubleTap.$member';
+
+Future<String?> quickReactionFor(int member) async {
+  if (member <= 0) return null;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getString(_key(member)) ?? '❤️';
+    return kChatQuickReactions.contains(value) ? value : null;
+  } catch (_) {
+    // A failed preference read must not send an unwanted reaction.
+    return null;
+  }
+}
+
+Future<void> _configureReaction(
+  BuildContext context,
+  int member,
+  AzamanColors colors,
+  AzTier tier,
+) async {
+  final current = await quickReactionFor(member);
+  if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
+  final selected = await showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: colors.card,
+    sheetAnimationStyle: switch (tier) {
+      AzTier.still => AnimationStyle.noAnimation,
+      AzTier.lite => const AnimationStyle(
+        duration: Duration(milliseconds: 120),
+        reverseDuration: Duration(milliseconds: 120),
+      ),
+      AzTier.full => null,
+    },
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Double-tap reaction',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Double tap text or a sticker in a personal or group chat to add or remove this reaction.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                for (final emoji in kChatQuickReactions)
+                  Semantics(
+                    selected: current == emoji,
+                    child: IconButton(
+                      tooltip: 'Use $emoji',
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: current == emoji
+                            ? colors.accent.withValues(alpha: .2)
+                            : null,
+                      ),
+                      onPressed: () => Navigator.pop(ctx, emoji),
+                      icon: Text.rich(
+                        chatGlyphs(emoji),
+                        style: const TextStyle(fontSize: 24),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            Semantics(
+              selected: current == null,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: colors.textPrimary,
+                ),
+                onPressed: () => Navigator.pop(ctx, ''),
+                child: const Text('Off'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (selected == null) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (await prefs.setString(_key(member), selected)) return;
+  } catch (_) {
+    // Report a local storage failure below.
+  }
+  if (context.mounted) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      azMessage('Could not save your reaction.', kind: AzMessageKind.problem),
+    );
+  }
+}
 
 /// Trade time extensions are stored as text whose content is the event's JSON.
 final RegExp _tradeEventText = RegExp(r'"type"\s*:\s*"TIME_EXTENSION_');
@@ -377,6 +492,12 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
   void _close() => Navigator.of(context).pop();
 
   Future<void> _react(String emoji) async {
+    if (_popped != null ||
+        widget.message.id.isEmpty ||
+        widget.message.isDeleted ||
+        widget.message.isExpired) {
+      return;
+    }
     HapticFeedback.selectionClick();
     widget.onReact?.call(widget.message.id, emoji);
     if (widget.tier == AzTier.full) {
@@ -389,7 +510,15 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildMenu(
+        context,
+        MediaQuery.of(context).copyWith(size: constraints.biggest),
+      ),
+    );
+  }
+
+  Widget _buildMenu(BuildContext context, MediaQueryData media) {
     final actions = ChatMenuActions.of(widget.message, isMe: widget.isMe);
     final rows = [
       if (actions.reply) _Row.reply,
@@ -411,8 +540,8 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       safe: media.padding,
       cardHeight: rows.isEmpty ? 0 : cardHeight,
     );
-    final pillWidth = (8 * 44.0 + 16).clamp(0.0, media.size.width - 24);
-    const cardWidth = 224.0;
+    final pillWidth = (9 * 48.0 + 16).clamp(0.0, media.size.width - 24);
+    final cardWidth = 224.0.clamp(0.0, media.size.width - 24);
     double leftFor(double w) => widget.isMe
         ? (shot.rect.right - w).clamp(12.0, media.size.width - 12 - w)
         : shot.rect.left.clamp(12.0, media.size.width - 12 - w);
@@ -705,26 +834,44 @@ class _ReactionPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(52),
         ),
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < kChatQuickReactions.length; i++)
-              _EmojiButton(
-                emoji: kChatQuickReactions[i],
-                mine:
-                    message.reactions[kChatQuickReactions[i]]?.contains(
-                      myUserId,
-                    ) ??
-                    false,
-                ring: tone.accent,
-                scale: _scaleFor(i),
-                pop: popped == kChatQuickReactions[i],
-                onTap: () => onPick(kChatQuickReactions[i]),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < kChatQuickReactions.length; i++)
+                    _EmojiButton(
+                      emoji: kChatQuickReactions[i],
+                      mine:
+                          message.reactions[kChatQuickReactions[i]]?.contains(
+                            myUserId,
+                          ) ??
+                          false,
+                      ring: tone.accent,
+                      scale: _scaleFor(i),
+                      pop: popped == kChatQuickReactions[i],
+                      onTap: () => onPick(kChatQuickReactions[i]),
+                    ),
+                ],
               ),
-          ],
-        ),
+            ),
+          ),
+          if (myUserId > 0)
+            IconButton(
+              tooltip: 'Double-tap reaction',
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+              onPressed: () =>
+                  _configureReaction(context, myUserId, colors, tier),
+              icon: Icon(
+                HugeIconsStroke.settings02,
+                color: colors.textPrimary,
+                size: 21,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -760,6 +907,7 @@ class _EmojiButton extends StatelessWidget {
     return Semantics(
       button: true,
       selected: mine,
+      onTap: onTap,
       label: mine ? 'Remove $emoji' : 'React $emoji',
       excludeSemantics: true,
       child: GestureDetector(
@@ -767,7 +915,7 @@ class _EmojiButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 44,
+          width: 48,
           height: 48,
           child: Center(
             child: Transform.scale(

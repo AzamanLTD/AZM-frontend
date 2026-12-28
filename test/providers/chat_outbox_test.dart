@@ -116,6 +116,68 @@ void main() {
       if (event.startsWith('send_')) data as Map,
   ];
 
+  for (final kind in [ChatContext.friend, ChatContext.group]) {
+    chatTest('$kind keeps the latest reaction during a history read', (
+      tester,
+    ) async {
+      const heart = '\u2764\ufe0f';
+      Map<String, List<int>> reactions() =>
+          open.read().messages.firstWhere((m) => m.id == 'm5').reactions;
+      void update(Map<String, dynamic> value, {String? context}) {
+        socket.receive('reaction_updated', {
+          'context': context ?? kind.name,
+          'messageId': 'm5',
+          'reactions': value,
+        });
+      }
+
+      server.duringRead = () {
+        update({
+          heart: [me],
+        });
+        update({
+          heart: [me, friend, me],
+        });
+      };
+      await chat().catchUp();
+      expect(reactions(), {
+        heart: [me, friend],
+      });
+      update({heart: 'bad'});
+      update({}, context: 'trade');
+      expect(reactions(), {
+        heart: [me, friend],
+      });
+      server.messages.last['reactions'] = {
+        heart: [me, friend, me],
+      };
+      server.duringRead = () => update({});
+      await chat().loadMessages();
+      expect(reactions(), isEmpty);
+      // A subsequent fresh read is authoritative, and also de-duplicates.
+      await chat().catchUp();
+      expect(reactions(), {
+        heart: [me, friend],
+      });
+    }, kind: kind);
+
+    chatTest('$kind late acknowledgement cannot unlock a newer reaction', (
+      tester,
+    ) async {
+      const event = 'react_to_message';
+      void react() => chat().reactToMessage('m5', '\u{1f44d}');
+      react();
+      final previous = socket.acks[event]!;
+      await tester.pump(const Duration(seconds: 13));
+      await settle(tester);
+      react();
+      previous({'ok': true});
+      react();
+      expect(socket.sent.where((e) => e.$1 == event), hasLength(2));
+      socket.acks[event]!({'ok': true});
+    }, kind: kind);
+  }
+
   chatTest('the order written is kept when the phone\'s clock is set back', (
     tester,
   ) async {

@@ -1,21 +1,7 @@
-// =============================================================================
-// CHAT MEDIA BUBBLE — Phase UI-3 (2026-05-26)
-//
-// Stateless renderer that knows how to draw any of the five media kinds
-// shipped with Phase UI-3:
-//
-//   • IMAGE     — full-width thumbnail, tap to open with `open_filex`.
-//   • VIDEO     — 16:9 thumbnail with a play overlay; tap opens system player.
-//   • DOCUMENT  — file row with icon, filename, size; tap opens system viewer.
-//   • AUDIO     — playback row with play button + duration label + waveform
-//                 (placeholder bars until a future PR wires `record` playback).
-//   • LINK      — Open Graph preview card with title, description, hero image.
-//
-// Used by:
-//   • Direct chat (personal_chat_interface.dart, friend_chat_screen.dart)
-//   • Trade chat (chat_interface.dart) — same widget, same wire format.
-//   • Ticket workspace (Phase UI-4) — drop-in.
-//   • Media & Ledger Vault grids (Phase UI-5) — same models.
+// Photos and videos open in the shared media viewer. Documents use the
+// account-scoped transfer service before opening in a system application.
+// Voice notes support seeking and variable speed. Links use the shared
+// preview and chat link handling.
 //
 // Wire format (MEDIA_PAYLOAD object on a message):
 //   {
@@ -36,13 +22,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/data_use_provider.dart';
@@ -275,47 +257,6 @@ Future<void> _openMediaViewer(BuildContext ctx, ChatMediaPayload p) async {
       ),
     ),
   );
-}
-
-Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
-  final own = p.file;
-  if (own != null && await File(own).exists()) {
-    await OpenFilex.open(own);
-    return;
-  }
-  final url = p.url;
-  if (url == null) return;
-  final resolved = _resolveMediaUrl(url);
-  try {
-    // Download to tmp then open with system viewer for documents/videos. For
-    // images we keep it simple and just open the URL; iOS/Android's default
-    // browser handles inline preview cleanly.
-    if (p.type == 'IMAGE') {
-      await launchUrl(
-        Uri.parse(resolved),
-        mode: LaunchMode.externalApplication,
-      );
-      return;
-    }
-    final res = await http.get(Uri.parse(resolved));
-    if (res.statusCode != 200) {
-      throw Exception('Download failed: ${res.statusCode}');
-    }
-    final dir = await getTemporaryDirectory();
-    final filename = url.split('/').last;
-    final file = File('${dir.path}/$filename');
-    await file.writeAsBytes(res.bodyBytes);
-    await OpenFilex.open(file.path);
-  } catch (e) {
-    if (ctx.mounted) {
-      ScaffoldMessenger.of(ctx).showSnackBar(
-        azMessage(
-          'Could not open it. ${plainError(e)}',
-          kind: AzMessageKind.problem,
-        ),
-      );
-    }
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -635,10 +576,15 @@ class _VideoBubble extends ConsumerWidget {
 // the playback position; the duration label flips between elapsed and
 // total time during playback. Globally, only one audio bubble plays at a
 // time — opening another bubble (or a new screen with another bubble)
-// stops the previous one via the shared `_AudioBubblePlayer` singleton.
+// pauses the previous one, including a note still preparing its source.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _AudioBubble extends StatefulWidget {
+final voiceNotePlayerFactory = Provider<AudioPlayer Function()>(
+  (ref) =>
+      () => AudioPlayer(),
+);
+
+class _AudioBubble extends ConsumerStatefulWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
   final ChatRingBuilder? sending;
@@ -653,10 +599,10 @@ class _AudioBubble extends StatefulWidget {
   });
 
   @override
-  State<_AudioBubble> createState() => _AudioBubbleState();
+  ConsumerState<_AudioBubble> createState() => _AudioBubbleState();
 }
 
-class _AudioBubbleState extends State<_AudioBubble>
+class _AudioBubbleState extends ConsumerState<_AudioBubble>
     with WidgetsBindingObserver {
   AudioPlayer? _player;
   StreamSubscription<Duration>? _positionSub;
@@ -667,6 +613,15 @@ class _AudioBubbleState extends State<_AudioBubble>
   bool _playing = false;
   bool _loading = false;
   double _speed = 1.0;
+  static _AudioBubbleState? _active;
+  bool _prepared = false;
+  Duration? _scrub;
+  bool _seeking = false;
+  bool _changingRate = false;
+  bool get _canStart =>
+      mounted &&
+      identical(_active, this) &&
+      ModalRoute.isCurrentOf(context) != false;
 
   @override
   void initState() {
@@ -679,10 +634,33 @@ class _AudioBubbleState extends State<_AudioBubble>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A route can cover the conversation without backgrounding the app.
+    if (ModalRoute.isCurrentOf(context) == false && identical(_active, this)) {
+      unawaited(_pause());
+    }
+  }
+
+  @override
+  void deactivate() {
+    if (identical(_active, this)) unawaited(_pause());
+    super.deactivate();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _playing && _player != null) {
-      _player!.pause();
-      setState(() => _playing = false);
+    if (state != AppLifecycleState.resumed && identical(_active, this)) {
+      unawaited(_pause());
+    }
+  }
+
+  Future<void> _pause() async {
+    if (identical(_active, this)) _active = null;
+    try {
+      await _player?.pause();
+    } catch (_) {
+      // A player may already be released during a lifecycle transition.
     }
   }
 
@@ -691,117 +669,151 @@ class _AudioBubbleState extends State<_AudioBubble>
     WidgetsBinding.instance.removeObserver(this);
     _positionSub?.cancel();
     _stateSub?.cancel();
-    final p = _player;
-    if (p != null) {
-      _AudioBubblePlayerRegistry.instance.unregister(p);
-      p.dispose();
-    }
+    if (identical(_active, this)) _active = null;
+    _player?.dispose();
     super.dispose();
   }
 
-  Future<void> _ensurePlayer() async {
-    if (_player != null) return;
-    final p = AudioPlayer();
+  AudioPlayer _createPlayer() {
+    final p = ref.read(voiceNotePlayerFactory)();
     _player = p;
-    _AudioBubblePlayerRegistry.instance.register(p);
-
     _positionSub = p.onPositionChanged.listen((pos) {
       if (!mounted) return;
-      setState(() => _position = pos);
+      if (_prepared && !_seeking) setState(() => _position = pos);
     });
     _stateSub = p.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
       setState(() {
         _playing = state == PlayerState.playing;
         if (state == PlayerState.completed) {
+          _prepared = false;
+          if (identical(_active, this)) _active = null;
           _position = Duration.zero;
           _playing = false;
         }
       });
     });
 
-    final dur = await p.getDuration().catchError((_) => null);
-    if (mounted && dur != null && dur != Duration.zero) {
-      setState(() => _duration = dur);
-    }
+    return p;
   }
 
   Future<void> _toggle() async {
-    if (widget.payload.isEmpty) return;
+    if (widget.payload.isEmpty || _loading || _seeking) return;
     HapticFeedback.lightImpact();
-    await _ensurePlayer();
-    final p = _player!;
-
     if (_playing) {
-      await p.pause();
+      await _pause();
       return;
     }
-    // Stop any other active audio bubbles before starting this one.
-    _AudioBubblePlayerRegistry.instance.stopOthers(p);
 
+    final previous = _active;
+    _active = this;
     setState(() => _loading = true);
     try {
-      // If we've already loaded once, the source is set; just resume.
-      // Otherwise set it and play. audioplayers handles seeking after
-      // setSourceUrl; we use UrlSource for remote audio.
-      if (_position == Duration.zero) {
+      if (previous != null && previous != this) await previous._pause();
+      if (!_canStart) return;
+      final p = _player ?? _createPlayer();
+      if (!_prepared) {
         final own = widget.payload.file;
         final here = own != null && await File(own).exists();
-        await p.play(
+        if (!_canStart) return;
+        if (!here && (widget.payload.url?.trim().isEmpty ?? true)) {
+          throw StateError('Voice note has no available source.');
+        }
+        await p.setSource(
           here
               ? DeviceFileSource(own)
               : UrlSource(_resolveMediaUrl(widget.payload.url ?? '')),
         );
-      } else {
-        await p.resume();
-      }
-      // Pull final duration if we still don't have it.
-      if (_duration == null || _duration == Duration.zero) {
+        if (!_canStart) return;
         final dur = await p.getDuration().catchError((_) => null);
-        if (mounted && dur != null && dur != Duration.zero) {
-          setState(() => _duration = dur);
-        }
+        if (!_canStart) return;
+        if (dur != null && dur > Duration.zero) _duration = dur;
+        if (_position > Duration.zero) await p.seek(_position);
+        if (!_canStart) return;
+        _prepared = true;
       }
+      await p.resume();
+      if (!_canStart) {
+        await _pause();
+        return;
+      }
+      await _setSpeed(_speed);
     } catch (_) {
-      // Fall back to the system viewer for codecs the package can't
-      // handle (e.g. some HEIC-style audio variants).
-      if (mounted) await _openInSystemViewer(context, widget.payload);
+      _prepared = false;
+      if (mounted && _canStart) {
+        unawaited(_pause());
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          azMessage(
+            'Could not play this voice note. Tap play to retry.',
+            kind: AzMessageKind.problem,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _seek(double fraction) async {
-    if (_duration == null || _duration == Duration.zero) return;
+  Future<void> _seek(Duration target) async {
+    final duration = _duration;
+    if (duration == null || _loading || _seeking) return;
     HapticFeedback.selectionClick();
-    final target = Duration(
-      milliseconds: (_duration!.inMilliseconds * fraction).round(),
-    );
-    setState(() => _position = target);
-    await _ensurePlayer();
-    await _player!.seek(target);
+    final previous = _position;
+    setState(() {
+      _scrub = null;
+      _position = target < Duration.zero
+          ? Duration.zero
+          : target > duration
+          ? duration
+          : target;
+    });
+    // Before playback a seek is only a local cue. No download until Play.
+    if (!_prepared) return;
+    _seeking = true;
+    try {
+      await _player!.seek(_position);
+    } catch (_) {
+      if (mounted) setState(() => _position = previous);
+    } finally {
+      if (mounted) setState(() => _seeking = false);
+    }
+  }
+
+  Future<void> _setSpeed(double rate) async {
+    if (_changingRate) return;
+    _changingRate = true;
+    try {
+      if (_playing || _loading) await _player?.setPlaybackRate(rate);
+      if (mounted) setState(() => _speed = rate);
+    } catch (_) {
+      if (mounted && _loading) setState(() => _speed = 1);
+    } finally {
+      _changingRate = false;
+    }
   }
 
   void _cycleSpeed() {
     HapticFeedback.selectionClick();
     const speeds = [1.0, 1.5, 2.0];
-    final next = speeds[(speeds.indexOf(_speed) + 1) % speeds.length];
-    setState(() => _speed = next);
-    if (_player != null) _player!.setPlaybackRate(next);
+    unawaited(_setSpeed(speeds[(speeds.indexOf(_speed) + 1) % speeds.length]));
   }
 
   @override
   Widget build(BuildContext context) {
     final accent = widget.ink;
     final dur = _duration;
-    final progress = (dur != null && dur.inMilliseconds > 0)
-        ? (_position.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+    final position = _scrub ?? _position;
+    final progress = dur != null && dur.inMilliseconds > 0
+        ? (position.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
-    final label = _playing || _position > Duration.zero
-        ? _formatDurationFromMs(_position.inSeconds)
-        : (widget.payload.duration != null
-              ? _formatDurationFromMs(widget.payload.duration!)
-              : '0:00');
+    final label = _playing || position > Duration.zero || _scrub != null
+        ? _formatDurationFromMs(position.inSeconds)
+        : dur == null
+        ? '\u2014'
+        : _formatDurationFromMs(dur.inSeconds);
+    final canSeek =
+        dur != null && !_loading && !_seeking && widget.sending == null;
+    const step = Duration(seconds: 5);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -811,11 +823,17 @@ class _AudioBubbleState extends State<_AudioBubble>
           widget.sending?.call(
                 ink: accent,
                 fill: accent.withValues(alpha: 0.15),
-                size: 36,
+                size: 48,
               ) ??
-              GestureDetector(
-                onTap: _toggle,
-                child: Container(
+              IconButton(
+                tooltip: _playing ? 'Pause voice note' : 'Play voice note',
+                onPressed: _loading ? null : _toggle,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                padding: const EdgeInsets.all(6),
+                icon: Container(
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
@@ -842,66 +860,119 @@ class _AudioBubbleState extends State<_AudioBubble>
                   ),
                 ),
               ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (d) {
-                final box = context.findRenderObject() as RenderBox?;
-                if (box == null) return;
-                final local = box.globalToLocal(d.globalPosition);
-                final width = box.size.width;
-                if (width <= 0) return;
-                _seek((local.dx / width).clamp(0.0, 1.0));
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                Duration cue(double x) => Duration(
+                  milliseconds:
+                      (dur!.inMilliseconds *
+                              (x / constraints.maxWidth).clamp(0.0, 1.0))
+                          .round(),
+                );
+                return Semantics(
+                  label: 'Voice note position',
+                  value: _formatDurationFromMs(position.inSeconds),
+                  increasedValue: canSeek
+                      ? _formatDurationFromMs(
+                          (position + step).inSeconds.clamp(0, dur.inSeconds),
+                        )
+                      : null,
+                  decreasedValue: canSeek
+                      ? _formatDurationFromMs(
+                          (position - step).inSeconds.clamp(0, dur.inSeconds),
+                        )
+                      : null,
+                  onIncrease: canSeek ? () => _seek(position + step) : null,
+                  onDecrease: canSeek ? () => _seek(position - step) : null,
+                  child: Listener(
+                    onPointerCancel: (_) {
+                      if (_scrub != null) setState(() => _scrub = null);
+                    },
+                    child: GestureDetector(
+                      key: const ValueKey('voice_note_waveform'),
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTapUp: canSeek
+                          ? (d) => _seek(cue(d.localPosition.dx))
+                          : null,
+                      onHorizontalDragStart: canSeek
+                          ? (d) =>
+                                setState(() => _scrub = cue(d.localPosition.dx))
+                          : null,
+                      onHorizontalDragUpdate: canSeek
+                          ? (d) =>
+                                setState(() => _scrub = cue(d.localPosition.dx))
+                          : null,
+                      onHorizontalDragEnd: canSeek
+                          ? (_) {
+                              if (_scrub != null) _seek(_scrub!);
+                            }
+                          : null,
+                      onHorizontalDragCancel: () =>
+                          setState(() => _scrub = null),
+                      child: SizedBox(
+                        height: 48,
+                        child: Center(
+                          child: SizedBox(
+                            height: 28,
+                            child: _Waveform(
+                              peaks: widget.payload.waveformPeaks,
+                              color: accent,
+                              progress: progress,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
               },
-              onHorizontalDragUpdate: (d) {
-                final box = context.findRenderObject() as RenderBox?;
-                if (box == null) return;
-                final local = box.globalToLocal(d.globalPosition);
-                final width = box.size.width;
-                if (width <= 0) return;
-                _seek((local.dx / width).clamp(0.0, 1.0));
-              },
-              child: SizedBox(
-                height: 28,
-                child: _Waveform(
-                  peaks: widget.payload.waveformPeaks,
-                  color: accent,
-                  progress: progress,
+            ),
+          ),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 48,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: accent.withValues(alpha: 0.85),
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: accent.withValues(alpha: 0.85),
-              fontSize: 11,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (_playing || _position > Duration.zero) ...[
-            const SizedBox(width: 6),
-            GestureDetector(
-              onTap: _cycleSpeed,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  color: accent.withValues(alpha: 0.12),
-                ),
-                child: Text(
-                  '${_speed}x',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: accent,
-                    fontWeight: FontWeight.w700,
+          if (widget.sending == null)
+            IconButton(
+              tooltip: 'Playback speed',
+              onPressed: _loading ? null : _cycleSpeed,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              padding: const EdgeInsets.all(2),
+              icon: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    color: accent.withValues(alpha: 0.12),
+                  ),
+                  child: Text(
+                    '${_speed}x',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: accent,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
@@ -912,31 +983,6 @@ String _formatDurationFromMs(int seconds) {
   final m = seconds ~/ 60;
   final s = seconds % 60;
   return '$m:${s.toString().padLeft(2, '0')}';
-}
-
-/// Tracks every active `AudioPlayer` from a chat audio bubble so that
-/// when the user starts a new bubble, every other one pauses. Mirrors
-/// the WhatsApp / iMessage behaviour where only one voice note plays
-/// at a time.
-class _AudioBubblePlayerRegistry {
-  _AudioBubblePlayerRegistry._();
-  static final _AudioBubblePlayerRegistry instance =
-      _AudioBubblePlayerRegistry._();
-
-  final Set<AudioPlayer> _players = <AudioPlayer>{};
-
-  void register(AudioPlayer p) => _players.add(p);
-  void unregister(AudioPlayer p) => _players.remove(p);
-
-  void stopOthers(AudioPlayer me) {
-    for (final p in _players) {
-      if (identical(p, me)) continue;
-      // Best-effort — we don't await so the new playback isn't blocked
-      // by a stale reference's pause latency.
-      // ignore: discarded_futures
-      p.pause();
-    }
-  }
 }
 
 class _Waveform extends StatelessWidget {
@@ -955,16 +1001,20 @@ class _Waveform extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final samples = peaks ?? List<int>.filled(40, 6);
+    final samples = peaks?.isNotEmpty == true
+        ? peaks!
+        : List<int>.filled(40, 6);
     return LayoutBuilder(
       builder: (_, c) {
-        final barWidth = (c.maxWidth / samples.length).clamp(1.0, 4.0);
-        final filledIndex = (samples.length * progress).floor();
+        final count = c.maxWidth.floor().clamp(0, samples.length);
+        if (count == 0) return const SizedBox.shrink();
+        final barWidth = (c.maxWidth / count).clamp(1.0, 4.0);
+        final filledIndex = (count * progress).floor();
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
-          children: List.generate(samples.length, (i) {
-            final v = samples[i];
+          children: List.generate(count, (i) {
+            final v = samples[i * samples.length ~/ count];
             final filled = i < filledIndex;
             return Container(
               width: barWidth,
