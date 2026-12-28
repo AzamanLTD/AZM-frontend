@@ -2,6 +2,7 @@
 // the buzz from the pass, and one table's confirm / decline / serve, all
 // answered by a stand-in server in the shapes AZM-backend
 // services/dineInFloorService.js sends.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -15,8 +16,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/socket_service.dart';
 
@@ -124,6 +127,69 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureStorage, (call) async => null);
   });
+
+  testWidgets(
+    'a slow floor read cannot undo a handoff or reopen a paid table',
+    (tester) async {
+      final pending = Completer<http.Response>();
+      final reply = _json(200, {'success': true, 'floor': floorFixture()});
+      var reads = 0;
+      final api = ApiClient(
+        client: MockClient((_) async => ++reads == 1 ? reply : pending.future),
+      );
+      final floor = FloorController(FloorService(api), SocketService.instance);
+      try {
+        await tester.pump();
+        expect(floor.state.valueOrNull?.byTab('mine-wait'), isNotNull);
+        final slow = floor.refresh();
+        await tester.pump();
+        expect(reads, 2);
+        floor.applyTable(
+          FloorTable.fromJson(
+            table(tabId: 'free', label: 'T2', waiterId: 7, waiterName: 'Ama'),
+          ),
+        );
+        floor.takeOffFloor('mine-wait');
+        pending.complete(reply);
+        await slow;
+        expect(floor.state.valueOrNull?.byTab('free')?.waiter?.id, 7);
+        expect(floor.state.valueOrNull?.byTab('mine-wait'), isNull);
+      } finally {
+        floor.dispose();
+      }
+    },
+  );
+
+  test(
+    'a manager sends the waiter they saw and handles a changed table',
+    () async {
+      final server = _Server(floorFixture());
+      const path = 'POST /dine-in/floor/tabs/t/assign';
+      server.posts[path] = (_) => _json(409, {
+        'success': false,
+        'code': 'TABLE_ASSIGNMENT_CHANGED',
+        'message': 'Stale assignment.',
+      });
+      final service = FloorService(ApiClient(client: server.client));
+      for (final prior in <int?>[null, 31]) {
+        final target = prior == null ? 44 : null;
+        await expectLater(
+          service.assign('t', target, expectedWaiterUserId: prior),
+          throwsA(
+            isA<ApiException>().having(
+              floorErrorText,
+              'message',
+              contains('Check the table'),
+            ),
+          ),
+        );
+        expect(server.bodies[path], {
+          'waiterUserId': target,
+          'expectedWaiterUserId': prior,
+        });
+      }
+    },
+  );
 
   testWidgets(
     'my tables come first, each with the next thing to do; the counts are mine',
