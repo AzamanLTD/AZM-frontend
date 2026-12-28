@@ -852,6 +852,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                     return _NotAMember(tone: tone);
                   }
                   return PremiumChatInput(
+                    key: ValueKey((currentMember, widget.groupId)),
                     controller: _input,
                     focusNode: _focusNode,
                     replyTo: _replyToMessage,
