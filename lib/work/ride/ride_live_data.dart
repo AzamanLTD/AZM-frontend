@@ -36,6 +36,7 @@ import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart'
     show readCounterTicket;
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
     show rideDayKey;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/ride_crew_service.dart'
     show rideWorkplaceProvider;
@@ -587,7 +588,7 @@ class RideCounterDesk extends ChangeNotifier {
     required String buyerPhone,
     required int total,
   }) async {
-    if (working || unsure != null || ticket != null) return;
+    if (_gone || working || unsure != null || ticket != null) return;
     working = true;
     problem = null;
     _tell();
@@ -678,20 +679,24 @@ class RideCounterDesk extends ChangeNotifier {
   }
 }
 
-final rideLiveServiceProvider = Provider<RideLiveService>(
-  (ref) => RideLiveService(
+final rideLiveServiceProvider = Provider<RideLiveService>((ref) {
+  ref.watch(authProvider.select((session) => session.user?.id));
+  return RideLiveService(
     ref.watch(apiClientProvider),
     workplaceId: ref.watch(rideWorkplaceProvider),
-  ),
-);
+  );
+});
 
-final counterTripsProvider = FutureProvider.autoDispose<List<CounterTrip>>(
-  (ref) => ref.watch(rideLiveServiceProvider).counterTrips(DateTime.now()),
-);
+// An old station may still have listeners when the operator changes.
+// Bind each read to the service that opened it, never the next operator.
+final counterTripsProvider = FutureProvider.autoDispose
+    .family<List<CounterTrip>, RideLiveService>(
+      (ref, service) => service.counterTrips(DateTime.now()),
+    );
 
 final counterSeatsProvider = FutureProvider.autoDispose
-    .family<CounterSeatMap, String>(
-      (ref, id) => ref.watch(rideLiveServiceProvider).seats(id),
+    .family<CounterSeatMap, (RideLiveService, String)>(
+      (ref, key) => key.$1.seats(key.$2),
     );
 
 final rideReportProvider = FutureProvider.autoDispose

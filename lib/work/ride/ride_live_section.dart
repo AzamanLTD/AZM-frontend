@@ -88,45 +88,76 @@ _TripChoice? _firstTrip(List<_TripChoice> trips) {
       trips.lastOrNull;
 }
 
-class RideLiveSection extends ConsumerStatefulWidget {
+class RideLiveSection extends ConsumerWidget {
   const RideLiveSection({super.key, required this.access, required this.tone});
   final StaffAccess access;
   final WorkTone tone;
 
   @override
-  ConsumerState<RideLiveSection> createState() => _RideLiveSectionState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workplace = ref.watch(rideWorkplaceProvider);
+    final user = ref.watch(authProvider.select((session) => session.user?.id));
+    if (workplace == null ||
+        workplace.trim().isEmpty ||
+        workplace != access.business.id) {
+      return _warning(
+        access.canViewManifest ? 'manifest-error' : 'live-workplace-error',
+        'Select this operator in Work to open its trips.',
+      );
+    }
+    // Keep passenger details, a pending sale and crew subscriptions with
+    // the worker who opened this station, even at the same operator.
+    return _RideStation(
+      key: ValueKey((workplace, user, _canSell(access))),
+      access: access,
+      tone: tone,
+    );
+  }
 }
 
-class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
+class _RideStation extends ConsumerStatefulWidget {
+  const _RideStation({super.key, required this.access, required this.tone});
+  final StaffAccess access;
+  final WorkTone tone;
+
+  @override
+  ConsumerState<_RideStation> createState() => _RideStationState();
+}
+
+class _RideStationState extends ConsumerState<_RideStation> {
   void _select(RideLiveView v) =>
       ref.read(rideStationProvider(widget.access.business.id).notifier).state =
           v;
   String? _tripId;
-  RideCounterDesk _desk = RideCounterDesk();
+  final _desk = RideCounterDesk();
+  ProviderSubscription<RideCrewController>? _crew;
 
   @override
   void initState() {
     super.initState();
-    if (widget.access.canRunTrips) {
-      ref.listenManual(rideCrewProvider.notifier, (_, controller) {
-        Future.microtask(() {
-          if (mounted &&
-              identical(ref.read(rideCrewProvider.notifier), controller)) {
-            controller.load();
-          }
-        });
-      }, fireImmediately: true);
-    }
-    // Another workplace: its trips and its sale, not this one's.
-    ref.listenManual<String?>(rideWorkplaceProvider, (before, now) {
-      if (before == null || before == now || !mounted) return;
-      final old = _desk;
-      setState(() {
-        _tripId = null;
-        _desk = RideCounterDesk();
+    _syncCrew();
+  }
+
+  @override
+  void didUpdateWidget(_RideStation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.access.canRunTrips != widget.access.canRunTrips) _syncCrew();
+  }
+
+  void _syncCrew() {
+    _crew?.close();
+    _crew = null;
+    if (!widget.access.canRunTrips) return;
+    _crew = ref.listenManual(rideCrewProvider.notifier, (_, controller) {
+      Future.microtask(() {
+        if (mounted &&
+            widget.access.canRunTrips &&
+            ref.read(rideWorkplaceProvider) == widget.access.business.id &&
+            identical(ref.read(rideCrewProvider.notifier), controller)) {
+          controller.load();
+        }
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-    });
+    }, fireImmediately: true);
   }
 
   @override
@@ -948,7 +979,9 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
   void _refresh(String tripId) {
     if (!mounted) return;
     ref.invalidate(counterTripsProvider);
-    ref.invalidate(counterSeatsProvider(tripId));
+    ref.invalidate(
+      counterSeatsProvider((ref.read(rideLiveServiceProvider), tripId)),
+    );
     ref.invalidate(rideReportProvider(tripId));
     if (widget.access.canRunTrips) ref.read(rideCrewProvider.notifier).load();
   }
@@ -968,7 +1001,36 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
       confirmKey: const ValueKey('live-cash-yes'),
       cancelKey: const ValueKey('live-cash-no'),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true ||
+        !mounted ||
+        !_canSell(widget.access) ||
+        ref.read(rideWorkplaceProvider) != widget.access.business.id ||
+        !identical(service, ref.read(rideLiveServiceProvider))) {
+      return;
+    }
+    // The seat map can refresh while the cash prompt is on top. Only
+    // submit the trip, seats and amount the worker actually confirmed.
+    final trips = ref.read(counterTripsProvider(service)).asData?.value;
+    final current = trips?.where((t) => t.id == trip.id).firstOrNull;
+    final map = ref
+        .read(counterSeatsProvider((service, trip.id)))
+        .asData
+        ?.value;
+    if (_pickedFor != trip.id ||
+        current == null ||
+        !current.sellable ||
+        current.departureAt != trip.departureAt ||
+        current.origin != trip.origin ||
+        current.destination != trip.destination ||
+        map == null ||
+        map.totalFor(seats) != total ||
+        seats.any((id) => map.seat(id)?.free != true)) {
+      setState(() {
+        desk.problem =
+            'The departure or seats changed. Nothing was sold. Check the seats and fare again.';
+      });
+      return;
+    }
     await desk.sell(
       service,
       tripId: trip.id,
@@ -1001,7 +1063,9 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final trips = ref.watch(counterTripsProvider);
+    final trips = ref.watch(
+      counterTripsProvider(ref.watch(rideLiveServiceProvider)),
+    );
     return ListenableBuilder(
       listenable: _desk,
       builder: (context, _) {
@@ -1082,13 +1146,23 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
           )
         else
           ref
-              .watch(counterSeatsProvider(trip.id))
+              .watch(
+                counterSeatsProvider((
+                  ref.watch(rideLiveServiceProvider),
+                  trip.id,
+                )),
+              )
               .when(
                 loading: () => _spinner,
                 error: (e, _) => _problem(
                   'live-seats-problem',
                   rideLiveError(e, 'The seat map'),
-                  () => ref.invalidate(counterSeatsProvider(trip.id)),
+                  () => ref.invalidate(
+                    counterSeatsProvider((
+                      ref.read(rideLiveServiceProvider),
+                      trip.id,
+                    )),
+                  ),
                 ),
                 data: (map) => _sale(trip, map, colors),
               ),
@@ -1097,7 +1171,9 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
   }
 
   Widget _sale(CounterTrip trip, CounterSeatMap map, AzamanColors colors) {
-    void reload() => ref.invalidate(counterSeatsProvider(trip.id));
+    void reload() => ref.invalidate(
+      counterSeatsProvider((ref.read(rideLiveServiceProvider), trip.id)),
+    );
     if (!map.seats.any((s) => !s.space)) {
       return _problem(
         'live-no-seat-map',
@@ -1528,7 +1604,7 @@ class _SummaryView extends ConsumerWidget {
     }
     void reload() => ref.invalidate(counterTripsProvider);
     return ref
-        .watch(counterTripsProvider)
+        .watch(counterTripsProvider(ref.watch(rideLiveServiceProvider)))
         .when(
           loading: () => _spinner,
           error: (e, _) => _problem(
