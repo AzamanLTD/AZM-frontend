@@ -106,10 +106,14 @@ class KitchenRulesSheet extends ConsumerStatefulWidget {
   const KitchenRulesSheet({
     super.key,
     required this.tone,
+    required this.service,
+    required this.stillAllowed,
     required this.canManage,
     required this.canSet,
   });
   final WorkTone tone;
+  final KitchenService service;
+  final bool Function() stillAllowed;
   final bool canManage;
   final bool canSet;
 
@@ -121,17 +125,27 @@ class _KitchenRulesSheetState extends ConsumerState<KitchenRulesSheet> {
   bool _busy = false;
   String? _problem;
 
+  bool _current() =>
+      mounted &&
+      identical(widget.service, ref.read(kitchenServiceProvider)) &&
+      widget.stillAllowed();
+
   Future<void> _do(Future<void> Function(KitchenService) call) async {
     if (_busy) return;
+    if (!_current()) {
+      setState(() => _problem = 'Access changed. Reopen the kitchen.');
+      return;
+    }
     setState(() {
       _busy = true;
       _problem = null;
     });
     try {
-      await call(ref.read(kitchenServiceProvider));
+      await call(widget.service);
+      if (!_current()) return;
       ref.invalidate(kitchenRulesProvider);
       await ref.read(kitchenRulesProvider.future);
-      if (mounted) await ref.read(kitchenBoardProvider.notifier).refresh();
+      if (_current()) await ref.read(kitchenBoardProvider.notifier).refresh();
     } catch (e) {
       AzamanHaptics.warn();
       if (mounted) _problem = kitchenErrorText(e);
@@ -143,9 +157,15 @@ class _KitchenRulesSheetState extends ConsumerState<KitchenRulesSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    if (!identical(widget.service, ref.watch(kitchenServiceProvider)) ||
+        !widget.stillAllowed()) {
+      return const FloorSheetFrame(
+        children: [FloorSheetTitle('Access changed. Reopen the kitchen.')],
+      );
+    }
     // Keeps the board under this sheet read.
     ref.watch(kitchenBoardProvider.select((b) => b.readAt));
-    final rules = ref.watch(kitchenRulesProvider).valueOrNull;
+    final rules = ref.watch(kitchenRulesProvider).asData?.value;
     if (rules == null) {
       return const FloorSheetFrame(
         children: [FloorSheetTitle('The kitchen could not be read')],
