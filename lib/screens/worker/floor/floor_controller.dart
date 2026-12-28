@@ -15,10 +15,16 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/eat/service_place.dart';
+
+bool floorAccessDenied(Object? error) =>
+    error is ApiException &&
+    error is! SessionUnconfirmedException &&
+    const {401, 403, 404, 410}.contains(error.statusCode);
 
 /// A buzz the waiter should see: "T4: Jollof x2 ready".
 class FloorBuzz {
@@ -74,11 +80,7 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
     } catch (e, st) {
       // An outage can keep the last floor. A refusal withdraws it even if
       // a handoff completed while this read was in flight.
-      final refused =
-          e is ApiException &&
-          e is! SessionUnconfirmedException &&
-          const {401, 403, 404, 410}.contains(e.statusCode);
-      if (mounted && (refused || !state.hasValue)) {
+      if (mounted && (floorAccessDenied(e) || !state.hasValue)) {
         state = AsyncValue.error(e, st);
       }
     } finally {
@@ -157,10 +159,11 @@ final floorControllerProvider =
     StateNotifierProvider.autoDispose<
       FloorController,
       AsyncValue<FloorSnapshot>
-    >(
-      (ref) => FloorController(
+    >((ref) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return FloorController(
         ref.watch(floorServiceProvider),
         ref.read(socketServiceProvider),
         branch: ref.watch(serviceBranchProvider),
-      ),
-    );
+      );
+    });

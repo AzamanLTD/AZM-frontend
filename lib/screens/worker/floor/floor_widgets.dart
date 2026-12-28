@@ -16,6 +16,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -543,16 +544,18 @@ Future<FloorTable?> showAddDishesSheet(
   FloorTable table,
 ) {
   final c = ref.read(themeProvider).colors;
+  final floor = ref.read(floorControllerProvider.notifier);
   return showModalBottomSheet<FloorTable>(
     context: context,
     isScrollControlled: true,
     backgroundColor: c.surface,
-    builder: (_) => _AddDishesSheet(table: table),
+    builder: (_) => _AddDishesSheet(table: table, floor: floor),
   );
 }
 
 class _AddDishesSheet extends ConsumerStatefulWidget {
-  const _AddDishesSheet({required this.table});
+  const _AddDishesSheet({required this.table, required this.floor});
+  final FloorController floor;
   final FloorTable table;
   @override
   ConsumerState<_AddDishesSheet> createState() => _AddDishesSheetState();
@@ -560,6 +563,23 @@ class _AddDishesSheet extends ConsumerStatefulWidget {
 
 class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
   late Future<FloorMenu> _menu;
+  bool _expired = false;
+
+  bool get _canAdd {
+    if (!mounted || _expired) return false;
+    final snap = ref.read(floorControllerProvider).valueOrNull;
+    final live = snap?.byTab(widget.table.tabId);
+    return identical(
+          widget.floor,
+          ref.read(floorControllerProvider.notifier),
+        ) &&
+        live != null &&
+        live.status == 'OPEN' &&
+        live.locationId == widget.table.locationId &&
+        live.waiter?.id == widget.table.waiter?.id &&
+        (live.mine || live.nobodys || snap!.canAssign);
+  }
+
   FloorTable? _latest;
   final Map<String, int> _added = {};
   final Set<String> _busy = {};
@@ -594,7 +614,7 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
     Map<String, String> selection = const {},
     String? note,
   }) async {
-    if (_busy.contains(dish.id)) return;
+    if (!_canAdd || _busy.contains(dish.id)) return;
     setState(() {
       _busy.add(dish.id);
       _error = null;
@@ -609,7 +629,7 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
             selection: selection,
             note: note,
           );
-      if (!mounted) return;
+      if (!_canAdd) return;
       setState(() {
         _latest = t;
         _added[dish.id] = (_added[dish.id] ?? 0) + quantity;
@@ -624,6 +644,17 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(themeProvider).colors;
+    ref.listen(floorControllerProvider, (_, next) {
+      if (!_expired && !_canAdd) setState(() => _expired = true);
+    });
+    if (!_canAdd) {
+      return SafeArea(
+        child: TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Table access changed. Close menu.'),
+        ),
+      );
+    }
     final total = _added.values.fold(0, (a, b) => a + b);
     return SizedBox(
       height: MediaQuery.of(context).size.height * 0.86,
@@ -642,7 +673,8 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
                 ),
                 TextButton(
                   key: const ValueKey('add-dishes-done'),
-                  onPressed: () => Navigator.of(context).pop(_latest),
+                  onPressed: () =>
+                      Navigator.of(context).pop(_canAdd ? _latest : null),
                   child: Text(
                     total == 0 ? 'Close' : 'Done ($total)',
                     style: TextStyle(
@@ -862,10 +894,12 @@ Future<int?> showAssignSheet(
   BuildContext context,
   WidgetRef ref,
   List<FloorWaiter> waiters, {
-  int? current,
-}) {
+  required FloorTable table,
+}) async {
+  final current = table.waiter?.id;
+  final floor = ref.read(floorControllerProvider.notifier);
   final c = ref.read(themeProvider).colors;
-  return showModalBottomSheet<int>(
+  final chosen = await showModalBottomSheet<int>(
     context: context,
     backgroundColor: c.surface,
     builder: (ctx) => SafeArea(
@@ -926,6 +960,20 @@ Future<int?> showAssignSheet(
       ),
     ),
   );
+  if (chosen == null || !context.mounted) return null;
+  final live = ref.read(floorControllerProvider).valueOrNull;
+  final fresh = live?.byTab(table.tabId);
+  if (!identical(floor, ref.read(floorControllerProvider.notifier)) ||
+      live == null ||
+      !live.canAssign ||
+      fresh == null ||
+      fresh.status != 'OPEN' ||
+      fresh.locationId != table.locationId ||
+      fresh.waiter?.id != current ||
+      (chosen != -1 && !live.waiters.any((w) => w.id == chosen))) {
+    return null;
+  }
+  return chosen;
 }
 
 String _roleLabel(String role) => switch (role) {
