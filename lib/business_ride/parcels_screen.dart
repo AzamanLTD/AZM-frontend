@@ -12,6 +12,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
+import 'package:azaman/business_ride/request_pages.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/parcel_steps.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
@@ -126,7 +127,16 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
                   onRetry: _again,
                 ),
               ],
-              data: (all) => _requests(tone, look, all),
+              data: (first) => [
+                RequestPages(
+                  first: first,
+                  look: look,
+                  read: (cursor) => ref
+                      .read(parcelApiProvider(widget.businessId))
+                      .requests(tripId: trip?.id, cursor: cursor),
+                  items: (page) => _requests(tone, look, page),
+                ),
+              ],
             ),
             SettingsButton(
               key: const ValueKey('parcel-add'),
@@ -198,8 +208,9 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
   List<Widget> _requests(
     AzTwoTone tone,
     SettingsLook look,
-    List<ParcelRequest> all,
+    ParcelRequestPage page,
   ) {
+    final all = page.rows;
     if (all.isEmpty) return const [];
     return [
       SettingsGroupTitle('Awaiting inspection', look: look),
@@ -226,7 +237,9 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
           look: look,
           label: _showAllRequests
               ? 'Show fewer'
-              : 'See all ${all.length} requests',
+              : page.nextCursor == null
+              ? 'See all ${all.length} requests'
+              : 'Show this page',
           onTap: () => setState(() => _showAllRequests = !_showAllRequests),
         ),
       rideGap,

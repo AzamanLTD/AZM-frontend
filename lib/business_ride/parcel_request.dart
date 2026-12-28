@@ -44,6 +44,22 @@ class ParcelRequest {
   final bool fragile;
 }
 
+class ParcelRequestPage {
+  const ParcelRequestPage(this.rows, this.nextCursor);
+
+  final List<ParcelRequest> rows;
+  final String? nextCursor;
+
+  factory ParcelRequestPage.read(Map<String, dynamic> data) {
+    final cursor = data['nextCursor'] as String?;
+    if (cursor != null && cursor.trim().isEmpty) throw const FormatException();
+    return ParcelRequestPage([
+      for (final row in data['requests'] as List)
+        ParcelRequest.fromJson(row as Map<String, dynamic>),
+    ], cursor);
+  }
+}
+
 class ParcelRequestApi {
   const ParcelRequestApi(this._api);
   final ApiClient _api;
@@ -57,13 +73,12 @@ class ParcelRequestApi {
     return data;
   }
 
-  Future<List<ParcelRequest>> mine() async {
-    final response = await _api.get(path);
-    final rows = _confirmed(response.body)['requests'] as List;
-    return [
-      for (final row in rows)
-        ParcelRequest.fromJson(row as Map<String, dynamic>),
-    ];
+  Future<ParcelRequestPage> mine([String? cursor]) async {
+    final query = cursor == null
+        ? ''
+        : '?cursor=${Uri.encodeQueryComponent(cursor)}';
+    final response = await _api.get('$path$query');
+    return ParcelRequestPage.read(_confirmed(response.body));
   }
 
   Future<ParcelRequest> send(Map<String, dynamic> fields) async {
@@ -87,9 +102,10 @@ class ParcelRequestApi {
 final parcelRequestApiProvider = Provider(
   (ref) => ParcelRequestApi(ref.watch(apiClientProvider)),
 );
-final myParcelRequestsProvider =
-    FutureProvider.autoDispose<List<ParcelRequest>>((ref) {
-      final user = ref.watch(authProvider.select((s) => s.user?.id));
-      if (user == null) return const <ParcelRequest>[];
-      return ref.watch(parcelRequestApiProvider).mine();
-    });
+final myParcelRequestsProvider = FutureProvider.autoDispose<ParcelRequestPage>((
+  ref,
+) {
+  final user = ref.watch(authProvider.select((s) => s.user?.id));
+  if (user == null) return const ParcelRequestPage([], null);
+  return ref.watch(parcelRequestApiProvider).mine();
+});

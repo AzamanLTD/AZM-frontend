@@ -2,6 +2,7 @@ import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:azaman/screens/marketplace/parcel_request_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,14 +41,18 @@ class _Counter extends BusinessServer {
   @override
   String get kind => 'LOGISTICS';
   Json? row;
+  String? next;
+  final cursors = <String?>[];
   @override
   Answer read(String path, Map<String, String> query) {
     if (path == ParcelRequestApi.path) {
+      cursors.add(query['cursor']);
       return (
         200,
         {
           'success': true,
           'requests': [if (row != null) row],
+          if (next != null) 'nextCursor': next,
         },
       );
     }
@@ -89,6 +94,38 @@ Future<void> _tap(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets('customer pages discard older rows on sign-out', (t) async {
+    final api = _Counter()..next = 'page+/=?';
+    final user = _Account();
+    api.act('POST', ParcelRequestApi.path, {
+      'transitTripId': 'trip-1',
+      'receiverName': 'Kofi',
+      'receiverPhone': '0244000001',
+      'description': 'Books',
+      'size': 'SMALL',
+      'weightKg': 2,
+      'fragile': false,
+    });
+    await showPage(
+      t,
+      api,
+      const MyParcelsScreen(),
+      more: [authProvider.overrideWith((_) => user)],
+    );
+    expect(find.byKey(const ValueKey('request-1')), findsOneWidget);
+    api.next = null;
+    api.row = {...api.row!, 'id': 'request-2'};
+    await _tap(t, 'Next requests');
+    expect(api.cursors, [null, 'page+/=?']);
+    expect(find.byKey(const ValueKey('request-1')), findsNothing);
+    expect(find.byKey(const ValueKey('request-2')), findsOneWidget);
+    expect(find.text('Next requests'), findsNothing);
+    user.clear();
+    await settle(t);
+    expect(find.byKey(const ValueKey('request-2')), findsNothing);
+    expect(find.text('Previous requests'), findsNothing);
+  });
+
   test(
     'parcel eligibility comes from the operator and is independent of seats',
     () {

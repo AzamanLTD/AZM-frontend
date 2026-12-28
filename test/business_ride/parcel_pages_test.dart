@@ -30,7 +30,60 @@ const _request = <String, dynamic>{
   'status': 'REQUESTED',
 };
 
+class _PagedDesk extends RideServer {
+  final queries = <Map<String, String>>[];
+  bool refusePage = true;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path != '/transit/parcel-requests') return super.read(path, query);
+    queries.add(query);
+    if (!query.containsKey('cursor')) {
+      return RideServer.yes({
+        'requests': [_request],
+        'nextCursor': 'one+/=?',
+      });
+    }
+    if (refusePage) return (200, {'success': true, 'requests': null});
+    return RideServer.yes({
+      'requests': [
+        {..._request, 'id': 'pr2'},
+        {..._request, 'id': 'pr3', 'transitTripId': 't2'},
+      ],
+    });
+  }
+}
+
 void main() {
+  testWidgets(
+    'station pages keep trip scope and retry the same opaque cursor',
+    (tester) async {
+      final server = _PagedDesk();
+      await showRide(
+        tester,
+        server,
+        ParcelsScreen(businessId: 'b1', trip: Trip.fromJson(rideTrip('t1'))),
+      );
+      await tester.tap(find.text('Next requests'));
+      await settle(tester);
+      expect(byKey('inspect-pr1'), findsNothing);
+      expect(find.text('Retry requests'), findsOneWidget);
+      server.refusePage = false;
+      await tester.tap(find.text('Retry requests'));
+      await settle(tester);
+      expect(server.queries.last, {'tripId': 't1', 'cursor': 'one+/=?'});
+      expect(server.queries.last, server.queries[1]);
+      expect(byKey('inspect-pr2'), findsOneWidget);
+      expect(byKey('inspect-pr3'), findsNothing);
+      expect(find.text('Next requests'), findsNothing);
+      await tester.tap(find.text('Previous requests'));
+      await settle(tester);
+      expect(server.queries.last, {'tripId': 't1'});
+      expect(byKey('inspect-pr1'), findsOneWidget);
+      expect(byKey('inspect-pr2'), findsNothing);
+    },
+  );
+
   testWidgets('inspect a request before taking it in at the agreed price', (
     tester,
   ) async {
