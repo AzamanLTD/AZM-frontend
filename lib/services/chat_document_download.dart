@@ -105,14 +105,19 @@ class ChatDocumentDownloads {
   Future<void> _close() async {
     _closed = true;
     final tasks = <Future<String?>>[];
-    for (final item in _items.values) {
+    final items = _items.values.toList();
+    _items.clear();
+    for (final item in items) {
       final task = item._task;
       if (task != null) tasks.add(task);
       item.cancel();
+    }
+    // A progress listener can end the session while it is being notified.
+    // Let those callbacks and all file writes finish before disposal.
+    await Future.wait(tasks);
+    for (final item in items) {
       item.dispose();
     }
-    _items.clear();
-    await Future.wait(tasks);
     try {
       final dir = await _folder;
       if (dir != null) await dir.delete(recursive: true);
@@ -196,6 +201,7 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
         ChatDownloadPhase.downloading,
         total: _expectedBytes,
       );
+      if (cancelled()) return null;
       client = _owner._client();
       final request =
           http.AbortableRequest('GET', uri, abortTrigger: stop.future)
@@ -266,14 +272,15 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       }
       final ready = await partial.rename('${unique.path}/document$extension');
       if (cancelled()) return null;
-      partial = null;
       value = ChatDownloadState(
         ChatDownloadPhase.ready,
         received: received,
         total: received,
         path: ready.path,
       );
-      return cancelled() ? null : ready.path;
+      if (cancelled()) return null;
+      partial = null;
+      return ready.path;
     } catch (e) {
       if (!cancelled()) {
         value = ChatDownloadState(

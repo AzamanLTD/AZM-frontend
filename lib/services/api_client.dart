@@ -576,6 +576,14 @@ class ApiClient {
     Map<String, dynamic> body, {
     Map<String, String>? headers,
     bool requireAuth = true,
+  }) => _guardedPut(endpoint, body, headers: headers, requireAuth: requireAuth);
+
+  Future<http.Response> _guardedPut(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    bool Function()? current,
   }) async {
     if (AppConfig.demoMode) {
       final m = await DemoServer.put(endpoint, body);
@@ -588,6 +596,7 @@ class ApiClient {
         endpoint,
         b,
         headers: {...?headers, ...extraHeaders},
+        current: current,
         requireAuth: requireAuth,
       ),
       requestGrant: (grantBody) => _postOnce(
@@ -598,12 +607,20 @@ class ApiClient {
     );
   }
 
+  /// A device token can arrive after the person who requested it has left.
+  /// Check again after secure storage and on any authenticated replay.
+  Future<http.Response> registerPushToken(
+    String token,
+    bool Function() current,
+  ) => _guardedPut('/auth/fcm-token', {'fcmToken': token}, current: current);
+
   /// One PUT on the wire: no second-factor handling.
   Future<http.Response> _putOnce(
     String endpoint,
     Map<String, dynamic> body, {
     Map<String, String>? headers,
     bool requireAuth = true,
+    bool Function()? current,
   }) async {
     final requestHeaders = <String, String>{
       'Content-Type': 'application/json',
@@ -613,6 +630,9 @@ class ApiClient {
     return _executeWithRefresh(() async {
       if (requireAuth) {
         final token = await _storage.read(key: 'auth_token');
+        if (current != null && (token == null || token.isEmpty || !current())) {
+          throw ApiException(message: 'Your sign-in changed.', statusCode: 401);
+        }
         if (token != null) requestHeaders['Authorization'] = 'Bearer $token';
       }
       final response = await _client

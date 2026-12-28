@@ -49,25 +49,29 @@ class _Calls {
   final deletes = <String>[];
 }
 
-Widget _host(ChatMessage m, _Calls calls, {AzTier tier = AzTier.still}) =>
-    ProviderScope(
-      overrides: [fixedTier(tier)],
-      child: MaterialApp(
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomRight,
-            child: PremiumMessageBubble(
-              message: m,
-              myUserId: 1,
-              onReact: (id, e) => calls.reacts.add('$id$e'),
-              onReply: (x) => calls.replies.add(x.id),
-              onEdit: (x) => calls.edits.add(x.id),
-              onDelete: calls.deletes.add,
-            ),
-          ),
+Widget _host(
+  ChatMessage m,
+  _Calls calls, {
+  AzTier tier = AzTier.still,
+  int member = 1,
+}) => ProviderScope(
+  overrides: [fixedTier(tier)],
+  child: MaterialApp(
+    home: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomRight,
+        child: PremiumMessageBubble(
+          message: m,
+          myUserId: member,
+          onReact: (id, e) => calls.reacts.add('$id$e'),
+          onReply: (x) => calls.replies.add(x.id),
+          onEdit: (x) => calls.edits.add(x.id),
+          onDelete: calls.deletes.add,
         ),
       ),
-    );
+    ),
+  ),
+);
 
 /// The same bubble in a chat that offers forwarding.
 Widget _forwardHost(ChatMessage m, _Calls calls) => ChatForwardScope(
@@ -347,6 +351,57 @@ void main() {
       // Nothing is drawn under the bubble until the server's update arrives.
       expect(find.byType(ChatReactionPop), findsNothing);
     });
+
+    for (final action in ['reply', 'delete']) {
+      testWidgets('an open menu cannot $action after switching members', (
+        tester,
+      ) async {
+        final first = _Calls();
+        final second = _Calls();
+        final msg = _msg();
+        await tester.pumpWidget(_host(msg, first));
+        await _longPress(tester);
+        await tester.pumpWidget(_host(msg, second, member: 2));
+        await tester.pump();
+        await tester.tap(find.byKey(ValueKey('chat_menu_$action')));
+        await tester.pumpAndSettle();
+        for (final calls in [first, second]) {
+          expect(calls.replies, isEmpty);
+          expect(calls.deletes, isEmpty);
+        }
+      });
+    }
+
+    for (final change in ['member', 'local message', 'deleted']) {
+      testWidgets('an open reaction menu cannot follow a changed $change', (
+        tester,
+      ) async {
+        final original = _Calls();
+        final replacement = _Calls();
+        final msg = _msg();
+        await tester.pumpWidget(_host(msg, original));
+        await _longPress(tester);
+        await tester.pumpWidget(
+          _host(
+            switch (change) {
+              'local message' => msg.copyWith(localId: 'another'),
+              'deleted' => _msg(deleted: true),
+              _ => msg,
+            },
+            replacement,
+            member: change == 'member' ? 2 : 1,
+          ),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(ValueKey('chat_menu_react_${kChatQuickReactions.first}')),
+        );
+        await tester.pumpAndSettle();
+        expect(original.reacts, isEmpty);
+        expect(replacement.reacts, isEmpty);
+        expect(find.byKey(const ValueKey('chat_menu_pill')), findsNothing);
+      });
+    }
 
     testWidgets('the ring follows the reactions the server holds', (
       tester,

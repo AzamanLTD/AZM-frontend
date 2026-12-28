@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
 
 class PushNotificationService {
@@ -64,6 +65,7 @@ class PushNotificationService {
   /// Failures are rethrown so the StartupCoordinator can retry the whole
   /// post-frame initialization attempt on a later lifecycle entry.
   Future<void> init() {
+    if (AppConfig.demoMode) return Future.value();
     return _initialization ??= _initialize();
   }
 
@@ -162,49 +164,47 @@ class PushNotificationService {
   /// Fetch the current FCM token and upload it to the backend. Called
   /// from AuthProvider.setUser after login, and safe to call again on
   /// token refresh.
-  Future<String?> syncToken(String authToken) async {
-    // A sign-in right after a sign-out must not save the token being deleted.
+  Future<String?> syncToken(bool Function() current) async {
+    if (AppConfig.demoMode || !current()) return null;
     await _forgetting;
-    try {
+    return syncForSession(current, () async {
       if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.iOS &&
           !await waitForAppleToken(_messaging.getAPNSToken)) {
         return null;
       }
-      final fcmToken = await _messaging.getToken();
-      if (fcmToken == null) return null;
+      if (AppConfig.demoMode || !current()) return null;
+      return _messaging.getToken();
+    }, apiClient);
+  }
 
-      final res = await apiClient.put('/auth/fcm-token', {
-        'fcmToken': fcmToken,
-      });
-
-      if (res.statusCode == 200) {
-        debugPrint('✅ [Push] FCM token synced with server');
-      } else {
-        debugPrint(
-          '⚠️ [Push] token sync failed (${res.statusCode}): ${res.body}',
-        );
-      }
-      return fcmToken;
-    } on ApiException catch (e) {
-      debugPrint('⚠️ [Push] syncToken error: $e');
-      return null;
-    } catch (e) {
-      debugPrint('⚠️ [Push] syncToken error: $e');
+  @visibleForTesting
+  static Future<String?> syncForSession(
+    bool Function() current,
+    Future<String?> Function() read,
+    ApiClient client,
+  ) async {
+    bool active() => !AppConfig.demoMode && current();
+    try {
+      if (!active()) return null;
+      final token = await read();
+      if (!active() || token == null || token.isEmpty) return null;
+      final response = await client.registerPushToken(token, active);
+      return active() && response.statusCode == 200 ? token : null;
+    } catch (_) {
+      debugPrint('[Push] Could not register this device.');
       return null;
     }
   }
 
   void _handleForeground(RemoteMessage message) {
-    debugPrint(
-      '📨 [Push] foreground: ${message.notification?.title} / ${message.data}',
-    );
+    if (AppConfig.demoMode) return;
     HapticFeedback.lightImpact();
     onForegroundMessage?.call(message);
   }
 
   void _handleOpened(RemoteMessage message) {
-    debugPrint('🪝 [Push] opened: ${message.data}');
+    if (AppConfig.demoMode) return;
     final data = <String, dynamic>{};
     message.data.forEach((k, v) => data[k] = v);
     onNotificationTap?.call(data);

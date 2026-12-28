@@ -264,6 +264,34 @@ void main() {
     },
   );
 
+  test('sign-out inside a progress callback drains every transfer', () async {
+    final cached = (await document().download())!;
+    final item = document(address: '$url-next');
+    Future<void>? closing;
+    item.addListener(() {
+      if (item.value.phase == ChatDownloadPhase.downloading) {
+        closing = downloads.close();
+      }
+    });
+    expect(await item.download(), isNull);
+    expect(closing, isNotNull);
+    await closing;
+    expect(requests, 1);
+    expect(await File(cached).exists(), isFalse);
+    expect(await root.list().isEmpty, isTrue);
+    expect(await item.download(), isNull);
+  });
+
+  test('cancelling at publication removes the renamed file', () async {
+    final item = document();
+    item.addListener(() {
+      if (item.value.phase == ChatDownloadPhase.ready) item.cancel();
+    });
+    expect(await item.download(), isNull);
+    expect(item.value.phase, ChatDownloadPhase.idle);
+    expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
   test('all sign-out callers wait for the same file cleanup', () async {
     final path = (await document().download())!;
     final first = downloads.close();
