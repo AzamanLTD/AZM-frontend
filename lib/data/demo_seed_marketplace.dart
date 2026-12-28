@@ -440,25 +440,15 @@ class DemoMarketplaceSeed {
     _retailOffer(
       bizId: retailBizId,
       productId: 'prod-tshirt',
-      ghsAmount: '180.00',
       deliverable: true,
     ),
     _retailOffer(
       bizId: retailBizId,
       productId: 'prod-throw-pillow',
-      ghsAmount: '65.00',
       deliverable: true,
     ),
-    _retailOffer(
-      bizId: retail2BizId,
-      productId: 'prod-adinkra-cloth',
-      ghsAmount: '95.00',
-    ),
-    _retailOffer(
-      bizId: retail2BizId,
-      productId: 'prod-ahesi-ceramic',
-      ghsAmount: '110.00',
-    ),
+    _retailOffer(bizId: retail2BizId, productId: 'prod-adinkra-cloth'),
+    _retailOffer(bizId: retail2BizId, productId: 'prod-ahesi-ceramic'),
   ];
 
   /// The seeded menu section → canonical taxonomy mapping. Wire-exact
@@ -610,7 +600,7 @@ class DemoMarketplaceSeed {
   static Map<String, dynamic> _catalogProductOffer({
     required String bizId,
     required String productId,
-    required String ghsAmount,
+    String? ghsAmount,
     required String taxonomy,
     bool orderable = false,
     bool bookable = false,
@@ -637,7 +627,8 @@ class DemoMarketplaceSeed {
       description: product['description'] as String,
       images: (product['imageUrls'] as List).cast<String>(),
       tags: (product['tags'] as List).cast<String>(),
-      ghsAmount: ghsAmount,
+      // Retail previews and the detail page use the same product price.
+      ghsAmount: ghsAmount ?? (product['priceGhs'] as String),
       taxonomy: taxonomy,
       locationLabel: location['label'] as String,
       city: location['city'] as String,
@@ -665,12 +656,10 @@ class DemoMarketplaceSeed {
   static Map<String, dynamic> _retailOffer({
     required String bizId,
     required String productId,
-    required String ghsAmount,
     bool deliverable = false,
   }) => _catalogProductOffer(
     bizId: bizId,
     productId: productId,
-    ghsAmount: ghsAmount,
     taxonomy: 'RETAIL_ITEMS',
     orderable: true,
     deliverable: deliverable,
@@ -2464,6 +2453,7 @@ class DemoMarketplaceSeed {
       'name': 'Cotton Crew Tee',
       'slug': 'cotton-crew-tee',
       'description': 'Soft 100% cotton t-shirt in classic colours',
+      'priceGhs': '25.50',
       'priceUsdc': 8.00,
       'totalRevenue': 2400,
       // Four photos of one product: the merchant's turntable (drag to turn).
@@ -2483,6 +2473,7 @@ class DemoMarketplaceSeed {
       'name': 'Bolgatti Woven Basket',
       'slug': 'bolgatti-basket',
       'description': 'Hand-woven market basket from Bolgatanga',
+      'priceGhs': '70.50',
       'priceUsdc': 22.00,
       'totalRevenue': 1800,
       'imageUrls': ['art:goods:home:2'],
@@ -2496,6 +2487,7 @@ class DemoMarketplaceSeed {
       'name': 'Ahesi Ceramic Bowl Set',
       'slug': 'ahesi-bowl-set',
       'description': 'Four stoneware bowls, glazed in terracotta',
+      'priceGhs': '238.00',
       'priceUsdc': 34.00,
       'totalRevenue': 2100,
       'imageUrls': ['art:goods:home:4'],
@@ -2509,6 +2501,7 @@ class DemoMarketplaceSeed {
       'name': 'Adinkra Table Cloth',
       'slug': 'adinkra-table-cloth',
       'description': 'Hand-stamped cotton table cloth, 180×120cm',
+      'priceGhs': '315.00',
       'priceUsdc': 45.00,
       'totalRevenue': 3200,
       'imageUrls': ['art:goods:fashion:3'],
@@ -2695,6 +2688,29 @@ class DemoMarketplaceSeed {
   /// for downstream demo consumers and ignored by BusinessStory.fromJson,
   /// which maps only fields the real rail sends.
   static Map<String, dynamic> getBusinessStories(String bizId) {
+    // The live rail is addressed by the internal profile ID. Older demo
+    // links still use the public code. Keep the requested identity on each
+    // row so the caller can enforce its venue boundary.
+    final profile = allBusinesses()
+        .where((b) => b['id'] == bizId || b['bizId'] == bizId)
+        .firstOrNull;
+    final today = DateTime.now().toUtc();
+    Map<String, dynamic> event(String id, String title, String art, int days) {
+      final start = DateTime.utc(today.year, today.month, today.day + days, 18);
+      return {
+        'id': id,
+        'mediaUrl': art,
+        'mediaType': 'IMAGE',
+        'caption': '#event $title',
+        'eventStartsAt': start.toIso8601String(),
+        'expiresAt': start.add(const Duration(hours: 3)).toIso8601String(),
+        'createdAt': _hoursAgo(1),
+        'durationSeconds': 5,
+        'boosted': false,
+        'seen': false,
+      };
+    }
+
     final businesses = {
       restaurantBizId: {
         'name': "Chef Abby's",
@@ -2762,6 +2778,7 @@ class DemoMarketplaceSeed {
         'name': 'The Gallery',
         'logo': DemoMedia.hLogo,
         'stories': [
+          event('bs-gallery-jazz', 'Rooftop jazz night', DemoMedia.hCover, 2),
           {
             'id': 'bs-h1',
             'mediaUrl': DemoMedia.hAlt,
@@ -2788,6 +2805,12 @@ class DemoMarketplaceSeed {
         'name': 'Coastline Suites',
         'logo': 'art:logo:stay:2',
         'stories': [
+          event(
+            'bs-coastline-sunset',
+            'Sunset supper by the sea',
+            DemoMedia.hThird,
+            4,
+          ),
           {
             'id': 'bs-h2-1',
             'mediaUrl': DemoMedia.hThird,
@@ -2886,8 +2909,8 @@ class DemoMarketplaceSeed {
       },
     };
 
-    final biz = businesses[bizId];
-    if (biz == null) {
+    final biz = businesses[profile?['bizId']];
+    if (profile == null || biz == null) {
       throw DemoEndpointNotSeededException(
         'GET',
         '/marketplace/business/$bizId/stories',
@@ -2900,9 +2923,9 @@ class DemoMarketplaceSeed {
           .map<Map<String, dynamic>>(
             (raw) => {
               ...raw as Map<String, dynamic>,
-              'userId': 1,
+              'userId': profile['userId'],
               'businessProfileId': bizId,
-              'expiresAt': _hoursFromNow(24),
+              'expiresAt': raw['expiresAt'] ?? _hoursFromNow(24),
               'user': {
                 'username': biz['name'],
                 'profilePictureUrl': biz['logo'],

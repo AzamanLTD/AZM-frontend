@@ -286,16 +286,13 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
   }
 
   Widget _bag(CartState cart, AzamanColors colors) {
-    final latest = widget.icon == HugeIconsStroke.restaurant01
-        ? ref.watch(latestDishProvider)
-        : null;
     final shop = widget.icon == HugeIconsStroke.shoppingBag01;
-    final image = shop
-        ? cart.items.lastOrNull?.imageUrl
-        : latest?.line(cart).imageUrl;
-    final arriving = latest?.pending ?? false;
-    if (latest != null) latest.pending = false;
+    final latest = ref.watch(latestDishProvider);
+    final image = latest.line(cart).imageUrl;
+    final arriving = latest.pending;
+    latest.pending = false;
     return EatOrderBag(
+      retail: shop,
       animateOnMount: arriving,
       count: cart.itemCount,
       tier: azTierOf(context, ref),

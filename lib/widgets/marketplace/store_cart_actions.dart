@@ -157,7 +157,19 @@ Future<bool> addStoreProductToCart(
         ],
       ),
     );
-    if (fresh != true) return false;
+    if (fresh != true || !context.mounted) return false;
+    // Consent covers only the basket named when the question appeared.
+    // A checkout, another add or an account switch can replace it meanwhile.
+    if (!identical(ref.read(cartProvider.notifier), cart) ||
+        !identical(ref.read(cartProvider), previous) ||
+        previous.isCheckingOut) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Review your current cart before starting a new one.'),
+        ),
+      );
+      return false;
+    }
     cart.startNewCart(
       businessProfileId: business.id,
       businessName: business.businessName,
@@ -168,15 +180,22 @@ Future<bool> addStoreProductToCart(
   if (added && context.mounted) {
     AzamanHaptics.confirm();
     if (!announce) return true;
+    // The product page can close before the action is tapped. Keep only
+    // the app router in that callback, never the disposed product context.
+    final router = GoRouter.maybeOf(context);
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text('${product.name} added to your cart'),
-          action: SnackBarAction(
-            label: 'View cart',
-            onPressed: () => context.push(AzRoutes.cart),
-          ),
+          persist: false,
+          duration: const Duration(seconds: 2),
+          action: router == null
+              ? null
+              : SnackBarAction(
+                  label: 'View cart',
+                  onPressed: () => router.push<void>(AzRoutes.cart),
+                ),
         ),
       );
   }

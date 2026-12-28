@@ -849,6 +849,11 @@ void main() {
         find.descendant(of: bag, matching: find.byType(EatOrderBag)),
         findsOneWidget,
       );
+      final retailBag = tester.widget<EatOrderBag>(
+        find.descendant(of: bag, matching: find.byType(EatOrderBag)),
+      );
+      expect(retailBag.retail, isTrue);
+      expect(retailBag.animateOnMount, isTrue);
       final before = tester.getTopLeft(bag);
       await tester.drag(bag, const Offset(-200, -200));
       await tester.pumpAndSettle();

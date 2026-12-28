@@ -34,6 +34,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
@@ -359,6 +360,13 @@ void main() {
       await _pumpHome(tester, initialCategory: 'HOSPITALITY');
       expect(find.byType(StayEvents), findsNothing);
       expect(find.text('Events'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('marketplace-items')),
+          matching: find.byIcon(HugeIconsStroke.calendar03),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('marketplace-items')));
       await tester.pumpAndSettle();
       expect(find.text('Jazz night'), findsOneWidget);

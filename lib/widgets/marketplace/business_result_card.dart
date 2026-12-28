@@ -31,6 +31,7 @@ import 'package:azaman/theme/merchant_identity.dart';
 //     forbids guessing one (documented backend gap).
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -41,6 +42,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/providers/story_provider.dart' show storyFeedProvider;
 import 'package:azaman/screens/story_viewer_screen.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/providers/server_bookmarks_provider.dart'
@@ -894,24 +896,33 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
   }
 
   Future<void> _toggleFollow() async {
-    if (_followBusy) return;
+    if (_followBusy || !_followLoaded) return;
     AzamanHaptics.toggle();
     final was = _isFollowing;
-    setState(() {
-      _isFollowing = !was;
-      _followBusy = true;
-    });
+    final id = _canonicalId;
+    setState(() => _followBusy = true);
     try {
       final client = ref.read(apiClientProvider);
-      if (was) {
-        await client.delete('/follows/$_canonicalId');
-      } else {
-        await client.post('/follows', {'businessProfileId': _canonicalId});
+      final response = was
+          ? await client.delete('/follows/$id')
+          : await client.post('/follows', {'businessProfileId': id});
+      if (!mounted || id != _canonicalId) return;
+      if (jsonDecode(response.body)['success'] != true) {
+        throw const FormatException('Could not confirm the follow change.');
+      }
+      setState(() => _isFollowing = !was);
+      if (ref.exists(followingListProvider)) {
+        unawaited(ref.read(followingListProvider.notifier).load());
+      }
+      if (ref.exists(storyFeedProvider)) {
+        unawaited(ref.read(storyFeedProvider.notifier).load());
       }
     } catch (_) {
-      // Honest failure: revert the optimistic state — never pretend a
-      // follow/unfollow succeeded.
-      if (mounted) setState(() => _isFollowing = was);
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not confirm the follow change.')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _followBusy = false);
     }

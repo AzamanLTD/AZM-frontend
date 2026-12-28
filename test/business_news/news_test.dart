@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/business_page_harness.dart';
 
 class _Shop extends BusinessServer {
+  bool? newsOverride;
   _Shop({super.rights, super.owner});
 
   @override
@@ -42,7 +43,9 @@ class _Shop extends BusinessServer {
 
   @override
   Answer act(String method, String path, Json body) {
-    if (path.startsWith('/follows/')) return (200, {'success': true});
+    if (path.startsWith('/follows/')) {
+      return (200, {'success': true, 'news': newsOverride ?? body['wanted']});
+    }
     sent = [
       {
         'id': 'n2',
@@ -194,6 +197,12 @@ void main() {
     expect(heard, isEmpty);
     expect(t.widget<SettingsSwitchRow>(byKey('following-news')).value, isTrue);
 
+    shop.newsOverride = true;
+    await tapKey(t, 'following-news');
+    expect(heard, isEmpty);
+    expect(t.widget<SettingsSwitchRow>(byKey('following-news')).value, isTrue);
+
+    shop.newsOverride = null;
     await tapKey(t, 'following-news');
     expect(shop.last, (
       method: 'PUT',

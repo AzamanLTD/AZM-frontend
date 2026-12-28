@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
@@ -65,10 +66,15 @@ final adFeedProvider =
 class FollowingListNotifier
     extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
   final ApiClient _api;
-  FollowingListNotifier(this._api) : super(const AsyncValue.loading());
+  FollowingListNotifier(this._api, {bool signedOut = false})
+    : _signedOut = signedOut,
+      super(signedOut ? const AsyncValue.data([]) : const AsyncValue.loading());
+  final bool _signedOut;
   int _revision = 0;
 
   Future<void> load() async {
+    // A follow action can finish after the rail or its account was disposed.
+    if (!mounted || _signedOut) return;
     final revision = ++_revision;
     state = const AsyncValue.loading();
     try {
@@ -77,7 +83,15 @@ class FollowingListNotifier
       final body = jsonDecode(res.body);
       final following =
           (body['following'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      state = AsyncValue.data(following);
+      // The REST response spreads the business profile onto each card,
+      // while the marketplace rails also accept legacy relationship rows.
+      state = AsyncValue.data([
+        for (final row in following)
+          if (row['businessProfileId'] == null && row['id'] is String)
+            {...row, 'businessProfileId': row['id']}
+          else
+            row,
+      ]);
     } catch (e, st) {
       if (mounted && revision == _revision) state = AsyncValue.error(e, st);
     }
@@ -88,7 +102,19 @@ final followingListProvider =
     StateNotifierProvider.autoDispose<
       FollowingListNotifier,
       AsyncValue<List<Map<String, dynamic>>>
-    >((ref) => FollowingListNotifier(ref.watch(apiClientProvider))..load());
+    >((ref) {
+      // Replace the notifier at the identity boundary, even while the
+      // marketplace stays mounted. A profile refresh keeps the same rail.
+      final identity = ref.watch(
+        authProvider.select(
+          (auth) => (auth.user?.id, auth.status == AuthStatus.unauthenticated),
+        ),
+      );
+      return FollowingListNotifier(
+        ref.watch(apiClientProvider),
+        signedOut: identity.$2,
+      )..load();
+    });
 
 // ── Dine-In Tab ─────────────────────────────────────────────────────────────
 /// Converts an authoritative payment recovery response into the canonical tab

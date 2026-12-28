@@ -1539,9 +1539,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 child: Row(
                   children: [
                     Icon(
-                      items
-                          ? HugeIconsStroke.shoppingCart01
-                          : HugeIconsStroke.store01,
+                      !items
+                          ? HugeIconsStroke.store01
+                          : switch (v) {
+                              PortholeVertical.stay =>
+                                HugeIconsStroke.calendar03,
+                              PortholeVertical.ride => HugeIconsStroke.bus01,
+                              _ => HugeIconsStroke.shoppingCart01,
+                            },
                       color: ink,
                       size: 19,
                     ),

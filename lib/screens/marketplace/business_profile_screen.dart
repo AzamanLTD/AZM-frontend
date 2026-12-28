@@ -779,6 +779,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ShopProductPage(
+            returnsToBag: _experience == StorefrontExperience.retail,
             detailStyle: detailStyle,
             business: business,
             product: product,

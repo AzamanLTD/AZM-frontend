@@ -71,6 +71,7 @@ void main() {
     WidgetTester t,
     BusinessProduct product, {
     List<BusinessProduct> more = const [],
+    bool returnsToBag = false,
   }) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -84,6 +85,7 @@ void main() {
             business: _business,
             product: product,
             moreFromShop: more,
+            returnsToBag: returnsToBag,
           ),
         ),
       ),
@@ -92,6 +94,17 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
     return container;
   }
+
+  testWidgets('successful adds leave the returning storefront bag visible', (
+    t,
+  ) async {
+    final c = await pump(t, _p('a'), returnsToBag: true);
+    await t.tap(find.byKey(const Key('shop-product-add')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(c.read(cartProvider).itemCount, 1);
+    expect(find.byType(SnackBar), findsNothing);
+  });
 
   testWidgets('one left limits the stepper and prevents a second add', (
     t,

@@ -13,12 +13,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart'
     show launchEditionServerProvider;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/screens/storefront_order_history_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -336,7 +338,116 @@ void main() {
       expect(cart.businessProfileId, 'bp-1');
       expect(cart.items.single.unitPrice, 6.25);
       expect(find.text('Sourdough added to your cart'), findsOneWidget);
+      expect(find.text('View cart'), findsNothing);
     });
+
+    for (final tapAction in [true, false]) {
+      testWidgets(
+        tapAction
+            ? 'View cart works after the product page has closed'
+            : 'the add notice clears the bag after two seconds even with an action',
+        (tester) async {
+          late BuildContext productContext;
+          late WidgetRef productRef;
+          final router = GoRouter(
+            routes: [
+              GoRoute(
+                path: '/',
+                builder: (_, _) => const Scaffold(body: Text('Store')),
+              ),
+              GoRoute(
+                path: '/product',
+                builder: (_, _) => Scaffold(
+                  body: Consumer(
+                    builder: (context, ref, _) {
+                      productContext = context;
+                      productRef = ref;
+                      return const Text('Product');
+                    },
+                  ),
+                ),
+              ),
+              GoRoute(
+                path: AzRoutes.cart,
+                builder: (_, _) => const Scaffold(body: Text('Open cart')),
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+          await tester.pumpWidget(
+            ProviderScope(child: MaterialApp.router(routerConfig: router)),
+          );
+          await tester.pumpAndSettle();
+          unawaited(router.push<void>('/product'));
+          await tester.pumpAndSettle();
+          expect(
+            await addStoreProductToCart(
+              productContext,
+              productRef,
+              business: _biz('bp-1', 'Kofi Bakery'),
+              product: _product(),
+            ),
+            isTrue,
+          );
+          router.pop();
+          await tester.pumpAndSettle();
+          expect(productContext.mounted, isFalse);
+          expect(find.text('Store'), findsOneWidget);
+          expect(find.text('View cart'), findsOneWidget);
+          if (tapAction) {
+            await tester.tap(find.text('View cart'));
+            await tester.pumpAndSettle();
+            expect(find.text('Open cart'), findsOneWidget);
+          } else {
+            await tester.pump(const Duration(seconds: 2));
+            await tester.pumpAndSettle();
+            expect(find.byType(SnackBar), findsNothing);
+            expect(find.text('Store'), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'a pending replacement cannot clear a newer basket from the same shop',
+      (tester) async {
+        final (ref, context) = await host(tester);
+        await addStoreProductToCart(
+          context,
+          ref,
+          business: _biz('bp-1', 'Kofi Bakery'),
+          product: _product(),
+          announce: false,
+        );
+        final pending = addStoreProductToCart(
+          context,
+          ref,
+          business: _biz('bp-2', 'Ama Shoes'),
+          product: _product(id: 'p-2'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Start a new cart?'), findsOneWidget);
+        expect(
+          ref
+              .read(cartProvider.notifier)
+              .addItem(
+                businessProfileId: 'bp-1',
+                businessName: 'Kofi Bakery',
+                productId: 'p-3',
+                name: 'Bread',
+                unitPrice: 4,
+              ),
+          isTrue,
+        );
+        final updated = ref.read(cartProvider);
+        await tester.tap(find.byKey(const ValueKey('cart-start-new')));
+        await tester.pumpAndSettle();
+        expect(await pending, isFalse);
+        expect(ref.read(cartProvider), same(updated));
+        expect(updated.items, hasLength(2));
+      },
+    );
 
     testWidgets('a product with no price is refused', (tester) async {
       final (ref, context) = await host(tester);
