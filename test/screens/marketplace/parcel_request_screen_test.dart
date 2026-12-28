@@ -133,6 +133,10 @@ void main() {
         findsOneWidget,
       );
       await _tap(t, 'Cancel request');
+      await _tap(t, 'Keep request');
+      expect(api.said.length, 2);
+      expect(find.text('Cancel request'), findsOneWidget);
+      await _tap(t, 'Cancel request');
       expect(api.said.length, 2);
       await _tap(t, 'Cancel request');
       expect(api.last.method, 'DELETE');

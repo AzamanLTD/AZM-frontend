@@ -17,6 +17,7 @@ import 'package:azaman/business_ride/trip_bits.dart';
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, many;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -261,24 +262,14 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
   Future<void> cancel() async {
     final id = widget.request.id;
     if (busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel parcel request?'),
-        content: Text(
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: 'Cancel parcel request?',
+      message:
           '${widget.request.origin} → ${widget.request.destination}\n${widget.request.description}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep request'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel request'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Cancel request',
+      cancelLabel: 'Keep request',
+      destructive: true,
     );
     if (!mounted || confirmed != true || widget.request.status != 'REQUESTED') {
       return;

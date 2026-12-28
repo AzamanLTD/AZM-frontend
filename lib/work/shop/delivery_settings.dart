@@ -5,6 +5,7 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -279,10 +280,12 @@ class _EditorState extends ConsumerState<_Editor> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 17,
-                  backgroundColor: look.iconTint,
-                  child: Text('$n', style: TextStyle(color: look.ink)),
+                AzSquircle(
+                  side: 34,
+                  color: look.iconTint,
+                  child: Center(
+                    child: Text('$n', style: TextStyle(color: look.ink)),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
