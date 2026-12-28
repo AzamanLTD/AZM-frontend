@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:io' show HttpOverrides;
 
+import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -1022,6 +1023,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     ref.watch(depositSettlementMonitorProvider);
     // Sends chat messages that waited for the connection.
     ref.watch(chatOutboxSenderProvider);
+    ref.watch(installChatStickersProvider);
     final enabled = ref.watch(assistantEnabledProvider);
     void assist() {
       _plus.close();
