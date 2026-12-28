@@ -957,6 +957,41 @@ void main() {
       );
     });
 
+    test('only station notices open the departure inspection queue', () {
+      const notice = {
+        'side': 'BUSINESS',
+        'businessId': 'b1',
+        'tripId': 't1',
+        'opens': 'TRIP',
+        'parcelQueue': '1',
+      };
+      for (final action in ['OPEN_WORK', 'VIEW_BUSINESS_ORDER']) {
+        expect(
+          NotificationActionDispatcher.resolve({
+            ...notice,
+            'action': action,
+          }).route,
+          '/business-trips?business=b1&trip=t1&parcelQueue=1',
+        );
+      }
+      expect(
+        NotificationActionDispatcher.resolve({
+          ...notice,
+          'action': 'OPEN_WORK',
+          'tripId': 'bad&trip=another',
+        }).route,
+        '/worker',
+      );
+      expect(
+        NotificationActionDispatcher.resolve({
+          ...notice,
+          'action': 'OPEN_WORK',
+          'side': 'WORKER',
+        }).route,
+        '/worker',
+      );
+    });
+
     test('a trip opens for whoever runs it, and a parcel for its people', () {
       expect(
         NotificationActionDispatcher.routeForAction(

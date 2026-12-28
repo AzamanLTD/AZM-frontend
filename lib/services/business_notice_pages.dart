@@ -52,6 +52,13 @@ String? businessNoticePage(
     ),
     // The crew's own journeys are in Work; who runs them sees all of one.
     'TRIP' when mine => AzRoutes.workerHub,
+    'TRIP' when about?.containsKey('parcelQueue') == true => switch ((
+      about?['parcelQueue'],
+      id('tripId'),
+    )) {
+      ('1', final trip?) => of((b) => AzRoutes.businessParcelQueue(b, trip)),
+      _ => nearest,
+    },
     'TRIP' => of((b) => AzRoutes.businessTrips(b, trip: id('tripId'))),
     'PERSON' when mine =>
       id('shiftId') == null ? AzRoutes.workerHub : AzRoutes.workerShifts,

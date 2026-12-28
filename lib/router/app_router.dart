@@ -147,6 +147,7 @@ import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
 import 'package:azaman/business_ride/fleet_screen.dart';
+import 'package:azaman/business_ride/parcels_screen.dart';
 import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_goods/goods_screen.dart';
 import 'package:azaman/business_orders/orders_page.dart';
@@ -1310,14 +1311,34 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/business-trips',
       name: AzRouteNames.businessTrips,
-      redirect: (_, state) =>
-          (state.uri.queryParameters['business'] ?? '').isEmpty
-          ? AzRoutes.businessMarketDashboard
-          : null,
-      builder: (_, state) => TripsScreen(
-        businessId: state.uri.queryParameters['business']!,
-        openTrip: state.uri.queryParameters['trip'],
-      ),
+      redirect: (_, state) {
+        final params = state.uri.queryParameters;
+        if ((params['business'] ?? '').isEmpty) {
+          return AzRoutes.businessMarketDashboard;
+        }
+        if (params.containsKey('parcelQueue')) {
+          final valid = RegExp(r'^[A-Za-z0-9_-]{1,200}$');
+          if (params['parcelQueue'] != '1' ||
+              !valid.hasMatch(params['business']!) ||
+              !valid.hasMatch(params['trip'] ?? '')) {
+            return AzRoutes.workerHub;
+          }
+        }
+        return null;
+      },
+      builder: (_, state) {
+        final params = state.uri.queryParameters;
+        final business = params['business']!;
+        final trip = params['trip'];
+        if (params['parcelQueue'] == '1' && trip != null) {
+          return ParcelsScreen(
+            key: ValueKey((business, trip)),
+            businessId: business,
+            requestTripId: trip,
+          );
+        }
+        return TripsScreen(businessId: business, openTrip: trip);
+      },
     ),
     GoRoute(
       path: '/business-rooms',
