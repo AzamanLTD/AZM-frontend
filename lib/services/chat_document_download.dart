@@ -82,7 +82,66 @@ class ChatDocumentDownloads {
     ), () => ChatDocumentTransfer._(this, url, extension, size));
   }
 
+  // The OS can kill a phone app without disposing the signed-in session.
+  // Start once before runApp. New downloads wait for this sweep, not first paint.
+  static Future<void>? _startup;
+  static Future<void> prepareMobileCache() {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
+      return Future<void>.value();
+    }
+    return _startup ??= removeAbandoned(getTemporaryDirectory);
+  }
+
+  @visibleForTesting
+  static Future<void> removeAbandoned(
+    Future<Directory> Function() directory,
+  ) async {
+    // Only remove files with the exact layout produced by this downloader.
+    // Never descend into links or recursively delete an unknown directory.
+    final folderName = RegExp(r'^azaman-documents-[a-zA-Z0-9_-]+$');
+    final fileName = RegExp(r'^file-[a-zA-Z0-9_-]+$');
+    String name(FileSystemEntity entry) =>
+        entry.path.split(Platform.pathSeparator).last;
+    try {
+      final root = await directory();
+      await for (final session in root.list(followLinks: false)) {
+        if (session is! Directory || !folderName.hasMatch(name(session))) {
+          continue;
+        }
+        try {
+          await for (final item in session.list(followLinks: false)) {
+            if (item is! Directory || !fileName.hasMatch(name(item))) {
+              continue;
+            }
+            try {
+              await for (final file in item.list(followLinks: false)) {
+                if (file is! File) continue;
+                final leaf = name(file);
+                final ext = ChatDocumentTransfer._ending
+                    .firstMatch(leaf)
+                    ?.group(0);
+                if (leaf == 'document.part' ||
+                    (ext != null && leaf == 'document$ext')) {
+                  await file.delete();
+                }
+              }
+              await item.delete();
+            } on FileSystemException {
+              // Another file may remain or the system already removed it.
+            }
+          }
+          await session.delete();
+        } on FileSystemException {
+          // Continue with the other sessions.
+        }
+      }
+    } catch (_) {
+      // Unavailable platform storage must not prevent startup or future retries.
+    }
+  }
+
   Future<Directory> _createFolder() async {
+    await _startup;
     final root = await _temporaryDirectory();
     return root.createTemp('azaman-documents-');
   }

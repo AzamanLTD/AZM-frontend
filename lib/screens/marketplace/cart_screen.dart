@@ -1488,10 +1488,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               external: widget.external,
               item: item,
               colors: colors,
-              onIncrement: () {
-                AzamanHaptics.toggle();
-                ref.read(cartProvider.notifier).incrementLine(item.lineKey);
-              },
+              onIncrement: !cart.canIncrease(item)
+                  ? null
+                  : () {
+                      AzamanHaptics.toggle();
+                      ref
+                          .read(cartProvider.notifier)
+                          .incrementLine(item.lineKey);
+                    },
               onDecrement: () {
                 AzamanHaptics.toggle();
                 ref.read(cartProvider.notifier).decrementLine(item.lineKey);
@@ -2020,7 +2024,7 @@ class _CartPresentation {
 class _CartTile extends StatelessWidget {
   final CartItem item;
   final AzamanColors colors;
-  final VoidCallback onIncrement;
+  final VoidCallback? onIncrement;
   final VoidCallback onDecrement;
   final VoidCallback onRemove;
 
@@ -2080,9 +2084,9 @@ class _CartTile extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(11),
-              child: item.image_url != null
+              child: item.imageUrl != null
                   ? AzamanNetworkImage(
-                      imageUrl: item.image_url!,
+                      imageUrl: item.imageUrl!,
                       width: 60,
                       height: 60,
                       fit: BoxFit.cover,
@@ -2207,7 +2211,9 @@ class _CartTile extends StatelessWidget {
                               icon: Icon(
                                 HugeIconsStroke.plusSign,
                                 size: 18,
-                                color: colors.accent,
+                                color: onIncrement == null
+                                    ? colors.divider
+                                    : colors.accent,
                               ),
                               constraints: const BoxConstraints(
                                 minWidth: 48,

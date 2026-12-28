@@ -16,6 +16,9 @@
 //   - Storefront Discovery screen → tap a card
 // =============================================================================
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
+import 'package:azaman/models/business_models.dart' show BusinessProduct;
+import 'package:azaman/widgets/marketplace/product_options_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -31,6 +34,7 @@ import '../providers/theme_provider.dart';
 import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
+import '../widgets/marketplace/restaurant_tray_rail.dart';
 import '../widgets/marketplace/testing_tag.dart';
 import 'marketplace/cart_screen.dart';
 
@@ -104,7 +108,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     );
   }
 
-  void _addToCart(Map<String, dynamic> product) {
+  Future<void> _addToCart(Map<String, dynamic> product) async {
     StorefrontTrackingService.instance.trackEvent(
       widget.businessProfileId,
       'cta_click',
@@ -125,9 +129,58 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       );
       return;
     }
-    final cart = ref.read(cartProvider);
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
+    final stock = ProductStock.fromJson(product);
+    ProductChoice? choice;
+    final counted = stock.choices;
+    if (counted != null && !stock.soldOut) {
+      final item = BusinessProduct.fromJson({
+        ...product,
+        'businessProfileId': bizId,
+      });
+      if (!item.hasOptions) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Options unavailable. Please refresh the shop.'),
+          ),
+        );
+        return;
+      }
+      choice = await ProductOptionsSheet.show(context, product: item);
+      if (!mounted || choice == null || bizId != widget.businessProfileId) {
+        return;
+      }
+      if (!counted.limits.containsKey(choice.variants[counted.group]) ||
+          (widget.external
+              ? (cediPesewas(choice.unitPriceGhs) ?? 0) <= 0
+              : choice.unitPrice == null)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This option is unavailable.')),
+        );
+        return;
+      }
+    }
+    final cart = ref.read(cartProvider);
+    final left = cart.remainingStock(
+      bizId,
+      product['id'] as String,
+      stock.left,
+      counted,
+      choice?.variants ?? const {},
+    );
+    if (stock.soldOut || (left != null && left < (choice?.quantity ?? 1))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            stock.soldOut
+                ? 'Sold out'
+                : 'All available units are already in your bag.',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (cart.businessProfileId != null &&
         cart.businessProfileId != bizId &&
@@ -154,7 +207,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
                       businessProfileId: bizId,
                       businessName: bizName,
                     );
-                _doAddToCart(product);
+                _doAddToCart(product, choice);
               },
               child: const Text('Start new cart'),
             ),
@@ -164,10 +217,10 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       return;
     }
 
-    _doAddToCart(product);
+    _doAddToCart(product, choice);
   }
 
-  void _doAddToCart(Map<String, dynamic> product) {
+  void _doAddToCart(Map<String, dynamic> product, ProductChoice? choice) {
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
     final imageUrls = (product['imageUrls'] as List?)?.cast<String>() ?? [];
@@ -178,12 +231,16 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           businessProfileId: bizId,
           businessName: bizName,
           productId: product['id'] as String,
+          stockLimit: ProductStock.fromJson(product).left,
+          stockChoices: ProductStock.fromJson(product).choices,
+          variants: choice?.variants ?? const {},
+          quantity: choice?.quantity ?? 1,
           name: product['name'] as String? ?? 'Product',
           unitPrice: widget.external
               ? null
-              : storeUsdcPriceOf(product['priceUsdc']),
+              : choice?.unitPrice ?? storeUsdcPriceOf(product['priceUsdc']),
           unitPriceGhs: widget.external
-              ? _parsePriceGhs(product['priceGhs'])
+              ? choice?.unitPriceGhs ?? _parsePriceGhs(product['priceGhs'])
               : null,
           imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
           category: product['category'] as String?,
@@ -251,6 +308,17 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       storefrontProductsProvider(widget.businessProfileId),
     );
 
+    final category = rendered?.business.category;
+    final shop = category == 'RETAIL' || category == 'TECHNOLOGY';
+    final showBag =
+        shop &&
+        ref.watch(
+          cartProvider.select(
+            (cart) =>
+                !cart.isEmpty &&
+                cart.businessProfileId == widget.businessProfileId,
+          ),
+        );
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
@@ -277,83 +345,111 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           ),
         ],
       ),
-      body: renderAsync.when(
-        loading: () => const StorefrontSkeleton(),
-        error: (err, stack) => _ErrorState(
-          error: plainError(err),
-          onRetry: () => ref.invalidate(
-            storefrontRenderProvider(widget.businessProfileId),
-          ),
-          colors: colors,
-        ),
-        data: (response) {
-          if (response == null) {
-            return _NoStorefrontState(colors: colors);
-          }
-
-          // Build the SDUI storefront + products section
-          return AzPullToRefresh(
-            color: colors.accent,
-            onRefresh: () async {
-              ref.invalidate(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          renderAsync.when(
+            loading: () => const StorefrontSkeleton(),
+            error: (err, stack) => _ErrorState(
+              error: plainError(err),
+              onRetry: () => ref.invalidate(
                 storefrontRenderProvider(widget.businessProfileId),
-              );
-              ref.invalidate(
-                storefrontProductsProvider(widget.businessProfileId),
-              );
-              await ref.read(
-                storefrontRenderProvider(widget.businessProfileId).future,
+              ),
+              colors: colors,
+            ),
+            data: (response) {
+              if (response == null) {
+                return _NoStorefrontState(colors: colors);
+              }
+
+              // Build the SDUI storefront + products section
+              return AzPullToRefresh(
+                color: colors.accent,
+                onRefresh: () async {
+                  ref.invalidate(
+                    storefrontRenderProvider(widget.businessProfileId),
+                  );
+                  ref.invalidate(
+                    storefrontProductsProvider(widget.businessProfileId),
+                  );
+                  await ref.read(
+                    storefrontRenderProvider(widget.businessProfileId).future,
+                  );
+                },
+                child: NotificationListener<ScrollToProductsNotification>(
+                  onNotification: (_) {
+                    final ctx = _productsKey.currentContext;
+                    if (ctx != null) {
+                      Scrollable.ensureVisible(
+                        ctx,
+                        duration: const Duration(milliseconds: 400),
+                        curve: Curves.easeOutCubic,
+                        alignment: 0.0,
+                      );
+                    }
+                    return true;
+                  },
+                  child: CustomScrollView(
+                    controller: _scrollCtrl,
+                    slivers: [
+                      // SDUI Storefront widgets
+                      SliverToBoxAdapter(
+                        child: StorefrontRenderer(
+                          response: response,
+                          businessProfileId: widget.businessProfileId,
+                        ),
+                      ),
+
+                      // "Browse & Order" section (Phase 4)
+                      SliverToBoxAdapter(
+                        key: _productsKey,
+                        child: _ProductsSection(
+                          productsAsync: productsAsync,
+                          colors: colors,
+                          onOrder: (product) {
+                            _addToCart(product);
+                          },
+                          onTrackProductTap: (productId) {
+                            StorefrontTrackingService.instance.trackEvent(
+                              widget.businessProfileId,
+                              'product_tap',
+                              {'productId': productId},
+                            );
+                          },
+                        ),
+                      ),
+                      if (showBag)
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: 114 + MediaQuery.paddingOf(context).bottom,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               );
             },
-            child: NotificationListener<ScrollToProductsNotification>(
-              onNotification: (_) {
-                final ctx = _productsKey.currentContext;
-                if (ctx != null) {
-                  Scrollable.ensureVisible(
-                    ctx,
-                    duration: const Duration(milliseconds: 400),
-                    curve: Curves.easeOutCubic,
-                    alignment: 0.0,
-                  );
-                }
-                return true;
-              },
-              child: CustomScrollView(
-                controller: _scrollCtrl,
-                slivers: [
-                  // SDUI Storefront widgets
-                  SliverToBoxAdapter(
-                    child: StorefrontRenderer(
-                      response: response,
-                      businessProfileId: widget.businessProfileId,
-                    ),
-                  ),
-
-                  // "Browse & Order" section (Phase 4)
-                  SliverToBoxAdapter(
-                    key: _productsKey,
-                    child: _ProductsSection(
-                      productsAsync: productsAsync,
-                      colors: colors,
-                      onOrder: (product) {
-                        _addToCart(product);
-                      },
-                      onTrackProductTap: (productId) {
-                        StorefrontTrackingService.instance.trackEvent(
-                          widget.businessProfileId,
-                          'product_tap',
-                          {'productId': productId},
-                        );
-                      },
-                    ),
-                  ),
-                ],
+          ),
+          if (showBag)
+            Positioned.fill(
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.all(12),
+                child: RestaurantTrayRail(
+                  key: const Key('storefront-tray'),
+                  label: 'Bag',
+                  floating: true,
+                  compact: true,
+                  icon: HugeIconsStroke.shoppingBag01,
+                  onOpen: _openCart,
+                ),
               ),
             ),
-          );
-        },
+        ],
       ),
-      bottomNavigationBar: FloatingCartBar(onTap: _openCart),
+      bottomNavigationBar: rendered == null || shop
+          ? null
+          : FloatingCartBar(onTap: _openCart),
     );
   }
 }

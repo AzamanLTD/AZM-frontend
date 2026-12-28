@@ -44,38 +44,70 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
   FloorTable? _table;
   Object? _error;
   String? _busy;
+  late final FloorController _floor;
+  bool _expired = false;
+  int _revision = 0;
+
+  bool get _active =>
+      mounted &&
+      !_expired &&
+      identical(_floor, ref.read(floorControllerProvider.notifier));
+
+  void _expire() {
+    if (!mounted || _expired) return;
+    setState(() {
+      _expired = true;
+      _table = null;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _table = ref.read(floorControllerProvider).valueOrNull?.byTab(widget.tabId);
+    _floor = ref.read(floorControllerProvider.notifier);
+    final initial = ref.read(floorControllerProvider);
+    _expired = floorAccessDenied(initial.error);
+    _table = initial.valueOrNull?.byTab(widget.tabId);
     unawaited(_load());
   }
 
   Future<void> _load() async {
+    if (!_active) return;
+    final revision = ++_revision;
     try {
       final t = await ref.read(floorServiceProvider).table(widget.tabId);
-      if (mounted) {
+      if (_active && revision == _revision) {
         setState(() {
           _table = t;
           _error = null;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (!mounted || !_active) return;
+      if (floorAccessDenied(e)) {
+        _expire();
+      } else if (revision == _revision) {
+        setState(() => _error = e);
+      }
     }
   }
 
   Future<void> _act(String what, Future<FloorTable> Function() action) async {
+    if (!_active || _busy != null) return;
+    _revision++;
     setState(() => _busy = what);
     try {
       final t = await action();
-      if (!mounted) return;
+      if (!_active) return;
       setState(() => _table = t);
-      ref.read(floorControllerProvider.notifier).applyTable(t);
+      _floor.applyTable(t);
       AzamanHaptics.success();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_active) return;
+      if (floorAccessDenied(e)) {
+        _expire();
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(azMessage(floorErrorText(e)));
       unawaited(_load());
     } finally {
@@ -85,23 +117,18 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
 
   Future<void> _addDishes(FloorTable t) async {
     final updated = await showAddDishesSheet(context, ref, t);
-    if (!mounted) return;
+    if (!_active) return;
     if (updated != null) {
       setState(() => _table = updated);
-      ref.read(floorControllerProvider.notifier).applyTable(updated);
+      _floor.applyTable(updated);
     } else {
       unawaited(_load());
     }
   }
 
   Future<void> _assign(FloorTable t, List<FloorWaiter> waiters) async {
-    final chosen = await showAssignSheet(
-      context,
-      ref,
-      waiters,
-      current: t.waiter?.id,
-    );
-    if (chosen == null || !mounted) return;
+    final chosen = await showAssignSheet(context, ref, waiters, table: t);
+    if (chosen == null || !_active) return;
     final svc = ref.read(floorServiceProvider);
     await _act(
       'assign',
@@ -116,9 +143,19 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
   @override
   Widget build(BuildContext context) {
     // Live: the floor controller re-reads on kitchen events; follow it.
+    ref.listen(floorControllerProvider.notifier, (_, next) {
+      if (!identical(next, _floor)) _expire();
+    });
     ref.listen(floorControllerProvider, (_, next) {
+      if (_expired) return;
       final fresh = next.valueOrNull?.byTab(widget.tabId);
+      if (floorAccessDenied(next.error) ||
+          (next.hasValue && fresh == null && _table != null)) {
+        _expire();
+        return;
+      }
       if (fresh != null && _busy == null && mounted) {
+        _revision++;
         setState(() => _table = fresh);
       }
     });
@@ -127,7 +164,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
     final dark = theme.colors.isDark;
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
-    final t = _table;
+    final t = _expired ? null : _table;
     final now = (widget.clock ?? DateTime.now)();
 
     return Scaffold(
@@ -154,12 +191,14 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
       ),
       body: t == null
           ? Center(
-              child: _error == null
+              child: !_expired && _error == null
                   ? AzTurning(size: 28, color: lower.textPrimary)
                   : Padding(
                       padding: const EdgeInsets.all(28),
                       child: Text(
-                        floorErrorText(_error!),
+                        _expired
+                            ? 'Table access changed. Return to the floor.'
+                            : floorErrorText(_error!),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: lower.textPrimary),
                       ),

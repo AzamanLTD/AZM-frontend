@@ -108,6 +108,47 @@ Future<void> _pumpStorefront(
 
 void main() {
   testWidgets(
+    'shared Shop links show a draggable bag only for the current store',
+    (tester) async {
+      await _pumpStorefront(tester, _product(priceGhs: '12.50'));
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(StorefrontScreen)),
+        listen: false,
+      );
+      final cart = scope.read(cartProvider.notifier);
+      bool add(String store) => cart.addItem(
+        businessProfileId: store,
+        businessName: 'Test Shop',
+        productId: 'p1',
+        name: 'Jollof Plate',
+        unitPriceGhs: '12.50',
+        stockLimit: 1,
+      );
+      final bag = find.byKey(const ValueKey('restaurant-tray-rail-collapsed'));
+      expect(add('other'), isTrue);
+      await tester.pump();
+      expect(bag, findsNothing);
+      cart.clearCart();
+      expect(add('bp-1'), isTrue);
+      await tester.pump();
+      expect(bag, findsOneWidget);
+      final start = tester.getTopLeft(bag);
+      final gesture = await tester.startGesture(tester.getCenter(bag));
+      await gesture.moveBy(const Offset(-32, -32));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-88, -88));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(bag), isNot(start));
+      expect(add('bp-1'), isFalse);
+      cart.clearCart();
+      await tester.pump();
+      expect(bag, findsNothing);
+    },
+  );
+
+  testWidgets(
     'Browse and Order includes a pick outside the default page once',
     (tester) async {
       final late = {

@@ -41,6 +41,9 @@ class _Server {
   Map<String, http.Response Function(Map<String, dynamic> body)> posts = {};
   Map<String, Map<String, dynamic>> tables = {};
 
+  int? tableError;
+  int? floorError;
+
   _Server(this.floor);
 
   MockClient get client => MockClient((req) async {
@@ -50,10 +53,19 @@ class _Server {
         ? <String, dynamic>{}
         : Map<String, dynamic>.from(jsonDecode(req.body) as Map);
     bodies['${req.method} $path'] = body;
+    if (req.method == 'GET' && path == '/dine-in/floor/menu') {
+      return _json(200, {'success': true, 'menu': {}});
+    }
     if (req.method == 'GET' && path == '/dine-in/floor') {
+      if (floorError != null) {
+        return _json(floorError!, {'success': false, 'message': 'Unavailable'});
+      }
       return _json(200, {'success': true, 'floor': floor});
     }
     if (req.method == 'GET' && path.startsWith('/dine-in/floor/tabs/')) {
+      if (tableError != null) {
+        return _json(tableError!, {'success': false, 'message': 'Unavailable'});
+      }
       final id = path.split('/').last;
       final t =
           tables[id] ??
@@ -393,6 +405,109 @@ void main() {
     expect(tester.getRect(total).right, lessThanOrEqualTo(344));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a refused table read withdraws cached details and actions', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture())..tableError = 403;
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+    await _settle(tester);
+
+    expect(
+      find.text('Table access changed. Return to the floor.'),
+      findsOneWidget,
+    );
+    expect(find.text('Waiting for you'), findsNothing);
+    expect(find.byKey(const ValueKey('table-release')), findsNothing);
+  });
+
+  testWidgets('the open table survives a timeout but expires on floor denial', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture())..tableError = 503;
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+    await _settle(tester);
+    expect(find.text('Waiting for you'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const Key('waiter-table'))),
+      listen: false,
+    );
+    final floor = container.read(floorControllerProvider.notifier);
+    server.floorError = 403;
+    await floor.refresh();
+    await _settle(tester);
+    server.floorError = null;
+    await floor.refresh();
+    await _settle(tester);
+    expect(
+      find.text('Table access changed. Return to the floor.'),
+      findsOneWidget,
+    );
+    expect(find.text('Waiting for you'), findsNothing);
+    expect(find.byKey(const ValueKey('table-release')), findsNothing);
+  });
+
+  testWidgets('an open dish menu closes its actions after a floor denial', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture());
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+    await _settle(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const Key('waiter-table'))),
+      listen: false,
+    );
+    await tester.tap(find.byKey(const ValueKey('table-add-dishes')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('add-dishes-done')), findsOneWidget);
+    server.floorError = 403;
+    await container.read(floorControllerProvider.notifier).refresh();
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('add-dishes-done')), findsNothing);
+    await tester.tap(find.text('Table access changed. Close menu.'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('table-add-dishes')), findsNothing);
+  });
+
+  for (final change in ['permission', 'target', 'unchanged']) {
+    testWidgets('the open waiter picker rechecks the floor ($change)', (
+      tester,
+    ) async {
+      final server = _Server({
+        ...floorFixture(),
+        'canAssign': true,
+        'waiters': [
+          {'id': 55, 'username': 'ama'},
+        ],
+      });
+      const post = 'POST /dine-in/floor/tabs/mine-wait/assign';
+      server.posts[post] = (_) => _json(200, {
+        'success': true,
+        'table': table(tabId: 'mine-wait', label: 'T7', waiterId: 55),
+      });
+      await _pump(tester, server);
+      await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+      await _settle(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('waiter-table'))),
+        listen: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('table-assign')));
+      await _settle(tester);
+      if (change == 'permission') server.floor['canAssign'] = false;
+      if (change == 'target') server.floor['waiters'] = [];
+      await container.read(floorControllerProvider.notifier).refresh();
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('assign-55')));
+      await _settle(tester);
+
+      expect(server.requests.contains(post), change == 'unchanged');
+    });
+  }
 
   testWidgets(
     'one table: confirm one ticket, decline, serve a dish; the bar takes or gives back',

@@ -101,6 +101,7 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_motion_host.dart';
 import 'package:azaman/theme/az_opening.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
+import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/providers/deposit_settlement_monitor.dart';
 import 'package:azaman/router/back_layers.dart';
 import 'package:azaman/services/screen_turning.dart';
@@ -297,6 +298,7 @@ Future<void> _bootstrap() async {
   // plays fully, unless this person chose less movement in the app.
   await Future.wait([ScreenTurning.apply(), AzOpening.prepare()]);
 
+  unawaited(ChatDocumentDownloads.prepareMobileCache());
   runApp(const ScreenTurningHost(child: DemoSessionHost(child: AzamanApp())));
 }
 
