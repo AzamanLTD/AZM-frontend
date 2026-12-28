@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/sticker_history.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -133,7 +134,10 @@ class PersonalSticker extends ConsumerWidget {
                 key: ValueKey(asset),
                 enabled: moving,
                 builder: (play) => LottieBuilder(
-                  lottie: StickerFile(asset),
+                  lottie: StickerFile(
+                    asset,
+                    bundle: ref.read(stickerFilesProvider),
+                  ),
                   frameBuilder: (context, child, composition) {
                     if (composition != null) return child;
                     final preview = asset

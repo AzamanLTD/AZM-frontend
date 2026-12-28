@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:http/testing.dart';
+import 'package:azaman/services/sticker_delivery.dart';
 
 import 'package:azaman/services/chat_sticker_catalogue.dart';
 import 'package:azaman/services/api_client.dart';
@@ -245,4 +248,116 @@ void main() {
     expect(await old, isFalse);
     expect(session.packs, isEmpty);
   });
+
+  test(
+    'both cloud packs install intact and damaged replacements never show',
+    () async {
+      final api = _CatalogueApi();
+      final session = ChatStickerCatalogue(api, userId: 'one');
+      final ready = session.refresh();
+      api.requests.single.complete(
+        http.Response.bytes(utf8.encode(fixture), 200),
+      );
+      expect(await ready, isTrue);
+      final files = StickerFiles()..session = session;
+      for (final pack in session.packs) {
+        final bytes = <int>[];
+        for (final file in pack.stickers) {
+          bytes.addAll(
+            Uint8List.sublistView(await rootBundle.load(file.legacyPath)),
+          );
+        }
+        final digest = sha256.convert(bytes).toString().substring(0, 16);
+        Future<bool> install(List<int> data, [int status = 200]) =>
+            installStickerObject(
+              session,
+              pack,
+              MockClient((request) async {
+                expect(request.url.host, 'res.cloudinary.com');
+                expect(request.url.path, endsWith('/${pack.id}-$digest.tgs'));
+                expect(request.headers.containsKey('Authorization'), isFalse);
+                expect(request.followRedirects, isFalse);
+                return http.Response.bytes(data, status);
+              }),
+              useDisk: false,
+            );
+        expect(await install(bytes, 503), isFalse);
+        expect(await install(bytes.sublist(1)), isFalse);
+        expect(await install([...bytes, 0]), isFalse);
+        expect(session.read(pack.id, pack.stickers.first.id), isNull);
+        expect(await install(bytes), isTrue);
+        final corrupt = [...bytes];
+        corrupt[corrupt.length - 1] ^= 1;
+        expect(await install(corrupt), isFalse);
+        for (final file in pack.stickers) {
+          final loaded = await files.load(file.legacyPath);
+          expect(session.read(pack.id, file.id), isNotNull);
+          expect(
+            sha256.convert(Uint8List.sublistView(loaded)).toString(),
+            file.sha256,
+          );
+        }
+      }
+      session.close();
+      expect(
+        (await files.load(stickerTabs.values.first.keys.first)).lengthInBytes,
+        greaterThan(0),
+      );
+    },
+  );
+
+  test(
+    'a second install reuses verified disk data and repairs corruption',
+    () async {
+      final folder = await Directory.systemTemp.createTemp(
+        'azaman-sticker-test-',
+      );
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'getApplicationCacheDirectory');
+        return folder.path;
+      });
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await folder.delete(recursive: true);
+      });
+      final api = _CatalogueApi();
+      var requests = 0;
+      Future<void> launch() async {
+        final session = ChatStickerCatalogue(api, userId: 'two');
+        final loading = session.refresh();
+        api.requests.last.complete(
+          http.Response.bytes(utf8.encode(fixture), 200),
+        );
+        expect(await loading, isTrue);
+        final pack = session.packs.last;
+        final client = MockClient((_) async {
+          requests++;
+          final data = <int>[];
+          for (final f in pack.stickers) {
+            data.addAll(
+              Uint8List.sublistView(await rootBundle.load(f.legacyPath)),
+            );
+          }
+          return http.Response.bytes(data, 200);
+        });
+        expect(await installStickerObject(session, pack, client), isTrue);
+        expect(session.read(pack.id, pack.stickers.last.id), isNotNull);
+        session.close();
+        client.close();
+      }
+
+      await launch();
+      await launch();
+      expect(requests, 1);
+      final file = folder.listSync().single as File;
+      final damaged = await file.readAsBytes();
+      damaged[0] ^= 1;
+      await file.writeAsBytes(damaged);
+      await launch();
+      expect(requests, 2);
+    },
+  );
 }
