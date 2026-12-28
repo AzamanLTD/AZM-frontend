@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/store_story_screen.dart';
 import 'package:azaman/services/store_shelf.dart';
 import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
@@ -241,10 +242,23 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
         ? optionSelectionProblem(_groups, _selection)
         : null;
     final priced = unitGhs != null && unitLabel != null;
+    final left = ref
+        .watch(cartProvider)
+        .remainingStock(
+          widget.business.id,
+          widget.product.id,
+          widget.product.stock.left,
+        );
     final blocker = shopAddBlocker(
       unavailable: unavailable,
       selectionProblem:
-          selectionProblem ?? (priced ? null : 'Price unavailable'),
+          selectionProblem ??
+          (left != null && _quantity > left
+              ? (left == 0
+                    ? 'All available units in bag'
+                    : 'Only $left more available')
+              : null) ??
+          (priced ? null : 'Price unavailable'),
     );
 
     final recent = [
@@ -582,7 +596,9 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
               colors: colors,
               quantity: _quantity,
               onMinus: _quantity > 1 ? () => setState(() => _quantity--) : null,
-              onPlus: _quantity < 99 ? () => setState(() => _quantity++) : null,
+              onPlus: _quantity < 99 && (left == null || _quantity < left)
+                  ? () => setState(() => _quantity++)
+                  : null,
               label: blocker ?? 'Add to bag · ${total ?? '—'}',
               onAdd: blocker == null && !_adding
                   ? () => _add(unit: unit, unitGhs: unitGhs)

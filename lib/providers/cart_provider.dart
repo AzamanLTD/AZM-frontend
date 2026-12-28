@@ -28,7 +28,10 @@ class CartItem {
   /// ([CartState.checkoutCurrency]); the server prices it again itself.
   final String? unitPriceGhs;
   final int quantity;
-  final String? image_url;
+
+  /// Last disclosed product-wide limit. Local only, never a reservation.
+  final int? stockLimit;
+  final String? imageUrl;
   final String? notes;
 
   /// What the kitchen should know about this one: "no pepper".
@@ -41,8 +44,9 @@ class CartItem {
     required this.name,
     this.unitPrice,
     required this.quantity,
+    this.stockLimit,
     this.unitPriceGhs,
-    this.image_url,
+    this.imageUrl,
     this.notes,
     this.request,
     this.category,
@@ -68,18 +72,20 @@ class CartItem {
     return '$productId:${entries.map((entry) => '${entry.key}=${entry.value}').join('|')}$asked';
   }
 
-  CartItem copyWith({int? quantity, String? notes}) => CartItem(
-    productId: productId,
-    name: name,
-    unitPrice: unitPrice,
-    unitPriceGhs: unitPriceGhs,
-    quantity: quantity ?? this.quantity,
-    image_url: image_url,
-    notes: notes ?? this.notes,
-    request: request,
-    category: category,
-    variants: variants,
-  );
+  CartItem copyWith({int? quantity, String? notes, int? stockLimit}) =>
+      CartItem(
+        productId: productId,
+        name: name,
+        unitPrice: unitPrice,
+        unitPriceGhs: unitPriceGhs,
+        quantity: quantity ?? this.quantity,
+        stockLimit: stockLimit ?? this.stockLimit,
+        imageUrl: imageUrl,
+        notes: notes ?? this.notes,
+        request: request,
+        category: category,
+        variants: variants,
+      );
 
   Map<String, dynamic> toCheckoutJson() => {
     'productId': productId,
@@ -97,7 +103,8 @@ class CartItem {
     if (unitPrice != null) 'unitPrice': unitPrice,
     if (unitPriceGhs != null) 'unitPriceGhs': unitPriceGhs,
     'quantity': quantity,
-    'imageUrl': image_url,
+    if (stockLimit != null) 'stockLimit': stockLimit,
+    'imageUrl': imageUrl,
     'notes': notes,
     if (request != null) 'request': request,
     'category': category,
@@ -123,7 +130,8 @@ class CartItem {
           ? null
           : (json['unitPriceGhs'] as String).trim(),
       quantity: json['quantity'] as int,
-      image_url: json['imageUrl'] as String?,
+      stockLimit: json['stockLimit'] as int?,
+      imageUrl: json['imageUrl'] as String?,
       notes: json['notes'] as String?,
       request: json['request'] as String?,
       category: json['category'] as String?,
@@ -169,6 +177,24 @@ class CartState {
   });
 
   bool get isEmpty => items.isEmpty;
+
+  /// Variant and note lines draw from the same product inventory. A read
+  /// without a count must not bypass a known limit on another line.
+  int? remainingStock(String? business, String productId, [int? limit]) {
+    if (business != businessProfileId) return limit;
+    var units = 0;
+    for (final line in items) {
+      if (line.productId != productId) continue;
+      units += line.quantity;
+      limit ??= line.stockLimit;
+    }
+    if (limit == null) return null;
+    return units >= limit ? 0 : limit - units;
+  }
+
+  bool canIncrease(CartItem item) =>
+      remainingStock(businessProfileId, item.productId) != 0;
+
   int get itemCount => items.fold(0, (sum, item) => sum + item.quantity);
 
   /// The USDC subtotal, only when every line has a USDC price; null
@@ -373,6 +399,7 @@ class CartNotifier extends StateNotifier<CartState> {
     String? category,
     String? experiencePreset,
     int quantity = 1,
+    int? stockLimit,
     String? notes,
     String? request,
     Map<String, String> variants = const {},
@@ -393,6 +420,18 @@ class CartNotifier extends StateNotifier<CartState> {
       return false;
     }
 
+    stockLimit ??= state.items
+        .where((line) => line.productId == productId)
+        .firstOrNull
+        ?.stockLimit;
+    final remaining = state.remainingStock(
+      businessProfileId,
+      productId,
+      stockLimit,
+    );
+    if (quantity < 1 || (remaining != null && quantity > remaining)) {
+      return false;
+    }
     final normalizedVariants = Map<String, String>.unmodifiable(
       Map<String, String>.from(variants),
     );
@@ -406,7 +445,8 @@ class CartNotifier extends StateNotifier<CartState> {
           ? null
           : unitPriceGhs!.trim(),
       quantity: quantity,
-      image_url: imageUrl,
+      stockLimit: stockLimit,
+      imageUrl: imageUrl,
       notes: notes,
       request: request?.trim().isEmpty ?? true ? null : request!.trim(),
       category: category,
@@ -415,7 +455,13 @@ class CartNotifier extends StateNotifier<CartState> {
     final existingIdx = state.items.indexWhere(
       (i) => i.lineKey == incoming.lineKey,
     );
-    final newItems = List<CartItem>.from(state.items);
+    final newItems = [
+      for (final line in state.items)
+        if (line.productId == productId && stockLimit != null)
+          line.copyWith(stockLimit: stockLimit)
+        else
+          line,
+    ];
     if (existingIdx >= 0) {
       final existing = newItems[existingIdx];
       newItems[existingIdx] = existing.copyWith(
@@ -467,6 +513,10 @@ class CartNotifier extends StateNotifier<CartState> {
       removeLine(lineKey);
       return;
     }
+    final line = state.items.where((i) => i.lineKey == lineKey).firstOrNull;
+    if (line == null) return;
+    final left = state.remainingStock(state.businessProfileId, line.productId);
+    if (left != null && quantity - line.quantity > left) return;
     state = state.copyWith(
       items: state.items
           .map((i) => i.lineKey == lineKey ? i.copyWith(quantity: quantity) : i)
@@ -522,6 +572,14 @@ class CartNotifier extends StateNotifier<CartState> {
         state.businessProfileId != businessProfileId) {
       return false;
     }
+    final remaining =
+        state.remainingStock(businessProfileId, item.productId) ??
+        state.remainingStock(
+          businessProfileId,
+          item.productId,
+          item.stockLimit,
+        );
+    if (remaining != null && item.quantity > remaining) return false;
     final items = List<CartItem>.from(state.items)
       ..insert(index.clamp(0, state.items.length), item);
     state = state.copyWith(

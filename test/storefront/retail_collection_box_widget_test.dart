@@ -25,6 +25,7 @@ class _RecordingCartNotifier extends CartNotifier {
     String? category,
     String? experiencePreset,
     int quantity = 1,
+    int? stockLimit,
     String? notes,
     String? request,
     Map<String, String> variants = const {},

@@ -149,7 +149,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
               child: Semantics(
                 button: true,
                 label:
-                    'Order tray, ${cart.itemCount} items, ${cart.totalLabel ?? "total unavailable"}',
+                    '${widget.label}, ${cart.itemCount} items, ${cart.totalLabel ?? "total unavailable"}',
                 hint: 'Tap to review. Drag to move.',
                 onTap: open,
                 excludeSemantics: true,
@@ -289,7 +289,10 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
     final latest = widget.icon == HugeIconsStroke.restaurant01
         ? ref.watch(latestDishProvider)
         : null;
-    final image = latest?.line(cart).image_url;
+    final shop = widget.icon == HugeIconsStroke.shoppingBag01;
+    final image = shop
+        ? cart.items.lastOrNull?.imageUrl
+        : latest?.line(cart).imageUrl;
     final arriving = latest?.pending ?? false;
     if (latest != null) latest.pending = false;
     return EatOrderBag(
@@ -298,7 +301,11 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       tier: azTierOf(context, ref),
       accent: colors.accent,
       dish: (image ?? '').isEmpty
-          ? Icon(HugeIconsStroke.dish01, color: colors.textPrimary, size: 20)
+          ? Icon(
+              shop ? widget.icon : HugeIconsStroke.dish01,
+              color: colors.textPrimary,
+              size: 20,
+            )
           : AzamanNetworkImage(
               imageUrl: image!,
               width: 24,
@@ -352,11 +359,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       // USDC.
       Flexible(child: _subtotal(cart, colors)),
       const SizedBox(width: AzSpace.sm),
-      Icon(
-        HugeIconsStroke.arrowUp01,
-        size: 18,
-        color: colors.textTertiary,
-      ),
+      Icon(HugeIconsStroke.arrowUp01, size: 18, color: colors.textTertiary),
     ];
   }
 
@@ -463,7 +466,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
             child: SizedBox(
               width: 38,
               height: 38,
-              child: item.image_url == null || item.image_url!.isEmpty
+              child: item.imageUrl == null || item.imageUrl!.isEmpty
                   ? ColoredBox(
                       color: colors.softSurface,
                       child: Icon(
@@ -473,7 +476,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
                       ),
                     )
                   : AzamanNetworkImage(
-                      imageUrl: item.image_url!,
+                      imageUrl: item.imageUrl!,
                       width: 38,
                       height: 38,
                       fit: BoxFit.cover,
@@ -541,10 +544,17 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
               ),
             ),
           ),
-          _stepButton(HugeIconsStroke.plusSign, 'Increase quantity', () {
-            AzamanHaptics.toggle();
-            notifier.incrementLine(item.lineKey);
-          }, colors),
+          _stepButton(
+            HugeIconsStroke.plusSign,
+            'Increase quantity',
+            !ref.read(cartProvider).canIncrease(item)
+                ? null
+                : () {
+                    AzamanHaptics.toggle();
+                    notifier.incrementLine(item.lineKey);
+                  },
+            colors,
+          ),
         ],
       ),
     );
@@ -553,7 +563,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
   Widget _stepButton(
     IconData icon,
     String tooltip,
-    VoidCallback onTap,
+    VoidCallback? onTap,
     AzamanColors colors,
   ) => SizedBox(
     width: 30,
@@ -562,7 +572,10 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       iconSize: 14,
-      icon: Icon(icon, color: colors.textPrimary),
+      icon: Icon(
+        icon,
+        color: onTap == null ? colors.divider : colors.textPrimary,
+      ),
       onPressed: onTap,
     ),
   );

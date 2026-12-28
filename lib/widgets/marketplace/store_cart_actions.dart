@@ -34,7 +34,7 @@ Future<bool> addStoreProductToCart(
   // server). A product with no price in either is not added: never at 0,
   // never at a converted figure. A sold-out product is not added either: the
   // shop's stock says no (the server would refuse it with INSUFFICIENT_STOCK).
-  if (product.soldOut) {
+  if (product.soldOut || product.stock.soldOut) {
     messenger?.showSnackBar(
       SnackBar(content: Text('${product.name} is sold out.')),
     );
@@ -79,11 +79,27 @@ Future<bool> addStoreProductToCart(
     quantity = picked.quantity;
   }
   if (!context.mounted) return false;
+  final remaining = ref
+      .read(cartProvider)
+      .remainingStock(business.id, product.id, product.stock.left);
+  if (remaining != null && quantity > remaining) {
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          remaining == 0
+              ? 'All available units are already in your bag.'
+              : 'You can add $remaining more.',
+        ),
+      ),
+    );
+    return false;
+  }
   final cart = ref.read(cartProvider.notifier);
   bool add() => cart.addItem(
     businessProfileId: business.id,
     businessName: business.businessName,
     productId: product.id,
+    stockLimit: product.stock.left,
     name: product.name,
     unitPrice: unitPrice,
     unitPriceGhs: unitPriceGhs,

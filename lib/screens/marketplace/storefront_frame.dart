@@ -156,6 +156,7 @@ class StorefrontFrame extends ConsumerWidget {
 
   /// The floating tray's glyph.
   final IconData trayIcon;
+  final bool floatingBag;
 
   final VoidCallback? onBack;
   final VoidCallback? onToggleFollow;
@@ -188,6 +189,7 @@ class StorefrontFrame extends ConsumerWidget {
     this.scrollController,
     this.loyalty,
     this.showTray = true,
+    this.floatingBag = false,
     this.trayLabel = 'Cart',
     this.trayIcon = HugeIconsStroke.shoppingBag01,
     this.onBack,
@@ -243,7 +245,7 @@ class StorefrontFrame extends ConsumerWidget {
         cart.businessProfileId == business.id &&
         onOpenCart != null;
     final clearance = bandClearance(context);
-    final floating = trayIcon == HugeIconsStroke.restaurant01;
+    final floating = floatingBag || trayIcon == HugeIconsStroke.restaurant01;
     final bottomPad =
         clearance + (trayVisible ? (floating ? 114.0 : trayReserve) : 0.0);
 

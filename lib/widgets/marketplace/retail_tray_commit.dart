@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/widgets/az_message.dart';
 
 /// Adds [product] to the shared tray. Shows the "Start new cart?" dialog when
 /// the tray holds another business's items. Returns true when the item is in
@@ -45,6 +46,21 @@ Future<bool> retailCommitToTray(
   }
 
   final cart = ref.read(cartProvider);
+  final remaining = cart.remainingStock(
+    businessProfileId,
+    product.id,
+    product.stock.left,
+  );
+  if (remaining != null && quantity > remaining) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      azMessage(
+        remaining == 0
+            ? 'All available units are already in your bag.'
+            : 'You can add $remaining more.',
+      ),
+    );
+    return false;
+  }
   final crossBusiness =
       cart.businessProfileId != null &&
       cart.businessProfileId != businessProfileId &&
@@ -87,6 +103,7 @@ Future<bool> retailCommitToTray(
     businessProfileId: businessProfileId,
     businessName: businessName,
     productId: product.id,
+    stockLimit: product.stock.left,
     name: product.name,
     unitPrice: unitPrice,
     unitPriceGhs: unitPriceGhs ?? product.priceGhs,

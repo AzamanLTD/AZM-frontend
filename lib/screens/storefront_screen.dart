@@ -16,6 +16,7 @@
 //   - Storefront Discovery screen → tap a card
 // =============================================================================
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -128,6 +129,20 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final cart = ref.read(cartProvider);
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
+    final stock = ProductStock.fromJson(product);
+    if (stock.soldOut ||
+        cart.remainingStock(bizId, product['id'] as String, stock.left) == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            stock.soldOut
+                ? 'Sold out'
+                : 'All available units are already in your bag.',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (cart.businessProfileId != null &&
         cart.businessProfileId != bizId &&
@@ -178,6 +193,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           businessProfileId: bizId,
           businessName: bizName,
           productId: product['id'] as String,
+          stockLimit: ProductStock.fromJson(product).left,
           name: product['name'] as String? ?? 'Product',
           unitPrice: widget.external
               ? null

@@ -93,6 +93,27 @@ void main() {
     return container;
   }
 
+  testWidgets('one left limits the stepper and prevents a second add', (
+    t,
+  ) async {
+    final c = await pump(
+      t,
+      _p('a', extra: {'stockState': 'LOW', 'stockLeft': 1}),
+    );
+    expect(
+      t.widget<InkWell>(find.byKey(const Key('shop-product-plus'))).onTap,
+      isNull,
+    );
+    final add = find.byKey(const Key('shop-product-add'));
+    await t.tap(add);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(c.read(cartProvider).itemCount, 1);
+    expect(tester(t, add).onPressed, isNull);
+    c.read(cartProvider.notifier).incrementItem('a');
+    expect(c.read(cartProvider).itemCount, 1);
+  });
+
   testWidgets('a different seller never appears inside this shop', (t) async {
     final other = _p('other', extra: {'businessProfileId': 'biz-2'});
     final c = await pump(t, _p('a'), more: [other]);

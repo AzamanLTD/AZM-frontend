@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -56,7 +57,15 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
     final colors = ref.watch(themeProvider.select((theme) => theme.colors));
     final hasVariants = widget.product.variants.isNotEmpty;
     // An unknown price is not zero — never commit it to the tray.
+    final left = ref
+        .watch(cartProvider)
+        .remainingStock(
+          widget.businessProfileId,
+          widget.product.id,
+          widget.product.stock.left,
+        );
     final canAdd =
+        (left == null || _quantity <= left) &&
         widget.product.canEnterTray &&
         (!hasVariants || _allVariantsSelected) &&
         _quantity > 0;
@@ -103,7 +112,9 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
             ),
             IconButton(
               tooltip: 'Increase quantity',
-              onPressed: () => setState(() => _quantity++),
+              onPressed: (left == null || _quantity < left)
+                  ? () => setState(() => _quantity++)
+                  : null,
               icon: Icon(
                 HugeIconsStroke.plusSign,
                 size: 18,
@@ -132,7 +143,11 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
                   }
                 : null,
             icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
-            label: Text(widget.product.addLabel),
+            label: Text(
+              left == 0
+                  ? 'All available units in bag'
+                  : widget.product.addLabel,
+            ),
           ),
         ),
       ],
