@@ -340,10 +340,34 @@ class MyParcel {
   }
 }
 
+bool isParcelId(String? id) =>
+    id != null && RegExp(r'^[A-Za-z0-9_-]{1,200}$').hasMatch(id);
+
+/// A waybill can be older than the first page. Only the server supplies the code.
+final myParcelProvider = FutureProvider.autoDispose.family<MyParcel?, String>((
+  ref,
+  id,
+) async {
+  final account = ref.watch(authProvider.select((s) => s.user?.id));
+  if (account == null || !isParcelId(id)) return null;
+  final res = await ref
+      .watch(apiClientProvider)
+      .get('/marketplace/transit/parcels/$id');
+  if (res.statusCode != 200) return null;
+  final body = readMap(jsonDecode(res.body));
+  if (body['success'] != true) return null;
+  final parcel = readMap(body['parcel']);
+  if (parcel['id'] != id) return null;
+  return MyParcel.fromJson(parcel);
+});
+
 /// The parcels somebody sent or gets, newest first.
 final myParcelsProvider = FutureProvider.autoDispose<List<MyParcel>>((
   ref,
 ) async {
+  if (ref.watch(authProvider.select((s) => s.user?.id)) == null) {
+    return const [];
+  }
   final res = await ref
       .watch(apiClientProvider)
       .get('/marketplace/transit/parcels');

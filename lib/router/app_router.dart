@@ -166,6 +166,8 @@ import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/marketplace/share/shared_departure.dart';
 import 'package:azaman/screens/shared_link_screen.dart';
+import 'package:azaman/business_ride/parcel_data.dart' show isParcelId;
+import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/till_phone/till_phone_page.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
@@ -1546,6 +1548,8 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: switch (state.uri.queryParameters['tab']?.toLowerCase()) {
+          'trips' when isParcelId(state.uri.queryParameters['parcel']) =>
+            MyParcelScreen(parcelId: state.uri.queryParameters['parcel']!),
           'trips' => const OrdersBookingsHubScreen.travel(
             key: ValueKey('travel-trips'),
             initialTab: HubTab.trips,
