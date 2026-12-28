@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:intl/intl.dart';
 
 import 'package:azaman/marketplace/mix/mix_models.dart'
     show MixDialCategoryBoundary;
@@ -26,6 +27,15 @@ String? stayEventTitle(BusinessStory story, String hotelId, DateTime now) {
   }
   final title = story.caption.replaceAll(_tag, ' ').trim();
   return title.isEmpty ? 'Hotel event' : title;
+}
+
+String stayEventDetails(BusinessStory story, String venue) {
+  final start = story.eventStartsAt;
+  if (start == null) return venue;
+  final format = DateFormat('d MMM yyyy, HH:mm', 'en_US');
+  final from = format.format(start.toUtc());
+  final to = format.format(story.expiresAt.toUtc());
+  return '$venue\n$from ? $to GMT';
 }
 
 final stayEventStories = FutureProvider.autoDispose
@@ -67,7 +77,7 @@ class _StayEventsState extends ConsumerState<StayEvents> {
             h.id.isNotEmpty)
           h.id: h,
     };
-    final rows = <Widget>[];
+    final rows = <({DateTime time, Widget tile})>[];
     final failed = <String>[];
     var loading = search.isLoading || search.isLoadingMore;
     final now = DateTime.now();
@@ -87,12 +97,13 @@ class _StayEventsState extends ConsumerState<StayEvents> {
         if (next == null || story.expiresAt.isBefore(next)) {
           next = story.expiresAt;
         }
-        rows.add(
-          ListTile(
+        rows.add((
+          time: story.eventStartsAt ?? story.expiresAt,
+          tile: ListTile(
             key: ValueKey('stay-event-${story.id}'),
             leading: const Icon(HugeIconsStroke.calendar03),
             title: Text(title, maxLines: 3, overflow: TextOverflow.ellipsis),
-            subtitle: Text(hotel.businessName),
+            subtitle: Text(stayEventDetails(story, hotel.businessName)),
             trailing: IconButton(
               tooltip: 'Open ${hotel.businessName}',
               icon: const Icon(HugeIconsStroke.arrowRight01),
@@ -113,9 +124,10 @@ class _StayEventsState extends ConsumerState<StayEvents> {
               }
             },
           ),
-        );
+        ));
       }
     }
+    rows.sort((a, b) => a.time.compareTo(b.time));
     expiry?.cancel();
     if (next != null) {
       expiry = Timer(next.difference(now), () {
@@ -126,7 +138,7 @@ class _StayEventsState extends ConsumerState<StayEvents> {
     return ListView(
       padding: EdgeInsets.fromLTRB(12, 8, 12, widget.bottomPadding),
       children: [
-        ...rows,
+        for (final row in rows) row.tile,
         if (loading) const LinearProgressIndicator(),
         if (search.error != null)
           TextButton(

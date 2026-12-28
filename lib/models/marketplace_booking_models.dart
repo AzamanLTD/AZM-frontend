@@ -843,6 +843,7 @@ class BusinessStory {
   final String caption;
   final DateTime createdAt;
   final DateTime expiresAt;
+  final DateTime? eventStartsAt;
   final String? username;
   final String? userProfilePictureUrl;
 
@@ -854,6 +855,7 @@ class BusinessStory {
     required this.caption,
     required this.createdAt,
     required this.expiresAt,
+    this.eventStartsAt,
     this.username,
     this.userProfilePictureUrl,
     this.offers = const [],
@@ -867,7 +869,8 @@ class BusinessStory {
   factory BusinessStory.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>?;
     return BusinessStory(
-      id: json['id'] as String? ?? '',
+      id: json['id']?.toString() ?? '',
+      eventStartsAt: DateTime.tryParse(json['eventStartsAt']?.toString() ?? ''),
       userId: json['userId']?.toString() ?? '',
       businessProfileId: json['businessProfileId']?.toString(),
       mediaUrl: json['mediaUrl'] as String? ?? '',

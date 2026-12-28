@@ -201,6 +201,31 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
 }
 
 void main() {
+  test(
+    'scheduled events accept integer API ids and outlive ordinary stories',
+    () {
+      final story = BusinessStory.fromJson({
+        'id': 17,
+        'businessProfileId': 'h1',
+        'caption': 'Live jazz #event',
+        'mediaUrl': 'event.jpg',
+        'createdAt': '2027-01-01T10:00:00Z',
+        'eventStartsAt': '2027-01-07T18:00:00Z',
+        'expiresAt': '2027-01-07T21:00:00Z',
+      });
+      expect(story.id, '17');
+      expect(
+        stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 6)),
+        'Live jazz',
+      );
+      expect(
+        stayEventDetails(story, 'Inn'),
+        'Inn\n7 Jan 2027, 18:00 ? 7 Jan 2027, 21:00 GMT',
+      );
+      expect(stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 7, 21)), isNull);
+    },
+  );
+
   test('Ride labels retain unknown towns and distinguish direction', () {
     expect(
       rideRouteLabels([

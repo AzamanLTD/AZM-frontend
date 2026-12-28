@@ -362,8 +362,9 @@ class MarketplaceBookingService {
     String? status,
   }) async {
     final params = <String, String>{};
-    if (businessProfileId != null)
+    if (businessProfileId != null) {
       params['businessProfileId'] = businessProfileId;
+    }
     if (status != null) params['status'] = status;
     final query = params.isNotEmpty
         ? '?${params.entries.map((e) => '${e.key}=${e.value}').join('&')}'
@@ -645,10 +646,12 @@ class MarketplaceBookingService {
       if (error.statusCode == 401) {
         return TransitBookingFailureClass.authenticationRequired;
       }
-      if (error.statusCode == 429)
+      if (error.statusCode == 429) {
         return TransitBookingFailureClass.rateLimited;
-      if (error.statusCode == 409)
+      }
+      if (error.statusCode == 409) {
         return TransitBookingFailureClass.domainConflict;
+      }
       if (_isDefinitivePreEconomic(error.statusCode)) {
         return TransitBookingFailureClass.definitivePreEconomic;
       }
@@ -741,8 +744,10 @@ class MarketplaceBookingService {
       '/marketplace/business/$businessProfileId/stories',
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    if (body['success'] != true) return [];
-    final stories = body['stories'] as List? ?? [];
+    if (body['success'] != true || body['stories'] is! List) {
+      throw MarketplaceBookingException('Could not load the latest stories.');
+    }
+    final stories = body['stories'] as List;
     return stories
         .map((s) => BusinessStory.fromJson(s as Map<String, dynamic>))
         .toList();
@@ -761,8 +766,9 @@ class MarketplaceBookingService {
     if (reservationId != null) body['reservationId'] = reservationId;
     if (transitBookingId != null) body['transitBookingId'] = transitBookingId;
     if (noShowPenaltyPct != null) body['noShowPenaltyPct'] = noShowPenaltyPct;
-    if (noShowPenaltyUsdc != null)
+    if (noShowPenaltyUsdc != null) {
       body['noShowPenaltyUsdc'] = noShowPenaltyUsdc;
+    }
     final res = await _client.patch(
       '/marketplace/business/penalty-policy',
       body: body,
