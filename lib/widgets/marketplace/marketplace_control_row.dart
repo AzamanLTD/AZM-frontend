@@ -29,7 +29,7 @@ import 'package:azaman/visual/az_tier.dart';
     switch (v) {
       PortholeVertical.eat => (places: 'Restaurants', items: 'Dishes'),
       PortholeVertical.shop => (places: 'Stores', items: 'Products'),
-      PortholeVertical.stay => (places: 'Hotels', items: 'Rooms'),
+      PortholeVertical.stay => (places: 'Hotels', items: 'Events'),
       PortholeVertical.ride => (places: 'Operators', items: 'Trips'),
       PortholeVertical.fuel => (places: 'Stations', items: 'Fuel'),
     };

@@ -51,6 +51,7 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/notification_pull_down.dart';
 import 'package:azaman/widgets/marketplace/discovery/category_rooms.dart';
+import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
 import 'package:azaman/marketplace/browse/browse_card.dart';
 import 'package:azaman/marketplace/browse/browse_feed.dart';
 import 'package:azaman/marketplace/browse/browse_providers.dart';
@@ -175,12 +176,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   List<BrowseCard> _banner = const [];
 
   // ── THE PICTURE FEED (Shop and Eat) ──────────────────────────────────────
-  // Where the server has a feed, the items side of the page is that feed and
-  // the page opens on it. Where it has none, nothing here changes anything:
-  // the page opens on its places, and its items side is the older one.
-
-  /// The places side was chosen, or is being read by a reader that needs it.
-  bool _placesChosen = false;
+  // Loading a product feed must never switch away from the first tab.
+  bool _placesChosen = true;
+  bool _stayEvents = false;
 
   String? get _browseCategory =>
       browseCategories.contains(_entranceVertical?.wire)
@@ -515,6 +513,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   void _fireSearch() {
     if (!mounted || _showHub) return;
     if (_mixActive) {
+      if (_stayEvents && _mixScoped) return;
       ref.read(marketplaceMixProvider.notifier).searchItems(_query);
       if (_nearYouActive) _fireNearby();
       return;
@@ -740,7 +739,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   /// Items side of Places | Items: the items feed limited to this entrance's
   /// vertical. From the Mix shuffle it narrows to the vertical in place.
-  void _showItems() {
+  void _showItems({bool rooms = false}) {
+    if (_entranceVertical == PortholeVertical.stay) {
+      if (_stayEvents == rooms) setState(() => _stayEvents = !rooms);
+    }
     if (_browsePhase == BrowsePhase.ready) {
       if (_mixActive) _toggleMixMode();
       _choosePlaces(false);
@@ -825,8 +827,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         // Mix shuffles across every vertical; Items stays in this one.
         if (!_mixScoped) _selectedCategory = null;
       });
+      if (_stayEvents && _mixScoped) return;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
+        if (!mounted || !_mixActive || (_stayEvents && _mixScoped)) return;
         // Entering Mix defaults to ALL: the UNFILTERED discovery feed (the
         // gateway omits the category parameter entirely).
         await ref
@@ -872,6 +875,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       final mixOwnedNearYou = _nearYouFromMix;
       setState(() {
         _mixActive = false;
+        _stayEvents = false;
         _mixScoped = false;
         // Restore the pre-Mix category selection — the marketplace list
         // underneath never changed, so the view returns exactly as left.
@@ -1001,7 +1005,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   // WORKSTREAM H: with Mix and the co-activated proximity
                   // feed both live, one deliberate pull refreshes BOTH —
                   // never a silent stale half.
-                  if (_mixActive && _nearYouActive) {
+                  if (_stayEvents && _mixScoped) {
+                    // Event text filters captions locally, so never send it
+                    // as a hotel-name query or refresh the products feed.
+                    ref.invalidate(stayEventStories);
+                    await ref
+                        .read(businessSearchProvider.notifier)
+                        .search('', category: 'HOSPITALITY');
+                  } else if (_mixActive && _nearYouActive) {
                     await Future.wait([
                       ref.read(marketplaceMixProvider.notifier).retry(),
                       _fireNearby(),
@@ -1284,6 +1295,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// the shared state-honest discovery feed fills the rest. The bottom
   /// clearance is the shell tab's live nav-band inset — never a guess.
   Widget _mixMode(AzamanColors colors) {
+    if (_stayEvents && _mixScoped) {
+      return StayEvents(
+        query: ref.watch(marketplaceSearchProvider.select((s) => s.text)),
+        bottomPadding: navBandClearance(context) + kNavBandGap,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1466,7 +1483,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     final words = placesItemsWords(v);
     Widget pill(bool items) {
       final selected = items
-          ? _browsing || _tripsOpen || (_mixActive && _mixScoped)
+          ? _browsing ||
+                _tripsOpen ||
+                (_mixActive &&
+                    _mixScoped &&
+                    (v != PortholeVertical.stay || _stayEvents))
           : !_browsing && !_mixActive && !_tripsOpen;
       final label = items ? words.items : words.places;
       // The chosen side is the one that stands out: dark on the light tone,
@@ -1734,7 +1755,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     vertical: _entranceVertical!,
     onExplore: switch (_entranceVertical) {
       PortholeVertical.ride => _openTrips,
-      PortholeVertical.stay => _showItems,
+      PortholeVertical.stay => () => _showItems(rooms: true),
       PortholeVertical.shop => () => showShopFitNotes(context),
       _ => null,
     },
@@ -2083,7 +2104,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   hintText: switch (_entranceVertical) {
                     PortholeVertical.eat => 'Search restaurants and dishes',
                     PortholeVertical.shop => 'Search stores and products',
-                    PortholeVertical.stay => 'Search hotels and stays',
+                    PortholeVertical.stay =>
+                      _stayEvents
+                          ? 'Search hotel events'
+                          : 'Search hotels and stays',
                     PortholeVertical.ride => 'Search operators',
                     PortholeVertical.fuel => 'Search fuel stations',
                     null => 'Search shops, food and stays',

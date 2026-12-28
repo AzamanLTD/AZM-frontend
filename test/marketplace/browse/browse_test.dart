@@ -156,6 +156,7 @@ Future<List<String>> _open(
   WidgetTester tester,
   _Server server, {
   String category = 'FOOD_BEVERAGE',
+  bool openItems = true,
   double scale = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -199,6 +200,10 @@ Future<List<String>> _open(
     ),
   );
   await _settle(tester);
+  if (openItems && category != 'HOSPITALITY') {
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+    await _settle(tester);
+  }
   return opened;
 }
 
@@ -604,13 +609,18 @@ void main() {
     ];
     final banner = [for (var i = 100; i < 105; i++) _card('$i')];
 
-    testWidgets('Eat opens on the pictures; places are one tap away', (
+    testWidgets('Eat opens on places and shows pictures only after a tap', (
       tester,
     ) async {
       final opened = await _open(
         tester,
         _Server(pages: [cards], banner: banner),
+        openItems: false,
       );
+      expect(_feed, findsNothing);
+      expect(_shopList, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await _settle(tester);
       expect(_feed, findsOneWidget);
       expect(find.byKey(const ValueKey('tilted-carousel')), findsOneWidget);
       expect(find.byKey(const ValueKey('entrance-hero-eat')), findsNothing);
@@ -850,7 +860,11 @@ void main() {
     testWidgets('no feed on the server: the page is the one it was', (
       tester,
     ) async {
-      await _open(tester, _Server()..refuse = const BrowseOffException());
+      await _open(
+        tester,
+        _Server()..refuse = const BrowseOffException(),
+        openItems: false,
+      );
       expect(_feed, findsNothing);
       expect(_shopList, findsOneWidget);
       expect(find.byKey(const ValueKey('entrance-hero-eat')), findsOneWidget);
@@ -861,7 +875,7 @@ void main() {
     ) async {
       final server = _Server(pages: [cards], banner: banner)
         ..wait = Completer<void>();
-      await _open(tester, server);
+      await _open(tester, server, openItems: false);
       expect(_shopList, findsOneWidget);
       tester.widget<ListView>(_shopList).controller!.jumpTo(1);
       server.wait!.complete();
