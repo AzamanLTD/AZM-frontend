@@ -4,6 +4,14 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+const parcelDeclineReasons = {
+  'SIZE': 'Parcel too large',
+  'WEIGHT': 'Parcel too heavy',
+  'CONTENTS': 'Contents not allowed',
+  'CAPACITY': 'No space on this trip',
+  'OTHER': 'Other reason',
+};
+
 /// A request is separate from custody. Only intake creates a waybill.
 class ParcelRequest {
   ParcelRequest.fromJson(Map<String, dynamic> json)
@@ -20,6 +28,7 @@ class ParcelRequest {
       size = json['size'] as String,
       weightKg = (json['weightKg'] as num).toDouble(),
       fragile = json['fragile'] as bool,
+      declineReason = json['declineReason'] as String?,
       status = json['status'] as String {
     if (id.isEmpty ||
         transitTripId.isEmpty ||
@@ -39,6 +48,7 @@ class ParcelRequest {
       description,
       size,
       status;
+  final String? declineReason;
   final DateTime departureAt;
   final double weightKg;
   final bool fragile;

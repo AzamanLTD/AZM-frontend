@@ -94,6 +94,31 @@ Future<void> _tap(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'a sender sees the station reason and cannot cancel a declined request',
+    (t) async {
+      final api = _Counter();
+      api.act('POST', ParcelRequestApi.path, {
+        'transitTripId': 'trip-1',
+        'receiverName': 'Kofi',
+        'receiverPhone': '0244000001',
+        'description': 'Books',
+        'size': 'SMALL',
+        'weightKg': 2,
+        'fragile': false,
+      });
+      api.row!.addAll({'status': 'DECLINED', 'declineReason': 'CAPACITY'});
+      await showPage(
+        t,
+        api,
+        const MyParcelsScreen(),
+        more: [authProvider.overrideWith((_) => _Account())],
+      );
+      expect(find.text('Declined · No space on this trip'), findsOneWidget);
+      expect(find.text('Cancel request'), findsNothing);
+    },
+  );
+
   testWidgets('customer pages discard older rows on sign-out', (t) async {
     final api = _Counter()..next = 'page+/=?';
     final user = _Account();

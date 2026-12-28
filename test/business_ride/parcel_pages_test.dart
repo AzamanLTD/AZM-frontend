@@ -57,7 +57,69 @@ class _PagedDesk extends RideServer {
   }
 }
 
+class _DeclineDesk extends RideServer {
+  _DeclineDesk({this.mismatch = false}) {
+    parcelRequests = [_request];
+  }
+  final bool mismatch;
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (method != 'POST' || path != '/transit/parcel-requests/pr1/decline') {
+      return super.act(method, path, body);
+    }
+    if (!mismatch) parcelRequests.clear();
+    return RideServer.yes({
+      'request': {
+        ..._request,
+        'status': 'DECLINED',
+        'declineReason': mismatch ? 'SIZE' : body['reason'],
+      },
+    });
+  }
+}
+
 void main() {
+  testWidgets(
+    'decline needs a reason and confirmation and refreshes the queue',
+    (tester) async {
+      final server = _DeclineDesk();
+      await showRide(tester, server, _page);
+      await tapKey(tester, 'inspect-pr1');
+      await tapKey(tester, 'parcel-decline');
+      await tapKey(tester, 'parcel-confirm-decline');
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'parcel-reason-CONTENTS');
+      expect(server.said, isEmpty);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'parcel-decline');
+      await tapKey(tester, 'parcel-reason-CAPACITY');
+      await tapKey(tester, 'parcel-confirm-decline');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/parcel-requests/pr1/decline');
+      expect(server.last.body, {'reason': 'CAPACITY'});
+      expect(byKey('inspect-pr1'), findsNothing);
+      expect(byKey('parcel-add'), findsOneWidget);
+      expect(find.text('482915'), findsNothing);
+    },
+  );
+
+  testWidgets('a mismatched decline confirmation stays on inspection', (
+    tester,
+  ) async {
+    final server = _DeclineDesk(mismatch: true);
+    await showRide(tester, server, _page);
+    await tapKey(tester, 'inspect-pr1');
+    await tapKey(tester, 'parcel-decline');
+    await tapKey(tester, 'parcel-reason-WEIGHT');
+    await tapKey(tester, 'parcel-confirm-decline');
+    expect(find.textContaining('Decline not confirmed'), findsOneWidget);
+    expect(server.said, hasLength(1));
+    expect(byKey('parcel-confirm-decline'), findsOneWidget);
+  });
+
   testWidgets(
     'station pages keep trip scope and retry the same opaque cursor',
     (tester) async {
