@@ -4,6 +4,7 @@ import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
@@ -40,10 +41,22 @@ class ContextInboxState extends ConsumerState<ContextInbox>
   Timer? timer;
   StreamSubscription<void>? updates;
   int generation = 0;
+  int _session = 0;
+  bool _signedOut = false;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, id) {
+      ++generation;
+      ++_session;
+      setState(() {
+        rows = null;
+        locked = failed = false;
+        _signedOut = id == null;
+      });
+      if (!_signedOut) unawaited(_load());
+    });
     if (!widget.work && !AppConfig.demoMode) {
       updates = ref.read(shopReplyEventsProvider).listen((_) {
         _load();
@@ -81,6 +94,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
   Future<void> refresh() => _load();
 
   Future<void> _load() async {
+    if (!mounted || _signedOut) return;
     final current = ++generation;
     try {
       final res = await ref
@@ -115,6 +129,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
 
   @override
   Widget build(BuildContext context) {
+    if (_signedOut) return const SliverToBoxAdapter(child: SizedBox.shrink());
     if (failed) {
       return SliverToBoxAdapter(
         child: Padding(
@@ -180,6 +195,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
   ].any((text) => text != null && '$text'.toLowerCase().contains(query));
 
   Widget _row(Map row) {
+    final session = _session;
     final business = row['businessName'] as String;
     final id = row['businessId'] as String;
     final person = widget.work
@@ -205,6 +221,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
         overflow: TextOverflow.ellipsis,
       ),
       onTap: () async {
+        if (!mounted || session != _session) return;
         if (person != null) {
           await openTeamChat(
             context,
@@ -228,7 +245,7 @@ class ContextInboxState extends ConsumerState<ContextInbox>
             ),
           );
         }
-        if (mounted) {
+        if (mounted && session == _session) {
           if (person == null) ref.invalidate(businessUnreadProvider);
           await _load();
         }
