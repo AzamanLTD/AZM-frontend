@@ -27,6 +27,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/widgets/marketplace/restaurant_tray_rail.dart';
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
@@ -492,6 +494,7 @@ void main() {
       WidgetTester tester,
       _FakeStorefront svc, {
       bool external = false,
+      bool floating = false,
       double? unitPrice = 6.25,
       String? unitPriceGhs,
     }) async {
@@ -505,14 +508,23 @@ void main() {
             launchEditionServerProvider.overrideWith((ref) => false),
           ],
           child: MaterialApp(
-            home: external
+            home: floating
+                ? Scaffold(
+                    body: Builder(
+                      builder: (context) => RestaurantTrayRail(
+                        floating: true,
+                        onOpen: () => openStoreBag(context),
+                      ),
+                    ),
+                  )
+                : external
                 ? const CartScreen.external()
                 : const CartScreen(secondFactorPrompt: _askCode),
           ),
         ),
       );
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(CartScreen)),
+        tester.element(find.byType(floating ? RestaurantTrayRail : CartScreen)),
       );
       container
           .read(cartProvider.notifier)
@@ -539,6 +551,48 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
     }
+
+    testWidgets(
+      'floating bag reviews a single basket and guards a pending checkout',
+      (tester) async {
+        final gate = Completer<void>();
+        final svc = await pumpCart(
+          tester,
+          _FakeStorefront()..checkoutGate = gate,
+          floating: true,
+          unitPriceGhs: '75.50',
+        );
+        final bag = find.byKey(
+          const ValueKey('restaurant-tray-rail-collapsed'),
+        );
+        final title = find.byKey(const ValueKey('cart-title'));
+        await tester.tap(bag);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(find.byType(CartScreen)), const Size(430, 1000));
+        expect(find.text('Proceed to checkout'), findsOneWidget);
+        expect(find.text('Sourdough'), findsWidgets);
+        await checkout(tester);
+        expect(svc.modes, isEmpty);
+        await tester.drag(title, const Offset(0, 320));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('cart-send-direct')), findsNothing);
+        expect(find.byType(CartScreen), findsOneWidget);
+        await checkout(tester);
+        await tester.tap(find.byKey(const ValueKey('cart-send-direct')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(svc.modes, ['DIRECT']);
+        await tester.drag(title, const Offset(0, 320));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(CartScreen), findsOneWidget);
+        expect(find.textContaining('Your order is unpaid'), findsNothing);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Your order is unpaid'), findsOneWidget);
+        expect(svc.modes, ['DIRECT']);
+      },
+    );
 
     testWidgets(
       'external checkout requires confirmation and never funds escrow',

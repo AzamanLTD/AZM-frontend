@@ -16,6 +16,7 @@
 //   - Storefront Discovery screen → tap a card
 // =============================================================================
 
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart' show BusinessProduct;
 import 'package:azaman/widgets/marketplace/product_options_sheet.dart';
@@ -441,7 +442,8 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
                   floating: true,
                   compact: true,
                   icon: HugeIconsStroke.shoppingBag01,
-                  onOpen: _openCart,
+                  onOpen: () =>
+                      openStoreBag(context, external: widget.external),
                 ),
               ),
             ),

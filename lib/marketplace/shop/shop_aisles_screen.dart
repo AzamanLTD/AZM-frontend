@@ -31,7 +31,7 @@ import '../../models/store_offer.dart';
 import '../share/shop_share_button.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/theme_provider.dart';
-import '../../screens/marketplace/cart_screen.dart';
+import '../../widgets/marketplace/store_bag_route.dart';
 import '../../theme/az_radius.dart';
 import '../../theme/az_space.dart';
 import '../../theme/az_text.dart';
@@ -166,9 +166,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
     );
   }
 
-  void _openCart() => Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const CartScreen.external()));
+  void _openCart() => openStoreBag(context);
 
   void _openWall(ShopShelf shelf) => Navigator.of(context).push(
     MaterialPageRoute<void>(

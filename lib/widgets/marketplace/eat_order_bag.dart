@@ -171,13 +171,21 @@ class _EatOrderBagState extends State<EatOrderBag>
             );
           }
           final lift = full ? (widget.externalFlight ? 0.0 : 24.0) : 7.0;
+          // The paper fold parts just ahead of the dish and settles after it.
+          final opening =
+              Curves.easeOut.transform((t / land).clamp(0, 1)) *
+              (1 -
+                  Curves.easeInOut.transform(
+                    ((t - land) / (1 - land)).clamp(0, 1),
+                  )) *
+              (full ? 1 : .35);
           return Transform.scale(
             alignment: Alignment.bottomCenter,
             scaleX: 1 + impact * .08,
             scaleY: 1 - impact * .13,
             child: CustomPaint(
-              painter: _BagPaint(widget.accent, false),
-              foregroundPainter: _BagPaint(widget.accent, true),
+              painter: _BagPaint(opening, false),
+              foregroundPainter: _BagPaint(opening, true),
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -213,78 +221,103 @@ class _EatOrderBagState extends State<EatOrderBag>
 }
 
 class _BagPaint extends CustomPainter {
-  const _BagPaint(this.accent, this.front);
-  final Color accent;
+  const _BagPaint(this.opening, this.front);
+  final double opening;
   final bool front;
+
   @override
   void paint(Canvas canvas, Size size) {
+    const paper = Color(0xffffbe69);
+    const toast = Color(0xffc76928);
+    const cream = Color(0xfffff2d6);
+    const ink = Color(0xff872a1d);
     final paint = Paint()..strokeCap = StrokeCap.round;
-    final fold = Color.lerp(accent, Colors.black, .3)!;
+    final lip = 11 + opening * 4;
+    final back = 8 - opening * 5;
+    final left = 6 - opening * 2;
+    final right = 38 + opening * 2;
     if (!front) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTRB(4, 10, 40, 33),
-          const Radius.circular(4),
-        ),
-        paint..color = fold,
-      );
       canvas.drawPath(
         Path()
-          ..moveTo(13, 12)
-          ..cubicTo(13, -2, 31, -2, 31, 12),
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = accent,
+          ..moveTo(left, lip)
+          ..lineTo(9, back)
+          ..lineTo(35, back)
+          ..lineTo(right, lip)
+          ..lineTo(36, 32)
+          ..lineTo(8, 32)
+          ..close(),
+        paint..color = ink,
       );
       return;
     }
-    final face = Path()
-      ..moveTo(4, 12)
-      ..quadraticBezierTo(22, 17, 40, 12)
-      ..lineTo(38, 33)
-      ..quadraticBezierTo(38, 37, 34, 37)
-      ..lineTo(10, 37)
-      ..quadraticBezierTo(6, 37, 6, 33)
-      ..close();
-    canvas.drawPath(face, paint..color = accent);
+    // Kraft paper, a gusset on either side, and a folded base.
     canvas.drawPath(
       Path()
-        ..moveTo(4, 12)
-        ..lineTo(10, 18)
-        ..lineTo(10, 32)
-        ..lineTo(7, 35)
+        ..moveTo(left, lip)
+        ..lineTo(right, lip)
+        ..lineTo(40, 34)
+        ..lineTo(36, 37)
+        ..lineTo(8, 37)
+        ..lineTo(4, 34)
         ..close(),
-      paint..color = fold,
+      paint..color = toast,
     );
     canvas.drawPath(
       Path()
-        ..moveTo(5, 13)
-        ..quadraticBezierTo(22, 18, 39, 13),
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..color = Color.lerp(accent, Colors.white, .35)!,
+        ..moveTo(left, lip)
+        ..lineTo(right - 4, lip)
+        ..lineTo(35, 34)
+        ..lineTo(5, 34)
+        ..close(),
+      paint..color = paper,
     );
-    final ink = accent.computeLuminance() > .42 ? Colors.black : Colors.white;
     canvas.drawPath(
       Path()
-        ..moveTo(16, 27)
-        ..cubicTo(16, 19, 30, 19, 30, 27)
+        ..moveTo(right, lip)
+        ..lineTo(37, 31)
+        ..lineTo(40, 34)
+        ..close(),
+      paint..color = const Color(0xffec913f),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(left - 1, lip - 1, right + 1, lip + 3),
+        const Radius.circular(1.4),
+      ),
+      paint..color = cream,
+    );
+    for (int i = 0; i < 8; i++) {
+      final x = left + 1 + (right - left - 2) * i / 7;
+      canvas.drawLine(
+        Offset(x - 1, lip + 2),
+        Offset(x + 1, lip),
+        paint
+          ..color = const Color(0xffdb4d2e)
+          ..strokeWidth = 1.7,
+      );
+    }
+    // Chef's seal. Keep the rim clear of the crimp as it opens.
+    canvas.drawCircle(const Offset(20, 25.5), 7.8, paint..color = cream);
+    canvas.drawCircle(const Offset(20, 25.5), 6.9, paint..color = ink);
+    canvas.drawPath(
+      Path()
+        ..moveTo(15.6, 27)
+        ..cubicTo(15.6, 21.3, 24.4, 21.3, 24.4, 27)
         ..close()
-        ..moveTo(14, 30)
-        ..lineTo(32, 30)
-        ..moveTo(23, 20)
-        ..lineTo(23, 21),
+        ..moveTo(15, 29)
+        ..lineTo(25, 29)
+        ..moveTo(20, 21.6)
+        ..lineTo(20, 22.6),
       paint
-        ..strokeWidth = 1.65
-        ..color = ink,
+        ..color = cream
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15,
     );
   }
 
   @override
   bool shouldRepaint(_BagPaint old) =>
-      accent != old.accent || front != old.front;
+      opening != old.opening || front != old.front;
 }
 
 /// The two paper panels share a fold line. The product is between them so

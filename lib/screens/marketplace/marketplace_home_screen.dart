@@ -1020,6 +1020,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   } else if (_mixActive) {
                     await ref.read(marketplaceMixProvider.notifier).retry();
                   } else if (_viewMode == _ViewMode.list) {
+                    if (_showUpcomingEvents) {
+                      ref.invalidate(stayEventStories);
+                    }
                     await (_nearYouActive ? _fireNearby() : _refresh());
                   } else {
                     await _fireNearby();
@@ -2477,6 +2480,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   // ── List mode ──────────────────────────────────────────────────────────────
 
+  bool get _showUpcomingEvents =>
+      _entranceVertical == null &&
+      _selectedCategory == null &&
+      !_nearYouActive &&
+      !_searchActive &&
+      _query.isEmpty;
+
   Widget _listMode(AzamanColors colors) {
     // G2 — Near You owns the LIST while active: the distance-ordered
     // proximity feed, an entirely separate provider from the search list.
@@ -2572,6 +2582,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
+    final showEvents = _showUpcomingEvents && results.any(isEventHotel);
     final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_results_list'),
@@ -2588,9 +2599,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       // REVIEW §5 — the tail sentinel renders while more pages exist OR a
       // later-page fetch failed (the inline retry replaces the spinner).
       itemCount:
+          (showEvents ? 1 : 0) +
           rows.length +
           ((state.hasMore || state.loadMoreError != null) ? 1 : 0),
-      itemBuilder: (ctx, i) {
+      itemBuilder: (ctx, index) {
+        if (showEvents && index == 0) {
+          return StayEvents.rail(hotels: results);
+        }
+        final i = index - (showEvents ? 1 : 0);
         // Tail sentinel: inline accessible retry when a later-page fetch
         // failed; the infinite-scroll spinner while a page is in flight.
         if (i >= rows.length) {

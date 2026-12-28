@@ -109,6 +109,10 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
 
   final searchedCategories = <String?>[];
 
+  void showHotels(List<BusinessProfile> hotels) {
+    state = BusinessSearchState(results: hotels);
+  }
+
   @override
   Future<void> search(
     String query, {
@@ -139,6 +143,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   bool shell = false,
   String? initialCategory,
   String Function()? announcement,
+  List<BusinessStory> Function(String)? events,
 }) async {
   final gateway = _FakeGateway()
     ..behavior = (cat, tax, cursor) async =>
@@ -148,23 +153,25 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
     ProviderScope(
       overrides: [
         stayEventStories.overrideWith(
-          (ref, id) async => [
-            for (final (hotel, caption, days) in [
-              ('h1', announcement?.call() ?? '#event Jazz night', 1),
-              ('h1', 'Breakfast', 1),
-              ('h1', '#event Past', -1),
-              ('wrong', '#event Foreign', 1),
-            ])
-              BusinessStory(
-                id: caption,
-                userId: 'owner',
-                businessProfileId: hotel,
-                mediaUrl: 'image',
-                caption: caption,
-                createdAt: DateTime.now(),
-                expiresAt: DateTime.now().add(Duration(days: days)),
-              ),
-          ],
+          (ref, id) async =>
+              events?.call(id) ??
+              [
+                for (final (hotel, caption, days) in [
+                  ('h1', announcement?.call() ?? '#event Jazz night', 1),
+                  ('h1', 'Breakfast', 1),
+                  ('h1', '#event Past', -1),
+                  ('wrong', '#event Foreign', 1),
+                ])
+                  BusinessStory(
+                    id: caption,
+                    userId: 'owner',
+                    businessProfileId: hotel,
+                    mediaUrl: 'image',
+                    caption: caption,
+                    createdAt: DateTime.now(),
+                    expiresAt: DateTime.now().add(Duration(days: days)),
+                  ),
+              ],
         ),
         rideDaysProvider.overrideWith((ref, query) async => []),
         rideDeparturesProvider.overrideWith(
@@ -203,7 +210,130 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   return (gateway, search);
 }
 
+BusinessStory _scheduled(String id, {int hours = 2}) => BusinessStory(
+  id: 'event-$id',
+  userId: 'owner',
+  businessProfileId: id,
+  mediaUrl: 'image',
+  caption: '#event Concert $id',
+  createdAt: DateTime.now(),
+  eventStartsAt: DateTime.now().add(Duration(hours: hours)),
+  expiresAt: DateTime.now().add(Duration(hours: hours + 3)),
+);
+
+BusinessProfile _venue(int index) => BusinessProfile.fromJson({
+  'id': 'hotel$index',
+  'bizId': 'BIZ-$index',
+  'businessName': 'House $index',
+  'category': 'HOSPITALITY',
+  'address': index.isEven ? 'Osu' : 'Airport',
+});
+
 void main() {
+  testWidgets('main Marketplace has one compact upcoming rail before stores', (
+    tester,
+  ) async {
+    final (_, search) = await _pumpHome(
+      tester,
+      events: (id) => [_scheduled(id), _scheduled(id)],
+    );
+    search.showHotels([_hotel]);
+    await tester.pumpAndSettle();
+    final rail = find.byKey(const ValueKey('marketplace-upcoming-events'));
+    expect(rail, findsOneWidget);
+    expect(find.text('Concert h1'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: rail,
+        matching: find.byKey(const ValueKey('marketplace_results_list')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Open Palm House'), findsOneWidget);
+    expect(find.text('Coming up'), findsNothing);
+  });
+
+  testWidgets('Stay grid uses hotel areas, survives narrow and large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final search = _RecordingSearchNotifier()
+      ..showHotels([_venue(0), _venue(1)]);
+    final reads = <String>[];
+    var scale = 1.0;
+    final overrides = [
+      businessSearchProvider.overrideWith((ref) => search),
+      stayEventStories.overrideWith((ref, id) async {
+        reads.add(id);
+        return [_scheduled(id), _scheduled(id)];
+      }),
+    ];
+    Widget page() => ProviderScope(
+      overrides: overrides,
+      child: MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: const StayEvents(query: '', bottomPadding: 0),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('stay-event-event-hotel0'));
+    final second = find.byKey(const ValueKey('stay-event-event-hotel1'));
+    expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
+    expect(find.textContaining('GMT'), findsNWidgets(2));
+    expect(find.byTooltip('Open House 0'), findsOneWidget);
+    expect(reads, ['hotel0', 'hotel1']);
+    await tester.tap(find.byTooltip('Filter by hotel area'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Airport'));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(second, findsOneWidget);
+    expect(reads, ['hotel0', 'hotel1']);
+    tester.view.physicalSize = const Size(320, 568);
+    scale = 2;
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(second).width, greaterThan(250));
+  });
+
+  testWidgets('rail reads four distinct hotels once and skips started events', (
+    tester,
+  ) async {
+    final reads = <String>[];
+    final hotels = [_venue(0), ...List.generate(7, _venue)];
+    final overrides = [
+      stayEventStories.overrideWith((ref, id) async {
+        reads.add(id);
+        return [_scheduled(id, hours: id == 'hotel0' ? -1 : 2)];
+      }),
+    ];
+    Widget rail() => ProviderScope(
+      overrides: overrides,
+      child: MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [StayEvents.rail(hotels: hotels)]),
+        ),
+      ),
+    );
+    await tester.pumpWidget(rail());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(rail());
+    await tester.pumpAndSettle();
+    expect(reads, ['hotel0', 'hotel1', 'hotel2', 'hotel3']);
+    expect(find.text('Concert hotel0'), findsNothing);
+    expect(find.text('Concert hotel1'), findsOneWidget);
+    expect(find.text('Concert hotel4'), findsNothing);
+  });
+
   test(
     'scheduled events accept integer API ids and outlive ordinary stories',
     () {

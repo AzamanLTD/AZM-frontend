@@ -13,6 +13,7 @@
 // =============================================================================
 
 import 'package:azaman/utils/person_name.dart';
+import 'package:azaman/utils/picture_size.dart' show videoStillUrl;
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/models/hotel_models.dart' show StayPrice;
 import 'package:azaman/models/stay_when.dart';
@@ -846,6 +847,24 @@ class BusinessStory {
   final DateTime? eventStartsAt;
   final String? username;
   final String? userProfilePictureUrl;
+
+  // The business rail returns only mediaUrl. Match services/storyMedia.js
+  // using the path alone so query parameters cannot change the media kind.
+  static final _videoFile = RegExp(
+    r'\.(mp4|m4v|mov|webm|mkv|3gp)$',
+    caseSensitive: false,
+  );
+
+  bool get isVideo {
+    final path = Uri.tryParse(mediaUrl)?.path;
+    return path != null &&
+        (path.contains('/video/upload/') || _videoFile.hasMatch(path));
+  }
+
+  /// A small still for video posters. Signed and unsupported URLs have no
+  /// safe transformation and should use the placeholder in the event grid.
+  String? get thumbnailUrl =>
+      isVideo ? videoStillUrl(mediaUrl, less: true) : null;
 
   const BusinessStory({
     required this.id,

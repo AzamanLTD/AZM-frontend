@@ -11,7 +11,7 @@
 //   1. The service hits the exact real-rail path with no /api double prefix.
 //   2. The row → StoryGroup mapping is truthful: the Story schema carries no
 //      mediaType, no per-viewer seen state, no boost flag and no server
-//      duration, so items map with the IMAGE/5s/seen=false fallbacks —
+//      duration, so items use the feed's URL rule and 5s/seen=false defaults —
 //      exactly like GET /stories/feed's own parse. Nothing is fabricated.
 //   3. A failed rail ({success:false}) yields no stories — never a partial
 //      or invented group.
@@ -134,6 +134,53 @@ void main() {
   });
 
   group('business stories row → viewer group mapping (truthful defaults)', () {
+    test('event video opens the original and previews a small still', () async {
+      const source =
+          'https://res.cloudinary.com/test/video/upload/v12/azaman/stories/jazz.mp4';
+      const still =
+          'https://res.cloudinary.com/test/video/upload/so_0,c_limit,q_auto:eco,w_320/v12/azaman/stories/jazz.jpg';
+      final client = _RailRecordingClient({
+        '/marketplace/business/BIZ-REST-001/stories': _json(200, {
+          'success': true,
+          'stories': [
+            {..._row('1', caption: '#event Jazz'), 'mediaUrl': source},
+          ],
+        }),
+      });
+      final events = await MarketplaceBookingService(
+        apiClient: client,
+      ).getEventStories('BIZ-REST-001');
+      expect(events.single.isVideo, isTrue);
+      expect(events.single.thumbnailUrl, still);
+      final item = storyGroupFromBusinessStories(events).stories.single;
+      expect(item.mediaUrl, source);
+      expect(item.mediaType, 'VIDEO');
+      expect(item.thumbnailUrl, still);
+      expect(item.durationSecondsProvided, isNull);
+    });
+
+    test('video kind follows the path without inventing a still', () {
+      for (final url in [
+        'https://cdn.example/store/jazz.3GP?download=true',
+        'https://cdn.example/store/movie.MOV#player',
+        'https://res.cloudinary.com/test/video/upload/v12/clip',
+        'https://res.cloudinary.com/test/video/upload/s--sig--/clip.mp4',
+      ]) {
+        final video = BusinessStory.fromJson({..._row('2'), 'mediaUrl': url});
+        expect(video.isVideo, isTrue, reason: url);
+        expect(video.thumbnailUrl, isNull, reason: url);
+        final item = storyGroupFromBusinessStories([video]).stories.single;
+        expect(item.mediaType, 'VIDEO');
+        expect(item.mediaUrl, url);
+      }
+      final image = BusinessStory.fromJson({
+        ..._row('3'),
+        'mediaUrl': 'https://cdn.example/jazz.png?source=/video/upload/a.mp4',
+      });
+      expect(image.isVideo, isFalse);
+      expect(image.thumbnailUrl, isNull);
+    });
+
     test('maps rows with the schema-honest IMAGE/5s/seen=false fallbacks', () {
       final rows = [
         _row('bs-r1', caption: 'Fresh jollof'),

@@ -313,9 +313,9 @@ List<StoryGroup> storyGroupsWithPending(
 ///
 /// The rail is GET /api/marketplace/business/:id/stories → {success, stories},
 /// each row a Prisma Story plus its poster user. The Story schema carries no
-/// mediaType (image URL only), no per-viewer seen state and no boost flag,
-/// so items map with the same truthful fallbacks GET /stories/feed uses:
-/// IMAGE media, the 5-second image duration, seen=false.
+/// media type, so we use the same URL rule as the story feed. The viewer
+/// reads playback duration from the video. Images keep the 5-second default.
+/// No per-viewer seen state or boost flag is available here.
 /// [durationSecondsProvided] stays null — the server never sent a duration.
 /// Group author is the first poster (the row set's only identity the rail
 /// provides); hasUnseen=true reflects that no view record exists for these
@@ -333,7 +333,8 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
           (s) => StoryItem(
             id: s.id,
             mediaUrl: s.mediaUrl,
-            mediaType: 'IMAGE',
+            mediaType: s.isVideo ? 'VIDEO' : 'IMAGE',
+            thumbnailUrl: s.thumbnailUrl,
             caption: s.caption,
             linkedBizId: s.businessProfileId,
             durationSeconds: 5,
