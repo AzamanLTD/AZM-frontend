@@ -60,6 +60,33 @@ class FuelBoards {
   /// One price for all of them is theirs to set.
   final bool everyStation;
 
+  Set<String> selling(String grade) => {
+    for (final station in stops)
+      if (station.board.any((line) => line.grade == grade)) station.id,
+  };
+
+  /// An editor can outlive both a station assignment and a grade listing.
+  bool allows(
+    String stop, {
+    String? grade,
+    bool adding = false,
+    Set<String>? bulk,
+  }) {
+    final station = stops.where((s) => s.id == stop).firstOrNull;
+    if (station == null || stop.isEmpty) return false;
+    if (grade == null) return station.board.isNotEmpty && bulk == null;
+    if (grade.isEmpty || !grades.any((g) => g.id == grade)) return false;
+    if (station.board.any((line) => line.grade == grade) == adding) {
+      return false;
+    }
+    if (bulk == null) return true;
+    final current = selling(grade);
+    return everyStation &&
+        current.length > 1 &&
+        current.length == bulk.length &&
+        current.containsAll(bulk);
+  }
+
   FuelBoards withStop(FuelStop now) => FuelBoards(
     grades: grades,
     everyStation: everyStation,
@@ -84,6 +111,7 @@ class FuelBoardNotifier
     extends AutoDisposeFamilyAsyncNotifier<FuelBoards, String> {
   late BusinessApi _api;
   bool _readable = false;
+  Object? _generation;
 
   bool _refused(ApiException e) =>
       e is! SessionUnconfirmedException &&
@@ -92,33 +120,47 @@ class FuelBoardNotifier
   @override
   Future<FuelBoards> build(String arg) async {
     _api = BusinessApi(ref.watch(apiClientProvider), arg);
-    var current = true;
-    ref.onDispose(() => current = false);
+    final generation = _generation = Object();
+    ref.onDispose(() => _generation = null);
     try {
       final data = await _api.read('/business-os/fuel/stations');
       final boards = FuelBoards.fromJson(data);
-      if (current) _readable = true;
+      if (_generation == generation) _readable = true;
       return boards;
     } on ApiException catch (e) {
-      if (current && _refused(e)) _readable = false;
+      if (_generation == generation && _refused(e)) _readable = false;
       rethrow;
     }
   }
 
-  Future<T> _write<T>(String? stop, Future<T> Function() send) async {
+  Future<T> _write<T>(
+    String stop,
+    Future<T> Function() send, {
+    String? grade,
+    bool adding = false,
+    Set<String>? bulk,
+  }) async {
+    final generation = _generation;
     final boards = state.valueOrNull;
     if (!_readable ||
+        generation == null ||
+        state.isLoading ||
         boards == null ||
-        !(stop == null
-            ? boards.everyStation
-            : boards.stops.any((s) => s.id == stop))) {
+        !boards.allows(stop, grade: grade, adding: adding, bulk: bulk)) {
       throw const FormatException('Check your station access and try again.');
     }
     try {
-      return await send();
+      final answer = await send();
+      if (_generation != generation || !identical(boards, state.valueOrNull)) {
+        throw const FormatException(
+          'The board changed. Check the latest prices.',
+        );
+      }
+      return answer;
     } on ApiException catch (e) {
       // A single station can be lost while others remain. Read the new scope.
-      if (_refused(e)) {
+      if (_generation == generation &&
+          (_refused(e) || (bulk != null && e.statusCode == 409))) {
         _readable = false;
         ref.invalidateSelf();
       }
@@ -129,51 +171,75 @@ class FuelBoardNotifier
   String _at(String stop, [String more = '']) =>
       '/business-os/fuel/stations/${inPath(stop)}$more';
 
-  void _take(Json answer) {
+  void _take(String expected, Json answer) {
     final now = state.valueOrNull;
     final stop = readMap(answer['station']);
-    if (!_readable) return;
-    if (now == null || readText(stop['id']) == null) {
+    if (!_readable || now == null || readText(stop['id']) != expected) {
       ref.invalidateSelf();
-      return;
+      throw const FormatException('Check the station and try again.');
     }
     state = AsyncData(now.withStop(FuelStop.fromJson(stop)));
   }
 
   /// There is some, or it is finished. The price is left as it is.
-  Future<void> say(String stop, String grade, {required bool have}) async =>
-      _take(
-        await _write(
-          stop,
-          () => _api.put(_at(stop, '/grades/${inPath(grade)}'), {
-            'isAvailable': have,
-          }),
-        ),
-      );
+  Future<void> say(
+    String stop,
+    String grade, {
+    required bool have,
+    bool adding = false,
+  }) async => _take(
+    stop,
+    await _write(
+      stop,
+      () => _api.put(_at(stop, '/grades/${inPath(grade)}'), {
+        'isAvailable': have,
+      }),
+      grade: grade,
+      adding: adding,
+    ),
+  );
 
   /// A price alone. Null takes it off.
   Future<void> price(String stop, String grade, String? cedis) async => _take(
+    stop,
     await _write(
       stop,
       () =>
           _api.put(_at(stop, '/grades/${inPath(grade)}'), {'priceGhs': cedis}),
+      grade: grade,
     ),
   );
 
   /// The same price at every station that sells it.
-  Future<void> priceEverywhere(String grade, String cedis) async {
-    await _write(
-      null,
+  Future<void> priceEverywhere(
+    String stop,
+    String grade,
+    String cedis,
+    Set<String> stations,
+  ) async {
+    final answer = await _write(
+      stop,
       () => _api.put('/business-os/fuel/grades/${inPath(grade)}/price', {
         'priceGhs': cedis,
+        'expectedStationIds': stations.toList()..sort(),
       }),
+      grade: grade,
+      bulk: stations,
     );
     ref.invalidateSelf();
-    await future;
+    final refreshed = await future;
+    if (answer['changed'] != stations.length ||
+        !refreshed.allows(stop, grade: grade, bulk: stations)) {
+      throw const FormatException(
+        'The stations changed. Check the latest prices.',
+      );
+    }
   }
 
-  Future<void> stillRight(String stop) async =>
-      _take(await _write(stop, () => _api.post(_at(stop, '/still-right'))));
+  Future<void> stillRight(String stop) async => _take(
+    stop,
+    await _write(stop, () => _api.post(_at(stop, '/still-right'))),
+  );
 
   /// This station does not sell it. A delete answers with no board, so the
   /// board is read again.
@@ -181,6 +247,7 @@ class FuelBoardNotifier
     await _write(
       stop,
       () => _api.remove(_at(stop, '/grades/${inPath(grade)}')),
+      grade: grade,
     );
     ref.invalidateSelf();
     await future;
