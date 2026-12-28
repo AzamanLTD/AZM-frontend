@@ -35,6 +35,43 @@ double _top(WidgetTester tester, String key) =>
     tester.getTopLeft(byKey(key)).dy;
 
 void main() {
+  testWidgets('delivery can switch to an approved backup without dispatching', (
+    tester,
+  ) async {
+    const own = {'kind': 'IN_HOUSE'};
+    const other = {'kind': 'COURIER', 'name': 'Parcel Desk'};
+    final order = orderJson('a', {
+      'fulfilment': 'DELIVERY',
+      'courier': own,
+      'courierOptions': [own, other],
+    });
+    final server = ShopServer(orders: [order]);
+    await _show(tester, server, order: 'a');
+    expect(find.text('Store rider'), findsOneWidget);
+    expect(find.text('Use a store rider'), findsNothing);
+    server.answer = {
+      'order': {...order, 'courier': other},
+    };
+    await tapKey(tester, 'order-courier-COURIER-Parcel Desk');
+    expect(server.said, hasLength(1));
+    expect(server.last.path, '/shop/orders/a/courier');
+    expect(server.last.body, {'courier': other, 'previous': own});
+  });
+
+  testWidgets('pickup cannot choose a delivery service', (tester) async {
+    final server = ShopServer(
+      orders: [
+        orderJson('a', {
+          'courierOptions': [
+            {'kind': 'IN_HOUSE'},
+          ],
+        }),
+      ],
+    );
+    await _show(tester, server, order: 'a');
+    expect(find.text('Use a store rider'), findsNothing);
+  });
+
   testWidgets('the list: what is wrong first, then new, no codes or USDC', (
     tester,
   ) async {

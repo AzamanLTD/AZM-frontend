@@ -206,7 +206,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             ),
           ],
           const SizedBox(height: 14),
-          _where(o, tone, look),
+          _where(o, tone, look, canWork),
           for (final p in o.problems)
             if (!p.open) ...[
               const SizedBox(height: 14),
@@ -258,12 +258,44 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     );
   }
 
-  Widget _where(ShopOrderView o, AzTwoTone tone, SettingsLook look) {
+  Widget _where(
+    ShopOrderView o,
+    AzTwoTone tone,
+    SettingsLook look,
+    bool canWork,
+  ) {
     final to = o.deliveryAddress;
     final phone = to?.phone;
     return SettingsCard(
       tone: tone,
       children: [
+        if (o.isDelivery && o.courier != null)
+          SettingsRow(
+            key: const ValueKey('order-courier-current'),
+            look: look,
+            icon: HugeIconsStroke.deliveryTruck01,
+            title: o.courier!.name ?? 'Store rider',
+            subtitle: 'Selected for delivery. Arrange collection separately.',
+          ),
+        if (o.isDelivery && canWork && o.canHandOver && !o.handedOver)
+          for (final choice in o.courierOptions.where((c) => c != o.courier))
+            SettingsRow(
+              key: ValueKey(
+                'order-courier-${choice.kind}-${choice.name ?? ''}',
+              ),
+              look: look,
+              icon: HugeIconsStroke.deliveryTruck01,
+              title: choice.name == null
+                  ? 'Use a store rider'
+                  : 'Use ${choice.name}',
+              subtitle: 'Save this choice without booking a rider',
+              onTap: _busy
+                  ? null
+                  : () => _do(
+                      () => _api.chooseCourier(o, choice),
+                      'Delivery choice saved.',
+                    ),
+            ),
         if (o.isDelivery)
           SettingsRow(
             key: const ValueKey('order-address'),
