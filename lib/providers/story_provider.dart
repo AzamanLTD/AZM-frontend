@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config.dart';
 import '../services/api_client.dart';
 import '../services/socket_service.dart';
 import '../models/story_model.dart';
@@ -58,7 +59,17 @@ final storyFeedProvider =
       StoryFeedNotifier,
       AsyncValue<List<StoryGroup>>
     >((ref) {
-      final feed = StoryFeedNotifier()..load();
+      // Keep refresh data only within one account. An old viewer can still
+      // hold its gateway until the next frame, before Riverpod disposes it.
+      final account = ref.watch(authProvider.select((auth) => auth.user?.id));
+      final session = ref.read(authProvider);
+      final demo = AppConfig.demoMode;
+      final feed = StoryFeedNotifier(
+        client: ref.watch(apiClientProvider),
+        currentSession: () =>
+            session.user?.id == account && AppConfig.demoMode == demo,
+        enabled: demo || (account != null && account.isNotEmpty),
+      )..load();
       final deletions = ref.watch(storyDeletionsProvider).listen(feed.forget);
       ref.onDispose(deletions.cancel);
       feed.addListener((state) {
@@ -73,7 +84,23 @@ final storyFeedProvider =
     });
 
 class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
-  StoryFeedNotifier() : super(const AsyncValue.loading());
+  StoryFeedNotifier({
+    ApiClient? client,
+    bool Function()? currentSession,
+    bool enabled = true,
+  }) : _client = client ?? apiClient,
+       _currentSession = currentSession,
+       _enabled = enabled,
+       super(
+         enabled
+             ? const AsyncValue.loading()
+             : const AsyncValue.data(<StoryGroup>[]),
+       );
+
+  final ApiClient _client;
+  final bool Function()? _currentSession;
+  final bool _enabled;
+  bool get _current => mounted && (_currentSession?.call() ?? true);
 
   int _loads = 0;
 
@@ -84,11 +111,13 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   /// Stories already on screen stay there while newer ones are fetched, and
   /// when fetching them fails.
   Future<void> load() async {
+    if (!_current || !_enabled) return;
     final turn = ++_loads;
-    bool current() => mounted && turn == _loads;
+    bool current() => _current && turn == _loads;
     state = const AsyncLoading<List<StoryGroup>>().copyWithPrevious(state);
     try {
-      final res = await apiClient.get('/stories/feed');
+      final res = await _client.get('/stories/feed');
+      if (!current()) return;
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       final groups = (body['groups'] as List? ?? [])
           .map((g) => StoryGroup.fromJson(g as Map<String, dynamic>))
@@ -96,14 +125,19 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       if (current()) state = AsyncValue.data(_without(groups));
     } catch (e, st) {
       if (!current()) return;
-      state = AsyncError<List<StoryGroup>>(e, st).copyWithPrevious(state);
+      final failure = AsyncError<List<StoryGroup>>(e, st);
+      final refused =
+          e is ApiException &&
+          e is! SessionUnconfirmedException &&
+          const {401, 403, 404, 410}.contains(e.statusCode);
+      state = refused ? failure : failure.copyWithPrevious(state);
     }
   }
 
   /// The server said this story is deleted: it leaves its ring, and a ring
   /// with nothing left leaves the row.
   void forget(String storyId) {
-    if (!mounted || !_gone.add(storyId)) return;
+    if (!_current || !_gone.add(storyId)) return;
     final groups = state.valueOrNull;
     if (groups != null) state = AsyncValue.data(_without(groups));
   }
@@ -125,7 +159,7 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   /// The server keeps this author muted, or no longer: a muted one goes to the
   /// end of the row at once.
   void settleMuted(int authorId, {required bool muted}) {
-    final groups = mounted ? state.valueOrNull : null;
+    final groups = _current ? state.valueOrNull : null;
     final at = groups?.indexWhere((g) => g.authorId == authorId) ?? -1;
     if (at < 0) return;
     final changed = groups![at].copyWith(muted: muted);
@@ -136,10 +170,14 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   }
 
   Future<void> markViewed(String storyId) async {
+    if (!_current || !_enabled) return;
     try {
-      await apiClient.post('/stories/$storyId/view', {});
-    } catch (_) {}
-    // Optimistically flip local seen-state so the ring updates immediately.
+      final response = await _client.post('/stories/$storyId/view', {});
+      if (!_current || jsonDecode(response.body)['success'] != true) return;
+    } catch (_) {
+      // Keep the ring unseen when the view was not acknowledged.
+      return;
+    }
     state.whenData((groups) {
       state = AsyncValue.data(
         groups
@@ -154,7 +192,15 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   }
 
   Future<void> boost(String storyId, int amount) async {
-    await apiClient.post('/stories/$storyId/boost', {'amount': amount});
+    if (!_current || !_enabled) throw StateError('Story session ended.');
+    final response = await _client.post('/stories/$storyId/boost', {
+      'amount': amount,
+    });
+    if (!_current) throw StateError('Story session ended.');
+    if (jsonDecode(response.body)['success'] != true) {
+      throw StateError('The story boost was not confirmed.');
+    }
     await load();
+    if (!_current) throw StateError('Story session ended.');
   }
 }

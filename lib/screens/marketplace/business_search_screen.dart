@@ -13,6 +13,7 @@
 //   • Result count badge
 // =============================================================================
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -234,7 +235,10 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
           ),
           Expanded(
             child: SizedBox(
-              height: 46,
+              height: math.max(
+                48.0,
+                MediaQuery.textScalerOf(context).scale(15) * 1.5 + 12,
+              ),
               child: TextField(
                 controller: _searchCtrl,
                 focusNode: _focusNode,
@@ -287,7 +291,10 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
 
   Widget _controlRow(AzamanColors colors) {
     return SizedBox(
-      height: 40,
+      height: math.max(
+        48.0,
+        MediaQuery.textScalerOf(context).scale(12) * 1.5 + 16,
+      ),
       child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
@@ -429,6 +436,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
               return GestureDetector(
                 onTap: () => _pickRecent(q),
                 child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 8,
@@ -447,12 +455,16 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                         color: colors.textTertiary,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        q,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          q,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -465,48 +477,62 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
         ],
         _sectionHeader(colors, 'Browse Categories'),
         const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.1,
-          ),
-          itemCount: BusinessCategories.values.length,
-          itemBuilder: (_, i) {
-            final cat = BusinessCategories.values[i];
-            return GestureDetector(
-              onTap: () {
-                _searchCtrl.text = cat.label;
-                _pickCategory(i + 1); // +1 because index 0 is "All"
-              },
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.divider),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(cat.icon, size: 28, color: colors.accent),
-                    const SizedBox(height: 6),
-                    Text(
-                      cat.label,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+        LayoutBuilder(
+          builder: (context, box) {
+            final font = MediaQuery.textScalerOf(context).scale(11);
+            final columns = ((box.maxWidth + 10) / (font * 7.5 + 10))
+                .floor()
+                .clamp(1, 3)
+                .toInt();
+            final tileWidth = (box.maxWidth - 10 * (columns - 1)) / columns;
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: math.max(
+                  math.min(tileWidth / 1.1, 120.0),
+                  46.0 + font * 2.8,
                 ),
               ),
+              itemCount: BusinessCategories.values.length,
+              itemBuilder: (_, i) {
+                final cat = BusinessCategories.values[i];
+                return GestureDetector(
+                  onTap: () {
+                    _searchCtrl.text = cat.label;
+                    _pickCategory(i + 1); // +1 because index 0 is "All"
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: colors.card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: colors.divider),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(cat.icon, size: 28, color: colors.accent),
+                        const SizedBox(height: 6),
+                        Text(
+                          cat.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 11,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             );
           },
         ),
@@ -521,19 +547,21 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   }) {
     return Row(
       children: [
-        Text(
-          title.toUpperCase(),
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
+        Expanded(
+          child: Text(
+            title.toUpperCase(),
+            style: TextStyle(
+              color: colors.textTertiary,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
           ),
         ),
-        const Spacer(),
         if (onClear != null)
-          GestureDetector(
-            onTap: onClear,
+          TextButton(
+            onPressed: onClear,
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             child: Text(
               'Clear',
               style: TextStyle(

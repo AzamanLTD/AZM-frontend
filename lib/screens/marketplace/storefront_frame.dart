@@ -235,7 +235,7 @@ class StorefrontFrame extends ConsumerWidget {
       lowerFill: paper ?? base.lowerFill,
       palette: base.palette,
     );
-    if (showTray && trayIcon == HugeIconsStroke.restaurant01) {
+    if (showTray && (floatingBag || trayIcon == HugeIconsStroke.restaurant01)) {
       ref.watch(latestDishProvider);
     }
     final cart = ref.watch(cartProvider);

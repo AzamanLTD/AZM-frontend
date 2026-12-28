@@ -40,10 +40,39 @@ const double kEntranceDiscSize = 92;
 String entranceTagline(PortholeVertical v) => switch (v) {
   PortholeVertical.eat => 'Restaurants and dishes near you',
   PortholeVertical.shop => 'Stores and their shelves',
-  PortholeVertical.stay => 'Hotels and rooms',
+  PortholeVertical.stay => 'Hotels, rooms and events',
   PortholeVertical.ride => 'Operators and trips',
   PortholeVertical.fuel => 'Fuel stations',
 };
+
+// Keep the full Stay action readable in the half-width hero. Wrap the
+// words before scaling down and reserve the original 48 dp tap area.
+class _StayExploreLabel extends StatelessWidget {
+  const _StayExploreLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final font = MediaQuery.textScalerOf(context).scale(14);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 48),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: font * 8),
+          child: const Text(
+            'Browse rooms and events',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class VerticalEntranceHero extends StatefulWidget {
   const VerticalEntranceHero({
@@ -165,14 +194,17 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
                           padding: EdgeInsets.zero,
                           foregroundColor: widget.ink,
                         ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(switch (v) {
-                            PortholeVertical.shop => 'My sizes',
-                            PortholeVertical.stay => 'Browse rooms',
-                            _ => 'Find trips',
-                          }, maxLines: 1),
-                        ),
+                        child: v == PortholeVertical.stay
+                            ? const _StayExploreLabel()
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  v == PortholeVertical.shop
+                                      ? 'My sizes'
+                                      : 'Find trips',
+                                  maxLines: 1,
+                                ),
+                              ),
                       ),
                   ],
                 ),
@@ -282,17 +314,19 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
                               ),
                               visualDensity: VisualDensity.standard,
                             ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                ride ? 'Find trips' : 'Browse rooms',
-                                maxLines: 1,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
+                            child: !ride
+                                ? const _StayExploreLabel()
+                                : const FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Find trips',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
                           ),
                       ],
                     ),

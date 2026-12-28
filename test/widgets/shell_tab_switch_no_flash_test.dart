@@ -68,6 +68,7 @@ class _InertSearchNotifier extends BusinessSearchNotifier {
 Future<void> _pumpShell(
   WidgetTester tester, {
   bool reduceMotion = false,
+  ValueNotifier<bool>? motionSetting,
 }) async {
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
@@ -94,10 +95,15 @@ Future<void> _pumpShell(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(
-            size: const Size(390, 844),
-            disableAnimations: reduceMotion,
+        home: ValueListenableBuilder<bool>(
+          valueListenable:
+              motionSetting ?? AlwaysStoppedAnimation(reduceMotion),
+          builder: (_, reduced, child) => MediaQuery(
+            data: MediaQueryData(
+              size: const Size(390, 844),
+              disableAnimations: reduced,
+            ),
+            child: child!,
           ),
           child: const MainWrapper(),
         ),
@@ -281,6 +287,53 @@ void main() {
       expect(scale(), 1);
     });
   }
+
+  testWidgets(
+    'the left edge of Chat approaches its resting place every frame',
+    (tester) async {
+      await _pumpShell(tester);
+      _select(tester, 1);
+      await tester.pump();
+      final chat = find.byType(FriendsHubScreen);
+      var previous = tester.getTopLeft(chat).dx;
+      expect(previous, lessThan(0));
+      for (var frame = 0; frame < 14; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final x = tester.getTopLeft(chat).dx;
+        expect(x, inInclusiveRange(previous - .001, .001));
+        previous = x;
+      }
+      expect(previous, 0);
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
+
+  testWidgets('reducing motion mid-glide settles both transforms immediately', (
+    tester,
+  ) async {
+    final setting = ValueNotifier(false);
+    addTearDown(setting.dispose);
+    await _pumpShell(tester, motionSetting: setting);
+    _select(tester, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    final chat = find.byType(FriendsHubScreen);
+    final state = tester.state(chat);
+    final arrival = find.byKey(const ValueKey('shell-arrival-1'));
+    double scale() => tester.widget<ScaleTransition>(arrival).scale.value;
+    expect(scale(), lessThan(1));
+    expect(tester.getTopLeft(chat).dx, lessThan(0));
+    setting.value = true;
+    await tester.pump();
+    expect(tester.getTopLeft(chat).dx, 0);
+    expect(scale(), 1);
+    expect(tester.state(chat), same(state));
+    setting.value = false;
+    await tester.pump();
+    expect(tester.getTopLeft(chat).dx, 0);
+    expect(scale(), 1);
+    await tester.pump(const Duration(milliseconds: 600));
+  });
 
   testWidgets('reduced motion: the tapped page is simply there, no glide', (
     tester,

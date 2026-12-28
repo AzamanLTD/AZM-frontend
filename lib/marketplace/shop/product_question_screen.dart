@@ -10,6 +10,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/safety/safety_service.dart'
     show kCannotContactCode, kCannotContactMessage;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -92,6 +93,16 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     with WidgetsBindingObserver {
   final _draft = TextEditingController();
   final _scroll = ScrollController();
+  final _viewport = GlobalKey();
+  final _incoming = <String, GlobalKey>{};
+  bool _checkingFrame = false;
+  bool _expired = false;
+  bool _onTop = false;
+  bool get _active => mounted && !_expired;
+  // Two routes can show the same business. Only the one in front owns
+  // notification suppression, even while the previous one is popping.
+  static Object? _owner;
+  final _routeToken = Object();
   List<_Message>? _history;
   StreamSubscription<void>? _updates;
   bool _pendingRefresh = false;
@@ -110,40 +121,92 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   String get _businessId => widget.businessId ?? widget.business!.id;
 
-  /// The newest answer of the business the server was told is seen.
-  String? _seen;
+  // Include in-flight acknowledgements to prevent duplicates during a fling.
+  final _seen = <String>{};
+
+  void _release() {
+    if (_owner == _routeToken) {
+      _owner = null;
+      OpenBusinessChat.id = null;
+    }
+  }
+
+  void _updateVisibility() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_active ||
+        !_onTop ||
+        (state != null && state != AppLifecycleState.resumed)) {
+      _release();
+      return;
+    }
+    _owner = _routeToken;
+    OpenBusinessChat.id = _businessId;
+    _checkVisible();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onTop = ModalRoute.isCurrentOf(context) ?? true;
+    _updateVisibility();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_busy && !_check) _request();
+    _updateVisibility();
+    if (_active && state == AppLifecycleState.resumed && !_busy && !_check) {
+      _request();
+    }
   }
 
-  /// Tells the server the answers are seen. Only while this chat is really in
-  /// front of the person: it is also read again behind a closed screen.
-  Future<void> _markSeen() async {
-    final last = _history?.lastWhere(
-      (m) => !m.mine,
-      orElse: () => (id: '', text: '', mine: true, at: DateTime(0)),
-    );
-    final state = WidgetsBinding.instance.lifecycleState;
-    if (AppConfig.demoMode ||
-        last == null ||
-        last.id.isEmpty ||
-        last.id == _seen ||
-        (state != null && state != AppLifecycleState.resumed) ||
-        ModalRoute.of(context)?.isCurrent == false) {
+  void _checkVisible() {
+    if (!_active ||
+        _owner != _routeToken ||
+        _checkingFrame ||
+        AppConfig.demoMode) {
       return;
     }
-    _seen = last.id;
+    _checkingFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingFrame = false;
+      if (!_active ||
+          _owner != _routeToken ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      final viewport = _viewport.currentContext?.findRenderObject();
+      if (viewport is! RenderBox || !viewport.hasSize) return;
+      final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
+      final visible = <String>[];
+      for (final entry in _incoming.entries) {
+        if (_seen.contains(entry.key)) continue;
+        final row = entry.value.currentContext?.findRenderObject();
+        if (row is! RenderBox || !row.attached || !row.hasSize) continue;
+        final intersection = (row.localToGlobal(Offset.zero) & row.size)
+            .intersect(bounds);
+        if (intersection.height >= 16 && intersection.width > 0) {
+          visible.add(entry.key);
+        }
+      }
+      if (visible.isNotEmpty) unawaited(_markSeen(visible));
+    });
+  }
+
+  /// A background refresh or a cached row outside the viewport is not a read.
+  Future<void> _markSeen(List<String> ids) async {
+    _seen.addAll(ids);
     try {
-      await ref.read(apiClientProvider).post(
+      final response = await ref.read(apiClientProvider).post(
         '/direct-messages/my-thread/read',
-        {'businessId': _businessId},
+        {'businessId': _businessId, 'messageIds': ids},
       );
-      if (mounted) ref.invalidate(businessUnreadProvider);
+      if (jsonDecode(response.body)['success'] != true) {
+        throw const FormatException();
+      }
+      if (_active) ref.invalidate(businessUnreadProvider);
     } catch (_) {
       // Told again with the next look.
-      _seen = null;
+      if (_active) _seen.removeAll(ids);
     }
   }
 
@@ -155,10 +218,19 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    OpenBusinessChat.id = _businessId;
+    _scroll.addListener(_checkVisible);
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
+      if (!_active) return;
+      // The route and any unsent text belong to the account that opened it.
+      _expired = true;
+      _release();
+      _updates?.cancel();
+      _draft.clear();
+      setState(() => _history = null);
+    });
     if (!AppConfig.demoMode) {
       _updates = ref.read(shopReplyEventsProvider).listen((_) {
-        if (!mounted || _check) return;
+        if (!_active || _check) return;
         if (_busy) {
           _pendingRefresh = true;
         } else {
@@ -172,7 +244,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (OpenBusinessChat.id == _businessId) OpenBusinessChat.id = null;
+    _release();
     _updates?.cancel();
     _draft.dispose();
     _scroll.dispose();
@@ -180,6 +252,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   }
 
   Future<void> _request({bool send = false}) async {
+    if (!_active) return;
     if (AppConfig.demoMode) {
       setState(() {
         _history = [];
@@ -215,7 +288,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
           : await api.get(
               '/direct-messages/my-thread?businessId=${Uri.encodeQueryComponent(id)}',
             );
-      if (!mounted) return;
+      if (!_active) return;
       if (response.statusCode != 200) {
         throw ApiException(
           message: 'Request failed',
@@ -233,14 +306,20 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         if (_scroll.hasClients) _scroll.jumpTo(0);
       } else {
         _history = (body['messages'] as List).map(_read).toList();
+        final current = _history!
+            .where((m) => !m.mine)
+            .map((m) => m.id)
+            .toSet();
+        _seen.retainAll(current);
+        _incoming.removeWhere((id, _) => !current.contains(id));
         if (_check) {
           _error = 'Check the latest messages before sending your draft again.';
         }
         _check = false;
-        unawaited(_markSeen());
+        _checkVisible();
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!_active) return;
       final code = e is ApiException ? e.statusCode : 0;
       if (send && (code < 400 || code >= 500 || code == 408)) _check = true;
       final refusal = _refusal(e, send: send);
@@ -257,7 +336,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
               : 'Could not load messages. Tap refresh to try again.',
       };
     } finally {
-      if (mounted) {
+      if (_active) {
         setState(() {
           _busy = false;
         });
@@ -302,7 +381,16 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   @override
   Widget build(BuildContext context) {
     final c = ref.watch(themeProvider).colors;
+    if (_expired) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(
+          child: Text('Account changed. Reopen your conversations.'),
+        ),
+      );
+    }
     final history = _history;
+
     final shop = widget.name ?? widget.business!.businessName;
     final compact =
         MediaQuery.sizeOf(context).height -
@@ -488,6 +576,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                         ],
                       )
                     : ListView.builder(
+                        key: _viewport,
                         controller: _scroll,
                         reverse: true,
                         padding: const EdgeInsets.all(16),
@@ -501,6 +590,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                                 ? Alignment.centerRight
                                 : Alignment.centerLeft,
                             child: FractionallySizedBox(
+                              key: m.mine || m.id.isEmpty
+                                  ? null
+                                  : _incoming.putIfAbsent(m.id, GlobalKey.new),
                               widthFactor: .88,
                               child: Container(
                                 margin: const EdgeInsets.only(top: 10),

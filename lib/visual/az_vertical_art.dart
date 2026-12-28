@@ -85,6 +85,14 @@ Widget? azArtFromUrl(String? url, {BoxFit fit = BoxFit.cover}) {
   final head = parts.first;
   int seedAt(int i) => parts.length > i ? int.tryParse(parts[i]) ?? 0 : 0;
   if (head == 'person') return azPersonArt(parts);
+  if (url == 'art:stay:event:jazz' || url == 'art:stay:event:sunset') {
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _EventPoster(jazz: parts.last == 'jazz'),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
   if (head == 'dish' && parts.length >= 2) {
     final kind = EatDishKind.values.asNameMap()[parts[1]];
     if (kind != null) return AzDishArt(kind: kind, seed: seedAt(2));
@@ -115,6 +123,78 @@ Widget? azArtFromUrl(String? url, {BoxFit fit = BoxFit.cover}) {
     return AzVerticalArt(vertical: vertical, seed: seedAt(1));
   }
   return null;
+}
+
+/// Original artwork for the two offline event listings. Keep the subject
+/// above the lower third so the viewer caption never covers it.
+class _EventPoster extends CustomPainter {
+  const _EventPoster({required this.jazz});
+  final bool jazz;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final r = size.shortestSide * .34;
+    final center = Offset(w * .5, h * .39);
+    final ink = Paint();
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(
+      Offset.zero & size,
+      ink..color = jazz ? const Color(0xff9055ed) : const Color(0xffff774b),
+    );
+    canvas.drawCircle(
+      center,
+      r,
+      ink..color = jazz ? const Color(0xff17112d) : const Color(0xffffe2a2),
+    );
+    if (jazz) {
+      ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * .012
+        ..color = const Color(0xff69549c);
+      for (var i = 4; i < 10; i++) {
+        canvas.drawCircle(center, r * i / 10, ink);
+      }
+      ink.style = PaintingStyle.fill;
+      canvas.drawCircle(center, r * .32, ink..color = const Color(0xffffbc52));
+      canvas.drawCircle(center, r * .06, ink..color = const Color(0xff17112d));
+      ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * .07
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white;
+      canvas.drawPath(
+        Path()
+          ..moveTo(w * .90, center.dy - r * .9)
+          ..lineTo(w * .90, center.dy)
+          ..lineTo(center.dx + r * .55, center.dy + r * .45),
+        ink,
+      );
+    } else {
+      var y = center.dy + .22 * r;
+      for (final color in const [
+        0xffffbd65,
+        0xffec5250,
+        0xff145775,
+        0xff102c48,
+      ]) {
+        final wave = Path()
+          ..moveTo(0, y)
+          ..cubicTo(w * .4, y - r * .46, w * .6, y + r * .46, w, y)
+          ..lineTo(w, h)
+          ..lineTo(0, h)
+          ..close();
+        canvas.drawPath(wave, ink..color = Color(color));
+        y += .24 * r;
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_EventPoster oldDelegate) => oldDelegate.jazz != jazz;
 }
 
 Color _ground(Color base, int seed, {required bool deep}) {

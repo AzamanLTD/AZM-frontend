@@ -122,6 +122,7 @@ class ShopProductPage extends ConsumerStatefulWidget {
     required this.business,
     required this.product,
     this.moreFromShop = const [],
+    this.returnsToBag = false,
     this.detailStyle,
   });
 
@@ -131,6 +132,9 @@ class ShopProductPage extends ConsumerStatefulWidget {
 
   /// The shop's other products, for the "More from" rail.
   final List<BusinessProduct> moreFromShop;
+
+  /// A floating storefront bag already acknowledges a successful addition.
+  final bool returnsToBag;
 
   @override
   ConsumerState<ShopProductPage> createState() => _ShopProductPageState();
@@ -195,6 +199,8 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
       ref,
       business: widget.business,
       product: widget.product,
+      announce:
+          !widget.returnsToBag || MediaQuery.accessibleNavigationOf(context),
       quantity: _quantity,
       choice: widget.product.hasOptions
           ? ProductChoice(
@@ -627,6 +633,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
           product: other,
           detailStyle: widget.detailStyle,
           moreFromShop: widget.moreFromShop,
+          returnsToBag: widget.returnsToBag,
         ),
       ),
     );

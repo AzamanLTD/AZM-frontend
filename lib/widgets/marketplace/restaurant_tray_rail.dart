@@ -15,6 +15,8 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 
 /// Drag-adjustable order tray rail for restaurant journeys.
 ///
+/// Floating bags open the full cart on tap and can be dragged to reposition.
+/// Nonfloating rails retain the inline preview.
 /// Collapsed: a slim pill (line count + subtotal + handle). Drag it upward
 /// (or tap it) to expand a peek panel with the current lines and quantity
 /// steppers; drag the handle down (or tap it) to collapse. The cart provider
@@ -79,20 +81,6 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
     );
 
     if (widget.floating && !cart.isEmpty) {
-      if (_expanded) {
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: TapRegion(
-            behavior: HitTestBehavior.opaque,
-            consumeOutsideTaps: true,
-            onTapOutside: (_) => setState(() {
-              _expanded = false;
-              _dragAccum = 0;
-            }),
-            child: _expandedRail(context, cart, colors),
-          ),
-        );
-      }
       return _floatingBag(cart, colors);
     }
     final Widget rail;
@@ -120,7 +108,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
     final total = _subtotal(cart, colors);
     void open() {
       AzamanHaptics.toggle();
-      setState(() => _expanded = true);
+      widget.onOpen();
     }
 
     return LayoutBuilder(
@@ -286,16 +274,13 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
   }
 
   Widget _bag(CartState cart, AzamanColors colors) {
-    final latest = widget.icon == HugeIconsStroke.restaurant01
-        ? ref.watch(latestDishProvider)
-        : null;
     final shop = widget.icon == HugeIconsStroke.shoppingBag01;
-    final image = shop
-        ? cart.items.lastOrNull?.imageUrl
-        : latest?.line(cart).imageUrl;
-    final arriving = latest?.pending ?? false;
-    if (latest != null) latest.pending = false;
+    final latest = ref.watch(latestDishProvider);
+    final image = latest.line(cart).imageUrl;
+    final arriving = latest.pending;
+    latest.pending = false;
     return EatOrderBag(
+      retail: shop,
       animateOnMount: arriving,
       count: cart.itemCount,
       tier: azTierOf(context, ref),

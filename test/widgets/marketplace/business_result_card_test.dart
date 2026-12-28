@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -53,6 +54,7 @@ class _RecordingClient extends ApiClient {
   bool bookmarked = false;
   bool showLess = false;
   bool followCheckFails = false;
+  Completer<bool>? confirmFollow;
   bool showLessCheckFails = false;
 
   @override
@@ -101,8 +103,8 @@ class _RecordingClient extends ApiClient {
   }) async {
     calls.add('POST $endpoint ${body['businessProfileId'] ?? ''}');
     if (endpoint == '/follows') {
-      following = true;
-      return _json(201, {'success': true});
+      following = await (confirmFollow?.future ?? Future.value(true));
+      return _json(201, {'success': following});
     }
     if (endpoint == '/recommendation-feedback') {
       showLess = true;
@@ -389,7 +391,7 @@ void main() {
         'when real operating hours are known', (tester) async {
       await _pumpCard(
         tester,
-        BusinessProfile(
+        const BusinessProfile(
           id: 'bp-1',
           bizId: 'BIZ-1',
           businessName: 'Palm Court Kitchen',
@@ -403,7 +405,7 @@ void main() {
           totalVolume: 0,
           averageRating: 0,
           username: 'palm-court',
-          locations: const [
+          locations: [
             BusinessLocation(
               id: 'loc-1',
               businessProfileId: 'bp-1',
@@ -514,6 +516,26 @@ void main() {
 
       // The follow row checked the REAL contract on open.
       expect(client.calls, contains('GET /follows/check/$kCanonicalId'));
+    });
+
+    testWidgets('a pending or refused follow keeps the original action', (
+      tester,
+    ) async {
+      final client = _RecordingClient()..confirmFollow = Completer<bool>();
+      await _pumpCard(tester, _business(), client: client);
+      await _holdForPanel(tester);
+      await tester.tap(find.byKey(const ValueKey('business-action-follow')));
+      await tester.pump();
+      expect(find.text('Follow'), findsOneWidget);
+      expect(find.text('Unfollow'), findsNothing);
+      client.confirmFollow!.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.text('Follow'), findsOneWidget);
+      expect(find.text('Unfollow'), findsNothing);
+      expect(
+        client.calls.where((path) => path.startsWith('POST /follows')),
+        hasLength(1),
+      );
     });
 
     testWidgets('the panel follow action posts the real follow and the '

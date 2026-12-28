@@ -29,6 +29,7 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/router/top_route_observer.dart';
@@ -779,6 +780,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ShopProductPage(
+            returnsToBag: _experience == StorefrontExperience.retail,
             detailStyle: detailStyle,
             business: business,
             product: product,
@@ -2261,6 +2263,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ..._uncategorisedProducts,
     ].where((p) => p.isActive && p.businessProfileId == business.id).toList();
     final custom = design?.components != null && items.isNotEmpty;
+    // A published header must respect the same business boundary as the
+    // floating bag. A different store's basket stays available on Marketplace.
+    final showStoreCart =
+        design != null &&
+        ref.watch(
+          cartProvider.select(
+            (c) => c.isEmpty || c.businessProfileId == business.id,
+          ),
+        );
     Widget? restaurantDesign(
       EatPageConfig page,
       AzamanColors palette, [
@@ -2278,7 +2289,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ordering: ordering,
         componentBrand: business.storefrontAccent,
         branch: _locations.length == 1 ? _locations.single.label : null,
-        onCart: () => context.push(AzRoutes.cart),
+        onCart: showStoreCart && !page.ordering.atTable
+            ? () => openStoreBag(context)
+            : null,
         actionFor: (dish) => Consumer(
           builder: (context, ref, _) {
             final order = page.ordering;
@@ -2471,7 +2484,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ShopPresentation(
                 componentBrand: business.storefrontAccent,
                 branch: _locations.length == 1 ? _locations.single.label : null,
-                onCart: () => context.push(AzRoutes.cart),
+                onCart: showStoreCart ? () => openStoreBag(context) : null,
                 key: ValueKey((business.id, design.template)),
                 presentation: design,
                 brand: brand,
@@ -2546,7 +2559,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       trayIcon: experience == StorefrontExperience.restaurant
           ? HugeIconsStroke.restaurant01
           : HugeIconsStroke.shoppingBag01,
-      onOpenCart: () => context.push(AzRoutes.cart),
+      onOpenCart:
+          experience == StorefrontExperience.retail ||
+              experience == StorefrontExperience.restaurant
+          ? () => openStoreBag(context)
+          : () => context.push(AzRoutes.cart),
       onBack: () => Navigator.maybePop(context),
       onToggleFollow: _toggleFollow,
       onShare: () => _shareBusiness(business),

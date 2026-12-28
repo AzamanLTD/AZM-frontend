@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:azaman/screens/friends/context_inbox.dart';
 import 'package:azaman/screens/marketplace/order_comparison.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,10 +14,31 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _Auth extends AuthProvider {
+  @override
+  User? user;
+
+  void switchTo(String? id) {
+    user = id == null
+        ? null
+        : User.fromJson({
+            'id': id,
+            'username': id,
+            'token': 'token',
+            'role': 'USER',
+          });
+    notifyListeners();
+  }
+}
+
 class _Api extends ApiClient {
   bool allowed = true;
+  String incomingId = 'm';
+  Completer<http.Response>? nextRead;
   int sentAfter = 0;
+  bool latestAnswer = false;
   final reads = <String>[];
+  final receipts = <Object?>[];
   @override
   Future<http.Response> post(
     String endpoint,
@@ -23,6 +47,7 @@ class _Api extends ApiClient {
     bool requireAuth = true,
     String? idempotencyKey,
   }) async {
+    if (endpoint.endsWith('/my-thread/read')) receipts.add(body['messageIds']);
     reads.add(
       '$endpoint ${headers?['x-azaman-business']} ${body['messageId']}',
     );
@@ -37,8 +62,11 @@ class _Api extends ApiClient {
     bool requireAuth = true,
   }) async {
     calls.add('$endpoint ${headers?['x-azaman-business']}');
+    final pending = nextRead;
+    nextRead = null;
+    if (pending != null) return pending.future;
     final message = {
-      'id': 'm',
+      'id': incomingId,
       'text': 'Bring towels',
       'createdAt': '2026-12-21T08:00:00Z',
       'mine': false,
@@ -52,7 +80,14 @@ class _Api extends ApiClient {
         'messages': [
           message,
           for (var i = 0; i < sentAfter; i++)
-            {...message, 'id': 'out$i', 'mine': true, 'text': 'Dispatch $i'},
+            {
+              ...message,
+              'id': 'out$i',
+              'mine': true,
+              'senderType': 'user',
+              'text': 'Dispatch $i',
+            },
+          if (latestAnswer) {...message, 'id': 'new', 'text': 'Fresh towels'},
         ],
         'conversations': [
           {
@@ -92,12 +127,18 @@ class _Api extends ApiClient {
   }
 }
 
-Future<_Api> _open(WidgetTester t, Widget child, {bool allowed = true}) async {
+Future<_Api> _open(
+  WidgetTester t,
+  Widget child, {
+  bool allowed = true,
+  _Auth? auth,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final api = _Api()..allowed = allowed;
   await t.pumpWidget(
     ProviderScope(
       overrides: [
+        if (auth != null) authProvider.overrideWith((ref) => auth),
         apiClientProvider.overrideWithValue(api),
         shopReplyEventsProvider.overrideWithValue(const Stream.empty()),
       ],
@@ -119,6 +160,102 @@ Widget _inbox({required bool work, String query = ''}) => CustomScrollView(
 );
 
 void main() {
+  for (final work in [false, true]) {
+    testWidgets(
+      'account changes clear previews and reject delayed replies (work: $work)',
+      (t) async {
+        final auth = _Auth()..switchTo('a');
+        final api = await _open(t, _inbox(work: work), auth: auth);
+        final preview = find.text(work ? 'Jo' : 'Bay Hotel');
+        expect(preview, findsOneWidget);
+        final old = Completer<http.Response>();
+        api.nextRead = old;
+        final refresh = t
+            .state<ContextInboxState>(find.byType(ContextInbox))
+            .refresh();
+        final current = Completer<http.Response>();
+        api.nextRead = current;
+        auth.switchTo('b');
+        await t.pump();
+        expect(preview, findsNothing);
+        current.complete(
+          http.Response(
+            '{"success":true,"canChat":true,"conversations":[]}',
+            200,
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(ListTile), findsNothing);
+        old.completeError(Exception('previous account'));
+        await refresh;
+        await t.pumpAndSettle();
+        expect(
+          find.textContaining('Could not load conversations'),
+          findsNothing,
+        );
+        expect(find.byType(ListTile), findsNothing);
+        auth.switchTo(null);
+        await t.pump();
+        await t.pump(const Duration(seconds: 16));
+        expect(api.calls, hasLength(3));
+      },
+    );
+  }
+
+  testWidgets('a cached business reply is not read until visible', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = await _open(t, _inbox(work: false));
+    api.sentAfter = 35;
+    await t.tap(find.text('Bay Hotel'));
+    await t.pumpAndSettle();
+    expect(api.reads, isEmpty);
+    final list = t.widget<ListView>(
+      find
+          .ancestor(
+            of: find.text('Dispatch 34'),
+            matching: find.byType(ListView),
+          )
+          .first,
+    );
+    list.controller!.jumpTo(list.controller!.position.maxScrollExtent);
+    await t.pumpAndSettle();
+    expect(api.reads, ['/direct-messages/my-thread/read null null']);
+    expect(api.receipts, [
+      ['m'],
+    ]);
+  });
+
+  testWidgets('store read acknowledgements exclude unseen and outgoing rows', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = await _open(t, _inbox(work: false));
+    api.sentAfter = 35;
+    api.latestAnswer = true;
+    await t.tap(find.text('Bay Hotel'));
+    await t.pumpAndSettle();
+    expect(api.receipts, [
+      ['new'],
+    ]);
+    final list = t.widget<ListView>(
+      find
+          .ancestor(
+            of: find.text('Fresh towels'),
+            matching: find.byType(ListView),
+          )
+          .first,
+    );
+    list.controller!.jumpTo(list.controller!.position.maxScrollExtent);
+    await t.pumpAndSettle();
+    expect(api.receipts, [
+      ['new'],
+      ['m'],
+    ]);
+    list.controller!.jumpTo(0);
+    await t.pumpAndSettle();
+    expect(api.receipts, hasLength(2));
+  });
+
   testWidgets('Work inbox opens the right job without selecting it in Work', (
     t,
   ) async {
@@ -220,6 +357,9 @@ void main() {
   });
   testWidgets('the name at the top of the chat opens the business', (t) async {
     SharedPreferences.setMockInitialValues({});
+    final api = _Api();
+    final updates = StreamController<void>.broadcast();
+    addTearDown(updates.close);
     final router = GoRouter(
       routes: [
         GoRoute(
@@ -240,8 +380,8 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
-          apiClientProvider.overrideWithValue(_Api()),
-          shopReplyEventsProvider.overrideWithValue(const Stream.empty()),
+          apiClientProvider.overrideWithValue(api),
+          shopReplyEventsProvider.overrideWithValue(updates.stream),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -250,8 +390,17 @@ void main() {
     await t.tap(find.byKey(const ValueKey('business-chat-heading')));
     await t.pumpAndSettle();
     expect(find.text('page of b'), findsOneWidget);
+    const about = {'type': 'STORE_MESSAGE', 'businessId': 'b'};
+    expect(OpenBusinessChat.isAbout(about), isFalse);
+    expect(api.reads, hasLength(1));
+    api.incomingId = 'second';
+    updates.add(null);
+    await t.pumpAndSettle();
+    expect(api.reads, hasLength(1));
     router.pop();
     await t.pumpAndSettle();
+    expect(OpenBusinessChat.isAbout(about), isTrue);
+    expect(api.reads, hasLength(2));
     expect(find.text('Bring towels'), findsOneWidget);
   });
   testWidgets('search narrows the loaded rows without another request', (

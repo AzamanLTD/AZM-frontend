@@ -113,12 +113,17 @@ class _DemoFuelScreenState extends ConsumerState<DemoFuelScreen> {
                             ),
                           ),
                         ),
-                        VerticalEntranceHero(
-                          vertical: PortholeVertical.fuel,
-                          isDark: widget.isDark,
-                          tier: widget.tier,
-                          ink: ink,
-                          mutedInk: ink.withValues(alpha: .7),
+                        // The decorative header has a fixed height. Station
+                        // details below keep the full system text scale.
+                        MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.2,
+                          child: VerticalEntranceHero(
+                            vertical: PortholeVertical.fuel,
+                            isDark: widget.isDark,
+                            tier: widget.tier,
+                            ink: ink,
+                            mutedInk: ink.withValues(alpha: .7),
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -263,12 +268,14 @@ class _StationCard extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                s.pumpsText,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: .85),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                              Flexible(
+                                child: Text(
+                                  s.pumpsText,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: .85),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],
@@ -320,13 +327,15 @@ class _PriceChip extends StatelessWidget {
           decoration: BoxDecoration(color: grade.color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
-        Text(
-          '${grade.label} ${grade.priceText}',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            fontFeatures: [FontFeature.tabularFigures()],
+        Flexible(
+          child: Text(
+            '${grade.label} ${grade.priceText}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],

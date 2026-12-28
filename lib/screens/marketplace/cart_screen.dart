@@ -22,6 +22,7 @@
 // Reference: Bolt Food / Uber Eats cart screen — clean, fast, minimal friction.
 // =============================================================================
 
+import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -148,14 +149,19 @@ class CartScreen extends ConsumerStatefulWidget {
   secondFactorPrompt;
 
   final bool external;
-  const CartScreen.external({super.key, this.onCheckoutComplete})
-    : external = true,
-      secondFactorPrompt = null;
+  final bool fromFloatingBag;
+  const CartScreen.external({
+    super.key,
+    this.onCheckoutComplete,
+    this.fromFloatingBag = false,
+  }) : external = true,
+       secondFactorPrompt = null;
 
   const CartScreen({
     super.key,
     this.onCheckoutComplete,
     this.secondFactorPrompt,
+    this.fromFloatingBag = false,
   }) : external = false;
 
   @override
@@ -1292,7 +1298,42 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         onPopInvokedWithResult: (popped, _) {
           if (!popped) _onBackBlocked();
         },
-        child: child,
+        child: widget.fromFloatingBag
+            ? PullDownDismissibleSurface(
+                canDismiss: () => leaves && Navigator.of(context).canPop(),
+                onDismissRejected: () {
+                  if (!leaves) _onBackBlocked();
+                },
+                onDismiss: () => Navigator.maybePop(context),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    child,
+                    if (leaves)
+                      Positioned(
+                        top: MediaQuery.paddingOf(context).top + 3,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              key: const ValueKey('bag-dismiss-handle'),
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AzTwoTone.of(
+                                  ref.watch(themeProvider),
+                                ).upper.textPrimary.withValues(alpha: .28),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              )
+            : child,
       );
 
   /// The upper tone: which store this is, the total, and keeping the
@@ -1919,7 +1960,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           )
                         : AzFitText(
                             largeLines: 1,
-                            _displayTotal(cart) == null
+                            widget.fromFloatingBag && widget.external
+                                ? 'Proceed to checkout'
+                                : _displayTotal(cart) == null
                                 ? presentation.checkoutLabel
                                 : '${presentation.checkoutLabel} · ${_displayTotal(cart)}',
                             key: ValueKey(

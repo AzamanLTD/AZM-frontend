@@ -4,6 +4,8 @@ import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,23 @@ Map<String, dynamic> _message(String text, String role) => {
   'createdAt': '2026-12-20T10:00:00Z',
   'id': role,
 };
+
+class _Auth extends AuthProvider {
+  @override
+  User? user;
+
+  void switchTo(String? id) {
+    user = id == null
+        ? null
+        : User.fromJson({
+            'id': id,
+            'username': id,
+            'token': 'token',
+            'role': 'USER',
+          });
+    notifyListeners();
+  }
+}
 
 class _Api extends ApiClient {
   final events = StreamController<void>.broadcast();
@@ -55,7 +74,7 @@ class _Api extends ApiClient {
   }
 }
 
-Future<void> _open(WidgetTester t, _Api api) async {
+Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
   addTearDown(api.events.close);
   SharedPreferences.setMockInitialValues({});
   t.view.devicePixelRatio = 1;
@@ -64,6 +83,7 @@ Future<void> _open(WidgetTester t, _Api api) async {
   await t.pumpWidget(
     ProviderScope(
       overrides: [
+        if (auth != null) authProvider.overrideWith((ref) => auth),
         shopReplyEventsProvider.overrideWithValue(api.events.stream),
         apiClientProvider.overrideWithValue(api),
       ],
@@ -95,6 +115,35 @@ Future<void> _open(WidgetTester t, _Api api) async {
 }
 
 void main() {
+  testWidgets(
+    'an account switch hides history and draft, and ignores an old send',
+    (t) async {
+      final auth = _Auth()..switchTo('first');
+      final api = _Api();
+      api.messages.add(_message('Old message', 'user'));
+      await _open(t, api, auth: auth);
+      expect(find.text('Old message'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Old draft');
+      await t.pump();
+      await t.tap(find.byTooltip('Send question'));
+      await t.pump();
+      expect(api.posts, hasLength(1));
+      auth.switchTo('second');
+      await t.pump();
+      expect(find.text('Old message'), findsNothing);
+      expect(find.text('Old draft'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(api.events.hasListener, isFalse);
+      api.sent.complete(
+        _ok({'success': true, 'message': _message('Delayed reply', 'user')}),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Delayed reply'), findsNothing);
+      expect(find.textContaining('Account changed'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'incoming support activity reloads this shop and preserves a draft',
     (t) async {

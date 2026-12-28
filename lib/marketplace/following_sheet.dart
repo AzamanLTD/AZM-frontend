@@ -5,6 +5,8 @@
 // leave the shop.
 // =============================================================================
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -63,10 +65,15 @@ class _FollowingState extends ConsumerState<_Following> {
       _problem = null;
     });
     try {
-      await ref.read(apiClientProvider).put(
+      final response = await ref.read(apiClientProvider).put(
         '/follows/${Uri.encodeComponent(widget.businessId)}/news',
         {'wanted': wanted},
       );
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (result['success'] != true ||
+          (result.containsKey('news') && result['news'] != wanted)) {
+        throw const FormatException('Could not confirm your news preference.');
+      }
       widget.onNews(wanted);
       if (mounted) setState(() => _news = wanted);
     } catch (e) {

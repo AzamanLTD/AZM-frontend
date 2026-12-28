@@ -390,6 +390,22 @@ void main() {
     expect(find.byKey(const ValueKey('serve-all')), findsOneWidget);
   });
 
+  testWidgets('the table total leaves room for the guest on a narrow phone', (
+    tester,
+  ) async {
+    await _pump(tester, _Server(floorFixture()));
+    await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+    await _settle(tester);
+    tester.view.physicalSize = const Size(360, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _settle(tester);
+    final total = find.byKey(const ValueKey('table-total'));
+    expect(total, findsOneWidget);
+    expect(tester.getRect(total).right, lessThanOrEqualTo(344));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a refused table read withdraws cached details and actions', (
     tester,
   ) async {

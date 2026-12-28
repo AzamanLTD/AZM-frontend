@@ -1838,6 +1838,53 @@ class _StickyBar extends StatelessWidget {
   final bool hasRooms;
   final VoidCallback onTap;
 
+  // Break only before the rate basis. On compact phones the last digit
+  // of the amount must never fall onto the next line with "per night".
+  Widget _rate(BuildContext context, String amount, String per) {
+    final money = AzText.titleL.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w800,
+    );
+    final basis = AzText.body.copyWith(color: colors.textSecondary);
+    final scaler = MediaQuery.textScalerOf(context);
+    final inherited = DefaultTextStyle.of(context).style;
+    final direction = Directionality.of(context);
+    TextSpan rate(bool split) => TextSpan(
+      style: inherited,
+      children: [
+        TextSpan(text: amount, style: money),
+        if (per.isNotEmpty)
+          TextSpan(
+            text: split ? '\n$per' : ' $per',
+            semanticsLabel: ' $per',
+            style: basis,
+          ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final together = rate(false);
+        final split =
+            per.isNotEmpty &&
+            TextPainter.computeWidth(
+                  text: together,
+                  textDirection: direction,
+                  textScaler: scaler,
+                ) >
+                bounds.maxWidth;
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text.rich(
+            split ? rate(true) : together,
+            key: const Key('stay-bar-price'),
+            softWrap: false,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ink = _inkOn(colors.accent);
@@ -1863,28 +1910,7 @@ class _StickyBar extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: AzText.bodyS.copyWith(color: colors.textSecondary),
               ),
-              if (amount != null)
-                Text.rich(
-                  key: const Key('stay-bar-price'),
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: amount,
-                        style: AzText.titleL.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      if (per.isNotEmpty)
-                        TextSpan(
-                          text: ' $per',
-                          style: AzText.body.copyWith(
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+              if (amount != null) _rate(context, amount, per),
             ],
           );
     final button = FilledButton(
@@ -1923,7 +1949,9 @@ class _StickyBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
         child: LayoutBuilder(
-          builder: (context, box) => largeText && box.maxWidth < 420
+          builder: (context, box) =>
+              (largeText && box.maxWidth < 420) ||
+                  (amount != null && amount.length > 12 && box.maxWidth < 360)
               // Side by side, large words would break in the middle.
               ? Column(
                   mainAxisSize: MainAxisSize.min,

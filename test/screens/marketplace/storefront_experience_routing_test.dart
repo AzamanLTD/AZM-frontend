@@ -315,7 +315,7 @@ void main() {
             'action': 'bar',
           },
         }, category)!;
-        await _pump(
+        final scope = await _pump(
           tester,
           category: category,
           publishedDesign: design,
@@ -331,6 +331,20 @@ void main() {
         if (category == 'FOOD_BEVERAGE') {
           expect(find.text('Full menu book'), findsOneWidget);
         }
+        expect(find.byTooltip('Open cart'), findsOneWidget);
+        final cart = scope.read(cartProvider.notifier);
+        cart.addItem(
+          businessProfileId: 'other',
+          businessName: 'Other shop',
+          productId: 'other-product',
+          name: 'Other item',
+          unitPrice: 5,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open cart'), findsNothing);
+        cart.clearCart();
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open cart'), findsOneWidget);
       },
     );
   }
@@ -563,20 +577,30 @@ void main() {
       expect(moved.top, greaterThanOrEqualTo(70));
       await tester.tap(pill);
       await tester.pumpAndSettle();
+      final title = find.byKey(const ValueKey('cart-title'));
+      expect(title, findsOneWidget);
       expect(
         find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
-        findsOneWidget,
+        findsNothing,
       );
-      final panel = find.byKey(const ValueKey('restaurant-tray-rail-expanded'));
-      await tester.tap(
-        find.descendant(of: panel, matching: find.text('Jollof rice')),
-      );
+      expect(find.text('Jollof rice'), findsWidgets);
+      final start = tester.getCenter(title);
+      final pull = await tester.startGesture(start);
+      await pull.moveBy(const Offset(0, 36));
+      await tester.pump();
+      await pull.moveBy(const Offset(0, 260));
+      await tester.pump();
+      final released = tester.getCenter(title).dy;
+      expect(released, greaterThan(start.dy + 110));
+      await pull.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      if (title.evaluate().isNotEmpty) {
+        expect(tester.getCenter(title).dy, greaterThanOrEqualTo(released));
+      }
       await tester.pumpAndSettle();
-      expect(panel, findsOneWidget);
+      expect(title, findsNothing);
       final info = find.byKey(const Key('storefront-action-Info'));
-      await tester.tap(info);
-      await tester.pumpAndSettle();
-      expect(panel, findsNothing);
       expect(tester.getRect(pill), moved);
       expect(container.read(cartProvider).itemCount, 1);
       expect(find.byKey(const Key('storefront-info-sheet')), findsNothing);
@@ -849,10 +873,28 @@ void main() {
         find.descendant(of: bag, matching: find.byType(EatOrderBag)),
         findsOneWidget,
       );
+      final retailBag = tester.widget<EatOrderBag>(
+        find.descendant(of: bag, matching: find.byType(EatOrderBag)),
+      );
+      expect(retailBag.retail, isTrue);
+      expect(retailBag.animateOnMount, isTrue);
       final before = tester.getTopLeft(bag);
       await tester.drag(bag, const Offset(-200, -200));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(bag), isNot(before));
+      final moved = tester.getTopLeft(bag);
+      await tester.tap(bag);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cart-title')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
+        findsNothing,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cart-title')), findsNothing);
+      expect(tester.getTopLeft(bag), moved);
+      expect(container.read(cartProvider).itemCount, 1);
       container.read(cartProvider.notifier).clearCart();
     });
 

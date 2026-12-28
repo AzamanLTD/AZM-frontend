@@ -23,9 +23,8 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// A squircle outline of the given size. The radius is the "continuous"
 /// kind, so it reads as the app's squircle and not as a rounded rectangle.
-ShapeBorder activitySquircle(double size) => ContinuousRectangleBorder(
-  borderRadius: BorderRadius.circular(size * 0.62),
-);
+ShapeBorder activitySquircle(double size) =>
+    ContinuousRectangleBorder(borderRadius: BorderRadius.circular(size * 0.62));
 
 const List<Color> _faceTints = <Color>[
   Color(0xFF3B6FE0),
@@ -70,8 +69,9 @@ class ActivityAvatar extends StatelessWidget {
     final Widget child;
     if (entry.hasFace && !failed) {
       final name = entry.party!;
-      final tint = _faceTints[name.runes.fold<int>(0, (a, b) => a + b) %
-          _faceTints.length];
+      final tint =
+          _faceTints[name.runes.fold<int>(0, (a, b) => a + b) %
+              _faceTints.length];
       fill = tint.withValues(alpha: 0.16);
       ink = tint;
       child = Text(
@@ -153,57 +153,56 @@ class ActivityRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 68),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                ActivityAvatar(entry: entry, colors: colors),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
-                        ),
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final scaled = MediaQuery.textScalerOf(context).scale(15);
+                final stack =
+                    bounds.maxWidth < 58 + scaled * 15 || amount.length > 16;
+                final identity = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        entry.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: secondaryInk,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: secondaryInk,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        height: 1.3,
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
+                    ),
+                  ],
+                );
+                final figures = Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
                       amount,
-                      style: AzText.money(
-                        amountColor,
-                        size: 15,
-                        weight: FontWeight.w600,
-                        tracking: 0,
-                        height: 1.25,
-                      ).copyWith(
-                        decoration: status == ActivityStatus.failed
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
+                      style:
+                          AzText.money(
+                            amountColor,
+                            size: 15,
+                            weight: FontWeight.w600,
+                            tracking: 0,
+                            height: 1.25,
+                          ).copyWith(
+                            decoration: status == ActivityStatus.failed
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
                     ),
                     const SizedBox(height: 2),
                     if (word != null)
@@ -241,8 +240,33 @@ class ActivityRow extends StatelessWidget {
                         ),
                       ),
                   ],
-                ),
-              ],
+                );
+                final who = Row(
+                  children: [
+                    ActivityAvatar(entry: entry, colors: colors),
+                    const SizedBox(width: 14),
+                    Expanded(child: identity),
+                  ],
+                );
+                if (stack) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [who, const SizedBox(height: 6), figures],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: who),
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: bounds.maxWidth * 0.50,
+                      ),
+                      child: figures,
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -280,18 +304,19 @@ class ActivityDayCard extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
               children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      dayHeaderLabel(day.day),
-                      style: TextStyle(
-                        color: lower.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    dayHeaderLabel(day.day),
+                    style: TextStyle(
+                      color: lower.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -881,7 +906,8 @@ class NameFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final tint =
         muted ??
-        _faceTints[name.runes.fold<int>(0, (a, b) => a + b) % _faceTints.length];
+        _faceTints[name.runes.fold<int>(0, (a, b) => a + b) %
+            _faceTints.length];
     return Container(
       width: size,
       height: size,

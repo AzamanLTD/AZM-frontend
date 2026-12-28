@@ -81,62 +81,69 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
       title: 'Check-In QR',
       doodles: DoodlePage.stay,
       body: Center(
-        child: tokenAsync.when(
-          loading: () => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const AzTurning(size: 28),
-              const SizedBox(height: 16),
-              Text(
-                'Generating your QR code...',
-                style: TextStyle(color: colors.textSecondary),
-              ),
-            ],
-          ),
-          error: (err, _) => Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
+        child: SingleChildScrollView(
+          child: tokenAsync.when(
+            loading: () => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  HugeIconsStroke.alertCircle,
-                  size: 64,
-                  color: colors.danger,
-                ),
+                const AzTurning(size: 28),
                 const SizedBox(height: 16),
                 Text(
-                  'Could not generate QR',
-                  style: TextStyle(fontSize: 18, color: colors.textPrimary),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  plainError(err),
-                  textAlign: TextAlign.center,
+                  'Generating your QR code...',
                   style: TextStyle(color: colors.textSecondary),
-                ),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  onPressed: () => ref.invalidate(
-                    checkInTokenProvider(widget.reservationId),
-                  ),
-                  icon: const Icon(HugeIconsStroke.refresh),
-                  label: const Text('Try Again'),
                 ),
               ],
             ),
+            error: (err, _) => Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    HugeIconsStroke.alertCircle,
+                    size: 64,
+                    color: colors.danger,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Could not generate QR',
+                    style: TextStyle(fontSize: 18, color: colors.textPrimary),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    plainError(err),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: () => ref.invalidate(
+                      checkInTokenProvider(widget.reservationId),
+                    ),
+                    icon: const Icon(HugeIconsStroke.refresh),
+                    label: const Text('Try Again'),
+                  ),
+                ],
+              ),
+            ),
+            data: (token) => _buildQrCard(token, colors),
           ),
-          data: (token) => _buildQrCard(token, colors),
         ),
       ),
     );
   }
 
   Widget _buildQrCard(CheckInToken token, dynamic colors) {
+    // Preserve the white quiet zone and the size of the code on narrow phones.
+    final compact = MediaQuery.sizeOf(context).width < 360;
     return Card(
-      margin: const EdgeInsets.all(24),
+      margin: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 24),
       color: colors.surface,
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 16 : 32,
+          vertical: 32,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -176,7 +183,10 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
             AnimatedBuilder(
               animation: _pulseAnimation,
               builder: (context, child) => Container(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 10 : 20,
+                  vertical: 20,
+                ),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
@@ -211,10 +221,12 @@ class _CheckInQrScreenState extends ConsumerState<CheckInQrScreen>
                   color: colors.textSecondary,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  'Valid until ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(token.expiresAt.toLocal()))}',
-                  key: const ValueKey('checkin-qr-expiry'),
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                Flexible(
+                  child: Text(
+                    'Valid until ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(token.expiresAt.toLocal()))}',
+                    key: const ValueKey('checkin-qr-expiry'),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
                 ),
               ],
             ),

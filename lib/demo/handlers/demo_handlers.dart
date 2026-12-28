@@ -1,5 +1,6 @@
 // The handlers the demo server asks, in order. A slice adds its file here.
 import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/demo/handlers/follow_handlers.dart';
 import 'package:azaman/demo/handlers/fuel_handlers.dart';
 import 'package:azaman/demo/handlers/identity_handlers.dart';
 import 'package:azaman/demo/handlers/launch_handlers.dart';
@@ -20,6 +21,7 @@ import 'package:azaman/demo/handlers/till_phone_handlers.dart';
 import 'package:azaman/demo/handlers/work_handlers.dart';
 
 final List<DemoHandler> demoHandlers = <DemoHandler>[
+  followHandler,
   launchHandler,
   safetyHandler,
   workHandler,

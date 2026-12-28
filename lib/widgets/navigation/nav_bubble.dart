@@ -391,7 +391,10 @@ class _NavBubbleState extends ConsumerState<NavBubble>
     final out = NavBubble.reach(widget.width, bar) * spread;
     final slot = math.min(56.0, 2 * (out.abs() + 1));
     final sides = ((spread - 0.3) / 0.7).clamp(0.0, 1.0);
+    // On short phones the reminder ticket sits immediately above the launcher.
+    // The long-press instruction remains available to screen readers.
     final teach =
+        MediaQuery.sizeOf(context).height >= 620 &&
         widget.atHome &&
         widget.launcher != null &&
         widget.holdFor != null &&
@@ -453,7 +456,12 @@ class _NavBubbleState extends ConsumerState<NavBubble>
                 height: mark,
                 child: Transform.translate(
                   offset: Offset(widget.launcherDx, 0),
-                  child: _launcher(colors, mark, fill, locked),
+                  // During the handoff the mark crosses a tab. Keep the
+                  // tab underneath tappable without opening Home by mistake.
+                  child: IgnorePointer(
+                    ignoring: widget.launcherDx.abs() > mark / 3,
+                    child: _launcher(colors, mark, fill, locked),
+                  ),
                 ),
               ),
               if (shown > 0)

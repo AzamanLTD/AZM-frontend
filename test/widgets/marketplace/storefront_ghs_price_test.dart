@@ -24,6 +24,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/widgets/floating_cart_bar.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart' show CartScreen;
 import 'package:azaman/screens/storefront_order_sheet.dart';
 import 'package:azaman/screens/storefront_screen.dart';
@@ -40,7 +42,7 @@ class _FakeStorefrontService extends StorefrontService {
     String businessProfileId,
   ) async {
     return StorefrontRenderResponse.fromJson(<String, dynamic>{
-      'business': {'name': 'Test Shop', 'category': 'RETAIL'},
+      'business': productsPayload['business'],
       'theme': <String, dynamic>{},
       'layout': <String, dynamic>{'tiles': <dynamic>[]},
     });
@@ -75,16 +77,20 @@ Future<void> _pumpStorefront(
   WidgetTester tester,
   Map<String, dynamic> product, {
   List<Map<String, dynamic>>? extra,
+  String category = 'RETAIL',
+  bool external = false,
 }) async {
   final fake = _FakeStorefrontService({
     ..._productsPayload(product),
+    'business': {'id': 'bp-1', 'name': 'Test Shop', 'category': category},
     if (extra != null) 'collectionProducts': extra,
   });
   await tester.pumpWidget(
     ProviderScope(
       overrides: [storefrontServiceProvider.overrideWithValue(fake)],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: StorefrontScreen(
+          external: external,
           businessProfileId: 'bp-1',
           businessName: 'Test Shop',
         ),
@@ -107,6 +113,68 @@ Future<void> _pumpStorefront(
 }
 
 void main() {
+  for (final category in ['FOOD_BEVERAGE', 'RESTAURANT', 'HOSPITALITY']) {
+    testWidgets('shared $category never shows another store basket', (
+      tester,
+    ) async {
+      await _pumpStorefront(
+        tester,
+        _product(priceGhs: '12.50'),
+        category: category,
+        external: true,
+      );
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(StorefrontScreen)),
+        listen: false,
+      );
+      final cart = scope.read(cartProvider.notifier);
+      cart.addItem(
+        businessProfileId: 'another',
+        businessName: 'Another store',
+        productId: 'p1',
+        name: 'Other product',
+        unitPriceGhs: '25.00',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FloatingCartBar), findsNothing);
+      expect(find.byType(EatOrderBag), findsNothing);
+      cart.clearCart();
+      await tester.pump();
+      await tester.ensureVisible(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      expect(scope.read(cartProvider).businessProfileId, 'bp-1');
+      if (category == 'HOSPITALITY') {
+        expect(find.byType(FloatingCartBar), findsOneWidget);
+        expect(find.byType(EatOrderBag), findsNothing);
+      } else {
+        expect(find.byType(FloatingCartBar), findsNothing);
+        expect(
+          tester.widget<EatOrderBag>(find.byType(EatOrderBag)).retail,
+          isFalse,
+        );
+        expect(scope.read(cartProvider).experiencePreset, 'DINING_JOURNEY');
+        await tester.tap(
+          find.byKey(const ValueKey('restaurant-tray-rail-collapsed')),
+        );
+        await tester.pumpAndSettle();
+        final screen = tester.widget<CartScreen>(find.byType(CartScreen));
+        expect(screen.external, isTrue);
+        expect(screen.fromFloatingBag, isTrue);
+        expect(
+          find.byKey(const ValueKey('bag-dismiss-handle')),
+          findsOneWidget,
+        );
+        expect(find.text('Proceed to checkout'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(CartScreen), findsNothing);
+      }
+      cart.clearCart();
+    });
+  }
+
   testWidgets(
     'shared Shop links show a draggable bag only for the current store',
     (tester) async {

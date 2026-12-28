@@ -16,6 +16,7 @@
 //   - Storefront Discovery screen → tap a card
 // =============================================================================
 
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart' show BusinessProduct;
 import 'package:azaman/widgets/marketplace/product_options_sheet.dart';
@@ -46,6 +47,13 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+String? _cartPreset(String? category) =>
+    switch (category?.trim().toUpperCase()) {
+      'RETAIL' || 'TECHNOLOGY' => 'SHOP_FLOOR',
+      'FOOD_BEVERAGE' || 'RESTAURANT' => 'DINING_JOURNEY',
+      _ => null,
+    };
 
 class StorefrontScreen extends ConsumerStatefulWidget {
   final String businessProfileId;
@@ -225,12 +233,14 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final bizId = widget.businessProfileId;
     final imageUrls = (product['imageUrls'] as List?)?.cast<String>() ?? [];
 
+    final store = ref.read(storefrontRenderProvider(bizId)).valueOrNull;
     final added = ref
         .read(cartProvider.notifier)
         .addItem(
           businessProfileId: bizId,
           businessName: bizName,
           productId: product['id'] as String,
+          experiencePreset: _cartPreset(store?.business.category),
           stockLimit: ProductStock.fromJson(product).left,
           stockChoices: ProductStock.fromJson(product).choices,
           variants: choice?.variants ?? const {},
@@ -249,7 +259,6 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     if (!mounted) return;
 
     if (added) {
-      final store = ref.read(storefrontRenderProvider(bizId)).valueOrNull;
       ref
           .read(cartProvider.notifier)
           .markTestingStore(bizId, store?.business.isTesting == true);
@@ -308,17 +317,15 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       storefrontProductsProvider(widget.businessProfileId),
     );
 
-    final category = rendered?.business.category;
-    final shop = category == 'RETAIL' || category == 'TECHNOLOGY';
-    final showBag =
-        shop &&
-        ref.watch(
-          cartProvider.select(
-            (cart) =>
-                !cart.isEmpty &&
-                cart.businessProfileId == widget.businessProfileId,
-          ),
-        );
+    final preset = _cartPreset(rendered?.business.category);
+    final eat = preset == 'DINING_JOURNEY';
+    final hasBasket = ref.watch(
+      cartProvider.select(
+        (cart) =>
+            !cart.isEmpty && cart.businessProfileId == widget.businessProfileId,
+      ),
+    );
+    final showBag = preset != null && hasBasket;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
@@ -437,17 +444,20 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
                 minimum: const EdgeInsets.all(12),
                 child: RestaurantTrayRail(
                   key: const Key('storefront-tray'),
-                  label: 'Bag',
+                  label: eat ? 'Order tray' : 'Bag',
                   floating: true,
                   compact: true,
-                  icon: HugeIconsStroke.shoppingBag01,
-                  onOpen: _openCart,
+                  icon: eat
+                      ? HugeIconsStroke.restaurant01
+                      : HugeIconsStroke.shoppingBag01,
+                  onOpen: () =>
+                      openStoreBag(context, external: widget.external),
                 ),
               ),
             ),
         ],
       ),
-      bottomNavigationBar: rendered == null || shop
+      bottomNavigationBar: rendered == null || showBag || !hasBasket
           ? null
           : FloatingCartBar(onTap: _openCart),
     );

@@ -25,6 +25,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/experience/gateways/marketplace_mix_gateway.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
 import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
@@ -34,6 +36,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
@@ -108,6 +111,10 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
 
   final searchedCategories = <String?>[];
 
+  void showHotels(List<BusinessProfile> hotels) {
+    state = BusinessSearchState(results: hotels);
+  }
+
   @override
   Future<void> search(
     String query, {
@@ -138,6 +145,8 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   bool shell = false,
   String? initialCategory,
   String Function()? announcement,
+  List<BusinessProfile> Function()? hubHotels,
+  List<BusinessStory> Function(String)? events,
 }) async {
   final gateway = _FakeGateway()
     ..behavior = (cat, tax, cursor) async =>
@@ -146,24 +155,32 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (hubHotels != null) ...[
+          upcomingEventHotels.overrideWith((ref) async => hubHotels()),
+          followingListProvider.overrideWith(
+            (ref) => FollowingListNotifier(ApiClient(), signedOut: true),
+          ),
+        ],
         stayEventStories.overrideWith(
-          (ref, id) async => [
-            for (final (hotel, caption, days) in [
-              ('h1', announcement?.call() ?? '#event Jazz night', 1),
-              ('h1', 'Breakfast', 1),
-              ('h1', '#event Past', -1),
-              ('wrong', '#event Foreign', 1),
-            ])
-              BusinessStory(
-                id: caption,
-                userId: 'owner',
-                businessProfileId: hotel,
-                mediaUrl: 'image',
-                caption: caption,
-                createdAt: DateTime.now(),
-                expiresAt: DateTime.now().add(Duration(days: days)),
-              ),
-          ],
+          (ref, id) async =>
+              events?.call(id) ??
+              [
+                for (final (hotel, caption, days) in [
+                  ('h1', announcement?.call() ?? '#event Jazz night', 1),
+                  ('h1', 'Breakfast', 1),
+                  ('h1', '#event Past', -1),
+                  ('wrong', '#event Foreign', 1),
+                ])
+                  BusinessStory(
+                    id: caption,
+                    userId: 'owner',
+                    businessProfileId: hotel,
+                    mediaUrl: 'image',
+                    caption: caption,
+                    createdAt: DateTime.now(),
+                    expiresAt: DateTime.now().add(Duration(days: days)),
+                  ),
+              ],
         ),
         rideDaysProvider.overrideWith((ref, query) async => []),
         rideDeparturesProvider.overrideWith(
@@ -202,7 +219,181 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   return (gateway, search);
 }
 
+BusinessStory _scheduled(String id, {int hours = 2}) => BusinessStory(
+  id: 'event-$id',
+  userId: 'owner',
+  businessProfileId: id,
+  mediaUrl: 'image',
+  caption: '#event Concert $id',
+  createdAt: DateTime.now(),
+  eventStartsAt: DateTime.now().add(Duration(hours: hours)),
+  expiresAt: DateTime.now().add(Duration(hours: hours + 3)),
+);
+
+BusinessProfile _venue(int index) => BusinessProfile.fromJson({
+  'id': 'hotel$index',
+  'bizId': 'BIZ-$index',
+  'businessName': 'House $index',
+  'category': 'HOSPITALITY',
+  'address': index.isEven ? 'Osu' : 'Airport',
+});
+
 void main() {
+  testWidgets(
+    'personal hub bounds and refreshes upcoming events independently',
+    (tester) async {
+      var discoveryCalls = 0;
+      final reads = <String>[];
+      final (gateway, search) = await _pumpHome(
+        tester,
+        shell: true,
+        hubHotels: () {
+          discoveryCalls++;
+          return discoveryCalls == 1 ? List.generate(8, _venue) : [_hotel];
+        },
+        events: (id) {
+          reads.add(id);
+          return [_scheduled(id, hours: 72)];
+        },
+      );
+      await tester.pumpAndSettle();
+      final hub = find.byKey(const ValueKey('personal-marketplace'));
+      final rail = find.byKey(const ValueKey('marketplace-upcoming-events'));
+      expect(find.descendant(of: hub, matching: rail), findsOneWidget);
+      expect(reads, ['hotel0', 'hotel1', 'hotel2', 'hotel3']);
+      expect(find.text('Concert hotel0'), findsOneWidget);
+      final pull = find.ancestor(
+        of: hub,
+        matching: find.byType(AzPullToRefresh),
+      );
+      await tester.widget<AzPullToRefresh>(pull).onRefresh();
+      await tester.pumpAndSettle();
+      expect(discoveryCalls, 2);
+      expect(find.text('Concert h1'), findsOneWidget);
+      expect(find.text('Concert hotel0'), findsNothing);
+      expect(search.searchedCategories, isEmpty);
+      expect(gateway.calls, isEmpty);
+    },
+  );
+
+  testWidgets('unavailable event discovery leaves personal hub usable', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      shell: true,
+      hubHotels: () => throw StateError('offline'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(StayEvents), findsNothing);
+    expect(find.text('Explore categories'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('main Marketplace has one compact upcoming rail before stores', (
+    tester,
+  ) async {
+    final (_, search) = await _pumpHome(
+      tester,
+      events: (id) => [_scheduled(id), _scheduled(id)],
+    );
+    search.showHotels([_hotel]);
+    await tester.pumpAndSettle();
+    final rail = find.byKey(const ValueKey('marketplace-upcoming-events'));
+    expect(rail, findsOneWidget);
+    expect(find.text('Concert h1'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: rail,
+        matching: find.byKey(const ValueKey('marketplace_results_list')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Open Palm House'), findsOneWidget);
+    expect(find.text('Coming up'), findsNothing);
+  });
+
+  testWidgets('Stay grid uses hotel areas, survives narrow and large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final search = _RecordingSearchNotifier()
+      ..showHotels([_venue(0), _venue(1)]);
+    final reads = <String>[];
+    var scale = 1.0;
+    final overrides = [
+      businessSearchProvider.overrideWith((ref) => search),
+      stayEventStories.overrideWith((ref, id) async {
+        reads.add(id);
+        return [_scheduled(id), _scheduled(id)];
+      }),
+    ];
+    Widget page() => ProviderScope(
+      overrides: overrides,
+      child: MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: const StayEvents(query: '', bottomPadding: 0),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('stay-event-event-hotel0'));
+    final second = find.byKey(const ValueKey('stay-event-event-hotel1'));
+    expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
+    expect(find.textContaining('GMT'), findsNWidgets(2));
+    expect(find.byTooltip('Open House 0'), findsOneWidget);
+    expect(reads, ['hotel0', 'hotel1']);
+    await tester.tap(find.byTooltip('Filter by hotel area'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Airport'));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(second, findsOneWidget);
+    expect(reads, ['hotel0', 'hotel1']);
+    tester.view.physicalSize = const Size(320, 568);
+    scale = 2;
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(second).width, greaterThan(250));
+  });
+
+  testWidgets('rail reads four distinct hotels once and skips started events', (
+    tester,
+  ) async {
+    final reads = <String>[];
+    final hotels = [_venue(0), ...List.generate(7, _venue)];
+    final overrides = [
+      stayEventStories.overrideWith((ref, id) async {
+        reads.add(id);
+        return [_scheduled(id, hours: id == 'hotel0' ? -1 : 2)];
+      }),
+    ];
+    Widget rail() => ProviderScope(
+      overrides: overrides,
+      child: MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [StayEvents.rail(hotels: hotels)]),
+        ),
+      ),
+    );
+    await tester.pumpWidget(rail());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(rail());
+    await tester.pumpAndSettle();
+    expect(reads, ['hotel0', 'hotel1', 'hotel2', 'hotel3']);
+    expect(find.text('Concert hotel0'), findsNothing);
+    expect(find.text('Concert hotel1'), findsOneWidget);
+    expect(find.text('Concert hotel4'), findsNothing);
+  });
+
   test(
     'scheduled events accept integer API ids and outlive ordinary stories',
     () {
@@ -359,6 +550,13 @@ void main() {
       await _pumpHome(tester, initialCategory: 'HOSPITALITY');
       expect(find.byType(StayEvents), findsNothing);
       expect(find.text('Events'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('marketplace-items')),
+          matching: find.byIcon(HugeIconsStroke.calendar03),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('marketplace-items')));
       await tester.pumpAndSettle();
       expect(find.text('Jazz night'), findsOneWidget);
@@ -384,7 +582,7 @@ void main() {
         final before = tester.getRect(actions);
         await tester.tap(
           wire == 'HOSPITALITY'
-              ? find.text('Browse rooms')
+              ? find.text('Browse rooms and events')
               : find.byKey(const ValueKey('marketplace-items')),
         );
         await tester.pumpAndSettle();
@@ -506,7 +704,7 @@ void main() {
       expect(gateway.calls, isEmpty);
       await tester.tap(find.byKey(const ValueKey('marketplace-places')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Browse rooms'));
+      await tester.tap(find.text('Browse rooms and events'));
       await tester.pumpAndSettle();
 
       // The discovery wire is HOSPITALITY — REAL_ESTATE would be a 422 at the

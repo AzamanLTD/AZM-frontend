@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -100,11 +101,13 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     required List<HotelRoom> rooms,
+    Size size = const Size(390, 844),
+    double scale = 1,
     VoidCallback? onBook,
     void Function(HotelRoomTypeSummary)? onType,
   }) async {
     SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -115,6 +118,12 @@ void main() {
           ).overrideWith((ref) async => rooms),
         ],
         child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
           home: StayHotelPage(
             business: _business(),
             photos: const [],
@@ -178,6 +187,47 @@ void main() {
     await tester.tap(find.byKey(const Key('stay-choose-dates')));
     expect(booked, 1);
   });
+
+  for (final (rate, scale) in [
+    ('380.00', 1.0),
+    ('12850.75', 1.0),
+    ('12850.75', 2.0),
+  ]) {
+    testWidgets('the full $rate stays on one line at 320px and x$scale', (
+      tester,
+    ) async {
+      var booked = false;
+      final rooms = [_room('1', 'Standard', ghs: rate)];
+      await pump(
+        tester,
+        rooms: rooms,
+        size: const Size(320, 568),
+        scale: scale,
+        onBook: () => booked = true,
+      );
+      final price = find.byKey(const Key('stay-bar-price'));
+      final amount = stayFromPriceLabel(rooms)!;
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: price, matching: find.byType(RichText)),
+      );
+      expect(paragraph.text.toPlainText(), '$amount / night');
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: amount.length),
+      );
+      expect(boxes, isNotEmpty);
+      expect(boxes.last.top, closeTo(boxes.first.top, 0.1));
+      final bar = tester.getRect(find.byKey(const Key('stay-sticky-bar')));
+      final button = find.byKey(const Key('stay-choose-dates'));
+      final displayed = tester.getRect(price);
+      expect(displayed.left, greaterThanOrEqualTo(bar.left));
+      expect(displayed.right, lessThanOrEqualTo(bar.right));
+      expect(displayed.overlaps(tester.getRect(button)), isFalse);
+      if (rate == '380.00') expect(bar.height, lessThan(110));
+      await tester.tap(button);
+      expect(booked, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('no known price says so and does not invent one', (tester) async {
     await pump(tester, rooms: [_room('1', 'Standard')]);
