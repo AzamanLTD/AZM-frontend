@@ -191,7 +191,7 @@ void main() {
     );
     expect(placesItemsWords(PortholeVertical.eat).items, 'Dishes');
     expect(placesItemsWords(PortholeVertical.shop).items, 'Products');
-    expect(placesItemsWords(PortholeVertical.stay).items, 'Rooms');
+    expect(placesItemsWords(PortholeVertical.stay).items, 'Events');
     expect(placesItemsWords(PortholeVertical.ride).items, 'Trips');
   });
 

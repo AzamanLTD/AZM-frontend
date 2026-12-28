@@ -140,6 +140,8 @@ class StayHotelPage extends ConsumerStatefulWidget {
     required this.isBookmarked,
     required this.onBack,
     required this.onShare,
+    this.isFollowing = false,
+    this.onToggleFollow,
     required this.onToggleBookmark,
     required this.onBook,
     required this.onBookRoomType,
@@ -160,6 +162,8 @@ class StayHotelPage extends ConsumerStatefulWidget {
   final bool isBookmarked;
   final VoidCallback onBack;
   final VoidCallback onShare;
+  final bool isFollowing;
+  final VoidCallback? onToggleFollow;
   final VoidCallback onToggleBookmark;
 
   /// Opens the booking flow on every room.
@@ -255,7 +259,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     );
     final size = MediaQuery.sizeOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
-    final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
+    final galleryHeight = math.min(size.height * 0.5, 252.0);
     // The shell already includes its navigation band in the bottom inset.
     final clearance = navBandClearance(context);
     final tier = azTierOf(context, ref);
@@ -374,7 +378,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                         child: _Gallery(
                           photos: widget.photos,
                           heroTag: storefrontCoverHeroTag(b.id),
-                          height: math.min(size.width * 0.72, 420),
+                          height: galleryHeight,
                           accent: colors.accent,
                         ),
                       ),
@@ -522,6 +526,18 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                               )
                             : const SizedBox.shrink(),
                       ),
+                      if (widget.onToggleFollow != null) ...[
+                        _RoundButton(
+                          key: const Key('storefront-follow'),
+                          icon: widget.isFollowing
+                              ? HugeIconsStroke.tick02
+                              : HugeIconsStroke.userAdd01,
+                          label: widget.isFollowing ? 'Following' : 'Follow',
+                          onTap: widget.onToggleFollow!,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       if (!solidBar) ...[
                         _RoundButton(
                           key: const Key('stay-share'),

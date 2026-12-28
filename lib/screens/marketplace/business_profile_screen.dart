@@ -173,6 +173,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // Marketplace v2: Follow state
   bool _isFollowing = false;
   bool _followLoading = false;
+  int _followRevision = 0;
 
   /// Whether this shop's news comes to the person. Null when the server does
   /// not say, or they do not follow it.
@@ -358,12 +359,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   Future<void> _loadFollowState(String businessId) async {
+    final revision = ++_followRevision;
     try {
       final res = await ref
           .read(apiClientProvider)
           .get('/follows/check/$businessId');
       final data = jsonDecode(res.body);
-      if (mounted) {
+      if (mounted &&
+          revision == _followRevision &&
+          _business?.id == businessId) {
         setState(() {
           _isFollowing = data['isFollowing'] ?? false;
           _news = data['news'] is bool ? data['news'] as bool : null;
@@ -698,17 +702,23 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
     setState(() => _followLoading = true);
     final wasFollowing = _isFollowing;
-    setState(() => _isFollowing = !_isFollowing);
+
     try {
       final client = ref.read(apiClientProvider);
       final bizId = _business?.id ?? widget.bizId;
-      if (wasFollowing) {
-        await client.delete('/follows/$bizId');
-      } else {
-        await client.post('/follows', {'businessProfileId': bizId});
-        // Whether its news comes too is the server's to say.
-        unawaited(_loadFollowState(bizId));
+      _followRevision++;
+      final response = wasFollowing
+          ? await client.delete('/follows/$bizId')
+          : await client.post('/follows', {'businessProfileId': bizId});
+      if (!mounted || _business?.id != bizId) return;
+      if (jsonDecode(response.body)['success'] != true) {
+        throw const FormatException('Could not confirm the follow change.');
       }
+      setState(() {
+        _isFollowing = !wasFollowing;
+        _news = null;
+      });
+      if (!wasFollowing) unawaited(_loadFollowState(bizId));
     } catch (e) {
       // Revert on failure
       if (mounted) {
@@ -2011,6 +2021,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       isBookmarked: isBusinessSaved(ref, business),
       onBack: () => Navigator.maybePop(context),
       onShare: () => _shareBusiness(business),
+      isFollowing: _isFollowing,
+      onToggleFollow: widget.asPreview ? null : _toggleFollow,
       onToggleBookmark: () => toggleBusinessSaved(context, ref, business),
       onBook: book,
       onBookRoomType: (t) {
