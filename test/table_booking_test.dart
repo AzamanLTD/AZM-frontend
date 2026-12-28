@@ -57,6 +57,7 @@ class _Server {
   final bookings = <Map<String, dynamic>>[];
   Map<String, dynamic>? waitlist;
   int largest = 6;
+  bool waitlistDown = false;
 
   late final client = MockClient((req) async {
     final path = req.url.path.replaceFirst(RegExp(r'^.*/api'), '');
@@ -106,6 +107,7 @@ class _Server {
       });
     }
     if (req.method == 'GET' && path == '/dine-in/bookings/waitlist/me') {
+      if (waitlistDown) return _json({'success': false}, 503);
       return _json({
         'success': true,
         'entries': [?waitlist],
@@ -222,7 +224,69 @@ void main() {
     });
   });
 
+  for (final scenario in [
+    'saved',
+    'other restaurant',
+    'no status',
+    'ambiguous',
+    'wrong party',
+    'refused',
+  ]) {
+    test('booking recovery after a lost response: $scenario', () async {
+      final calls = <String>[];
+      final client = MockClient((req) async {
+        calls.add(req.method);
+        if (req.method == 'POST') {
+          if (scenario == 'refused') {
+            return _json({'code': 'NO_TABLE', 'message': 'Full'}, 409);
+          }
+          return _json({'success': false}, 503);
+        }
+        final row = _booking('saved');
+        if (scenario == 'other restaurant') {
+          row['business'] = {'bizId': 'BIZ-2'};
+        }
+        if (scenario == 'no status') row.remove('status');
+        if (scenario == 'wrong party') row['partySize'] = 3;
+        return _json({
+          'success': true,
+          'bookings': [row, if (scenario == 'ambiguous') _booking('another')],
+        });
+      });
+      final result = TableBookingService(ApiClient(client: client)).book(
+        bizId: 'BIZ-1',
+        startsAt: DateTime.utc(2026, 12, 8, 19),
+        partySize: 2,
+      );
+      if (scenario == 'saved') {
+        expect((await result).id, 'saved');
+      } else {
+        await expectLater(
+          result,
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.code,
+              'code',
+              scenario == 'refused' ? 'NO_TABLE' : 'BOOKING_UNKNOWN',
+            ),
+          ),
+        );
+      }
+      expect(calls, ['POST', if (scenario != 'refused') 'GET']);
+    });
+  }
+
   group('the booking screen', () {
+    testWidgets('a waitlist outage leaves the confirmed booking visible', (
+      tester,
+    ) async {
+      final server = _Server()
+        ..waitlistDown = true
+        ..bookings.add(_booking('b1'));
+      await _pumpScreen(tester, server);
+      expect(find.byKey(const Key('my-bookings')), findsOneWidget);
+    });
+
     testWidgets('free times for the party, a booking names its table', (
       tester,
     ) async {

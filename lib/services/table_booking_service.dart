@@ -236,13 +236,60 @@ class TableBookingService {
     required int partySize,
     String? note,
   }) async {
-    final res = await _api.post('/dine-in/bookings', {
-      'bizId': bizId,
-      'startsAt': startsAt.toUtc().toIso8601String(),
-      'partySize': partySize,
-      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-    });
-    return TableBooking.fromJson(_map(_body(res.body)['booking']));
+    final message = note?.trim() ?? '';
+    bool matches(Map<String, dynamic> row) =>
+        row['status'] == 'BOOKED' &&
+        row['id'] is String &&
+        (row['id'] as String).isNotEmpty &&
+        row['ref'] is String &&
+        (row['ref'] as String).isNotEmpty &&
+        row['partySize'] == partySize &&
+        _date(row['startsAt'])?.isAtSameMomentAs(startsAt) == true;
+    try {
+      final res = await _api.post('/dine-in/bookings', {
+        'bizId': bizId,
+        'startsAt': startsAt.toUtc().toIso8601String(),
+        'partySize': partySize,
+        if (message.isNotEmpty) 'note': message,
+      });
+      final body = _body(res.body);
+      final row = _map(body['booking']);
+      if (body['success'] == true && matches(row)) {
+        return TableBooking.fromJson(row);
+      }
+    } catch (error) {
+      if (error is ApiException &&
+          error.statusCode >= 400 &&
+          error.statusCode < 500 &&
+          error.statusCode != 408) {
+        rethrow;
+      }
+    }
+
+    // A lost reply might follow a successful booking. Read once, never post twice.
+    try {
+      final body = _body((await _api.get('/dine-in/bookings/me')).body);
+      if (body['success'] == true && body['bookings'] is List) {
+        final found = (body['bookings'] as List)
+            .map(_map)
+            .where(
+              (row) =>
+                  matches(row) &&
+                  _map(row['business'])['bizId'] == bizId &&
+                  (row['note'] ?? '') == message,
+            )
+            .toList();
+        if (found.length == 1) return TableBooking.fromJson(found.single);
+      }
+    } catch (_) {
+      // The read also failed. Leave the outcome unknown.
+    }
+    throw ApiException(
+      statusCode: 0,
+      code: 'BOOKING_UNKNOWN',
+      message:
+          'We could not confirm your table. Check your bookings before trying again.',
+    );
   }
 
   Future<List<TableBooking>> mine() async {
