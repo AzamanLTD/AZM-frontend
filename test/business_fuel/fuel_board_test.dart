@@ -48,6 +48,9 @@ class _Station extends BusinessServer {
 
   bool everyStation = true;
   Answer? readFailure;
+  Answer? bulkFailure;
+  String? replyStation;
+  final grades = ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'];
   Map<String, List<Json>> boards = {
     'tema': [_line('PETROL', true, price: '15.50')],
   };
@@ -70,7 +73,7 @@ class _Station extends BusinessServer {
           'freshHours': 12,
           'everyStation': everyStation,
           'grades': [
-            for (final g in ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'])
+            for (final g in grades)
               {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
           ],
           'stations': [for (final id in boards.keys) _stop(id)],
@@ -81,6 +84,7 @@ class _Station extends BusinessServer {
   Answer act(String method, String path, Json body) {
     final parts = path.split('/');
     if (path.startsWith('/fuel/grades/')) {
+      if (bulkFailure != null) return bulkFailure!;
       for (final board in boards.values) {
         for (final line in board) {
           if (line['grade'] == parts[3]) {
@@ -119,7 +123,7 @@ class _Station extends BusinessServer {
       line['priceGhs'] = body['priceGhs'];
       line['pricedAt'] = body['priceGhs'] == null ? null : _ago(Duration.zero);
     }
-    return (200, {'success': true, 'station': _stop(id)});
+    return (200, {'success': true, 'station': _stop(replyStation ?? id)});
   }
 }
 
@@ -283,6 +287,120 @@ void main() {
     expect(server.said, isEmpty);
   });
 
+  for (final retired in [false, true]) {
+    testWidgets(
+      'resume closes a price editor for a removed grade (retired: $retired)',
+      (tester) async {
+        final server = _Station();
+        await _show(tester, server);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(FuelBoardScreen)),
+          listen: false,
+        );
+        await tapKey(tester, 'fuel-open-tema-PETROL');
+        expect(byKey('fuel-price-save'), findsOneWidget);
+        if (retired) {
+          server.grades.remove('PETROL');
+        } else {
+          server.boards['tema'] = [];
+        }
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settle(tester);
+        expect(byKey('fuel-price-save'), findsNothing);
+        final board = scope.read(fuelBoardProvider('b1').notifier);
+        await expectLater(
+          board.price('tema', 'PETROL', '18.00'),
+          throwsFormatException,
+        );
+        await expectLater(
+          board.say('tema', 'PETROL', have: true),
+          throwsFormatException,
+        );
+        await expectLater(board.drop('tema', 'PETROL'), throwsFormatException);
+        expect(server.said, isEmpty);
+      },
+    );
+  }
+
+  testWidgets(
+    'a grade added elsewhere cannot be added again by a stale editor',
+    (tester) async {
+      final server = _Station();
+      await _show(tester, server);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(FuelBoardScreen)),
+        listen: false,
+      );
+      await tapKey(tester, 'fuel-add-tema-Diesel');
+      expect(byKey('fuel-is-have'), findsOneWidget);
+      server.boards['tema']!.add(_line('DIESEL', false));
+      scope.invalidate(fuelBoardProvider('b1'));
+      await settle(tester);
+      expect(byKey('fuel-is-have'), findsNothing);
+      await expectLater(
+        scope
+            .read(fuelBoardProvider('b1').notifier)
+            .say('tema', 'DIESEL', have: true, adding: true),
+        throwsFormatException,
+      );
+      expect(server.said, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a bulk price requires the original station set even at the same count',
+    (tester) async {
+      final server = _Station();
+      server.boards['spintex'] = [_line('PETROL', false)];
+      await _show(tester, server);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(FuelBoardScreen)),
+        listen: false,
+      );
+      await tapKey(tester, 'fuel-open-tema-PETROL');
+      await tapKey(tester, 'fuel-where-At all my stations');
+      server.boards.remove('spintex');
+      server.boards['accra'] = [_line('PETROL', true)];
+      scope.invalidate(fuelBoardProvider('b1'));
+      await settle(tester);
+      expect(byKey('fuel-price-save'), findsNothing);
+      await expectLater(
+        scope.read(fuelBoardProvider('b1').notifier).priceEverywhere(
+          'tema',
+          'PETROL',
+          '18.00',
+          {'tema', 'spintex'},
+        ),
+        throwsFormatException,
+      );
+      expect(server.said, isEmpty);
+    },
+  );
+
+  testWidgets('a reply for another station does not confirm a price change', (
+    tester,
+  ) async {
+    final server = _Station()..replyStation = 'spintex';
+    await _show(tester, server);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(FuelBoardScreen)),
+      listen: false,
+    );
+    final result = scope
+        .read(fuelBoardProvider('b1').notifier)
+        .price('tema', 'PETROL', '18.00');
+    final check = expectLater(result, throwsFormatException);
+    await settle(tester);
+    await check;
+    expect(server.said, hasLength(1));
+    expect(find.textContaining('18.00'), findsOneWidget);
+  });
+
   testWidgets('a rejected write rechecks the station list', (tester) async {
     final server = _Station();
     await _show(tester, server);
@@ -362,10 +480,39 @@ void main() {
     await tapKey(tester, 'fuel-where-At all my stations');
     await tapKey(tester, 'fuel-price-save');
     expect(server.last.path, '/fuel/grades/PETROL/price');
-    expect(server.last.body, {'priceGhs': '14.00'});
+    expect(server.last.body, {
+      'priceGhs': '14.00',
+      'expectedStationIds': ['spintex', 'tema'],
+    });
     expect(find.textContaining('14.00'), findsNWidgets(2));
     await tester.pump(const Duration(seconds: 10));
   });
+
+  testWidgets(
+    'a bulk conflict refreshes the station set and closes a stale price sheet',
+    (tester) async {
+      final server = _Station()
+        ..bulkFailure = (
+          409,
+          {
+            'success': false,
+            'code': 'STATION_SET_CHANGED',
+            'message': 'Check the stations.',
+          },
+        );
+      server.boards['spintex'] = [_line('PETROL', true)];
+      await _show(tester, server);
+      await tapKey(tester, 'fuel-open-tema-PETROL');
+      await typeIn(tester, 'fuel-price', '14');
+      await tapKey(tester, 'fuel-where-At all my stations');
+      server.boards.remove('spintex');
+      await tapKey(tester, 'fuel-price-save');
+      await settle(tester);
+      expect(byKey('fuel-price-save'), findsNothing);
+      expect(server.said, hasLength(1));
+      expect(find.textContaining('14.00'), findsNothing);
+    },
+  );
 
   testWidgets('somebody at one station is not offered all of them', (
     tester,

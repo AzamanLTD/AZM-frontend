@@ -124,7 +124,12 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
     final colors = ref.watch(themeProvider).colors;
     final read = ref.watch(stationsProvider(_key));
     final stations = read.valueOrNull?.stations;
-    void again() => ref.invalidate(stationsProvider(_key));
+    void again() {
+      ref.invalidate(stationsProvider(_key));
+      if (widget.access.can(kFuelBoardRight)) {
+        ref.invalidate(fuelBoardProvider(widget.access.business.id));
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
