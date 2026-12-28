@@ -55,6 +55,7 @@ Future<List<String>> _work(
       for (final page in [
         '/business-invoices',
         '/business-stock',
+        '/business-delivery',
         '/business-money',
         '/business-fuel',
       ])
@@ -103,6 +104,23 @@ Future<void> _tap(WidgetTester tester, Finder tile) async {
 void main() {
   final invoices = find.byKey(const ValueKey('work-invoices'));
   final stock = find.byKey(const ValueKey('work-stock'));
+
+  testWidgets('storefront managers open delivery for this shop', (
+    tester,
+  ) async {
+    final opened = await _work(
+      tester,
+      kind: 'RETAIL',
+      rights: {'storefront.manage'},
+    );
+    await _tap(tester, find.byKey(const ValueKey('work-delivery')));
+    expect(opened.first, '/business-delivery?business=b1');
+  });
+
+  testWidgets('order readers cannot change delivery options', (tester) async {
+    await _work(tester, kind: 'RETAIL', rights: {'orders.view'});
+    expect(find.byKey(const ValueKey('work-delivery')), findsNothing);
+  });
 
   testWidgets('the finance reader opens the selected workplace ledger', (
     tester,

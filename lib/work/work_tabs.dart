@@ -32,6 +32,7 @@ import 'package:azaman/work/eat/work_eat_tab.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
+import 'package:azaman/work/shop/delivery_settings.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
@@ -655,6 +656,16 @@ List<WorkAction> _allTools(
     ?_shiftsAction(context, ref),
     ?_wagesAction(context, ref),
     ?_newsAction(context, ref),
+    if (access != null && canSetDelivery(access))
+      WorkAction(
+        group: 'Storefront',
+        tileKey: const ValueKey('work-delivery'),
+        icon: HugeIconsStroke.packageReceive,
+        title: 'Pickup and delivery',
+        body: 'Set up store riders and backup couriers',
+        onTap: () =>
+            context.push(AzRoutes.businessDelivery(access.business.id)),
+      ),
     ?_pageAction(context, ref),
     ?_visitorsAction(context, ref),
     ?_placeAction(context, ref),
