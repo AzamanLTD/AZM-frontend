@@ -1,3 +1,4 @@
+import 'package:azaman/config.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,6 +7,37 @@ import 'package:azaman/services/startup_coordinator.dart';
 void main() {
   void onNotificationTap(Map<String, dynamic> _) {}
   void onForegroundMessage(RemoteMessage _) {}
+
+  test(
+    'leaving demo still initializes phone alerts on the first real start',
+    () async {
+      var firebaseCalls = 0;
+      var pushCalls = 0;
+      final coordinator = StartupCoordinator.test(
+        firebaseInitializer: () async {
+          firebaseCalls++;
+          return true;
+        },
+        pushInitializer:
+            ({required onNotificationTap, required onForegroundMessage}) async {
+              pushCalls++;
+              return true;
+            },
+      );
+      Future<void> start() => coordinator.start(
+        onNotificationTap: onNotificationTap,
+        onForegroundMessage: onForegroundMessage,
+      );
+      AppConfig.enableDemoMode();
+      addTearDown(AppConfig.clearDemoModeOverrideForTest);
+      await start();
+      expect((firebaseCalls, pushCalls), (0, 0));
+      AppConfig.leaveDemoMode();
+      await start();
+      await start();
+      expect((firebaseCalls, pushCalls), (1, 1));
+    },
+  );
 
   test(
     'shares a successful initialization attempt with concurrent callers',
@@ -80,7 +112,6 @@ void main() {
   test(
     'allows a later start to retry after push initialization fails',
     () async {
-      var firebaseCalls = 0;
       var pushCalls = 0;
 
       final coordinator = StartupCoordinator.test(

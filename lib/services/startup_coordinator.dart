@@ -1,3 +1,4 @@
+import 'package:azaman/config.dart';
 import 'package:flutter/foundation.dart';
 import 'firebase_bootstrap.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -54,6 +55,8 @@ class StartupCoordinator {
     required void Function(Map<String, dynamic> data) onNotificationTap,
     required void Function(RemoteMessage message) onForegroundMessage,
   }) {
+    // A demo launch must not consume the first real sign-in's push setup.
+    if (AppConfig.demoMode) return Future.value();
     final running = _running;
     if (running != null) return running;
 
@@ -77,7 +80,7 @@ class StartupCoordinator {
   }) async {
     try {
       _firebaseReady = await _firebaseInitializer();
-      if (!_firebaseReady) return;
+      if (!_firebaseReady || AppConfig.demoMode) return;
 
       _pushReady = await _pushInitializer(
         onNotificationTap: onNotificationTap,

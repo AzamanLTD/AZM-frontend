@@ -551,10 +551,21 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> syncFcmToken() async {
-    if (_user == null || _user!.token.isEmpty) return;
+    if (AppConfig.demoMode ||
+        !isAuthenticated ||
+        _sessionUnconfirmed ||
+        _user!.token.isEmpty) {
+      return;
+    }
+    final session = _sessionGeneration;
     PushNotificationService.instance.onTokenChanged = syncFcmToken;
     try {
-      await PushNotificationService.instance.syncToken(_user!.token);
+      await PushNotificationService.instance.syncToken(
+        () =>
+            session == _sessionGeneration &&
+            isAuthenticated &&
+            !_sessionUnconfirmed,
+      );
     } catch (e) {
       debugPrint('[Auth] FCM sync failed (non-fatal): $e');
     }

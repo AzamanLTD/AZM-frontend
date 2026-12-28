@@ -330,14 +330,26 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
   // ── REACTION SHELF ─────────────────────────────────────────────────────
   String? _participantsFor;
+  // A menu can outlive its bubble, including a switch away and back.
+  int _menuRevision = 0;
 
   @override
   void didUpdateWidget(covariant PremiumMessageBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.message.id != oldWidget.message.id ||
+    final replaced =
+        widget.message.id != oldWidget.message.id ||
         widget.message.localId != oldWidget.message.localId ||
-        widget.myUserId != oldWidget.myUserId ||
-        !widget.message.reactions.containsKey(_participantsFor)) {
+        widget.message.senderId != oldWidget.message.senderId ||
+        widget.myUserId != oldWidget.myUserId;
+    if (replaced ||
+        widget.message.isDeleted ||
+        (oldWidget.onReact != null && widget.onReact == null) ||
+        (oldWidget.onReply != null && widget.onReply == null) ||
+        (oldWidget.onDelete != null && widget.onDelete == null) ||
+        (oldWidget.onEdit != null && widget.onEdit == null)) {
+      _menuRevision++;
+    }
+    if (replaced || !widget.message.reactions.containsKey(_participantsFor)) {
       _participantsFor = null;
     }
   }
@@ -634,9 +646,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
   Future<void> _quickReact() async {
     final member = widget.myUserId;
     final id = widget.message.id;
+    final revision = _menuRevision;
     final emoji = await quickReactionFor(member);
     if (!mounted ||
-        member != widget.myUserId ||
+        revision != _menuRevision ||
         id != widget.message.id ||
         emoji == null ||
         !_canQuickReact ||
@@ -664,6 +677,33 @@ class _State extends ConsumerState<PremiumMessageBubble>
     AzamanColors c,
     ChatTone tone,
   ) async {
+    final revision = _menuRevision;
+    bool current(String id) =>
+        mounted &&
+        revision == _menuRevision &&
+        id == widget.message.id &&
+        !widget.message.isDeleted &&
+        !widget.message.isExpired;
+    void react(String id, String emoji) {
+      if (current(id)) widget.onReact?.call(id, emoji);
+    }
+
+    final OnReplyCallback? reply = widget.onReply == null
+        ? null
+        : (m) {
+            if (current(m.id)) widget.onReply?.call(widget.message);
+          };
+    final OnEditCallback? edit = widget.onEdit == null
+        ? null
+        : (m) {
+            if (current(m.id)) widget.onEdit?.call(widget.message);
+          };
+    final OnDeleteCallback? remove = widget.onDelete == null
+        ? null
+        : (id) {
+            if (current(id)) widget.onDelete?.call(id);
+          };
+    final onReact = widget.onReact == null ? null : react;
     final opened = await showChatMessageMenu(
       ctx,
       bubbleKey: _bubbleKey,
@@ -673,15 +713,24 @@ class _State extends ConsumerState<PremiumMessageBubble>
       colors: c,
       tier: azTierOf(ctx, ref),
       myUserId: widget.myUserId,
-      onReact: widget.onReact,
-      onReply: widget.onReply,
-      onEdit: widget.onEdit,
-      onDelete: widget.onDelete,
+      onReact: onReact,
+      onReply: reply,
+      onEdit: edit,
+      onDelete: remove,
     );
-    if (!opened && ctx.mounted) _showContextMenu(ctx, c);
+    if (!opened && ctx.mounted && revision == _menuRevision) {
+      _showContextMenu(ctx, c, onReact, reply, edit, remove);
+    }
   }
 
-  void _showContextMenu(BuildContext ctx, AzamanColors c) {
+  void _showContextMenu(
+    BuildContext ctx,
+    AzamanColors c,
+    OnReactCallback? onReact,
+    OnReplyCallback? reply,
+    OnEditCallback? edit,
+    OnDeleteCallback? remove,
+  ) {
     final forward = ChatForwardScope.maybeOf(ctx);
     final safety = ChatSafetyScope.maybeOf(ctx);
     HapticFeedback.mediumImpact();
@@ -695,10 +744,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
         message: msg,
         colors: c,
         isMe: _isMe,
-        onReact: widget.onReact,
-        onReply: widget.onReply,
-        onEdit: widget.onEdit,
-        onDelete: widget.onDelete,
+        onReact: onReact,
+        onReply: reply,
+        onEdit: edit,
+        onDelete: remove,
       ),
     );
   }
