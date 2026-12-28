@@ -122,30 +122,44 @@ final activeWorkplaceProvider = StateProvider<String?>((ref) {
   return null;
 });
 
-/// GET /business-os/employees/my-workplaces. A server that does not list
-/// workplaces answers with an error and the list is empty, so no switcher
-/// shows and the hub works as it always has.
+/// Only older servers without the listing endpoint need the dashboard
+/// fallback. An empty list means the member has no active jobs.
+class WorkplaceListUnsupported implements Exception {
+  const WorkplaceListUnsupported();
+}
+
 final myWorkplacesProvider = _workRecords<List<Workplace>>(const [], (
   ref,
 ) async {
   final client = ref.read(apiClientProvider);
   try {
     final res = await client.get('/business-os/employees/my-workplaces');
-    if (res.statusCode != 200) return [];
+    if (res.statusCode == 404) throw const WorkplaceListUnsupported();
+    if (res.statusCode != 200) {
+      throw const FormatException('Could not check workplaces.');
+    }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['workplaces'] as List<dynamic>? ?? [];
-    return list
-        .whereType<Map<String, dynamic>>()
+    final list = body['workplaces'];
+    if (body['success'] == false || list is! List) {
+      throw const FormatException('Invalid workplace list.');
+    }
+    final jobs = list
+        .cast<Map<String, dynamic>>()
         .map(Workplace.fromJson)
         .toList();
-  } catch (_) {
-    return [];
+    if (jobs.any((job) => job.id.trim().isEmpty)) {
+      throw const FormatException('Missing workplace identity.');
+    }
+    return jobs;
+  } on ApiException catch (error) {
+    if (error.statusCode == 404) throw const WorkplaceListUnsupported();
+    rethrow;
   }
 });
 
 /// The workplace the hub is showing: the picked one, else the first listed.
 final currentWorkplaceProvider = Provider<Workplace?>((ref) {
-  final all = ref.watch(myWorkplacesProvider).valueOrNull ?? const [];
+  final all = ref.watch(myWorkplacesProvider).asData?.value ?? const [];
   if (all.isEmpty) return null;
   final id = ref.watch(activeWorkplaceProvider);
   if (id == null) return all.first;
@@ -197,13 +211,25 @@ final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
   if (selected == null) {
     var retired = false;
     ref.onDispose(() => retired = true);
-    final jobs = await ref.watch(myWorkplacesProvider.future);
-    if (retired) return null;
-    selected = jobs.firstOrNull?.id;
+    try {
+      final jobs = await ref.watch(myWorkplacesProvider.future);
+      if (retired || jobs.isEmpty) return null;
+      selected = jobs.first.id;
+    } on WorkplaceListUnsupported {
+      if (retired) return null;
+      final employee = (await ref.watch(
+        workerDashboardProvider.future,
+      ))?.employee;
+      if (retired ||
+          employee == null ||
+          employee.status != EmployeeStatus.active) {
+        return null;
+      }
+      selected = employee.businessProfileId;
+    }
   }
   final access = await service.getStaffAccess(workplaceId: selected);
-  if (selected != null &&
-      access != null &&
+  if (access != null &&
       access.business.id != selected &&
       !(AppConfig.demoMode && access.business.id == 'biz-$selected')) {
     throw const FormatException('The workplace could not be confirmed.');

@@ -333,6 +333,21 @@ void main() {
       await _frames(tester, 6);
     }
 
+    testWidgets('a stock manager can look up counts without opening orders', (
+      tester,
+    ) async {
+      final access = _access({'retail.view', 'retail.manage'});
+      expect(shopViewsFor(access), [ShopView.stock]);
+      await pump(
+        tester,
+        WorkShopSection(access: access, tone: WorkTone.of(null)),
+      );
+      final tab = tester.widget<WorkStockTab>(find.byType(WorkStockTab));
+      expect(tab.canLookup, isTrue);
+      expect(tab.canCount, isTrue);
+      expect(find.text('Count'), findsOneWidget);
+    });
+
     testWidgets('till: search finds an item outside the rendered tiles', (
       tester,
     ) async {

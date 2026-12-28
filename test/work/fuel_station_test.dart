@@ -630,6 +630,80 @@ void main() {
       expect(find.textContaining('Your role cannot open'), findsOneWidget);
     });
 
+    for (final code in [401, 403, 404, 410]) {
+      testWidgets(
+        'manager refresh ($code) clears hidden stations through offline retry',
+        (tester) async {
+          final server = _Server(
+            (_) => _ok([
+              _row(extra: {'isActive': false}),
+            ]),
+          );
+          await show(tester, server, station({'locations.manage'}));
+          expect(
+            find.byKey(const ValueKey('station-hidden-s1')),
+            findsOneWidget,
+          );
+          server.answer = (_) => _no(code);
+          await tap(tester, 'stations-refresh');
+          expect(
+            find.byKey(const ValueKey('stations-problem')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('stations-add')), findsNothing);
+          expect(find.byKey(const ValueKey('station-s1')), findsNothing);
+          expect(find.text('Tema Road'), findsNothing);
+          expect(find.byKey(const ValueKey('stations-stale')), findsNothing);
+
+          server.answer = (_) => throw http.ClientException('offline');
+          await tap(tester, 'stations-retry');
+          expect(
+            find.byKey(const ValueKey('stations-problem')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('station-s1')), findsNothing);
+          expect(find.byKey(const ValueKey('stations-add')), findsNothing);
+
+          server.answer = (r) => _ok([
+            if (_private(r)) _row(id: 's2', extra: {'label': 'Kasoa'}),
+          ]);
+          await tap(tester, 'stations-retry');
+          expect(find.byKey(const ValueKey('station-s2')), findsOneWidget);
+          expect(find.byKey(const ValueKey('station-s1')), findsNothing);
+          expect(find.byKey(const ValueKey('stations-add')), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('a mismatched workplace clears old manager details', (
+      tester,
+    ) async {
+      final server = _Server(
+        (_) => _ok([
+          _row(extra: {'isActive': false}),
+        ]),
+      );
+      await show(tester, server, station({'locations.manage'}));
+      server.answer = (_) => _ok([_row(business: 'b2', id: 's2')]);
+      await tap(tester, 'stations-refresh');
+      expect(find.byKey(const ValueKey('station-s1')), findsNothing);
+      expect(find.byKey(const ValueKey('station-s2')), findsNothing);
+      expect(find.byKey(const ValueKey('stations-problem')), findsOneWidget);
+    });
+
+    testWidgets('a removed public station list clears contact actions', (
+      tester,
+    ) async {
+      final server = _Server((_) => _ok([_publicRow()]));
+      await show(tester, server, station({'shifts.view'}));
+      expect(find.byKey(const ValueKey('station-call-s1')), findsOneWidget);
+      server.answer = (_) => _no(404);
+      await tap(tester, 'stations-refresh');
+      expect(find.byKey(const ValueKey('station-call-s1')), findsNothing);
+      expect(find.byKey(const ValueKey('station-directions-s1')), findsNothing);
+      expect(find.byKey(const ValueKey('stations-problem')), findsOneWidget);
+    });
+
     testWidgets('a failed refresh keeps the last details and says so', (
       tester,
     ) async {

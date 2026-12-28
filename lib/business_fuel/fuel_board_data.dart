@@ -83,11 +83,47 @@ class FuelBoards {
 class FuelBoardNotifier
     extends AutoDisposeFamilyAsyncNotifier<FuelBoards, String> {
   late BusinessApi _api;
+  bool _readable = false;
+
+  bool _refused(ApiException e) =>
+      e is! SessionUnconfirmedException &&
+      const {401, 403, 404, 410}.contains(e.statusCode);
 
   @override
   Future<FuelBoards> build(String arg) async {
     _api = BusinessApi(ref.watch(apiClientProvider), arg);
-    return FuelBoards.fromJson(await _api.read('/business-os/fuel/stations'));
+    var current = true;
+    ref.onDispose(() => current = false);
+    try {
+      final data = await _api.read('/business-os/fuel/stations');
+      final boards = FuelBoards.fromJson(data);
+      if (current) _readable = true;
+      return boards;
+    } on ApiException catch (e) {
+      if (current && _refused(e)) _readable = false;
+      rethrow;
+    }
+  }
+
+  Future<T> _write<T>(String? stop, Future<T> Function() send) async {
+    final boards = state.valueOrNull;
+    if (!_readable ||
+        boards == null ||
+        !(stop == null
+            ? boards.everyStation
+            : boards.stops.any((s) => s.id == stop))) {
+      throw const FormatException('Check your station access and try again.');
+    }
+    try {
+      return await send();
+    } on ApiException catch (e) {
+      // A single station can be lost while others remain. Read the new scope.
+      if (_refused(e)) {
+        _readable = false;
+        ref.invalidateSelf();
+      }
+      rethrow;
+    }
   }
 
   String _at(String stop, [String more = '']) =>
@@ -96,6 +132,7 @@ class FuelBoardNotifier
   void _take(Json answer) {
     final now = state.valueOrNull;
     final stop = readMap(answer['station']);
+    if (!_readable) return;
     if (now == null || readText(stop['id']) == null) {
       ref.invalidateSelf();
       return;
@@ -106,32 +143,45 @@ class FuelBoardNotifier
   /// There is some, or it is finished. The price is left as it is.
   Future<void> say(String stop, String grade, {required bool have}) async =>
       _take(
-        await _api.put(_at(stop, '/grades/${inPath(grade)}'), {
-          'isAvailable': have,
-        }),
+        await _write(
+          stop,
+          () => _api.put(_at(stop, '/grades/${inPath(grade)}'), {
+            'isAvailable': have,
+          }),
+        ),
       );
 
   /// A price alone. Null takes it off.
   Future<void> price(String stop, String grade, String? cedis) async => _take(
-    await _api.put(_at(stop, '/grades/${inPath(grade)}'), {'priceGhs': cedis}),
+    await _write(
+      stop,
+      () =>
+          _api.put(_at(stop, '/grades/${inPath(grade)}'), {'priceGhs': cedis}),
+    ),
   );
 
   /// The same price at every station that sells it.
   Future<void> priceEverywhere(String grade, String cedis) async {
-    await _api.put('/business-os/fuel/grades/${inPath(grade)}/price', {
-      'priceGhs': cedis,
-    });
+    await _write(
+      null,
+      () => _api.put('/business-os/fuel/grades/${inPath(grade)}/price', {
+        'priceGhs': cedis,
+      }),
+    );
     ref.invalidateSelf();
     await future;
   }
 
   Future<void> stillRight(String stop) async =>
-      _take(await _api.post(_at(stop, '/still-right')));
+      _take(await _write(stop, () => _api.post(_at(stop, '/still-right'))));
 
   /// This station does not sell it. A delete answers with no board, so the
   /// board is read again.
   Future<void> drop(String stop, String grade) async {
-    await _api.remove(_at(stop, '/grades/${inPath(grade)}'));
+    await _write(
+      stop,
+      () => _api.remove(_at(stop, '/grades/${inPath(grade)}')),
+    );
     ref.invalidateSelf();
     await future;
   }
@@ -139,3 +189,14 @@ class FuelBoardNotifier
 
 final fuelBoardProvider = AsyncNotifierProvider.autoDispose
     .family<FuelBoardNotifier, FuelBoards, String>(FuelBoardNotifier.new);
+
+/// Riverpod normally retains the previous data even across successive errors.
+/// After a refusal, only another successful read can expose a station again.
+final visibleFuelBoardProvider = Provider.autoDispose
+    .family<AsyncValue<FuelBoards>, String>((ref, id) {
+      final provider = fuelBoardProvider(id);
+      final read = ref.watch(provider);
+      return ref.watch(provider.notifier)._readable
+          ? read
+          : read.unwrapPrevious();
+    });

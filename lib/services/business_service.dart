@@ -767,7 +767,8 @@ class StaffAccess {
     'transit.manifests.manage',
     'transit.trips.manage',
   ];
-  bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
+  bool get canViewManifest => can('transit.manifests.view');
+  bool get canRunTrips => canViewManifest && canAny(crewRights);
 
   /// A dispatcher choosing the vehicle for a trip.
   bool get canAssignVehicles =>
@@ -781,6 +782,9 @@ class StaffAccess {
   /// The hotel's front desk: arrivals, departures, check-in by ID check,
   /// checkout and room moves.
   bool get canRunFrontDesk => can('hotel.front_desk.manage');
+
+  /// GET /hotel/front-desk allows viewing the day without operating the desk.
+  bool get canViewFrontDesk => canRunFrontDesk || can('hotel.guests.view');
 
   /// A housekeeper's own rooms, and reporting a problem with a room.
   bool get canKeepRooms => can('hotel.housekeeping.manage');
@@ -802,7 +806,8 @@ class StaffAccess {
 
   /// Seeing the kitchen queue on a phone (the business portal's kitchen board);
   /// restaurant.kitchen.manage moves a ticket.
-  bool get canViewKitchen => can('restaurant.kitchen.view');
+  bool get canViewKitchen =>
+      can('restaurant.kitchen.view') || can('restaurant.dinein.manage');
   bool get canRunKitchen => can('restaurant.kitchen.manage');
 
   /// Working the phone till: a cash sale goes through POST /business-os/pos/order
@@ -847,8 +852,10 @@ class StaffAccess {
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp =>
       hasWorkShortcuts() ||
+      canViewFrontDesk ||
       canViewKitchen ||
       canViewStock ||
+      canViewManifest ||
       can('transit.counter.sell') ||
       (canAssignVehicles && can('transit.fleet.view'));
 }

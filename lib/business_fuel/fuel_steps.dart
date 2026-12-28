@@ -12,6 +12,27 @@ import 'package:azaman/models/fuel_board.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
+// An editor can still be open when a refresh narrows the station list.
+bool _hasStation(
+  WidgetRef ref,
+  String businessId,
+  String stop, {
+  bool all = false,
+}) {
+  final boards = ref.watch(visibleFuelBoardProvider(businessId)).valueOrNull;
+  return boards != null &&
+      (!all || boards.everyStation) &&
+      boards.stops.any((s) => s.id == stop);
+}
+
+Widget _unavailable() => SettingsPage(
+  title: 'Fuel and prices',
+  lower: (context, tone, look) => SettingsNote(
+    'Go back and check which stations you can manage.',
+    look: look,
+  ),
+);
+
 /// A fuel this station had not named yet.
 class FuelAddStep extends ConsumerStatefulWidget {
   const FuelAddStep({
@@ -46,32 +67,35 @@ class _FuelAddStepState extends ConsumerState<FuelAddStep> with SavesOnce {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsPage(
-    title: widget.grade.label,
-    lower: (context, tone, look) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StepQuestion(
-          'Is there any now?',
-          look: look,
-          under: widget.stop.label,
-          error: error,
-        ),
-        for (final (have, title) in const [
-          (true, 'Yes, we have it'),
-          (false, 'No, it is finished'),
-        ])
-          ChoiceCard(
-            key: ValueKey('fuel-is-${have ? 'have' : 'finished'}'),
-            tone: tone,
-            title: title,
-            chosen: busy && _have == have,
-            note: busy && _have == have ? 'Saving' : null,
-            onTap: () => _say(have),
+  Widget build(BuildContext context) =>
+      !_hasStation(ref, widget.businessId, widget.stop.id)
+      ? _unavailable()
+      : SettingsPage(
+          title: widget.grade.label,
+          lower: (context, tone, look) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StepQuestion(
+                'Is there any now?',
+                look: look,
+                under: widget.stop.label,
+                error: error,
+              ),
+              for (final (have, title) in const [
+                (true, 'Yes, we have it'),
+                (false, 'No, it is finished'),
+              ])
+                ChoiceCard(
+                  key: ValueKey('fuel-is-${have ? 'have' : 'finished'}'),
+                  tone: tone,
+                  title: title,
+                  chosen: busy && _have == have,
+                  note: busy && _have == have ? 'Saving' : null,
+                  onTap: () => _say(have),
+                ),
+            ],
           ),
-      ],
-    ),
-  );
+        );
 }
 
 /// The price of one fuel at one station, or at all of them.
@@ -145,70 +169,82 @@ class _FuelPriceStepState extends ConsumerState<FuelPriceStep> with SavesOnce {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsPage(
-    title: widget.line.label,
-    lower: (context, tone, look) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StepQuestion(
-          'What does a ${widget.line.unit} cost?',
-          look: look,
-          under: widget.stop.label,
-          error: error,
-          errorKey: const ValueKey('fuel-price-error'),
-        ),
-        StepField(
-          key: const ValueKey('fuel-price'),
-          tone: tone,
-          look: look,
-          controller: _typed,
-          label: 'Price',
-          prefix: 'GH₵ ',
-          keyboard: const TextInputType.numberWithOptions(decimal: true),
-          only: [cedisTyped],
-          autofocus: widget.line.price == null,
-          size: 24,
-          onChanged: () => setState(() {}),
-          onDone: _save,
-        ),
-        if (widget.stations > 1) ...[
-          const SizedBox(height: 14),
-          StepChips(
-            tone: tone,
-            keyName: 'fuel-where',
-            all: const ['Only here', 'At all my stations'],
-            chosen: (one) => _all == (one != 'Only here'),
-            onTap: (one) => setState(() => _all = one != 'Only here'),
+  Widget build(BuildContext context) =>
+      !_hasStation(
+        ref,
+        widget.businessId,
+        widget.stop.id,
+        all: widget.stations > 1,
+      )
+      ? _unavailable()
+      : SettingsPage(
+          title: widget.line.label,
+          lower: (context, tone, look) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StepQuestion(
+                'What does a ${widget.line.unit} cost?',
+                look: look,
+                under: widget.stop.label,
+                error: error,
+                errorKey: const ValueKey('fuel-price-error'),
+              ),
+              StepField(
+                key: const ValueKey('fuel-price'),
+                tone: tone,
+                look: look,
+                controller: _typed,
+                label: 'Price',
+                prefix: 'GH₵ ',
+                keyboard: const TextInputType.numberWithOptions(decimal: true),
+                only: [cedisTyped],
+                autofocus: widget.line.price == null,
+                size: 24,
+                onChanged: () => setState(() {}),
+                onDone: _save,
+              ),
+              if (widget.stations > 1) ...[
+                const SizedBox(height: 14),
+                StepChips(
+                  tone: tone,
+                  keyName: 'fuel-where',
+                  all: const ['Only here', 'At all my stations'],
+                  chosen: (one) => _all == (one != 'Only here'),
+                  onTap: (one) => setState(() => _all = one != 'Only here'),
+                ),
+              ],
+              StepButtons(
+                look: look,
+                label: 'Save the price',
+                busy: busy,
+                nextKey: const ValueKey('fuel-price-save'),
+                onNext: _price == null ? null : _save,
+              ),
+              if (widget.line.price != null)
+                SettingsButton(
+                  key: const ValueKey('fuel-price-off'),
+                  look: look,
+                  label: 'Show no price',
+                  onTap: busy
+                      ? null
+                      : () => save(
+                          () => _board.price(
+                            widget.stop.id,
+                            widget.line.grade,
+                            null,
+                          ),
+                          done: 'Drivers see no price now.',
+                        ),
+                ),
+              const SizedBox(height: 10),
+              SettingsButton(
+                key: const ValueKey('fuel-drop'),
+                look: look,
+                label: 'We do not sell this here',
+                ink: look.danger,
+                onTap: busy ? null : _drop,
+              ),
+            ],
           ),
-        ],
-        StepButtons(
-          look: look,
-          label: 'Save the price',
-          busy: busy,
-          nextKey: const ValueKey('fuel-price-save'),
-          onNext: _price == null ? null : _save,
-        ),
-        if (widget.line.price != null)
-          SettingsButton(
-            key: const ValueKey('fuel-price-off'),
-            look: look,
-            label: 'Show no price',
-            onTap: busy
-                ? null
-                : () => save(
-                    () => _board.price(widget.stop.id, widget.line.grade, null),
-                    done: 'Drivers see no price now.',
-                  ),
-          ),
-        const SizedBox(height: 10),
-        SettingsButton(
-          key: const ValueKey('fuel-drop'),
-          look: look,
-          label: 'We do not sell this here',
-          ink: look.danger,
-          onTap: busy ? null : _drop,
-        ),
-      ],
-    ),
-  );
+        );
 }

@@ -69,6 +69,27 @@ Future<void> _until(bool Function() ok) async {
 }
 
 void main() {
+  test(
+    'dine-in management can read KDS but only kitchen management moves tickets',
+    () {
+      StaffAccess withRight(String permission) => StaffAccess(
+        business: BusinessProfile.fromJson({
+          'id': 'eat',
+          'category': 'FOOD_BEVERAGE',
+        }),
+        permissions: {permission},
+      );
+      final manager = withRight('restaurant.dinein.manage');
+      expect(eatViewsFor(manager), contains(EatView.kitchen));
+      expect(manager.canRunKitchen, isFalse);
+      expect(
+        eatViewsFor(withRight('restaurant.floor.serve')),
+        isNot(contains(EatView.kitchen)),
+      );
+      expect(withRight('restaurant.kitchen.manage').canRunKitchen, isTrue);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   const secureStorage = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',

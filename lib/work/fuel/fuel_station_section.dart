@@ -123,7 +123,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final read = ref.watch(stationsProvider(_key));
-    final stations = read.valueOrNull;
+    final stations = read.valueOrNull?.stations;
     void again() => ref.invalidate(stationsProvider(_key));
 
     return Column(
@@ -225,7 +225,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
             key: const ValueKey('stations-problem'),
             kind: WorkNoteKind.warning,
             icon: HugeIconsStroke.alert02,
-            text: stationErrorText(read.error!),
+            text: stationErrorText(read.error ?? read.requireValue.refusal!),
           ),
           const SizedBox(height: 12),
           WorkButton(

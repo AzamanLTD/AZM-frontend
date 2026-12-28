@@ -91,10 +91,12 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
         liveStayViewsFor(access).first;
     if (station == StayView.rooms && access.canKeepRooms) {
       if (!ref.read(myRoomsProvider).isLoading) ref.invalidate(myRoomsProvider);
-    } else if (access.canRunFrontDesk &&
+    } else if (access.canViewFrontDesk &&
         !ref.read(frontDeskDayProvider(day)).isLoading) {
       ref.invalidate(frontDeskDayProvider(day));
-      ref.invalidate(waitingProvider(access.business.id));
+      if (access.canRunFrontDesk) {
+        ref.invalidate(waitingProvider(access.business.id));
+      }
     }
   }
 
@@ -139,13 +141,13 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
 }
 
 List<StayView> liveStayViewsFor(StaffAccess a) => [
-  if (a.canRunFrontDesk) StayView.arrivals,
+  if (a.canViewFrontDesk) StayView.arrivals,
   if (a.canKeepRooms) StayView.rooms,
 ];
 
 List<StayView> stayViewsFor(StaffAccess a) => [
   if (a.canRunFrontDesk || a.canKeepRooms) StayView.requests,
-  if (a.canRunFrontDesk) StayView.arrivals,
+  if (a.canViewFrontDesk) StayView.arrivals,
 ];
 
 class WorkStaySection extends ConsumerStatefulWidget {
@@ -180,7 +182,8 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
     }
     if (views.isEmpty) return const SizedBox.shrink();
     if (!views.contains(_view)) _view = views.first;
-    final reqs = widget.demo && !widget.inShell
+    final reqs =
+        widget.demo && !widget.inShell && views.contains(StayView.requests)
         ? ref.watch(guestRequestsProvider).requests.valueOrNull
         : null;
 
@@ -261,11 +264,14 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
           )
         else
           _Arrivals(
+            canManage: widget.access.canRunFrontDesk,
             businessId: widget.access.business.id,
             tone: widget.tone,
             clock: widget.clock,
           ),
-        if (widget.demo && widget.inShell)
+        if (widget.demo &&
+            widget.inShell &&
+            (widget.access.canRunFrontDesk || widget.access.canKeepRooms))
           ExpansionTile(
             key: const ValueKey('stay-view-requests'),
             title: const Text('Guest requests preview'),
@@ -762,7 +768,13 @@ class _DecisionSheet extends ConsumerWidget {
 // ── Arrivals ────────────────────────────────────────────────────────────────
 
 class _Arrivals extends ConsumerWidget {
-  const _Arrivals({required this.businessId, required this.tone, this.clock});
+  const _Arrivals({
+    required this.businessId,
+    required this.tone,
+    required this.canManage,
+    this.clock,
+  });
+  final bool canManage;
   final String businessId;
   final WorkTone tone;
   final DateTime Function()? clock;
@@ -801,7 +813,7 @@ class _Arrivals extends ConsumerWidget {
             icon: HugeIconsStroke.wifiDisconnected01,
             text: 'Could not update the desk. Pull down to try again.',
           ),
-          openDesk(),
+          if (canManage) openDesk(),
         ],
       );
     }
@@ -809,10 +821,11 @@ class _Arrivals extends ConsumerWidget {
     final board = data.requireValue;
     // A request that waits is said once, on top, not again as an arrival.
     final waits = {
-      for (final r
-          in ref.watch(waitingProvider(businessId)).valueOrNull ??
-              const <StayRequest>[])
-        r.id,
+      if (canManage)
+        for (final r
+            in ref.watch(waitingProvider(businessId)).valueOrNull ??
+                const <StayRequest>[])
+          r.id,
     };
     final arrivals = [
       for (final s in board.arrivals)
@@ -908,8 +921,12 @@ class _Arrivals extends ConsumerWidget {
             ),
         ],
       ),
-      trailing: Icon(HugeIconsStroke.arrowRight01, color: ink),
-      onTap: !leaving && ready(s)
+      trailing: canManage
+          ? Icon(HugeIconsStroke.arrowRight01, color: ink)
+          : null,
+      onTap: !canManage
+          ? null
+          : !leaving && ready(s)
           ? () => openStayCheckIn(context, s, reload, accent: tone.seed)
           : !leaving && stayNeedsConfirming(s)
           ? () => openStayConfirm(context, s, reload, tone: tone)
@@ -918,11 +935,12 @@ class _Arrivals extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WaitingSection(
-          businessId: businessId,
-          tone: AzTwoTone.of(ref.watch(themeProvider)),
-          onAnswered: reload,
-        ),
+        if (canManage)
+          WaitingSection(
+            businessId: businessId,
+            tone: AzTwoTone.of(ref.watch(themeProvider)),
+            onAnswered: reload,
+          ),
         if (waits.isNotEmpty) const SizedBox(height: 14),
         if (late.isNotEmpty) heading('Late to leave'),
         for (final s in late) row(s, leaving: true),
@@ -931,6 +949,8 @@ class _Arrivals extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: label('No arrivals left today', 17),
           )
+        else if (!canManage)
+          row(first)
         else
           Container(
             key: ValueKey('arrival-${first.id}'),
@@ -1039,7 +1059,8 @@ class _Arrivals extends ConsumerWidget {
               ],
             ),
           ),
-        if (first == null || ready(first) || stayNeedsConfirming(first))
+        if (canManage &&
+            (first == null || ready(first) || stayNeedsConfirming(first)))
           TextButton(
             key: deskKey,
             style: TextButton.styleFrom(

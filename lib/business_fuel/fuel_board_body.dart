@@ -89,43 +89,51 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody> {
   Widget build(BuildContext context) {
     final tone = widget.tone;
     final look = SettingsLook.of(tone);
-    final read = ref.watch(fuelBoardProvider(widget.businessId));
+    final read = ref.watch(visibleFuelBoardProvider(widget.businessId));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: read.when(
-        skipLoadingOnRefresh: true,
-        skipError: true,
-        loading: () => const [
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 40),
-            child: Center(child: AzTurning(size: 26)),
-          ),
-        ],
-        error: (e, _) => [
+      children: [
+        if (read.hasError && read.hasValue && !read.isLoading)
           SettingsProblem(
             tone: tone,
-            text: plainError(e),
-            onRetry: () async =>
-                ref.invalidate(fuelBoardProvider(widget.businessId)),
+            text: '${plainError(read.error)} Showing the last loaded board.',
+            onRetry: () => ref.invalidate(fuelBoardProvider(widget.businessId)),
           ),
-        ],
-        data: (all) => all.stops.isEmpty
-            ? [
-                SettingsNote(
-                  'No station yet. Add one under Your place, then say here '
-                  'what it has.',
-                  look: look,
-                ),
-              ]
-            : [
-                for (final stop in all.stops) ..._stop(tone, look, all, stop),
-                SettingsNote(
-                  'Drivers see this with its age. After $kFuelWordHours hours '
-                  'without a word it says "Not confirmed".',
-                  look: look,
-                ),
-              ],
-      ),
+        ...read.when<List<Widget>>(
+          skipLoadingOnRefresh: true,
+          skipError: true,
+          loading: () => const [
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(child: AzTurning(size: 26)),
+            ),
+          ],
+          error: (e, _) => [
+            SettingsProblem(
+              tone: tone,
+              text: plainError(e),
+              onRetry: () async =>
+                  ref.invalidate(fuelBoardProvider(widget.businessId)),
+            ),
+          ],
+          data: (all) => all.stops.isEmpty
+              ? [
+                  SettingsNote(
+                    'No station yet. Add one under Your place, then say here '
+                    'what it has.',
+                    look: look,
+                  ),
+                ]
+              : [
+                  for (final stop in all.stops) ..._stop(tone, look, all, stop),
+                  SettingsNote(
+                    'Drivers see this with its age. After $kFuelWordHours hours '
+                    'without a word it says "Not confirmed".',
+                    look: look,
+                  ),
+                ],
+        ),
+      ],
     );
   }
 
