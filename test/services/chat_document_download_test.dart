@@ -1,0 +1,226 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import 'package:azaman/config.dart';
+import 'package:azaman/services/chat_document_download.dart';
+
+class _DownloadClient extends http.BaseClient {
+  _DownloadClient(this.sendResponse);
+
+  final Future<http.StreamedResponse> Function() sendResponse;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    expect(request.followRedirects, isFalse);
+    expect(request.headers.containsKey('authorization'), isFalse);
+    return sendResponse();
+  }
+}
+
+void main() {
+  const url = 'https://res.cloudinary.com/test/raw/upload/example';
+  late Directory root;
+  late ChatDocumentDownloads downloads;
+  late int requests;
+  late Future<http.StreamedResponse> Function() respond;
+
+  ChatDocumentDownloads session(String? user) => ChatDocumentDownloads(
+    userId: user,
+    temporaryDirectory: () async => root,
+    maxBytes: 8,
+    client: () => _DownloadClient(() {
+      requests++;
+      return respond();
+    }),
+  );
+
+  ChatDocumentTransfer document({
+    String address = url,
+    String name = 'File.pdf',
+  }) => downloads.forDocument(url: address, filename: name, messageId: 'm1');
+
+  Future<http.StreamedResponse> small() async =>
+      http.StreamedResponse(Stream.value([1, 2, 3]), 200, contentLength: 3);
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('chat-document-test-');
+    requests = 0;
+    respond = small;
+    downloads = session('7');
+  });
+
+  tearDown(() async {
+    await downloads.close();
+    await root.delete(recursive: true);
+  });
+
+  test(
+    'one request, exact byte progress, private path and reusable file',
+    () async {
+      respond = () async => http.StreamedResponse(
+        Stream.fromIterable([
+          [1, 2],
+          [3, 4],
+        ]),
+        200,
+        contentLength: 4,
+      );
+      final item = document(name: '../../hostile.PDF');
+      expect(document(), same(item));
+      final updates = <ChatDownloadState>[];
+      item.addListener(() => updates.add(item.value));
+      final first = item.download();
+      expect(item.download(), same(first));
+      final path = (await first)!;
+      expect(path, startsWith(root.path));
+      expect(path, endsWith('.pdf'));
+      expect(path, isNot(contains('hostile')));
+      expect(await File(path).readAsBytes(), [1, 2, 3, 4]);
+      expect(updates.map((state) => state.progress), contains(.5));
+      expect(
+        updates.where((s) => s.path != null).single.phase,
+        ChatDownloadPhase.ready,
+      );
+      expect(item.value.progress, 1);
+      expect(await item.download(), path);
+      expect(requests, 1);
+      await File(path).delete();
+      expect(await item.download(), isNotNull);
+      expect(requests, 2);
+      await downloads.close();
+      expect(await root.list().isEmpty, isTrue);
+      expect(await item.download(), isNull);
+    },
+  );
+
+  test(
+    'unknown length stays indeterminate until the stream finishes',
+    () async {
+      respond = () async => http.StreamedResponse(Stream.value([7, 8]), 200);
+      final item = document(
+        address: '${AppConfig.baseUrl}/uploads/chat/1/file.csv',
+        name: 'report.csv',
+      );
+      final updates = <ChatDownloadState>[];
+      item.addListener(() => updates.add(item.value));
+      expect(await item.download(), isNotNull);
+      final live = updates.where(
+        (s) => s.phase == ChatDownloadPhase.downloading,
+      );
+      expect(live.last.received, 2);
+      expect(live.every((s) => s.progress == null), isTrue);
+      expect(item.value.total, 2);
+      expect(item.value.progress, 1);
+    },
+  );
+
+  test('a cancelled read removes partial bytes and allows retry', () async {
+    final bytes = StreamController<List<int>>();
+    respond = () async => http.StreamedResponse(bytes.stream, 200);
+    final item = document();
+    final seen = Completer<void>();
+    item.addListener(() {
+      if (item.value.received == 2 && !seen.isCompleted) seen.complete();
+    });
+    final result = item.download();
+    bytes.add([3, 4]);
+    await seen.future;
+    item.cancel();
+    expect(await result, isNull);
+    expect(item.value.phase, ChatDownloadPhase.idle);
+    expect(bytes.hasListener, isFalse);
+    expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+    await bytes.close();
+    respond = small;
+    expect(await item.download(), isNotNull);
+    expect(requests, 2);
+  });
+
+  test(
+    'closing a session cancels delayed headers and removes its completed files',
+    () async {
+      final first = document();
+      final path = (await first.download())!;
+      final started = Completer<void>();
+      final delayed = Completer<http.StreamedResponse>();
+      respond = () {
+        started.complete();
+        return delayed.future;
+      };
+      final second = document(address: '$url-new');
+      final result = second.download();
+      await started.future;
+      await downloads.close();
+      expect(await result, isNull);
+      delayed.complete(await small());
+      expect(await File(path).exists(), isFalse);
+      expect(await second.download(), isNull);
+      respond = small;
+      downloads = session('8');
+      final other = (await document().download())!;
+      expect(other, isNot(path));
+      expect(requests, 3);
+    },
+  );
+
+  test('a cancellation on the same turn never sends the request', () async {
+    final item = document();
+    final result = item.download();
+    item.cancel();
+    expect(await result, isNull);
+    expect(requests, 0);
+  });
+
+  test(
+    'rejects unsigned sessions, other hosts, redirects and executable extensions',
+    () async {
+      for (final address in [
+        'file:///tmp/test.pdf',
+        'https://res.cloudinary.com.invalid/file.pdf',
+        'http://res.cloudinary.com/private',
+      ]) {
+        expect(await document(address: address).download(), isNull);
+      }
+      expect(await document(name: 'wrong.pdf.exe').download(), isNull);
+      expect(requests, 0);
+      respond = () async => http.StreamedResponse(const Stream.empty(), 302);
+      expect(await document(address: '$url-redirect').download(), isNull);
+      expect(requests, 1);
+      await downloads.close();
+      downloads = session(null);
+      expect(await document().download(), isNull);
+      expect(requests, 1);
+    },
+  );
+
+  test(
+    'size limits, short streams and transport errors never publish a file',
+    () async {
+      final item = document();
+      for (final reply in <http.StreamedResponse Function()>[
+        () =>
+            http.StreamedResponse(const Stream.empty(), 200, contentLength: 10),
+        () => http.StreamedResponse(Stream.value(List.filled(9, 0)), 200),
+        () => http.StreamedResponse(Stream.value([1]), 200, contentLength: 2),
+        () =>
+            http.StreamedResponse(Stream.value([1, 2]), 200, contentLength: 1),
+        () => http.StreamedResponse(const Stream.empty(), 200),
+        () => http.StreamedResponse(
+          Stream.error(const SocketException('offline')),
+          200,
+        ),
+      ]) {
+        respond = () async => reply();
+        expect(await item.download(), isNull);
+        expect(item.value.phase, ChatDownloadPhase.failed);
+        expect(item.value.path, isNull);
+        expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+      }
+      respond = small;
+      expect(await item.download(), isNotNull);
+    },
+  );
+}

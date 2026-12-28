@@ -33,7 +33,6 @@ const _toDo = <String>{
   'lib/screens/marketplace/table_booking_screen.dart',
   'lib/screens/marketplace/transit_seat_selection_screen.dart',
   'lib/storefront/widgets/retail_collection_box_widget.dart',
-  'lib/widgets/chat_media_bubble.dart',
   'lib/widgets/premium_message_bubble.dart',
   'lib/widgets/marketplace/business_result_card.dart',
   'lib/widgets/marketplace/category_merchant_card.dart',

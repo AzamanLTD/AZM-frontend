@@ -189,7 +189,12 @@ class _ChatMessageListState extends State<ChatMessageList>
     if (!widget.controller.hasClients) return true;
     final position = widget.controller.position;
     if (!position.hasPixels || !position.hasContentDimensions) return true;
-    return position.pixels - position.minScrollExtent <= _nearEnd;
+    // A short drag away from the newest row is already reading history.
+    // Replacing the pivot under the finger would shift every visible row
+    // by the height of the incoming message. Keep the idle tolerance.
+    final distance = position.pixels - position.minScrollExtent;
+    if (distance > 0.5 && position.isScrollingNotifier.value) return false;
+    return distance <= _nearEnd;
   }
 
   void _toNewest() {

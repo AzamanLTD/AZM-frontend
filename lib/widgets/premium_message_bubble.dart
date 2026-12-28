@@ -903,9 +903,16 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               sending: _sendingRing,
                                               ink: _isMe
                                                   ? tone.outgoingInk
+                                                  : msg.kind ==
+                                                        MessageKind.document
+                                                  ? tone.incomingInk
                                                   : null,
                                               maxWidth: bubbleMaxWidth - 28,
                                               payload: ChatMediaPayload(
+                                                messageId: msg.id.isEmpty
+                                                    ? msg.localId
+                                                    : msg.id,
+                                                uploadId: msg.localId,
                                                 type: switch (msg.kind) {
                                                   MessageKind.image => 'IMAGE',
                                                   MessageKind.video => 'VIDEO',

@@ -48,17 +48,22 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/services/chat_document_download.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/utils/chat_links.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
 /// callers don't have to remember which message field maps to which UI bit.
 class ChatMediaPayload {
+  final String? messageId;
+  final String? uploadId;
   final String type; // IMAGE | VIDEO | AUDIO | DOCUMENT | LINK
   final String? url;
   final String? mimeType;
@@ -78,6 +83,8 @@ class ChatMediaPayload {
   bool get isEmpty => url == null && file == null;
 
   const ChatMediaPayload({
+    this.messageId,
+    this.uploadId,
     this.file,
     required this.type,
     this.url,
@@ -98,6 +105,7 @@ class ChatMediaPayload {
     final media = meta is Map ? meta['media'] : null;
     int? side(Object? v) => v is int && v > 0 ? v : null;
     return ChatMediaPayload(
+      messageId: json['id']?.toString(),
       type: (json['mediaType'] ?? json['type'] ?? json['messageType'] ?? 'TEXT')
           .toString()
           .toUpperCase(),
@@ -199,7 +207,7 @@ class ChatMediaBubble extends ConsumerWidget {
       case 'DOCUMENT':
         return _DocumentBubble(
           payload: payload,
-          colors: colors,
+          ink: ink ?? colors.textPrimary,
           sending: sending,
         );
       case 'LINK':
@@ -301,7 +309,10 @@ Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
   } catch (e) {
     if (ctx.mounted) {
       ScaffoldMessenger.of(ctx).showSnackBar(
-        SnackBar(content: Text('Could not open it. ${plainError(e)}')),
+        azMessage(
+          'Could not open it. ${plainError(e)}',
+          kind: AzMessageKind.problem,
+        ),
       );
     }
   }
@@ -978,115 +989,313 @@ class _Waveform extends StatelessWidget {
 /// caption is ordinary text ("Menu: example.com/menu").
 String? documentName(String? caption) {
   final text = caption?.trim() ?? '';
+  if (!chatDocumentTypes.containsKey(text.split('.').last.toLowerCase())) {
+    return null;
+  }
   return RegExp(r'^[^\n/\\:]{1,200}\.[A-Za-z0-9]{1,8}$').hasMatch(text)
       ? text
       : null;
 }
 
-class _DocumentBubble extends StatelessWidget {
-  final ChatMediaPayload payload;
-  final AzamanColors colors;
-  final ChatRingBuilder? sending;
+class _DocumentBubble extends ConsumerStatefulWidget {
   const _DocumentBubble({
     required this.payload,
-    required this.colors,
+    required this.ink,
     this.sending,
   });
+  final ChatMediaPayload payload;
+  final Color ink;
+  final ChatRingBuilder? sending;
+
+  @override
+  ConsumerState<_DocumentBubble> createState() => _DocumentBubbleState();
+}
+
+class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
+  bool opening = false;
+
+  Future<void> _open(ChatDocumentTransfer? transfer) async {
+    if (opening) return;
+    opening = true;
+    final item = widget.payload;
+    bool current() =>
+        mounted &&
+        widget.payload.messageId == item.messageId &&
+        widget.payload.url == item.url &&
+        widget.payload.file == item.file;
+    try {
+      String? path = item.file;
+      if (path == null || !await File(path).exists()) {
+        if (!current()) return;
+        if (transfer == null) {
+          _notice('This file is no longer on this device.');
+          return;
+        }
+        path = await transfer.download();
+        if (path == null || !current() || transfer.value.path != path) return;
+      }
+      if (!current()) return;
+      final result = await OpenFilex.open(path);
+      if (!current() || result.type == ResultType.done) return;
+      _notice(
+        result.type == ResultType.noAppToOpen
+            ? 'No app on this device can open this file.'
+            : 'Could not open the file. Try again.',
+      );
+    } catch (_) {
+      if (current()) _notice('Could not open the file. Try again.');
+    } finally {
+      opening = false;
+    }
+  }
+
+  void _notice(String text) => ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(azMessage(text, kind: AzMessageKind.problem));
 
   @override
   Widget build(BuildContext context) {
-    final filename =
-        documentName(payload.caption) ??
-        payload.url?.split('/').last ??
-        'Document';
-    final size = _formatBytes(payload.size);
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        _openInSystemViewer(context, payload);
-      },
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(maxWidth: 280),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.divider),
-        ),
+    final item = widget.payload;
+    final raw = item.url?.trim() ?? '';
+    final segments = Uri.tryParse(raw)?.pathSegments;
+    final mime = item.mimeType?.split(';').first.trim().toLowerCase();
+    final ext = chatDocumentTypes.entries
+        .where((e) => e.value == mime)
+        .firstOrNull
+        ?.key;
+    final name =
+        documentName(item.caption) ??
+        documentName(
+          segments == null || segments.isEmpty ? null : segments.last,
+        ) ??
+        (ext == null ? 'Document' : 'Document.$ext');
+    final upload = item.uploadId;
+    if (widget.sending != null && upload != null) {
+      return ValueListenableBuilder<double?>(
+        valueListenable: ref.watch(chatFilesProvider).progressOf(upload),
+        builder: (_, part, _) => _tile(name, uploadProgress: part),
+      );
+    }
+    if (raw.isEmpty) return _tile(name);
+    final transfer = ref
+        .watch(chatDocumentDownloadsProvider)
+        .forDocument(
+          url: _resolveMediaUrl(raw),
+          filename: name,
+          messageId: item.messageId,
+        );
+    return ValueListenableBuilder<ChatDownloadState>(
+      valueListenable: transfer,
+      builder: (_, state, _) => _tile(name, transfer: transfer, state: state),
+    );
+  }
+
+  Widget _tile(
+    String name, {
+    ChatDocumentTransfer? transfer,
+    ChatDownloadState? state,
+    double? uploadProgress,
+  }) {
+    final ink = widget.ink;
+    final sending = widget.sending;
+    final downloading = state?.phase == ChatDownloadPhase.downloading;
+    final failed = state?.phase == ChatDownloadPhase.failed;
+    final ready =
+        state?.phase == ChatDownloadPhase.ready || widget.payload.file != null;
+    final action = downloading
+        ? 'Cancel download'
+        : failed
+        ? 'Retry'
+        : ready
+        ? 'Open'
+        : 'Download';
+    final size = _formatBytes(state?.total ?? widget.payload.size);
+    final part = sending != null ? uploadProgress : state?.progress;
+    final busy = sending != null || downloading;
+    final received = _formatBytes(state?.received);
+    final subtitle = sending != null
+        ? (part == null ? 'Sending' : 'Sending · ${(100 * part).floor()}%')
+        : downloading
+        ? (received.isEmpty
+              ? 'Downloading'
+              : state?.total == null
+              ? received
+              : '$received of $size')
+        : failed
+        ? 'Retry · ${state?.error ?? 'Download failed'}'
+        : [if (size.isNotEmpty) size, action].join(' · ');
+    final fill = ink.withValues(alpha: .11);
+    void tap() {
+      if (downloading) {
+        transfer?.cancel();
+      } else {
+        unawaited(_open(transfer));
+      }
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 298),
+      child: GestureDetector(
+        onTap: sending == null ? tap : null,
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
         child: Row(
           children: [
-            sending?.call(
-                  ink: colors.accent,
-                  fill: colors.accent.withValues(alpha: 0.12),
-                  size: 40,
-                ) ??
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    _iconForMime(payload.mimeType),
-                    color: colors.accent,
-                    size: 22,
-                  ),
-                ),
-            const SizedBox(width: 12),
+            _PaperIcon(name, widget.payload.mimeType),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    filename,
+                    name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13,
+                      color: ink,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  if (size.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        size,
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 11,
-                        ),
-                      ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    maxLines: failed ? 3 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ink.withValues(alpha: .86),
+                      fontSize: 12,
                     ),
+                  ),
+                  SizedBox(
+                    height: 10,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: busy && part != null
+                          ? LinearProgressIndicator(
+                              value: part.clamp(0.0, 1.0),
+                              minHeight: 4,
+                              color: ink,
+                              backgroundColor: fill,
+                              borderRadius: BorderRadius.circular(4),
+                            )
+                          : null,
+                    ),
+                  ),
                 ],
               ),
             ),
-            Icon(
-              HugeIconsStroke.download04,
-              color: colors.textTertiary,
-              size: 18,
-            ),
+            const SizedBox(width: 4),
+            if (sending != null)
+              sending(ink: ink, fill: fill, size: 48)
+            else
+              IconButton(
+                key: const ValueKey('document_action'),
+                tooltip: action,
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                padding: EdgeInsets.zero,
+                onPressed: tap,
+                icon: CircleAvatar(
+                  radius: 20,
+                  backgroundColor: fill,
+                  child: Icon(
+                    downloading
+                        ? HugeIconsStroke.cancel01
+                        : failed
+                        ? HugeIconsStroke.refresh
+                        : ready
+                        ? HugeIconsStroke.arrowUpRight01
+                        : HugeIconsStroke.download04,
+                    color: ink,
+                    size: 21,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
+}
 
-  IconData _iconForMime(String? mime) {
-    if (mime == null) return HugeIconsStroke.file01;
-    if (mime.contains('pdf')) return HugeIconsStroke.pdf01;
-    if (mime.contains('word') || mime.contains('msword')) {
-      return HugeIconsStroke.note01;
-    }
-    if (mime.contains('excel') || mime.contains('spreadsheet')) {
-      return HugeIconsStroke.grid;
-    }
-    if (mime.contains('presentation')) return HugeIconsStroke.film01;
-    if (mime.startsWith('text')) return HugeIconsStroke.note01;
-    return HugeIconsStroke.file01;
+class _PaperIcon extends StatelessWidget {
+  const _PaperIcon(this.name, this.mime);
+  final String name;
+  final String? mime;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = name.split('.').last.toLowerCase();
+    final type = mime?.toLowerCase() ?? '';
+    final (label, color) = switch (ext) {
+      'pdf' => ('PDF', const Color(0xffc32d45)),
+      'csv' => ('CSV', const Color(0xff10775a)),
+      'xlsx' || 'xls' => ('XLS', const Color(0xff10775a)),
+      'doc' || 'docx' => ('DOC', const Color(0xff2b5cd7)),
+      'ppt' || 'pptx' => ('PPT', const Color(0xffaf470d)),
+      'zip' || '7z' || 'rar' => ('ZIP', const Color(0xff7052ae)),
+      'txt' => ('TXT', const Color(0xff455369)),
+      _ => (type.contains('pdf') ? 'PDF' : 'FILE', const Color(0xff455369)),
+    };
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 42,
+        height: 54,
+        child: CustomPaint(
+          painter: _PaperPainter(color),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 30, 4, 5),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _PaperPainter extends CustomPainter {
+  const _PaperPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paper = Path()
+      ..moveTo(6, 0)
+      ..lineTo(29, 0)
+      ..lineTo(42, 13)
+      ..lineTo(42, 48)
+      ..quadraticBezierTo(42, 54, 36, 54)
+      ..lineTo(6, 54)
+      ..quadraticBezierTo(0, 54, 0, 48)
+      ..lineTo(0, 6)
+      ..quadraticBezierTo(0, 0, 6, 0)
+      ..close();
+    canvas.drawPath(paper, Paint()..color = color);
+    final light = Paint()..color = const Color(0x99ffffff);
+    canvas.drawPath(
+      Path()
+        ..moveTo(29, 0)
+        ..lineTo(42, 13)
+        ..lineTo(33, 13)
+        ..quadraticBezierTo(29, 13, 29, 9)
+        ..close(),
+      light,
+    );
+    canvas.drawRect(const Rect.fromLTWH(8, 18, 23, 2), light);
+    canvas.drawRect(const Rect.fromLTWH(8, 23, 15, 2), light);
+  }
+
+  @override
+  bool shouldRepaint(_PaperPainter oldDelegate) => oldDelegate.color != color;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
