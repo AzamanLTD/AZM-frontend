@@ -34,6 +34,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
+import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
 
@@ -136,6 +137,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   bool disableAnimations = false,
   bool shell = false,
   String? initialCategory,
+  String Function()? announcement,
 }) async {
   final gateway = _FakeGateway()
     ..behavior = (cat, tax, cursor) async =>
@@ -147,7 +149,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
         stayEventStories.overrideWith(
           (ref, id) async => [
             for (final (hotel, caption, days) in [
-              ('h1', '#event Jazz night', 1),
+              ('h1', announcement?.call() ?? '#event Jazz night', 1),
               ('h1', 'Breakfast', 1),
               ('h1', '#event Past', -1),
               ('wrong', '#event Foreign', 1),
@@ -220,7 +222,7 @@ void main() {
       );
       expect(
         stayEventDetails(story, 'Inn'),
-        'Inn\n7 Jan 2027, 18:00 ? 7 Jan 2027, 21:00 GMT',
+        'Inn\n7 Jan 2027, 18:00 to 7 Jan 2027, 21:00 GMT',
       );
       expect(stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 7, 21)), isNull);
     },
@@ -322,6 +324,35 @@ void main() {
       expect(find.text('Other product'), findsOneWidget);
     });
   }
+  testWidgets(
+    'pulling on Events refreshes announcements without querying products',
+    (tester) async {
+      var caption = '#event Jazz night';
+      final (gateway, search) = await _pumpHome(
+        tester,
+        initialCategory: 'HOSPITALITY',
+        announcement: () => caption,
+      );
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsOneWidget);
+      final previousCalls = gateway.calls.length;
+      final searches = search.searchedCategories.length;
+      caption = '#event Garden show';
+      final pull = find.ancestor(
+        of: find.byType(StayEvents),
+        matching: find.byType(AzPullToRefresh),
+      );
+      await tester.widget<AzPullToRefresh>(pull).onRefresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsNothing);
+      expect(find.text('Garden show'), findsOneWidget);
+      expect(search.searchedCategories, hasLength(searches + 1));
+      expect(search.searchedCategories.last, 'HOSPITALITY');
+      expect(gateway.calls, hasLength(previousCalls));
+    },
+  );
+
   testWidgets(
     'Stay opens hotels then shows only current event announcements from that hotel',
     (tester) async {

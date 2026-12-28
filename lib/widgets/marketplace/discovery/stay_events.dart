@@ -35,7 +35,7 @@ String stayEventDetails(BusinessStory story, String venue) {
   final format = DateFormat('d MMM yyyy, HH:mm', 'en_US');
   final from = format.format(start.toUtc());
   final to = format.format(story.expiresAt.toUtc());
-  return '$venue\n$from ? $to GMT';
+  return '$venue\n$from to $to GMT';
 }
 
 final stayEventStories = FutureProvider.autoDispose
@@ -74,7 +74,8 @@ class _StayEventsState extends ConsumerState<StayEvents> {
     final hotels = {
       for (final h in search.results)
         if (MixDialCategoryBoundary.dialToMix(h.category) == 'HOSPITALITY' &&
-            h.id.isNotEmpty)
+            h.id.isNotEmpty &&
+            h.storyState?.hasActiveStory != false)
           h.id: h,
     };
     final rows = <({DateTime time, Widget tile})>[];
@@ -136,6 +137,7 @@ class _StayEventsState extends ConsumerState<StayEvents> {
     }
     final more = hotels.length > limit || search.hasMore;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(12, 8, 12, widget.bottomPadding),
       children: [
         for (final row in rows) row.tile,
@@ -167,11 +169,15 @@ class _StayEventsState extends ConsumerState<StayEvents> {
         if (!loading && more)
           TextButton(
             onPressed: () {
+              // A single tap should reveal the next batch even when the
+              // previous batch ended exactly on the server page boundary.
               if (hotels.length <= limit) {
                 ref.read(businessSearchProvider.notifier).loadMore();
-              } else {
-                setState(() => limit += 4);
               }
+              setState(
+                () =>
+                    limit = (hotels.length < limit ? hotels.length : limit) + 4,
+              );
             },
             child: Text(
               search.loadMoreError == null

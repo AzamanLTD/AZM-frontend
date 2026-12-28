@@ -70,6 +70,7 @@ import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.
 import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/providers/story_provider.dart' show storyFeedProvider;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/widgets/component_store.dart';
@@ -227,10 +228,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         moneyAccessProvider.select((access) => access.canViewMoney),
         (_, open) => _resetBills(reload: open),
       );
-      ref.listenManual(
-        authProvider.select((auth) => auth.user?.id),
-        (_, __) => _resetBills(reload: false),
-      );
+      ref.listenManual(authProvider.select((auth) => auth.user?.id), (
+        _,
+        member,
+      ) {
+        _resetBills(reload: false);
+        _followRevision++;
+        setState(() {
+          _isFollowing = false;
+          _news = null;
+        });
+        final id = _business?.id;
+        if (member != null && id != null) unawaited(_loadFollowState(id));
+      });
     }
     _load();
   }
@@ -367,9 +377,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       final data = jsonDecode(res.body);
       if (mounted &&
           revision == _followRevision &&
-          _business?.id == businessId) {
+          _business?.id == businessId &&
+          data['success'] == true &&
+          data['isFollowing'] is bool) {
         setState(() {
-          _isFollowing = data['isFollowing'] ?? false;
+          _isFollowing = data['isFollowing'] as bool;
           _news = data['news'] is bool ? data['news'] as bool : null;
         });
       }
@@ -690,27 +702,35 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   Future<void> _toggleFollow() async {
     if (_followLoading) return;
+    final account = ref.read(authProvider).user?.id;
+    final bizId = _business?.id;
+    if (bizId == null) return;
+    bool current() =>
+        mounted &&
+        _business?.id == bizId &&
+        ref.read(authProvider).user?.id == account;
     if (_isFollowing && _news != null) {
       final stop = await showFollowing(
         context,
-        businessId: _business?.id ?? widget.bizId,
+        businessId: bizId,
         name: _business?.businessName ?? 'this shop',
         news: _news!,
-        onNews: (wanted) => _news = wanted,
+        onNews: (wanted) {
+          if (current()) _news = wanted;
+        },
       );
-      if (stop != true || !mounted) return;
+      if (stop != true || !current() || _followLoading) return;
     }
     setState(() => _followLoading = true);
     final wasFollowing = _isFollowing;
 
     try {
       final client = ref.read(apiClientProvider);
-      final bizId = _business?.id ?? widget.bizId;
       _followRevision++;
       final response = wasFollowing
           ? await client.delete('/follows/$bizId')
           : await client.post('/follows', {'businessProfileId': bizId});
-      if (!mounted || _business?.id != bizId) return;
+      if (!current()) return;
       if (jsonDecode(response.body)['success'] != true) {
         throw const FormatException('Could not confirm the follow change.');
       }
@@ -718,11 +738,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _isFollowing = !wasFollowing;
         _news = null;
       });
+      // Existing rails stay mounted under a pushed venue. Refresh them
+      // only once the server confirms this account's change.
+      if (ref.exists(followingListProvider)) {
+        unawaited(ref.read(followingListProvider.notifier).load());
+      }
+      if (ref.exists(storyFeedProvider)) {
+        unawaited(ref.read(storyFeedProvider.notifier).load());
+      }
       if (!wasFollowing) unawaited(_loadFollowState(bizId));
     } catch (e) {
-      // Revert on failure
-      if (mounted) {
-        setState(() => _isFollowing = wasFollowing);
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
         );

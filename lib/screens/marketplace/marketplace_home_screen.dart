@@ -1005,7 +1005,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   // WORKSTREAM H: with Mix and the co-activated proximity
                   // feed both live, one deliberate pull refreshes BOTH —
                   // never a silent stale half.
-                  if (_mixActive && _nearYouActive) {
+                  if (_stayEvents && _mixScoped) {
+                    // Event text filters captions locally, so never send it
+                    // as a hotel-name query or refresh the products feed.
+                    ref.invalidate(stayEventStories);
+                    await ref
+                        .read(businessSearchProvider.notifier)
+                        .search('', category: 'HOSPITALITY');
+                  } else if (_mixActive && _nearYouActive) {
                     await Future.wait([
                       ref.read(marketplaceMixProvider.notifier).retry(),
                       _fireNearby(),
