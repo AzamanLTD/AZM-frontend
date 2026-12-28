@@ -94,6 +94,15 @@ class UnsentMessage {
 
   /// Null when the record cannot be read.
   static UnsentMessage? fromJson(Object? json) {
+    try {
+      return _decode(json);
+    } catch (_) {
+      // One damaged row must not prevent the other pending sends recovering.
+      return null;
+    }
+  }
+
+  static UnsentMessage? _decode(Object? json) {
     if (json is! Map) return null;
     final row = json['message'];
     final chat = json['chat'];
@@ -105,7 +114,7 @@ class UnsentMessage {
       myUserId: '${row['senderId']}',
       initialStatus: failed ? MessageStatus.failed : MessageStatus.waiting,
     );
-    if (message.localId.isEmpty) return null;
+    if (message.localId.isEmpty || message.senderId.isEmpty) return null;
     return UnsentMessage(
       chat: chat,
       message: message,
@@ -158,6 +167,7 @@ class ChatOutbox extends ChangeNotifier {
       final record = raw == null || raw.isEmpty ? null : jsonDecode(raw);
       if (record is! Map || record['user'] != userId) {
         if (record != null) await _storage.delete(key: storageKey);
+        if (generation != _generation) return;
         unawaited(_files.keepOnly(const {}));
         return;
       }
@@ -165,18 +175,19 @@ class ChatOutbox extends ChangeNotifier {
       final read = <UnsentMessage>[];
       for (final json in record['messages'] as List) {
         final unsent = UnsentMessage.fromJson(json);
-        if (unsent == null) continue;
+        if (unsent == null || unsent.message.senderId != userId) continue;
         final file = (json as Map)['message']['file'];
         if (file is String) {
           files.add(file);
           unsent.message = unsent.message.copyWith(
             localFile: await _files.find(file),
           );
+          if (generation != _generation) return;
         }
         read.add(unsent);
       }
-      unawaited(_files.keepOnly(files));
       if (generation != _generation) return;
+      unawaited(_files.keepOnly(files));
       for (final unsent in read) {
         _items.putIfAbsent(unsent.localId, () => unsent);
       }
@@ -188,7 +199,9 @@ class ChatOutbox extends ChangeNotifier {
 
   /// Keeps [unsent] as it is now. Completes once it is on the phone.
   Future<void> save(String userId, UnsentMessage unsent) {
-    if (userId != _userId) return Future.value();
+    if (userId != _userId || unsent.message.senderId != userId) {
+      return Future.value();
+    }
     _items[unsent.localId] = unsent;
     notifyListeners();
     return _write();
