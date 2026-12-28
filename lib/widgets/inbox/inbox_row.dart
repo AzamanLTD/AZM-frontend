@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
@@ -191,10 +192,12 @@ class InboxRow extends ConsumerWidget {
                               ),
                             ),
                           Expanded(
-                            child: Text(
-                              entry.preview.isEmpty
-                                  ? 'Start chatting...'
-                                  : entry.preview,
+                            child: Text.rich(
+                              chatGlyphs(
+                                entry.preview.isEmpty
+                                    ? 'Start chatting...'
+                                    : entry.preview,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: previewStyle,
@@ -336,7 +339,10 @@ class _SignalGlyph extends StatelessWidget {
         HugeIconsStroke.arrowDownLeft01,
         dark ? tone.lower.success : tone.unreadInk,
       ),
-      InboxSignal.moneyOut => (HugeIconsStroke.arrowUpRight01, tone.secondaryInk),
+      InboxSignal.moneyOut => (
+        HugeIconsStroke.arrowUpRight01,
+        tone.secondaryInk,
+      ),
       InboxSignal.request => (HugeIconsStroke.invoice03, tone.unreadInk),
       InboxSignal.susuActive => (HugeIconsSolid.coins01, tone.unreadInk),
       InboxSignal.susuConfiguring => (

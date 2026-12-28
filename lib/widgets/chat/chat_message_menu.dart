@@ -28,6 +28,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -786,7 +787,10 @@ class _EmojiButton extends StatelessWidget {
                           border: Border.all(color: ring, width: 1.5),
                         )
                       : null,
-                  child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                  child: Text.rich(
+                    chatGlyphs(emoji),
+                    style: const TextStyle(fontSize: 22),
+                  ),
                 ),
               ),
             ),

@@ -1,5 +1,6 @@
 import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
@@ -103,6 +104,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
   /// How far the bubble is pulled aside to answer it. Made at the first pull:
   /// most bubbles are never touched.
   AnimationController? _pull;
+  bool _replyTicked = false;
+  bool _replyCancelled = false;
   static const double _answersAt = 38;
 
   /// Decided once: a bubble built the moment its message was sent or
@@ -137,6 +140,26 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
+  Widget _replyGesture({required AzTier tier, required Widget child}) {
+    if (widget.onReply == null || widget.message.isDeleted) return child;
+    // An accepted drag can complete with onEnd even on a pointer cancel.
+    return Listener(
+      onPointerCancel: (_) => _replyCancelled = true,
+      child: GestureDetector(
+        onHorizontalDragStart: (_) {
+          _replyTicked = false;
+          _replyCancelled = false;
+          _pull?.stop();
+        },
+        onHorizontalDragUpdate: _onPull,
+        onHorizontalDragCancel: () => _onPullEnd(tier),
+        onHorizontalDragEnd: (d) =>
+            _onPullEnd(tier, _replyCancelled ? null : d),
+        child: child,
+      ),
+    );
+  }
+
   void _onPull(DragUpdateDetails d) {
     if (widget.onReply == null || widget.message.isDeleted) return;
     final pull = _pull;
@@ -149,21 +172,29 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // Past the point where it answers, the bubble gives way only a little.
     final next = before + by * (by > 0 && before > _answersAt ? .4 : 1);
     pull.value = next.clamp(0.0, 64.0);
-    if (before <= _answersAt && pull.value > _answersAt) {
+    if (!_replyTicked && before <= _answersAt && pull.value > _answersAt) {
+      _replyTicked = true;
       HapticFeedback.mediumImpact();
     }
   }
 
-  void _onPullEnd([DragEndDetails? d]) {
+  void _onPullEnd(AzTier tier, [DragEndDetails? d]) {
     final pull = _pull;
     if (pull == null || pull.value == 0) return;
     if (d != null && pull.value > _answersAt) {
       widget.onReply?.call(widget.message);
     }
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (tier == AzTier.still || MediaQuery.disableAnimationsOf(context)) {
       pull.value = 0;
     } else {
-      pull.release(0, response: .34, damping: .8);
+      // Retain momentum towards rest, but never fling farther into reply.
+      final velocity = (d?.primaryVelocity ?? 0) * (_isMe ? -1 : 1);
+      pull.release(
+        0,
+        velocity: velocity.clamp(-900.0, 0.0),
+        response: tier == AzTier.full ? .34 : .20,
+        damping: 1,
+      );
     }
   }
 
@@ -211,8 +242,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            msg.replyToText ?? '',
+          Text.rich(
+            chatGlyphs(msg.replyToText ?? ''),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),
@@ -335,7 +366,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(e.key, style: const TextStyle(fontSize: 13)),
+                    Text.rich(
+                      chatGlyphs(e.key),
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     const SizedBox(width: 3),
                     Text(
                       '${e.value.length}',
@@ -586,6 +620,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
         msg.replyToId == null &&
         msg.forwardedFromUser == null &&
         !msg.isDeleted;
+    final emojiSize =
+        msg.kind == MessageKind.text &&
+            !msg.hasMedia &&
+            !msg.isDeleted &&
+            msg.replyToId == null &&
+            msg.forwardedFromUser == null &&
+            msg.storyReply == null
+        ? standaloneEmojiSize(msg.text)
+        : null;
     final bubbleRadius = ChatRun.radius(
       isMe: _isMe,
       joinsOlder: widget.joinsOlder,
@@ -711,10 +754,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
     }
 
     // Swipe-to-reply wrapper (Telegram-style)
-    return GestureDetector(
-      onHorizontalDragUpdate: _onPull,
-      onHorizontalDragCancel: _onPullEnd,
-      onHorizontalDragEnd: _onPullEnd,
+    final tier = azTierOf(context, ref);
+    return _replyGesture(
+      tier: tier,
       child: _PulledAside(
         pull: _pull,
         toLeft: _isMe,
@@ -786,7 +828,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                 ? Clip.antiAlias
                                 : Clip.none,
                             decoration: BoxDecoration(
-                              color: barePhoto
+                              color:
+                                  barePhoto ||
+                                      (emojiSize != null &&
+                                          !widget.isHighlighted)
                                   ? Colors.transparent
                                   : widget.isHighlighted
                                   ? Color.alphaBlend(
@@ -937,7 +982,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                     color: _isMe
                                                         ? tone.outgoingInk
                                                         : tone.incomingInk,
-                                                    fontSize: 15,
+                                                    fontSize: emojiSize ?? 15,
                                                     height: 1.35,
                                                     fontWeight: FontWeight.w400,
                                                   ),
@@ -946,7 +991,27 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                 padding: const EdgeInsets.only(
                                                   bottom: 1,
                                                 ),
-                                                child: _meta(c, tone),
+                                                child: emojiSize == null
+                                                    ? _meta(c, tone)
+                                                    : DecoratedBox(
+                                                        decoration: BoxDecoration(
+                                                          color: _isMe
+                                                              ? tone.outgoingFill
+                                                              : tone.incomingFill,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                12,
+                                                              ),
+                                                        ),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 7,
+                                                                vertical: 3,
+                                                              ),
+                                                          child: _meta(c, tone),
+                                                        ),
+                                                      ),
                                               ),
                                             ],
                                           ),
@@ -974,7 +1039,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             ),
                           ),
                           // Reactions shelf (below bubble)
-                          _reactionShelf(c, tone, azTierOf(context, ref)),
+                          _reactionShelf(c, tone, tier),
                         ],
                       ),
                     ),

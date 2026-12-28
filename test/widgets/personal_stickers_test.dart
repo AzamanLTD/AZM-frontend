@@ -80,6 +80,17 @@ void main() {
             .animate ==
         true;
     expect(playing(), isTrue);
+    // It stays on screen throughout this small drag, but the list gets
+    // the frame budget until the finger is released.
+    final drag = await t.startGesture(t.getCenter(find.byType(ListView)));
+    await drag.moveBy(const Offset(0, -32));
+    await t.pump();
+    await t.pump();
+    expect(playing(), isFalse);
+    await drag.up();
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(playing(), isTrue);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await t.pump();
     expect(playing(), isFalse);
