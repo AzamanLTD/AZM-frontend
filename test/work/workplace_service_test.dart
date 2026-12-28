@@ -1,3 +1,4 @@
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
@@ -40,7 +41,43 @@ class _StationClient extends ApiClient {
   }) async => capture(headers);
 }
 
+class _WorkplaceClient extends _StationClient {
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async => http.Response(
+    '{"business":{"id":"east","businessName":"East","category":"RETAIL"},"access":{"isOwner":false,"permissions":["retail.manage"]}}',
+    200,
+  );
+}
+
 void main() {
+  test(
+    'permissions returned for another workplace never open its tools',
+    () async {
+      final scope = ProviderContainer(
+        overrides: [
+          businessServiceProvider.overrideWithValue(
+            BusinessService(apiClient: _WorkplaceClient()),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      scope.read(activeWorkplaceProvider.notifier).state = 'west';
+      await expectLater(
+        scope.read(staffAccessProvider.future),
+        throwsFormatException,
+      );
+      scope.read(activeWorkplaceProvider.notifier).state = 'east';
+      expect(
+        (await scope.read(staffAccessProvider.future))?.canCountStock,
+        isTrue,
+      );
+    },
+  );
+
   test(
     'changing workplace scopes the floor, kitchen and room reads and actions',
     () async {

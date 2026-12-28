@@ -43,7 +43,7 @@ import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/services/business_service.dart';
-import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/work/work_directory.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
@@ -248,6 +248,21 @@ class _BusinessDashboardScreenState
                           title: 'Service',
                           caption: profile.businessName,
                           asset: 'dining_room',
+                          compact: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (profile.category == 'FUEL') ...[
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xff142133),
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: WorkHeaderArt(
+                          title: 'Station',
+                          caption: profile.businessName,
+                          asset: 'assets/visual/vehicles/fuel_station.webp',
                           compact: true,
                         ),
                       ),
@@ -888,62 +903,69 @@ class _BusinessDashboardScreenState
           () => context.push('/marketplace/business/checkin'),
         ),
     ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final width =
-            box.maxWidth < 280 ||
-                MediaQuery.textScalerOf(context).scale(14) > 19
-            ? box.maxWidth
-            : (box.maxWidth - 10) / 2;
-        return Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final a in actions)
-              SizedBox(
-                width: actions.length.isOdd && a == actions.last
-                    ? box.maxWidth
-                    : width,
-                child: Material(
-                  color: colors.accentSurface,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      AzamanHaptics.nav();
-                      a.$3();
-                    },
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 52),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(a.$2, size: 20, color: colors.accent),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                a.$1,
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
+    final priority = switch (profile.category) {
+      'FUEL' => [
+        'Fuel and prices',
+        'Sales',
+        'Customer chats',
+        'People',
+        'Shifts',
+      ],
+      'HOTEL' || 'HOSPITALITY' => [
+        'Rooms',
+        'Check-In',
+        'Customer chats',
+        'People',
+        'Shifts',
+      ],
+      'LOGISTICS' || 'TRANSIT' => [
+        'Trips',
+        'Routes',
+        'Vehicles',
+        'Check-In',
+        'Customer chats',
+      ],
+      'RESTAURANT' || 'FOOD_BEVERAGE' => [
+        'Tables and kitchen',
+        'Menu',
+        'Add a dish',
+        'Guest book',
+        'Customer chats',
+      ],
+      _ => [
+        'Products',
+        'Add a product',
+        'Stock',
+        'Stock history',
+        'View Reviews',
+      ],
+    };
+    return WorkDirectory(
+      key: ValueKey(profile.id),
+      colors: colors,
+      vertical: profile.category,
+      actions: [
+        for (final a in [
+          ...priority.expand((name) => actions.where((a) => a.$1 == name)),
+          ...actions.where((a) => !priority.contains(a.$1)),
+        ])
+          WorkAction(
+            title: a.$1,
+            icon: a.$2,
+            onTap: a.$3,
+            group: switch (a.$1) {
+              'Sales' ||
+              'Money' ||
+              'Invoices' ||
+              'Payments to check' ||
+              'Payment details' => 'Finances',
+              'People' || 'Shifts' || 'Wages' => 'Team management',
+              'View Reviews' || 'Customer chats' || 'Guest book' => 'Customers',
+              'News to followers' || 'Your page' || 'Visitors' => 'Storefront',
+              _ => 'Daily operations',
+            },
+          ),
+      ],
     );
   }
 

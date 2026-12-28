@@ -1906,6 +1906,7 @@ class BusinessOrder {
 
   /// Pay-by time from the server; null when it did not say (no countdown).
   final DateTime? expiresAt;
+  final bool awaitingShop;
 
   /// 'UNPAID_TIMEOUT' or 'NOT_ACCEPTED_TIMEOUT' on an auto-cancelled order.
   final String? cancelReason;
@@ -1933,6 +1934,7 @@ class BusinessOrder {
     this.deliveredAt,
     this.completedAt,
     this.cancelledAt,
+    this.awaitingShop = false,
     this.expiresAt,
     this.cancelReason,
     this.isTesting = false,
@@ -1960,6 +1962,7 @@ class BusinessOrder {
     this.deliveredAt,
     this.completedAt,
     this.cancelledAt,
+    this.awaitingShop = false,
     this.expiresAt,
     this.cancelReason,
     this.isTesting = false,
@@ -1988,7 +1991,11 @@ class BusinessOrder {
       completedAt: _toDate(json['completedAt']),
       cancelledAt: _toDate(json['cancelledAt']),
       createdAt: _toDateOr0(json['createdAt']),
-      expiresAt: _toDate(json['expiresAt']),
+      awaitingShop:
+          json['awaitingShop'] == true && json['status'] == 'AWAITING_PAYMENT',
+      expiresAt: json['awaitingShop'] == true
+          ? null
+          : _toDate(json['expiresAt']),
       cancelReason: json['cancelReason']?.toString().trim().toUpperCase(),
       isTesting: json['isTesting'] == true,
     );

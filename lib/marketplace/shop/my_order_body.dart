@@ -353,6 +353,7 @@ class _Bought extends StatelessWidget {
                   _ when o.paid => 'Paid',
                   _ when o.proofToCheck => 'The shop checks your payment',
                   _ when o.isCancelled => 'Nothing to pay',
+                  _ when o.awaitingShop => 'Waiting for the shop',
                   _ => 'Not paid yet',
                 },
                 key: const ValueKey('my-order-payment'),

@@ -107,6 +107,7 @@ class _OrderProgress {
     this.notice,
     this.round = 0,
     this.payShop = false,
+    this.awaitingShop = false,
   });
 
   final _OrderStep step;
@@ -129,6 +130,7 @@ class _OrderProgress {
 
   /// The customer pays the shop themselves: the way there is on this page.
   final bool payShop;
+  final bool awaitingShop;
 
   /// Counts the times a payment was put to the buyer (its price can move).
   final int round;
@@ -695,7 +697,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final totalLabel = orderData == null
           ? null
           : StoreOrderAmount.labelFor(orderData, (_) => '—');
-      final paidDirectly = direct || widget.external;
+      final awaitingShop = orderData?['awaitingShop'] == true;
+      final paidDirectly = direct || widget.external || awaitingShop;
       var outcome = paidDirectly ? _OrderOutcome.direct : _OrderOutcome.saved;
       String? payRefusal;
       if (!paidDirectly && orderData != null && mounted) {
@@ -747,8 +750,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             message: payRefusal,
             orderRef: orderData?['orderRef'] as String?,
             orderId: (orderData?['id'])?.toString(),
+            awaitingShop: awaitingShop,
             payShop:
-                paidDirectly && !cart.isTesting && orderData?['id'] != null,
+                !awaitingShop &&
+                paidDirectly &&
+                !cart.isTesting &&
+                orderData?['id'] != null,
             total: paid == null
                 ? totalLabel
                 : paid.inCedi
@@ -925,6 +932,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         'Order sent',
         p.basket.isTesting
             ? '$store is a testing store. Nothing was charged and there is nothing to pay.'
+            : p.awaitingShop
+            ? 'Wait for $store to accept your order before paying. Track it in My orders.'
             : p.payShop
             ? 'Your order is unpaid. Pay $store now, then send a picture of the payment.'
             : 'Your order is unpaid. $store takes the payment itself.',
@@ -1755,7 +1764,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       cart.isTesting
                           ? '${cart.businessName ?? 'This store'} belongs to Azaman and is for testing. Nothing is charged and nothing will be delivered.'
                           : widget.external
-                          ? 'You pay ${cart.businessName ?? 'the shop'} yourself after this, by mobile money or bank, and send a picture of the payment.'
+                          ? 'When the order is ready for payment, pay ${cart.businessName ?? 'the shop'} by mobile money or bank and send proof.'
                           : '${cart.businessName ?? 'This store'} does not take payment in Azaman. '
                                 'You can still send the order and pay them when you collect it.',
                       style: TextStyle(

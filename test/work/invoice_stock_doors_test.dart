@@ -52,7 +52,12 @@ Future<List<String>> _work(
                 ),
         ),
       ),
-      for (final page in ['/business-invoices', '/business-stock'])
+      for (final page in [
+        '/business-invoices',
+        '/business-stock',
+        '/business-money',
+        '/business-fuel',
+      ])
         GoRoute(
           path: page,
           builder: (_, state) {
@@ -99,6 +104,40 @@ void main() {
   final invoices = find.byKey(const ValueKey('work-invoices'));
   final stock = find.byKey(const ValueKey('work-stock'));
 
+  testWidgets('the finance reader opens the selected workplace ledger', (
+    tester,
+  ) async {
+    final opened = await _work(
+      tester,
+      kind: 'RETAIL',
+      rights: {'finance.view'},
+      team: true,
+    );
+    expect(find.text('View the monthly breakdown'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('work-money')));
+    expect(opened.first, '/business-money?business=b1');
+  });
+  testWidgets('invoice access alone cannot open the ledger', (tester) async {
+    await _work(tester, kind: 'RETAIL', rights: {'invoices.view'}, team: true);
+    expect(find.byKey(const ValueKey('work-money')), findsNothing);
+  });
+  testWidgets('price management is only available at an authorised station', (
+    tester,
+  ) async {
+    final opened = await _work(
+      tester,
+      kind: 'FUEL',
+      rights: {'fuel.board.manage'},
+    );
+    await _tap(tester, find.byKey(const ValueKey('work-fuel-board')));
+    expect(opened.first, '/business-fuel?business=b1');
+  });
+  testWidgets('a shared cashier role cannot open station prices in a shop', (
+    tester,
+  ) async {
+    await _work(tester, kind: 'RETAIL', rights: {'fuel.board.manage'});
+    expect(find.byKey(const ValueKey('work-fuel-board')), findsNothing);
+  });
   for (final right in ['invoices.view', 'invoices.manage']) {
     testWidgets('$right opens the invoices, in any business', (tester) async {
       final opened = await _work(

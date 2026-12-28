@@ -330,7 +330,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
           subtitle: 'With the customer’s code',
           onTap: _busy ? null : () => _handOver(o),
         ),
-      if (canWork && o.canHandOver)
+      if (canWork &&
+          (o.canHandOver || (o.awaitingShop && o.nextStage == 'ACCEPTED')))
         SettingsRow(
           key: const ValueKey('order-cancel'),
           look: look,

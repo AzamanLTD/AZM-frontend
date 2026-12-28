@@ -43,7 +43,7 @@ class HomeSummaryNotifier extends StateNotifier<HomeSummary> {
   /// Re-fetches every section in parallel. Keeps the previous snapshot
   /// visible while loading so the UI doesn't blink — only `loading` flips.
   Future<void> refresh() async {
-    if (state.loading) return;
+    if (!mounted || state.loading) return;
     state = state.copyWith(loading: true);
 
     try {
@@ -91,5 +91,6 @@ class HomeSummaryNotifier extends StateNotifier<HomeSummary> {
 ///   ref.read(homeSummaryProvider.notifier).refresh();
 final homeSummaryProvider =
     StateNotifierProvider<HomeSummaryNotifier, HomeSummary>((ref) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
       return HomeSummaryNotifier(ref, HomeSummaryService());
     });

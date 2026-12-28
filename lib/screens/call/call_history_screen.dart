@@ -12,6 +12,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
 import 'dart:convert';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/call/call_screen.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_resolve_transition.dart';
@@ -22,6 +23,11 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // Provider for call history
 final callHistoryProvider = FutureProvider<List<dynamic>>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData([]);
+    ref.state = const AsyncLoading();
+  }
   final response = await ref.read(apiClientProvider).get('/calls?limit=50');
   return jsonDecode(response.body)['data'] as List<dynamic>;
 });

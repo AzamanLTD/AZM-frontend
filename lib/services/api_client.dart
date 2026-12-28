@@ -715,6 +715,41 @@ class ApiClient {
     });
   }
 
+  /// A multipart stream can only be sent once. Reopen the file on a
+  /// confirmed token renewal and never return an old member's upload.
+  Future<http.Response> uploadFile(
+    Future<http.MultipartRequest> Function() build,
+  ) {
+    final session = _session;
+    void checkSession() {
+      if (_session != session) {
+        throw ApiException(
+          message: 'Your sign-in changed. Try again.',
+          statusCode: 401,
+        );
+      }
+    }
+
+    return _executeWithRefresh(() async {
+      final request = await build();
+      final token = await _storage.read(key: 'auth_token');
+      checkSession();
+      if (token == null || token.isEmpty) {
+        throw ApiException(
+          message: 'Sign in to upload a file.',
+          statusCode: 401,
+        );
+      }
+      request.headers['Authorization'] = 'Bearer $token';
+      final response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 60));
+      checkSession();
+      return _handleResponse(response);
+    });
+  }
+
   http.Response _handleResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;

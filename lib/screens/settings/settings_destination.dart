@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -466,8 +468,10 @@ enum SettingsDestination {
         return;
       case yourAccount || email:
         page = const YourAccountScreen();
-      // The one editor: photo, name, bio and phone, with save.
-      case editProfile || phone:
+      case phone:
+        context.push<bool>(AzRoutes.verifyPhone);
+        return;
+      case editProfile:
         page = const ProfileScreen();
       // The ID card holds the code, the number and the link to share.
       case myQr || azamanId:

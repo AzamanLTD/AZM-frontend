@@ -36,6 +36,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/config.dart';
+import 'auth_provider.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/saved_businesses_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -96,9 +97,10 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
 
   /// GET /api/bookmarks — converge to the server's durable list.
   Future<void> hydrate() async {
-    if (_demo) return;
+    if (!mounted || _demo) return;
     try {
       final page = await _service.list();
+      if (!mounted) return;
       // Success clears any stale error AND any optimistic placeholders:
       // the server list is the whole truth.
       state = state.copyWith(
@@ -107,6 +109,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
         clearError: true,
       );
     } catch (e) {
+      if (!mounted) return;
       // Keep the last known list; record the honest failure. NEVER
       // clear the user's bookmarks because a load failed.
       state = state.copyWith(
@@ -124,7 +127,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
     // concurrent operation had just legitimately settled (a successful
     // save/remove for a DIFFERENT id, or a hydrate). Only this
     // operation's own optimistic placeholder is rolled back.
-    if (_demo) return false;
+    if (!mounted || _demo) return false;
     if (isSaved(businessProfileId)) return true;
 
     // Optimistic: a placeholder with unknown display fields. The UI
@@ -139,6 +142,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
     );
 
     Future<bool> rollbackOwn() {
+      if (!mounted) return Future.value(false);
       state = state.copyWith(
         bookmarks: state.bookmarks
             .where((b) => b.businessProfileId != businessProfileId)
@@ -149,6 +153,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
 
     try {
       final result = await _service.save(businessProfileId);
+      if (!mounted) return false;
       if (result.bookmarked) {
         // Replace the placeholder with the server-confirmed row. A
         // repeat save (alreadyBookmarked) converges the same way.
@@ -192,7 +197,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
     // failed removal re-inserts exactly the bookmark it optimistically
     // removed — only if it is still absent — so concurrent operations
     // on OTHER ids (or a fresh save for this id) are never stomped.
-    if (_demo) return false;
+    if (!mounted || _demo) return false;
     if (!isSaved(businessProfileId)) return true;
 
     final removed = state.bookmarks.firstWhere(
@@ -209,6 +214,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
     );
 
     void rollbackOwn() {
+      if (!mounted) return;
       // A concurrent settle for this id (hydrate or re-save) wins over
       // the stale optimistic removal — never overwrite a live row.
       if (state.bookmarks.any(
@@ -223,6 +229,7 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
 
     try {
       final result = await _service.remove(businessProfileId);
+      if (!mounted) return false;
       if (result.notBookmarked) {
         return true; // durable end state reached
       }
@@ -237,11 +244,12 @@ class ServerBookmarksNotifier extends StateNotifier<ServerBookmarksState> {
 }
 
 final serverBookmarksProvider =
-    StateNotifierProvider<ServerBookmarksNotifier, ServerBookmarksState>(
-      (ref) => ServerBookmarksNotifier(
+    StateNotifierProvider<ServerBookmarksNotifier, ServerBookmarksState>((ref) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return ServerBookmarksNotifier(
         service: ServerBookmarkService(client: ref.watch(apiClientProvider)),
-      ),
-    );
+      );
+    });
 
 /// The durable bookmark ids — canonical BusinessProfile.id values.
 /// Cards select from this set; it always agrees with the full state.
@@ -286,8 +294,8 @@ Future<bool> toggleBusinessSaved(
   final ok = nowSaved
       ? await notifier.remove(business.id)
       : await notifier.save(business.id);
+  if (!context.mounted || !notifier.mounted) return false;
   if (!ok) {
-    if (!context.mounted) return nowSaved;
     ScaffoldMessenger.of(context).showSnackBar(
       azMessage(
         nowSaved

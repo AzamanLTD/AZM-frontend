@@ -430,7 +430,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                                 : 'Pay the shop directly',
                             body: widget.business.isTesting
                                 ? 'This shop belongs to Azaman and is for trying the app. Nothing is charged and nothing is delivered.'
-                                : 'Order first. Pay outside Azaman, by mobile money or bank. Then upload proof, a picture of the payment.',
+                                : 'Wait for the shop to accept. Pay outside Azaman by mobile money or bank, then upload proof.',
                             colors: colors,
                           ),
                           if (widget.business.isVerified) ...[

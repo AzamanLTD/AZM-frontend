@@ -3,6 +3,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/work/work_directory.dart';
+import 'package:azaman/services/business_service.dart' show StaffAccess;
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,7 +38,7 @@ class WorkerHubScreen extends ConsumerWidget {
       title: dashAsync.valueOrNull?.employee?.businessName ?? 'Workplace',
       doodles: DoodlePage.settings,
       body: dashAsync.when(
-        loading: () => AzLoadingRows(),
+        loading: () => const AzLoadingRows(),
         error: (_, __) => Center(
           child: Text(
             'Unable to load dashboard',
@@ -462,6 +464,129 @@ class _QuickActionsGrid extends StatelessWidget {
 /// jobs with a screen in the app appear (check-in and boarding, a hotel's
 /// front desk and a housekeeper's rooms, and product photos, today); the
 /// rest are in the business portal.
+List<WorkAction> workShortcuts(
+  BuildContext context,
+  StaffAccess access, {
+  required bool hideFloor,
+  required bool hideRooms,
+  required bool hideDesk,
+  bool standalone = false,
+}) {
+  final category = access.business.category.toUpperCase();
+  final ride = const {'TRANSIT', 'LOGISTICS'}.contains(category);
+  final goods = const {
+    'FOOD_BEVERAGE',
+    'RESTAURANT',
+    'RETAIL',
+  }.contains(category);
+  final stay = const {'HOTEL', 'HOSPITALITY'}.contains(category);
+  return [
+    if ((standalone || ride) && access.canRunTrips)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-crew-trips'),
+        icon: HugeIconsStroke.bus01,
+        title: 'Today\'s trips',
+        body:
+            'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
+        onTap: () => context.push('/marketplace/business/trips'),
+      ),
+    if ((standalone || stay) && access.canRunFrontDesk && !hideDesk)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-front-desk'),
+        icon: HugeIconsStroke.hotelBell,
+        title: 'Front desk',
+        body: 'Arrivals and departures, check-in by ID, room moves',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const FrontDeskScreen()),
+        ),
+      ),
+    if ((standalone || stay) && access.canKeepRooms && !hideRooms)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-my-rooms'),
+        icon: HugeIconsStroke.bed,
+        title: 'My rooms',
+        body: 'Your rooms today, tasks to take, and room problems',
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const MyRoomsScreen())),
+      ),
+    if ((standalone || goods && category != 'RETAIL') &&
+        access.canWaitTables &&
+        !hideFloor)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-floor'),
+        icon: HugeIconsStroke.diningTable,
+        title: 'Floor',
+        body: 'Your tables: confirm dishes to the kitchen, serve what is ready',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                WaiterFloorScreen(businessName: access.business.businessName),
+          ),
+        ),
+      ),
+    if ((standalone || ride || stay) && access.canCheckIn)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-checkin'),
+        icon: HugeIconsStroke.qrCodeScan,
+        title: 'Check in / Board',
+        body: 'Scan a guest or passenger code, or find them by AZM-ID',
+        onTap: () => context.push('/marketplace/business/checkin'),
+      ),
+    if ((standalone || goods) && access.canShootProducts)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-product-photos'),
+        icon: HugeIconsStroke.cameraAdd01,
+        title: 'Product photos',
+        body: 'Take a product\'s picture, cut out the background and upload it',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ProductPhotosScreen(workplaceId: access.business.id),
+          ),
+        ),
+      ),
+    if ((standalone || goods) && access.canSeeOrders)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-store-orders'),
+        icon: HugeIconsStroke.package,
+        title: standalone ? 'Store orders' : 'Order handover',
+        body: access.canWorkOrders
+            ? 'Pack orders and hand them over with the customer’s code'
+            : 'See the orders being packed and collected',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ShopStaffOrdersScreen(
+              canWork: access.canWorkOrders,
+              workplaceId: access.business.id,
+              storeName: access.business.businessName,
+            ),
+          ),
+        ),
+      ),
+    if (access.canPairWithPortal)
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-pair-portal'),
+        icon: HugeIconsStroke.smartPhone01,
+        title: 'Pair with the portal',
+        body: 'Use this phone as the portal\'s scanner for your shift',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const PortalCompanionScreen(),
+          ),
+        ),
+      ),
+  ];
+}
+
 class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
   final bool hideRooms;
@@ -503,115 +628,26 @@ class WorkToolsSection extends ConsumerWidget {
             const SizedBox(height: 8),
           ],
           // One gap between tiles, however many of the jobs are theirs.
-          ...[
-            if (access.canRunTrips)
-              _WorkTile(
-                tileKey: const ValueKey('work-crew-trips'),
-                colors: colors,
-                icon: HugeIconsStroke.bus01,
-                title: 'Today\'s trips',
-                body:
-                    'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
-                onTap: () => context.push('/marketplace/business/trips'),
-              ),
-            if (access.canRunFrontDesk && !hideDesk)
-              _WorkTile(
-                tileKey: const ValueKey('work-front-desk'),
-                colors: colors,
-                icon: HugeIconsStroke.hotelBell,
-                title: 'Front desk',
-                body: 'Arrivals and departures, check-in by ID, room moves',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const FrontDeskScreen(),
-                  ),
+          ...workShortcuts(
+                context,
+                access,
+                hideFloor: hideFloor,
+                hideDesk: hideDesk,
+                hideRooms: hideRooms,
+                standalone: true,
+              )
+              .map(
+                (a) => _WorkTile(
+                  tileKey: a.tileKey!,
+                  colors: colors,
+                  icon: a.icon,
+                  title: a.title,
+                  body: a.body!,
+                  onTap: a.onTap,
                 ),
-              ),
-            if (access.canKeepRooms && !hideRooms)
-              _WorkTile(
-                tileKey: const ValueKey('work-my-rooms'),
-                colors: colors,
-                icon: HugeIconsStroke.bed,
-                title: 'My rooms',
-                body: 'Your rooms today, tasks to take, and room problems',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const MyRoomsScreen(),
-                  ),
-                ),
-              ),
-            if (access.canWaitTables && !hideFloor)
-              _WorkTile(
-                tileKey: const ValueKey('work-floor'),
-                colors: colors,
-                icon: HugeIconsStroke.diningTable,
-                title: 'Floor',
-                body:
-                    'Your tables: confirm dishes to the kitchen, serve what is ready',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WaiterFloorScreen(
-                      businessName: access.business.businessName,
-                    ),
-                  ),
-                ),
-              ),
-            if (access.canCheckIn)
-              _WorkTile(
-                tileKey: const ValueKey('work-checkin'),
-                colors: colors,
-                icon: HugeIconsStroke.qrCodeScan,
-                title: 'Check in / Board',
-                body: 'Scan a guest or passenger code, or find them by AZM-ID',
-                onTap: () => context.push('/marketplace/business/checkin'),
-              ),
-            if (access.canShootProducts)
-              _WorkTile(
-                tileKey: const ValueKey('work-product-photos'),
-                colors: colors,
-                icon: HugeIconsStroke.cameraAdd01,
-                title: 'Product photos',
-                body:
-                    'Take a product\'s picture, cut out the background and upload it',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ProductPhotosScreen(),
-                  ),
-                ),
-              ),
-            if (access.canSeeOrders)
-              _WorkTile(
-                tileKey: const ValueKey('work-store-orders'),
-                colors: colors,
-                icon: HugeIconsStroke.package,
-                title: 'Store orders',
-                body: access.canWorkOrders
-                    ? 'Pack orders and hand them over with the customer’s code'
-                    : 'See the orders being packed and collected',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ShopStaffOrdersScreen(
-                      canWork: access.canWorkOrders,
-                      workplaceId: access.business.id,
-                      storeName: access.business.businessName,
-                    ),
-                  ),
-                ),
-              ),
-            if (access.canPairWithPortal)
-              _WorkTile(
-                tileKey: const ValueKey('work-pair-portal'),
-                colors: colors,
-                icon: HugeIconsStroke.smartPhone01,
-                title: 'Pair with the portal',
-                body: 'Use this phone as the portal\'s scanner for your shift',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PortalCompanionScreen(),
-                  ),
-                ),
-              ),
-          ].expand((tile) => [const SizedBox(height: 10), tile]).skip(1),
+              )
+              .expand((tile) => [const SizedBox(height: 10), tile])
+              .skip(1),
         ],
       ),
     );

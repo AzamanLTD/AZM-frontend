@@ -37,8 +37,14 @@ typedef ProductPhotoMaker =
     );
 
 class ProductPhotosScreen extends ConsumerStatefulWidget {
-  const ProductPhotosScreen({super.key, this.service, this.makePhoto});
+  const ProductPhotosScreen({
+    super.key,
+    this.service,
+    this.makePhoto,
+    this.workplaceId,
+  });
 
+  final String? workplaceId;
   final BusinessService? service;
   final ProductPhotoMaker? makePhoto;
 
@@ -48,7 +54,8 @@ class ProductPhotosScreen extends ConsumerStatefulWidget {
 }
 
 class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
-  late final BusinessService _service = widget.service ?? BusinessService();
+  late final BusinessService _service =
+      widget.service ?? BusinessService(catalogueWorkplace: widget.workplaceId);
   List<BusinessProduct>? _products;
   String? _error;
 
@@ -132,6 +139,7 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
             context,
             accent: accent,
             title: product.name,
+            upload: (file) => _service.uploadBusinessImage(file),
           );
     if (photo == null || !mounted) return;
     await _attach(product, photo);
@@ -278,7 +286,7 @@ class _ProductPhotosScreenState extends ConsumerState<ProductPhotosScreen> {
                   ],
                 )
               : products == null
-              ? AzLoadingRows(label: 'Loading products')
+              ? const AzLoadingRows(label: 'Loading products')
               : products.isEmpty
               ? ListView(
                   children: [

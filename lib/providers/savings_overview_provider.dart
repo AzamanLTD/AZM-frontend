@@ -14,8 +14,8 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'member_records.dart';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
@@ -55,9 +55,10 @@ class SavingsOverview {
   }
 }
 
-class SavingsOverviewNotifier extends AsyncNotifier<SavingsOverview> {
+class SavingsOverviewNotifier extends MemberRecords<SavingsOverview> {
   @override
-  Future<SavingsOverview> build() => _fetch();
+  Future<SavingsOverview> build() =>
+      loadForMember(const SavingsOverview({}), _fetch);
 
   Future<SavingsOverview> _fetch() async {
     final response = await apiClient.get('/savings/overview');
@@ -72,10 +73,7 @@ class SavingsOverviewNotifier extends AsyncNotifier<SavingsOverview> {
   }
 
   /// Pull-to-refresh on the Savings screen (or an explicit reload).
-  Future<void> reload() async {
-    state = const AsyncValue<SavingsOverview>.loading();
-    state = await AsyncValue.guard(() => _fetch());
-  }
+  Future<void> reload() => refreshRecords(_fetch);
 
   /// Local, optimistic edits from the goal sheets keep the cache honest
   /// without a refetch round-trip.

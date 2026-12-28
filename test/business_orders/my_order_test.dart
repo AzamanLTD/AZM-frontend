@@ -34,6 +34,13 @@ Future<ShopServer> _show(
 const _done = {'stage': 'HANDED_OVER', 'status': 'COMPLETED'};
 
 void main() {
+  testWidgets('an unanswered order has no payment action', (tester) async {
+    await _show(tester, _mine({'awaitingShop': true}));
+    expect(byKey('my-order-pay'), findsNothing);
+    expect(find.text('Waiting for the shop'), findsOneWidget);
+    expect(byKey('my-order-cancel'), findsOneWidget);
+  });
+
   testWidgets('paying the shop stands first while it is owed', (tester) async {
     await _show(
       tester,

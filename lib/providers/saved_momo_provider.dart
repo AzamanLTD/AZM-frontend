@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'member_records.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,9 +48,9 @@ class SavedMomoAccount {
   );
 }
 
-class SavedMomoNotifier extends AsyncNotifier<List<SavedMomoAccount>> {
+class SavedMomoNotifier extends MemberRecords<List<SavedMomoAccount>> {
   @override
-  Future<List<SavedMomoAccount>> build() => _fetch();
+  Future<List<SavedMomoAccount>> build() => loadForMember(const [], _fetch);
 
   Future<List<SavedMomoAccount>> _fetch() async {
     // Master Sprint v2 (2026-05-27): merge two backing tables so the
@@ -136,10 +137,7 @@ class SavedMomoNotifier extends AsyncNotifier<List<SavedMomoAccount>> {
     }
   }
 
-  Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(_fetch);
-  }
+  Future<void> refresh() => refreshRecords(_fetch);
 
   /// Resolve a registered name without saving. Used by the "Add Account"
   /// flow to show the user the name on the number BEFORE they commit.
@@ -147,10 +145,12 @@ class SavedMomoNotifier extends AsyncNotifier<List<SavedMomoAccount>> {
     required String provider,
     required String phoneNumber,
   }) async {
+    final ticket = session;
     final res = await apiClient.post('/saved-momo/lookup', {
       'provider': provider,
       'phoneNumber': phoneNumber,
     });
+    requireSession(ticket);
     if (res.statusCode != 200) throw Exception(_msg(res.body));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     return (name: body['name'] as String, msisdn: body['msisdn'] as String);
@@ -164,6 +164,7 @@ class SavedMomoNotifier extends AsyncNotifier<List<SavedMomoAccount>> {
     String? totpToken,
     bool isPrimary = false,
   }) async {
+    final ticket = session;
     final res = await apiClient.post('/saved-momo', {
       'nickname': nickname,
       'provider': provider,
@@ -172,25 +173,33 @@ class SavedMomoNotifier extends AsyncNotifier<List<SavedMomoAccount>> {
       if (totpToken != null) 'totpToken': totpToken,
       'isPrimary': isPrimary,
     });
+    requireSession(ticket);
     if (res.statusCode != 201) throw Exception(_msg(res.body));
     await refresh();
+    requireSession(ticket);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     return SavedMomoAccount.fromJson(body['account']);
   }
 
   Future<void> delete(String id) async {
+    final ticket = session;
     final res = await apiClient.delete('/saved-momo/$id');
+    requireSession(ticket);
     if (res.statusCode != 200) throw Exception(_msg(res.body));
     await refresh();
+    requireSession(ticket);
   }
 
   Future<void> setPrimary(String id) async {
+    final ticket = session;
     final res = await apiClient.patch(
       '/saved-momo/$id',
       body: {'isPrimary': true},
     );
+    requireSession(ticket);
     if (res.statusCode != 200) throw Exception(_msg(res.body));
     await refresh();
+    requireSession(ticket);
   }
 
   String _msg(String body) {

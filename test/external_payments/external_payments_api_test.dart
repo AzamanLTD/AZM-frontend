@@ -1,3 +1,4 @@
+import 'package:azaman/services/owner_proof_data.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -160,6 +161,9 @@ void main() {
           expect(request.method, 'PUT');
           final body = jsonDecode(request.body);
           expect(body, {
+            'ssoProvider': 'google',
+            'ssoIdToken': 'fresh-token',
+            'totpToken': '123456',
             'channel': 'MOMO',
             'provider': 'Provider',
             'accountName': 'Test Name',
@@ -176,6 +180,10 @@ void main() {
         provider: 'Provider',
         accountName: 'Test Name',
         accountNumber: '0241234567',
+      ),
+      const OwnerProof(
+        provider: (provider: 'google', idToken: 'fresh-token'),
+        code: '123456',
       ),
     );
     expect(saved.accountNumber, '0241234567');

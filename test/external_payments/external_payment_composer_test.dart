@@ -24,7 +24,7 @@ import '../support/unlock_test_support.dart';
 
 const momo = {
   'channel': 'MOMO',
-  'provider': 'Provider',
+  'provider': 'MTN',
   'accountName': 'Ama Mensah',
   'accountNumber': '0240000001',
 };
@@ -130,6 +130,14 @@ void main() {
       ),
     );
     await open(tester, (request) async {
+      if (request.url.path == '/api/saved-momo/lookup') {
+        return response({
+          'success': true,
+          'name': 'Ama Mensah',
+          'msisdn': '0240000001',
+          'provider': 'MTN',
+        });
+      }
       if (request.method == 'POST') {
         posts.add(jsonDecode(request.body) as PaymentJson);
         return response({'success': true, 'record': record});
@@ -173,6 +181,7 @@ void main() {
     expect(posts.single, containsPair('kind', 'SEND'));
     expect(posts.single, containsPair('amount', '12.00'));
     expect(shownNumber(tester), '0240000001');
+    expect(find.text('Registered name matches'), findsOneWidget);
     await tap(tester, 'Copy number');
     expect(copied, '0240000001');
     expect(find.text('Copied'), findsOneWidget);
@@ -189,6 +198,21 @@ void main() {
     PaymentJson? method;
     final record = {...paymentRecord(role: 'RECIPIENT'), 'kind': 'REQUEST'};
     await open(tester, (request) async {
+      if (request.url.path.endsWith('/security/sign-in-methods')) {
+        return response({'hasPassword': true});
+      }
+      if (request.url.path == '/api/saved-momo/lookup') {
+        return response({
+          'success': true,
+          'name': 'Ama Mensah',
+          'msisdn': '0240000001',
+          'provider': 'MTN',
+        });
+      }
+      if (request.method == 'PUT' || request.method == 'DELETE') {
+        expect(jsonDecode(request.body)['password'], 'sample-password');
+      }
+
       if (request.method == 'POST') {
         posts.add(jsonDecode(request.body) as PaymentJson);
         return response({'success': true, 'record': record});
@@ -223,12 +247,31 @@ void main() {
 
     await tap(tester, 'Add receiving details');
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Provider');
-    await tester.enterText(fields.at(1), 'Ama Mensah');
-    await tester.enterText(fields.at(2), '0240000001');
+    await tester.enterText(fields.first, '0240000001');
+    await tester.pumpAndSettle();
+    await tap(tester, 'MTN');
+    expect(find.textContaining('Ama Mensah'), findsOneWidget);
+    await tester.enterText(fields.first, '0240000002');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ama Mensah'), findsNothing);
+    await tap(tester, 'MTN');
+    expect(find.textContaining('Could not confirm'), findsOneWidget);
+    await tester.enterText(fields.first, '0240000001');
+    await tester.pumpAndSettle();
+    await tap(tester, 'MTN');
+    expect(find.textContaining('Ama Mensah'), findsOneWidget);
     await tap(tester, 'Save receiving details');
+    expect(method, isNull);
+    await tester.enterText(
+      find.byKey(const ValueKey('second-factor-field')),
+      'sample-password',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('second-factor-submit')));
+    await tester.pumpAndSettle();
 
     expect(shownNumber(tester), '0240000001');
+    expect(find.text('Registered name matches'), findsOneWidget);
     expect(posts, isEmpty);
     await tap(tester, 'Create payment request');
     expect(posts.single, containsPair('friendshipId', 'friend-2'));
@@ -292,6 +335,11 @@ void main() {
       await tester.ensureVisible(more);
       await tester.pumpAndSettle();
       if (more.evaluate().isEmpty) break;
+      if (more.hitTestable().evaluate().isEmpty) {
+        await tester.dragFrom(const Offset(195, 600), const Offset(0, -200));
+        await tester.pumpAndSettle();
+        if (more.evaluate().isEmpty) break;
+      }
       await tester.tap(more);
       await tester.pumpAndSettle();
     }

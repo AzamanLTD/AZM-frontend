@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -97,13 +98,14 @@ const businessKinds =
 
 /// Picks one picture; tests replace it.
 @visibleForTesting
-Future<File?> Function() pickBusinessPicture = () async {
+Future<File?> Function() pickBusinessPicture = _chooseLogo;
+Future<File?> _chooseLogo() async {
   final picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
     imageQuality: 85,
   );
   return picked == null ? null : File(picked.path);
-};
+}
 
 class BusinessRegisterScreen extends ConsumerStatefulWidget {
   const BusinessRegisterScreen({super.key});
@@ -128,6 +130,19 @@ class _BusinessRegisterScreenState
   bool _more = false;
 
   File? _picture;
+  bool _ownsFrame = false;
+
+  void _releaseFrame() {
+    final file = _picture;
+    if (file == null || !_ownsFrame) return;
+    _ownsFrame = false;
+    // A pending retry may still need to read the file after token renewal.
+    unawaited(
+      (_sendingPicture ?? Future<String?>.value()).then(
+        (_) => discardFrame(file),
+      ),
+    );
+  }
 
   /// The picture on its way to the server: its address, or null when it did
   /// not arrive.
@@ -144,6 +159,7 @@ class _BusinessRegisterScreenState
 
   @override
   void dispose() {
+    _releaseFrame();
     for (final field in [_name, _address, _phone, _about, _website, _email]) {
       field.dispose();
     }
@@ -164,13 +180,22 @@ class _BusinessRegisterScreenState
 
   Future<void> _pick() async {
     final File? file;
+    final frame = pickBusinessPicture == _chooseLogo;
     try {
-      file = await pickBusinessPicture();
+      final picked = await pickBusinessPicture();
+      if (!mounted || picked == null) return;
+      file = frame ? await frameFile(context, picked, PhotoShape.logo) : picked;
     } catch (_) {
       if (mounted) setState(() => _pictureFailed = true);
       return;
     }
-    if (file == null || !mounted) return;
+    if (file == null) return;
+    if (!mounted) {
+      if (frame) await discardFrame(file);
+      return;
+    }
+    _releaseFrame();
+    _ownsFrame = frame;
     _picture = file;
     _send(file);
   }
@@ -269,7 +294,7 @@ class _BusinessRegisterScreenState
           }
         });
       }
-      return Scaffold(body: AzLoadingRows());
+      return const Scaffold(body: AzLoadingRows());
     }
     return AzLeaveGuard(
       fields: [_name, _address, _phone, _about, _website, _email],

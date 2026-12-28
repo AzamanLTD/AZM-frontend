@@ -197,9 +197,14 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
   Future<void> _photo(WholeGood w) async {
     if (_saving != null) return;
     final accent = ref.read(themeProvider).colors.accent;
+    final api = ref.read(goodsApiProvider(widget.businessId));
     final photo =
         await (widget.makePhoto?.call(context) ??
-            openProductPhotoStudio(context, accent: accent));
+            openProductPhotoStudio(
+              context,
+              accent: accent,
+              upload: (file) => api.picture(file, folder: 'products'),
+            ));
     if (photo == null || !mounted) return;
     await _correct(
       w.good,

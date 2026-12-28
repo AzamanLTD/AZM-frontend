@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'auth_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
@@ -191,12 +192,13 @@ class TransactionHistoryState {
     String? filter,
     String? error,
     bool clearError = false,
+    bool clearCursor = false,
   }) {
     return TransactionHistoryState(
       items: items ?? this.items,
       isLoading: isLoading ?? this.isLoading,
       hasMore: hasMore ?? this.hasMore,
-      nextCursor: nextCursor,
+      nextCursor: clearCursor ? null : nextCursor ?? this.nextCursor,
       filter: filter ?? this.filter,
       error: clearError ? null : (error ?? this.error),
     );
@@ -207,25 +209,31 @@ class TransactionHistoryNotifier
     extends StateNotifier<TransactionHistoryState> {
   TransactionHistoryNotifier() : super(const TransactionHistoryState());
 
+  int _request = 0;
+
   /// Fetch the next page of transactions from the real backend API.
   /// Uses cursor-based pagination matching GET /api/finance/transactions.
   Future<void> loadMore() async {
-    if (state.isLoading || !state.hasMore) return;
+    if (!mounted || state.isLoading || !state.hasMore) return;
+    final request = ++_request;
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
       // Build query string from filter + cursor.
-      final params = <String>[];
+      final params = <String, String>{};
       if (state.filter != 'ALL') {
-        params.add('filter=${state.filter}');
+        params['filter'] = state.filter;
       }
       if (state.nextCursor != null && state.nextCursor!.isNotEmpty) {
-        params.add('cursor=${state.nextCursor}');
+        params['cursor'] = state.nextCursor!;
       }
-      final query = params.isEmpty ? '' : '?${params.join('&')}';
+      final query = params.isEmpty
+          ? ''
+          : '?${Uri(queryParameters: params).query}';
 
       final response = await apiClient.get('/finance/transactions$query');
 
+      if (!mounted || request != _request) return;
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final List txnsJson = body['transactions'] ?? [];
@@ -247,6 +255,7 @@ class TransactionHistoryNotifier
           isLoading: false,
           hasMore: hasMore,
           nextCursor: nextCursor,
+          clearCursor: nextCursor == null,
         );
         debugPrint(
           '[TransactionHistory] Loaded ${newItems.length} txns, hasMore=$hasMore',
@@ -258,6 +267,7 @@ class TransactionHistoryNotifier
         );
       }
     } catch (e) {
+      if (!mounted || request != _request) return;
       debugPrint('[TransactionHistory] Fetch error: $e');
       state = state.copyWith(
         isLoading: false,
@@ -268,18 +278,22 @@ class TransactionHistoryNotifier
 
   /// Refresh from scratch (clears items + cursor, then fetches).
   Future<void> refresh() async {
+    if (!mounted) return;
     state = TransactionHistoryState(filter: state.filter);
     await loadMore();
   }
 
   void setFilter(String filter) {
-    if (filter == state.filter) return;
+    if (!mounted || filter == state.filter) return;
     state = TransactionHistoryState(filter: filter);
     loadMore();
   }
 }
 
 final transactionHistoryProvider =
-    StateNotifierProvider<TransactionHistoryNotifier, TransactionHistoryState>(
-      (ref) => TransactionHistoryNotifier(),
-    );
+    StateNotifierProvider<TransactionHistoryNotifier, TransactionHistoryState>((
+      ref,
+    ) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return TransactionHistoryNotifier();
+    });

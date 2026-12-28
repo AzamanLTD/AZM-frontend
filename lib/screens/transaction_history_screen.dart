@@ -98,11 +98,7 @@ class _TransactionHistoryScreenState
   }
 
   void _open(ActivityEntry entry) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TransactionReceiptScreen(entry: entry),
-      ),
-    );
+    TransactionReceiptScreen.open(context, entry);
   }
 
   bool _onScroll(ScrollNotification n) {

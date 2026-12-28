@@ -236,6 +236,8 @@ class _PaymentDetailState extends State<_PaymentDetail>
                     _detailLine('Provider', method.provider),
                     _detailLine('Account name', method.accountName),
                     _detailLine('Account number', method.accountNumber),
+                    if (method.channel == 'MOMO' && !widget.api.shop)
+                      CurrentMomoName(method: method, api: widget.api),
                   ],
                 )
               else

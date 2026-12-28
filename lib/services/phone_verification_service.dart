@@ -80,6 +80,7 @@ class OtpSendResult {
     this.message,
     this.expiresAt,
     this.testCode,
+    this.supportRef,
   });
 
   final OtpSendStatus status;
@@ -88,6 +89,7 @@ class OtpSendResult {
 
   /// Present ONLY when the backend admitted it did not send an SMS.
   final String? testCode;
+  final String? supportRef;
 
   bool get isDeliverable =>
       status == OtpSendStatus.sent || status == OtpSendStatus.testMode;
@@ -239,6 +241,9 @@ class PhoneVerificationService {
 
     return OtpSendResult(
       status: OtpSendStatus.sent,
+      supportRef: body['supportRef'] is String
+          ? body['supportRef'] as String
+          : null,
       message: body['message']?.toString(),
       expiresAt: expires,
     );

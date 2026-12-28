@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/settings/work_card.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,6 +104,10 @@ Future<ScrollController> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // The reference frames show all three channels.
+        workEntriesProvider.overrideWithValue(const [
+          WorkEntry(name: 'Shop', owner: true),
+        ]),
         friendProvider.overrideWith((ref) => _FakeFriends(ref, friends)),
         storyFeedProvider.overrideWith((ref) => _FakeFeed(_stories())),
         groupListProvider.overrideWith(() => _FakeGroups(_groups())),
@@ -119,9 +124,7 @@ Future<ScrollController> _pump(
     ),
   );
   if (settle) await tester.pumpAndSettle();
-  final scrollable = tester.widget<CustomScrollView>(
-    find.byKey(const ValueKey('inbox_scroll')),
-  );
+  final scrollable = tester.widget<CustomScrollView>(_scroll);
   return scrollable.controller!;
 }
 

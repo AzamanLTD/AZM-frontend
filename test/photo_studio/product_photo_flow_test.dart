@@ -54,6 +54,7 @@ class FakeApi extends ApiClient {
 
   /// What PATCH …/photos answers: 200, 403, or 404 (a backend without it).
   final int photosRoute;
+  final workplaces = <String?>[];
   final int listStatus;
   Map<String, dynamic>? replyOverride;
   final List<(String, Map<String, dynamic>?)> patches = [];
@@ -64,6 +65,7 @@ class FakeApi extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    workplaces.add(headers?['x-azaman-business']);
     if (listStatus != 200) {
       return http.Response(
         jsonEncode({'success': false, 'message': 'no'}),
@@ -83,6 +85,7 @@ class FakeApi extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    workplaces.add(headers?['x-azaman-business']);
     patches.add((endpoint, body));
     if (endpoint.endsWith('/photos') && photosRoute != 200) {
       return http.Response(
@@ -143,6 +146,22 @@ class SlowListApi extends FakeApi {
 }
 
 void main() {
+  test(
+    'a second workplace stays selected for catalogue, photo and legacy save',
+    () async {
+      final api = FakeApi([product('p1', 'Kelewele')], photosRoute: 404);
+      final service = BusinessService(
+        apiClient: api,
+        catalogueWorkplace: 'second',
+      );
+      await service.getMyProducts();
+      await service.updateProductPhotos(
+        'p1',
+        imageUrls: const ['https://cdn.example/a.jpg'],
+      );
+      expect(api.workplaces, ['second', 'second', 'second']);
+    },
+  );
   group('uploading what the editor made', () {
     test(
       'the picture and the cut-out are both uploaded and returned',

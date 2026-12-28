@@ -66,7 +66,11 @@ class BusinessService {
   /// fix in this PR): production callers use the bare `BusinessService()`
   /// and keep their own client; tests inject a fake so route-level tests
   /// can exercise the real screens against a controlled backend.
-  BusinessService({ApiClient? apiClient}) : _client = apiClient ?? ApiClient();
+  BusinessService({ApiClient? apiClient, String? catalogueWorkplace})
+    : _client = apiClient ?? ApiClient(),
+      _catalogueHeaders = workplaceHeaders(catalogueWorkplace);
+
+  final Map<String, String>? _catalogueHeaders;
 
   // ── IMAGE UPLOAD ───────────────────────────────────────────────────────────
 
@@ -87,9 +91,6 @@ class BusinessService {
     final uri = Uri.parse(
       '${ApiClient.baseUrl}/business/upload/image?folder=$folder',
     );
-    final request = http.MultipartRequest('POST', uri);
-    request.headers.addAll({...?headers});
-
     // Determine mime type from extension
     final ext = file.path.toLowerCase().split('.').last;
     MediaType? contentType;
@@ -105,20 +106,36 @@ class BusinessService {
       contentType = MediaType('image', 'heic');
     }
 
-    request.files.add(
-      await http.MultipartFile.fromPath(
-        'file',
-        file.path,
-        contentType: contentType,
-      ),
-    );
+    final response = await _client.uploadFile(() async {
+      final request = http.MultipartRequest('POST', uri);
+      request.headers.addAll({...?headers, ...?_catalogueHeaders});
 
-    final response = await _client.multipart(
-      '/business/upload/image?folder=$folder',
-      request,
-    );
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          file.path,
+          contentType: contentType,
+        ),
+      );
+
+      return request;
+    });
     final body = _ok(response.body, response.statusCode, 'Image upload failed');
-    return body['url'].toString();
+    final value = body['url'];
+    final url = value is String ? value.trim() : '';
+    final address = Uri.tryParse(url);
+    if (body['success'] != true ||
+        url.isEmpty ||
+        (folder != 'kyb' &&
+            (address == null ||
+                address.scheme != 'https' ||
+                address.host.isEmpty))) {
+      throw BusinessServiceException(
+        statusCode: response.statusCode,
+        message: 'The upload was not confirmed. Try again.',
+      );
+    }
+    return url;
   }
 
   // ── BUSINESS PROFILE ───────────────────────────────────────────────────────
@@ -302,7 +319,10 @@ class BusinessService {
       'limit': '$limit',
       if (cursor != null) 'cursor': cursor,
     });
-    final res = await _client.get('/business/products$query');
+    final res = await _client.get(
+      '/business/products$query',
+      headers: _catalogueHeaders,
+    );
     final body = _ok(res.body, res.statusCode, 'Products failed');
     return _productPage(body);
   }
@@ -319,7 +339,11 @@ class BusinessService {
     String id,
     Map<String, dynamic> data,
   ) async {
-    final res = await _client.patch('/business/products/$id', body: data);
+    final res = await _client.patch(
+      '/business/products/$id',
+      body: data,
+      headers: _catalogueHeaders,
+    );
     final body = _ok(res.body, res.statusCode, 'Update product failed');
     return BusinessProduct.fromJson(body['product'] as Map<String, dynamic>);
   }
@@ -339,6 +363,7 @@ class BusinessService {
     };
     final res = await _client.patch(
       '/business/products/$id/photos',
+      headers: _catalogueHeaders,
       body: data,
     );
     if (res.statusCode == 404) return updateProduct(id, data);

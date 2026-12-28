@@ -79,6 +79,9 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/store_offer.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/table_booking_screen.dart';
@@ -194,7 +197,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // on every draggable-sheet extent tick, so no widget below the screen may
   // ever create a Future / start network work during a rebuild. The section
   // renders purely from this state.
-  int _unpaidInvoices = 0;
+  int _invoiceGeneration = 0;
+  int get _unpaidInvoices => _unpaidInvoiceDetails.length;
   List<BusinessInvoice> _unpaidInvoiceDetails = const [];
   BusinessService get _service => widget.service ?? BusinessService();
 
@@ -216,7 +220,24 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         unawaited(_loadMenu(business.bizId));
       },
     );
+    if (!widget.asPreview) {
+      ref.listenManual(
+        moneyAccessProvider.select((access) => access.canViewMoney),
+        (_, open) => _resetBills(reload: open),
+      );
+      ref.listenManual(
+        authProvider.select((auth) => auth.user?.id),
+        (_, __) => _resetBills(reload: false),
+      );
+    }
     _load();
+  }
+
+  void _resetBills({required bool reload}) {
+    _invoiceGeneration++;
+    setState(() => _unpaidInvoiceDetails = const []);
+    final business = _business;
+    if (reload && business != null) unawaited(_loadUnpaidInvoices(business));
   }
 
   @override
@@ -446,19 +467,24 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   /// Best-effort load of the signed-in user's unpaid invoices from this
   /// business — drives the "Outstanding Bills" section and the conditional
-  /// "Pay Invoice" action. Runs ONCE per screen load and caches the details
+  /// "Pay Invoice" action. Runs once per unlocked visit and caches the details
   /// in parent state: sheet-extent rebuilds must never initiate network work.
   /// Silent on error (e.g. signed-out browsing) so the page still renders.
   Future<void> _loadUnpaidInvoices(BusinessProfile business) async {
+    if (widget.asPreview || !ref.read(moneyAccessProvider).canViewMoney) return;
+    final generation = ++_invoiceGeneration;
     try {
       final page = await _service.getMyInvoices(status: 'SENT');
-      if (!mounted) return;
+      if (!mounted ||
+          generation != _invoiceGeneration ||
+          !ref.read(moneyAccessProvider).canViewMoney) {
+        return;
+      }
       final invoices = page.invoices
           .where((i) => i.businessProfileId == business.id)
           .toList(growable: false);
       setState(() {
         _unpaidInvoiceDetails = invoices;
-        _unpaidInvoices = invoices.length;
       });
     } catch (_) {}
   }
@@ -1238,7 +1264,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           primary: true,
           onTap: () => context.push(route),
         ),
-      if (_unpaidInvoices > 0)
+      if (!widget.asPreview && !ref.read(moneyAccessProvider).canViewMoney)
+        StorefrontAction(
+          label: 'Invoices',
+          icon: HugeIconsStroke.invoice01,
+          onTap: _openBills,
+        )
+      else if (_unpaidInvoices > 0)
         StorefrontAction(
           label: _unpaidInvoices == 1
               ? '1 bill to pay'
@@ -1258,7 +1290,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   void _openBills() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const MyInvoicesScreen()),
+      MaterialPageRoute(
+        builder: (_) => const MoneyRouteGuard(child: MyInvoicesScreen()),
+      ),
     );
   }
 
@@ -1545,7 +1579,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => InvoiceDetailScreen(invoiceId: invoice.id),
+            builder: (_) => MoneyRouteGuard(
+              child: InvoiceDetailScreen(invoiceId: invoice.id),
+            ),
           ),
         );
       },

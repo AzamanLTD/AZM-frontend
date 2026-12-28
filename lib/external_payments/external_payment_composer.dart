@@ -543,6 +543,8 @@ class _PaymentComposerState extends State<_PaymentComposer> {
               '${_channelName(method.channel)}  ·  ${method.provider}',
               style: muted,
             ),
+            if (method.channel == 'MOMO' && !widget.api.shop)
+              CurrentMomoName(method: method, api: widget.api),
             if (!_isRequest)
               TextButton.icon(
                 onPressed: () => _copyNumber(method.accountNumber),

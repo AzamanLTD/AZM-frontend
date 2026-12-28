@@ -15,6 +15,17 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/providers/saved_momo_provider.dart';
+import 'package:azaman/providers/savings_overview_provider.dart';
+import 'package:azaman/providers/vault_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/bills/bills_gateway.dart';
+import 'package:azaman/screens/vault/shared_vault_screen.dart';
+import 'package:azaman/providers/server_bookmarks_provider.dart';
+import 'package:azaman/providers/transaction_history_provider.dart';
+import 'package:azaman/providers/home_summary_provider.dart';
+import 'package:azaman/screens/call/call_history_screen.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/screens/story_publish.dart';
 import 'package:azaman/services/api_client.dart';
@@ -122,6 +133,28 @@ class _DelayedClear extends ApiClient {
   }
 }
 
+class _Bills extends UnavailableBillsGateway {
+  final gate = Completer<void>();
+  bool waiting = false;
+  @override
+  Future<List<SavedBillAccount>> savedAccounts() async {
+    if (waiting) await gate.future;
+    return const [
+      SavedBillAccount(
+        id: 'a',
+        billerId: 'power',
+        billerName: 'Power',
+        categoryId: 'electricity',
+        identifierMasked: '***123',
+      ),
+    ];
+  }
+
+  @override
+  Future<BillsHubSnapshot> hub() async =>
+      BillsHubSnapshot(savedAccounts: await savedAccounts());
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -132,7 +165,16 @@ void main() {
       () => apiClient,
       () => MockClient((request) async {
         if (request.url.path.contains('/auth/me/')) return _profile(request);
-        if (request.url.path.endsWith('/friends/search') ||
+        if (request.url.path.contains('/saved-momo') ||
+            request.url.path.contains('/wallet/saved') ||
+            request.url.path.contains('/savings/overview') ||
+            request.url.path.contains('/vaults') ||
+            request.url.path.contains('/shared-vaults') ||
+            request.url.path.endsWith('/bookmarks') ||
+            request.url.path.endsWith('/finance/transactions') ||
+            request.url.path.endsWith('/calls') ||
+            request.url.path.endsWith('/my-payroll') ||
+            request.url.path.endsWith('/friends/search') ||
             request.url.path.endsWith('/friends') ||
             request.url.path.contains('/group-chats')) {
           return _onListRequest(request);
@@ -175,6 +217,361 @@ void main() {
         expect(auth.user?.id, 'u2');
         expect(auth.status, AuthStatus.authenticated);
         expect(_stored['auth_token'], 'tok-u2');
+      },
+    );
+  }
+
+  for (final logout in [false, true]) {
+    test(
+      'history, payroll, calls and Home reset before a new response (logout $logout)',
+      () async {
+        final c = ProviderContainer(
+          overrides: [apiClientProvider.overrideWithValue(apiClient)],
+        );
+        addTearDown(c.dispose);
+        final auth = c.read(authProvider);
+        await auth.setSessionFromLogin(_user('u1'));
+        _onListRequest = (_) async => _json({
+          'transactions': [
+            {'id': 'first'},
+          ],
+          'success': true,
+          'records': [
+            {'id': 'first'},
+          ],
+          'data': ['first'],
+        });
+        final history = c.read(transactionHistoryProvider.notifier);
+        await history.loadMore();
+        expect(c.read(transactionHistoryProvider).items, hasLength(1));
+        expect((await c.read(myPayrollProvider.future)).single.id, 'first');
+        expect(await c.read(callHistoryProvider.future), ['first']);
+        final home = c.read(homeSummaryProvider.notifier);
+        final gate = Completer<http.Response>();
+        _onListRequest = (_) => gate.future;
+        if (logout) await auth.logout();
+        await auth.setSessionFromLogin(_user('u2'));
+        expect(c.read(transactionHistoryProvider).items, isEmpty);
+        expect(c.read(homeSummaryProvider.notifier), isNot(same(home)));
+        expect(c.read(myPayrollProvider).valueOrNull ?? [], isEmpty);
+        expect(c.read(callHistoryProvider).valueOrNull ?? [], isEmpty);
+        gate.complete(_json({}, 500));
+        await expectLater(c.read(myPayrollProvider.future), throwsA(anything));
+        await expectLater(
+          c.read(callHistoryProvider.future),
+          throwsA(anything),
+        );
+        expect(c.read(myPayrollProvider).valueOrNull ?? [], isEmpty);
+        expect(c.read(callHistoryProvider).valueOrNull ?? [], isEmpty);
+      },
+    );
+  }
+
+  test(
+    'transaction paging retains the exact cursor through a failed retry',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await c.read(authProvider).setSessionFromLogin(_user('u1'));
+      final seen = <String?>[];
+      _onListRequest = (request) async {
+        seen.add(request.url.queryParameters['cursor']);
+        if (seen.length == 2) return _json({}, 500);
+        return _json({
+          'transactions': [
+            {'id': seen.length.toString()},
+          ],
+          'hasMore': seen.length == 1,
+          'nextCursor': seen.length == 1 ? 'page+two&more' : null,
+        });
+      };
+      final history = c.read(transactionHistoryProvider.notifier);
+      await history.loadMore();
+      await history.loadMore();
+      await history.loadMore();
+      expect(seen, [null, 'page+two&more', 'page+two&more']);
+      expect(c.read(transactionHistoryProvider).nextCursor, isNull);
+    },
+  );
+
+  test(
+    'a slow transaction page cannot overwrite a new filter or a different member',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final auth = c.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      final gate = Completer<http.Response>();
+      _onListRequest = (request) =>
+          request.url.queryParameters.containsKey('filter')
+          ? Future.value(_json({'transactions': []}))
+          : gate.future;
+      final history = c.read(transactionHistoryProvider.notifier);
+      final old = history.loadMore();
+      history.setFilter('TRANSFER');
+      gate.complete(
+        _json({
+          'transactions': [
+            {'id': 'old'},
+          ],
+        }),
+      );
+      await old;
+      expect(c.read(transactionHistoryProvider).items, isEmpty);
+      final next = Completer<http.Response>();
+      _onListRequest = (_) => next.future;
+      final pending = history.refresh();
+      await auth.setSessionFromLogin(_user('u2'));
+      expect(c.read(transactionHistoryProvider).items, isEmpty);
+      next.complete(
+        _json({
+          'transactions': [
+            {'id': 'old'},
+          ],
+        }),
+      );
+      await pending;
+      expect(c.read(transactionHistoryProvider).items, isEmpty);
+    },
+  );
+
+  test(
+    'server bookmarks reset and late responses cannot repopulate a different account',
+    () async {
+      final c = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(apiClient)],
+      );
+      addTearDown(c.dispose);
+      final auth = c.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      _onListRequest = (_) async => _json({
+        'success': true,
+        'total': 1,
+        'bookmarks': [
+          {'businessProfileId': 'shop-a'},
+        ],
+      });
+      final first = c.read(serverBookmarksProvider.notifier);
+      await first.hydrate();
+      expect(c.read(serverBookmarkIdsProvider), {'shop-a'});
+      final old = Completer<http.Response>();
+      _onListRequest = (_) => old.future;
+      final pending = first.hydrate();
+      await Future<void>.delayed(Duration.zero);
+      await auth.setSessionFromLogin(_user('u2'));
+      _onListRequest = (_) async => _json({}, 500);
+      expect(c.read(serverBookmarkIdsProvider), isEmpty);
+      old.complete(
+        _json({
+          'success': true,
+          'total': 1,
+          'bookmarks': [
+            {'businessProfileId': 'shop-a'},
+          ],
+        }),
+      );
+      await pending;
+      await c.read(serverBookmarksProvider.notifier).hydrate();
+      expect(c.read(serverBookmarkIdsProvider), isEmpty);
+    },
+  );
+
+  test(
+    'saved numbers, goals and vaults clear before the next member loads and reject late refreshes',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final auth = c.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      final first = _json({
+        'accounts': [
+          {
+            'id': 'first',
+            'phoneNumber': '123',
+            'nickname': 'First',
+            'provider': 'MTN',
+            'createdAt': '2026-01-01',
+          },
+        ],
+        'data': {
+          'goals': [
+            {'id': 'first'},
+          ],
+        },
+        'vaults': [
+          {
+            'id': 'first',
+            'name': 'First',
+            'status': 'ACTIVE',
+            'startDate': '2026-01-01',
+            'maturityDate': '2027-01-01',
+          },
+        ],
+      });
+      _onListRequest = (_) async => first;
+      expect((await c.read(savedMomoProvider.future)).single.id, 'first');
+      expect(
+        (await c.read(savingsOverviewProvider.future)).goals.single['id'],
+        'first',
+      );
+      expect((await c.read(vaultsProvider.future)).single.id, 'first');
+      final old = Completer<http.Response>();
+      final started = Completer<void>();
+      var requests = 0;
+      _onListRequest = (_) {
+        if (++requests == 4) started.complete();
+        return old.future;
+      };
+      final reload = Future.wait([
+        c.read(savedMomoProvider.notifier).refresh(),
+        c.read(savingsOverviewProvider.notifier).reload(),
+        c.read(vaultsProvider.notifier).refresh(),
+      ]);
+      await started.future;
+      final next = Completer<http.Response>();
+      _onListRequest = (_) => next.future;
+      await auth.setSessionFromLogin(_user('u2'));
+      void empty() {
+        expect(c.read(savedMomoProvider).valueOrNull ?? [], isEmpty);
+        expect(
+          c.read(savingsOverviewProvider).valueOrNull?.goals ?? [],
+          isEmpty,
+        );
+        expect(c.read(vaultsProvider).valueOrNull ?? [], isEmpty);
+      }
+
+      empty();
+      old.complete(first);
+      await reload;
+      empty();
+      next.complete(_json({}, 500));
+      await Future.wait([
+        expectLater(c.read(savedMomoProvider.future), throwsA(anything)),
+        expectLater(c.read(savingsOverviewProvider.future), throwsA(anything)),
+        expectLater(c.read(vaultsProvider.future), throwsA(anything)),
+      ]);
+      empty();
+    },
+  );
+
+  test(
+    'private and shared vault details do not survive a direct switch',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final auth = c.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      Map<String, dynamic> row(String name) => {
+        'id': 'v',
+        'name': name,
+        'status': 'ACTIVE',
+        'startDate': '2026-01-01',
+        'maturityDate': '2027-01-01',
+        'createdAt': '2026-01-01',
+        'type': 'DEPOSIT',
+      };
+      http.Response answer(http.Request r, String name) => _json({
+        'vault': row(name),
+        'deposits': [row(name)],
+        'data': r.url.path.endsWith('/shared-vaults') ? [row(name)] : row(name),
+      });
+      _onListRequest = (r) async => answer(r, 'First');
+      final detail = vaultDetailProvider('v');
+      final deposits = vaultDepositsProvider('v');
+      final shared = sharedVaultDetailProvider('v');
+      expect((await c.read(detail.future))!.name, 'First');
+      expect((await c.read(deposits.future)).single.id, 'v');
+      expect((await c.read(shared.future))!.name, 'First');
+      expect((await c.read(sharedVaultsProvider.future)).single.name, 'First');
+      final gate = Completer<void>();
+      _onListRequest = (r) async {
+        await gate.future;
+        return answer(r, 'Second');
+      };
+      await auth.setSessionFromLogin(_user('u2'));
+      expect(c.read(detail).valueOrNull, isNull);
+      expect(c.read(deposits).valueOrNull ?? [], isEmpty);
+      expect(c.read(shared).valueOrNull, isNull);
+      expect(c.read(sharedVaultsProvider).valueOrNull ?? [], isEmpty);
+      gate.complete();
+      expect((await c.read(detail.future))!.name, 'Second');
+      expect((await c.read(shared.future))!.name, 'Second');
+      expect((await c.read(sharedVaultsProvider.future)).single.name, 'Second');
+    },
+  );
+
+  test(
+    'a delayed mobile money name lookup cannot return a previous member details',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final auth = c.read(authProvider);
+      await auth.setSessionFromLogin(_user('u1'));
+      final started = Completer<void>();
+      final gate = Completer<http.Response>();
+      _onListRequest = (r) async {
+        if (r.url.path.endsWith('/lookup')) {
+          started.complete();
+          return gate.future;
+        }
+        return _json({});
+      };
+      await c.read(savedMomoProvider.future);
+      final pending = c
+          .read(savedMomoProvider.notifier)
+          .lookupName(provider: 'MTN', phoneNumber: '123');
+      await started.future;
+      await auth.setSessionFromLogin(_user('u2'));
+      gate.complete(_json({'name': 'First', 'msisdn': '123'}));
+      await expectLater(pending, throwsStateError);
+    },
+  );
+
+  for (final relock in [true, false]) {
+    test(
+      'bill accounts clear immediately on ${relock ? "relock" : "member change"}',
+      () async {
+        final gateway = _Bills();
+        final c = ProviderContainer(
+          overrides: [billsGatewayProvider.overrideWithValue(gateway)],
+        );
+        addTearDown(c.dispose);
+        final auth = c.read(authProvider);
+        await auth.setSessionFromLogin(_user('u1'));
+        final access = c.read(moneyAccessProvider);
+        access.finishUnlock(access.beginUnlock());
+        expect(
+          (await c.read(billsHubProvider.future)).savedAccounts.single.id,
+          'a',
+        );
+        expect((await c.read(savedBillAccountsProvider.future)).single.id, 'a');
+        gateway.waiting = true;
+        if (relock) {
+          access.lock();
+        } else {
+          await auth.setSessionFromLogin(_user('u2'));
+        }
+        void empty() {
+          expect(
+            c.read(billsHubProvider).valueOrNull?.savedAccounts ?? [],
+            isEmpty,
+          );
+          expect(c.read(savedBillAccountsProvider).valueOrNull ?? [], isEmpty);
+        }
+
+        empty();
+        if (!relock) {
+          final errors = Future.wait([
+            expectLater(c.read(billsHubProvider.future), throwsStateError),
+            expectLater(
+              c.read(savedBillAccountsProvider.future),
+              throwsStateError,
+            ),
+          ]);
+          gateway.gate.completeError(StateError('offline'));
+          await errors;
+          empty();
+        }
       },
     );
   }

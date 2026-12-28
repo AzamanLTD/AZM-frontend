@@ -89,8 +89,8 @@ is listed because the hub itself is deliberately public with only its saved sect
 | `/bills` | hub public, `YOUR BILLS` in `MoneyLockGate` | catalogue stays browsable |
 | `/pay-outside/:kind/:id` | `MoneyRouteGuard` | a bill, where to pay it and the proof |
 | `/dispute/:disputeId` | `MoneyRouteGuard` | the disputed amount and its evidence |
-| `/bookings` | `MoneyRouteGuard` | orders, trips, stays and bills with their amounts |
-| `/marketplace/transit/my-trips` | `MoneyRouteGuard` | trip fares and payment state |
+| `/bookings` | `MoneyRouteGuard` | Orders, tables, bills and unknown tabs need an unlock. Trips, stays and the reservations shortcut use a separate travel view. |
+| `/marketplace/transit/my-trips` | Open | Passengers can reach tickets and hotel stays. Payment still opens the guarded payment route. |
 | `/savings` | `MoneyRouteGuard` inside `BubbleMorphDestination` | Hero pair preserved |
 | `/payment-requests` | `MoneyRouteGuard` | request amounts |
 | `/request/:token` | `MoneyRouteGuard` | public link to a money request |

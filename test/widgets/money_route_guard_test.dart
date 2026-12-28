@@ -15,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/providers/transaction_history_provider.dart';
+import 'package:azaman/screens/activity/activity_entry.dart';
+import 'package:azaman/screens/activity/transaction_receipt_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/phone_lock.dart';
@@ -187,6 +190,45 @@ void main() {
     expect(find.text('for the rice'), findsOneWidget);
     expect(builds.value, built, reason: 'the same page, not a new one');
   });
+
+  testWidgets(
+    'a receipt relocks and another member cannot recover it by unlocking',
+    (tester) async {
+      await arrive(tester, unlocked: true);
+      final entry = ActivityEntry(
+        TransactionRecord(
+          id: 'private-receipt-123',
+          rawType: 'DEPOSIT_FIAT',
+          amountUsdc: 0,
+          status: 'COMPLETED',
+          createdAt: DateTime(2026),
+          metadata: {'amountGhs': 82},
+        ),
+      );
+      final context = tester.element(find.byType(_Money));
+      TransactionReceiptScreen.open(context, entry);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final share = find.byKey(const ValueKey('receipt-share'));
+      expect(share, findsOneWidget);
+      access.lock();
+      await tester.pump();
+      expect(share, findsNothing);
+      expect(unlockPage(), findsOneWidget);
+      access.finishUnlock(access.beginUnlock());
+      await tester.pump();
+      expect(share, findsOneWidget);
+      access.lock();
+      auth.become(_user('8'));
+      await tester.pump();
+      access.finishUnlock(access.beginUnlock());
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('receipt-share'), skipOffstage: false),
+        findsNothing,
+      );
+    },
+  );
 
   testWidgets('somebody else signed in finds nothing of it', (tester) async {
     await arrive(tester, unlocked: true);

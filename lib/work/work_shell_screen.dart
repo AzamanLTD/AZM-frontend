@@ -40,6 +40,7 @@ import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_sheets.dart';
 import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
+import 'package:azaman/work/work_directory.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
 /// Opens Work mode over the app (no router page, so the app's own bottom band
@@ -227,7 +228,11 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final rooms = stay && stayStation(access, ref) == StayView.rooms;
     if (!_choseTab &&
         session.phase == WorkPhase.onShift &&
-        (eat || stay || shop || ride) &&
+        (eat ||
+            stay ||
+            shop ||
+            ride ||
+            (w.vertical.toLowerCase() == 'fuel' && access != null)) &&
         !business) {
       _tab = 1;
     }
@@ -266,6 +271,17 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         onUpperMuted: Colors.white70,
       );
     }
+    // Only the landing panel uses the light illustrated header. Keep the
+    // business colour on its station controls and on dark surfaces.
+    final headerTone = _tab == 0 && !colors.isDark
+        ? WorkTone(
+            seed: tone.seed,
+            upper: workVerticalTint(w.vertical),
+            upperSoft: Colors.white38,
+            onUpper: const Color(0xff142133),
+            onUpperMuted: const Color(0xff314054),
+          )
+        : tone;
     final tabs = [
       if (business)
         const WorkTabItem('Business', HugeIconsStroke.store01)
@@ -283,15 +299,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               ? (rooms ? 'Rooms' : 'Front desk')
               : takeaway
               ? 'Till'
-              : kitchen
-              ? 'Kitchen'
-              : workTabLabel(w, access: access),
+              : eatView?.label ?? workTabLabel(w, access: access),
           stay
               ? (rooms ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.key01)
               : takeaway
               ? HugeIconsStroke.cashier
               : kitchen
               ? HugeIconsStroke.chefHat
+              : eatView == EatView.bookings
+              ? HugeIconsStroke.calendar03
               : workTabIcon(w, access: access),
         ),
       const WorkTabItem('Team', HugeIconsStroke.userGroup),
@@ -315,12 +331,12 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         if (!popped && covering) closeCover();
       },
       child: Scaffold(
-        backgroundColor: tone.upper,
+        backgroundColor: headerTone.upper,
         body: Column(
           children: [
             _Header(
               workplace: w,
-              tone: tone,
+              tone: headerTone,
               session: session,
               business: business,
               onSwitchMode: w.highestRole
@@ -339,6 +355,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   : WorkHeaderArt(
                       compact: true,
                       steady: true,
+                      foreground: headerTone.onUpper,
+                      secondary: headerTone.onUpperMuted,
                       title: switch (_tab) {
                         2 => covering ? 'Shift swaps' : 'My team',
                         3 =>
@@ -354,6 +372,14 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       },
                       caption: switch (_tab) {
                         2 => covering ? w.businessName : teamCaption,
+                        0 => switch (w.vertical.toLowerCase()) {
+                          'eat' => 'Restaurant service',
+                          'shop' => 'Shop floor',
+                          'ride' => 'Trip operations',
+                          'stay' => 'Hotel operations',
+                          'fuel' => 'Station operations',
+                          _ => w.businessName,
+                        },
                         3 => w.roleLabel,
                         _ => w.businessName,
                       },
@@ -439,6 +465,19 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       )
                     else
                       WorkTodayTab(
+                        station:
+                            (eat ||
+                                stay ||
+                                shop ||
+                                ride ||
+                                (w.vertical.toLowerCase() == 'fuel' &&
+                                    access != null))
+                            ? tabs[1]
+                            : null,
+                        openStation: () => setState(() {
+                          _tab = 1;
+                          _choseTab = true;
+                        }),
                         workplace: w,
                         tone: tone,
                         bottomInset: 20,
@@ -650,6 +689,7 @@ class _Header extends StatelessWidget {
                               vertical: workplace.vertical,
                               size: 44,
                               fill: tone.upperSoft,
+                              ink: tone.onUpper,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -811,7 +851,7 @@ class _ModeSwitch extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minHeight: 48),
               decoration: BoxDecoration(
-                color: selected ? Colors.white : Colors.transparent,
+                color: selected ? tone.onUpper : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(

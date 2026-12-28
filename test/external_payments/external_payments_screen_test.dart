@@ -67,6 +67,33 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'}),
   );
 
+  testWidgets(
+    'archived payment shows its outcome without opening private details',
+    (tester) async {
+      var opens = 0;
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('/record-1')) opens++;
+        return response({
+          'success': true,
+          'records': [
+            {
+              ...paymentRecord(status: 'RECIPIENT_CONFIRMED', version: 3),
+              'archived': true,
+              'otherName': null,
+              'description': 'Archived payment',
+            },
+          ],
+        });
+      });
+      await launch(tester, client);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirmed by recipient'), findsOneWidget);
+      await tester.tap(find.text('Payment as payer'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(opens, 0);
+    },
+  );
+
   testWidgets('removing a destination waits for explicit confirmation', (
     tester,
   ) async {
@@ -74,6 +101,13 @@ void main() {
     await launch(
       tester,
       MockClient((request) async {
+        if (request.url.path.endsWith('/security/sign-in-methods')) {
+          return response({'hasPassword': true});
+        }
+        if (request.method == 'PUT' || request.method == 'DELETE') {
+          expect(jsonDecode(request.body)['password'], 'sample-password');
+        }
+
         if (request.url.path.endsWith('/method')) {
           if (request.method == 'DELETE') removed = true;
           return response({
@@ -96,6 +130,19 @@ void main() {
     await tap(tester, 'Remove receiving details');
     expect(removed, isFalse);
     await tap(tester, 'Stop sharing');
+    expect(removed, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(removed, isFalse);
+    await tap(tester, 'Remove receiving details');
+    await tap(tester, 'Stop sharing');
+    await tester.enterText(
+      find.byKey(const ValueKey('second-factor-field')),
+      'sample-password',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('second-factor-submit')));
+    await tester.pumpAndSettle();
     expect(removed, isTrue);
     expect(find.text('Remove receiving details'), findsNothing);
   });

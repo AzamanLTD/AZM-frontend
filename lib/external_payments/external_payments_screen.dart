@@ -1,3 +1,6 @@
+import 'package:azaman/widgets/security/owner_proof.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 
@@ -17,6 +20,7 @@ import 'package:azaman/widgets/send/pay_note_sheet.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
 import 'package:azaman/widgets/send/send_party.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/momo_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -362,10 +366,16 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
           _recordCard(
             tone,
             amount: 'GH₵ ${row.amount}',
-            title: '${_paymentDirection(row)} ${row.otherName ?? '—'}',
-            detail: row.description,
+            title: row.archived
+                ? (row.isPayer ? 'Payment as payer' : 'Payment as recipient')
+                : '${_paymentDirection(row)} ${row.otherName ?? '—'}',
+            detail: row.archived
+                ? 'Archived. This chat is no longer active'
+                : row.description,
             status: _paymentStatus(row),
-            onTap: () => _detail(row.id, shop: row.kind == 'SHOP'),
+            onTap: row.archived
+                ? null
+                : () => _detail(row.id, shop: row.kind == 'SHOP'),
           ),
         );
       } else if (row is TransactionRecord) {
@@ -380,10 +390,7 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
             status: entry.status == ActivityStatus.completed
                 ? 'Completed'
                 : entry.statusWord ?? '\u2014',
-            onTap: () => _openPaymentPage<void>(
-              context,
-              TransactionReceiptScreen(entry: entry),
-            ),
+            onTap: () => TransactionReceiptScreen.open(context, entry),
           ),
         );
       }
@@ -397,7 +404,7 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
     required String title,
     required String? detail,
     required String status,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) => AzFrameCard(
     onTap: onTap,
     child: Column(

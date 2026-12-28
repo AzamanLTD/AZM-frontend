@@ -24,6 +24,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:azaman/screens/settings/contact_details.dart';
+import 'package:azaman/widgets/momo_check.dart';
+import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -62,6 +65,7 @@ enum _Stage { number, code, done }
 
 class _PhoneVerificationScreenState
     extends ConsumerState<PhoneVerificationScreen> {
+  late final _payments = ExternalPaymentsApi();
   final _numberController = TextEditingController();
   final _codeController = TextEditingController();
   final _codeFocus = FocusNode();
@@ -127,7 +131,11 @@ class _PhoneVerificationScreenState
           // The honest line depends on whether anything was actually sent.
           _info = result.status == OtpSendStatus.testMode
               ? 'Test delivery: no SMS was sent.'
-              : 'Code sent. Enter it below.';
+              : [
+                  'No text yet? Check your number, then try Resend code.',
+                  if (result.supportRef case final code?)
+                    'Support reference: $code',
+                ].join('\n');
         });
         _startResendCooldown();
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -161,6 +169,7 @@ class _PhoneVerificationScreenState
 
     switch (result.status) {
       case OtpVerifyStatus.verified:
+        ref.invalidate(contactDetailsProvider);
         setState(() {
           _busy = false;
           _stage = _Stage.done;
@@ -198,7 +207,7 @@ class _PhoneVerificationScreenState
 
   void _finish() {
     if (context.canPop()) {
-      context.pop(true);
+      context.pop(_stage == _Stage.done);
     } else {
       // Setup ends here: the card goes to its place on Home.
       if (!widget.opensBusiness && !widget.opensFriends) {
@@ -271,7 +280,7 @@ class _PhoneVerificationScreenState
                                     'your Azaman ID.'
                               : _testCode != null
                               ? 'For ${_formatForDisplay(_numberController.text)}.'
-                              : 'We sent a 6-digit code to '
+                              : 'Enter the 6-digit code for '
                                     '${_formatForDisplay(_numberController.text)}.',
                           style: TextStyle(
                             color: colors.textSecondary,
@@ -284,6 +293,12 @@ class _PhoneVerificationScreenState
                           _numberField(colors)
                         else
                           _codeField(colors),
+                        if (_stage == _Stage.number)
+                          MomoCheck(
+                            controller: _numberController,
+                            api: _payments,
+                            enabled: !_busy,
+                          ),
                         if (_testCode != null) ...[
                           const SizedBox(height: 16),
                           _testBanner(colors, _testCode!),

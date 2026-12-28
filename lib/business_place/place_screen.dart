@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/photo_frame.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -105,6 +106,11 @@ class _PlaceScreenState extends ConsumerState<PlaceScreen> {
 
   /// The logo or the wide picture: which one is asked, then it is chosen.
   Future<void> _picture() async {
+    final workplace = widget.businessId;
+    bool allowed() =>
+        mounted &&
+        widget.businessId == workplace &&
+        ref.read(placeProvider(workplace)).valueOrNull?.mayChange == true;
     if (_saving != null) return;
     final field = await AzamanSheet.showWhisper<String>(
       context,
@@ -140,14 +146,24 @@ class _PlaceScreenState extends ConsumerState<PlaceScreen> {
       ),
     );
     if (field == null || !mounted) return;
-    final file = await (widget.choosePicture ?? pickPicture)();
-    if (file == null || !mounted) return;
-    await _act(
-      'picture',
-      (api) async =>
-          api.change({field: await api.picture(file, folder: 'logos')}),
-      'The picture is on.',
+    final picked = await (widget.choosePicture ?? pickPicture)();
+    if (picked == null || !mounted) return;
+    final file = await frameFile(
+      context,
+      picked,
+      field == 'logoUrl' ? PhotoShape.logo : PhotoShape.banner,
     );
+    if (file == null) return;
+    try {
+      if (!allowed()) return;
+      await _act('picture', (api) async {
+        final url = await api.picture(file, folder: 'logos');
+        if (!allowed()) throw StateError('Workplace access changed.');
+        await api.change({field: url});
+      }, 'The picture is on.');
+    } finally {
+      await discardFrame(file);
+    }
   }
 
   void _fact(
