@@ -2,6 +2,9 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+part 'work_guide.dart';
 
 /// Only pass actions the current workplace has authorised. The first one is
 /// the primary task and the next four are the most useful shortcuts.
@@ -37,12 +40,14 @@ class WorkDirectory extends StatefulWidget {
     required this.colors,
     required this.vertical,
     required this.actions,
+    this.guide,
     this.featured = true,
     this.compact = false,
   });
   final AzamanColors colors;
   final String vertical;
   final List<WorkAction> actions;
+  final WorkGuideScope? guide;
   final bool featured, compact;
   @override
   State<WorkDirectory> createState() => _WorkDirectoryState();
@@ -200,6 +205,15 @@ class _WorkDirectoryState extends State<WorkDirectory> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.guide case final scope?
+            when query == null &&
+                scope.member.isNotEmpty &&
+                scope.business.isNotEmpty)
+          _WorkGuide(
+            key: ValueKey(scope.storageKey),
+            scope: scope,
+            directory: widget,
+          ),
         if (!inlineSearch && (widget.actions.length > 4 || query != null))
           Row(
             children: [

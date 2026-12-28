@@ -18,6 +18,7 @@ import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/screens/worker/hotel/room_inspections.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/business_goods/goods_screen.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -552,6 +553,19 @@ List<WorkAction> workShortcuts(
         body: 'Scan a guest or passenger code, or find them by AZM-ID',
         onTap: () => context.push(
           '/marketplace/business/checkin?business=${Uri.encodeQueryComponent(access.business.id)}',
+        ),
+      ),
+    if (category == 'RETAIL' && access.can('retail.manage'))
+      WorkAction(
+        group: 'Shift tools',
+        tileKey: const ValueKey('work-product-sizes'),
+        icon: HugeIconsStroke.ruler,
+        title: 'Product sizes',
+        body: 'Choose a product, then open Sizes and extras',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => GoodsScreen(businessId: access.business.id),
+          ),
         ),
       ),
     if ((standalone || goods) && access.canShootProducts)

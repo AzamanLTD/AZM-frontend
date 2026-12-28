@@ -17,6 +17,7 @@
 // stays sold. Prices are cedis, kept as the digits the server sent.
 // =============================================================================
 
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -93,7 +94,8 @@ Json ownerCediPriceField(String input, String? current) {
 /// One size, or one extra, with what it adds to the price.
 @immutable
 class Choice {
-  const Choice(this.name, [this.adds]);
+  const Choice(this.name, [this.adds, this.bodySize]);
+  final Json? bodySize;
 
   final String name;
 
@@ -113,17 +115,27 @@ class Choice {
         : Choice(
             name,
             adds == null || double.tryParse(adds) == 0 ? null : adds,
+            j['bodySize'] is Map
+                ? (j['bodySize'] as Map).cast<String, dynamic>()
+                : null,
           );
   }
 
-  Json get sent => {'name': name, 'priceDeltaGhs': ?adds};
+  Json get sent => {
+    'name': name,
+    'priceDeltaGhs': ?adds,
+    'bodySize': ?bodySize,
+  };
 
   @override
   bool operator ==(Object other) =>
-      other is Choice && other.name == name && other.adds == adds;
+      other is Choice &&
+      other.name == name &&
+      other.adds == adds &&
+      jsonEncode(other.bodySize) == jsonEncode(bodySize);
 
   @override
-  int get hashCode => Object.hash(name, adds);
+  int get hashCode => Object.hash(name, adds, jsonEncode(bodySize));
 }
 
 /// Choices that belong together: "Size", "Extras".

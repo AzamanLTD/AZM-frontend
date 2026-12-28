@@ -339,6 +339,58 @@ void main() {
     ]);
   });
 
+  testWidgets('a retail guide is saved with the size and cedi price', (
+    tester,
+  ) async {
+    final server = _Seller(kind: 'RETAIL');
+    await showPage(
+      tester,
+      server,
+      const GoodScreen(businessId: 'b1', goodId: 'g1'),
+    );
+    await tapKey(tester, 'good-details');
+    await tapKey(tester, 'good-choices-row');
+    await tapKey(tester, 'choices-size');
+    await tapKey(tester, 'group-Size');
+    await tapKey(tester, 'group-next');
+    await typeIn(tester, 'choice-name', 'Large');
+    await typeIn(tester, 'choice-adds', '10');
+    await tapKey(tester, 'choice-guide');
+    await tester.tap(find.text('No guide'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shirts').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, '96');
+    await tester.enterText(find.byType(TextFormField).at(1), '101');
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Apply to size'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply to size'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'choice-done');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'choices-save');
+    final sizes = server.last.body['variants'] as List;
+    expect(sizes, hasLength(1));
+    expect((sizes.single as Json)['options'], [
+      {
+        'name': 'Large',
+        'priceDeltaGhs': '10.00',
+        'bodySize': {
+          'kind': 'shirts',
+          'mm': {
+            'chest': [960, 1010],
+          },
+        },
+      },
+    ]);
+  });
+
   testWidgets('how long a customer waits is said in its own words', (
     tester,
   ) async {

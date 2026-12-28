@@ -436,7 +436,11 @@ class _GoodScreenState extends ConsumerState<GoodScreen> {
                   onTap: may
                       ? () => pushWithHorizontalTransition<void>(
                           context,
-                          ChoicesScreen(businessId: widget.businessId, good: w),
+                          ChoicesScreen(
+                            businessId: widget.businessId,
+                            good: w,
+                            retail: hands?.kind == 'RETAIL',
+                          ),
                         )
                       : null,
                 ),

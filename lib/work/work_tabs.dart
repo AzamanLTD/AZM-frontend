@@ -21,6 +21,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_payments/shop_payments_api.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
@@ -682,6 +683,23 @@ List<WorkAction> _allTools(
   return [...first, ...actions.where((a) => !first.contains(a))];
 }
 
+WorkGuideScope? _staffGuide(WidgetRef ref, Workplace workplace) {
+  final member = ref.watch(authProvider.select((a) => a.user?.id));
+  final access = ref.watch(staffAccessProvider);
+  if (member == null ||
+      access.isLoading ||
+      access.hasError ||
+      access.asData?.value?.business.id != workplace.id) {
+    return null;
+  }
+  return WorkGuideScope(
+    member: member,
+    business: workplace.id,
+    name: workplace.businessName,
+    role: workplace.roleLabel,
+  );
+}
+
 class WorkTodayTab extends ConsumerWidget {
   const WorkTodayTab({
     required this.station,
@@ -775,6 +793,7 @@ class WorkTodayTab extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             WorkDirectory(
+              guide: _staffGuide(ref, workplace),
               compact: true,
               key: ValueKey(workplace.id),
               vertical: workplace.vertical,
@@ -1821,6 +1840,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       children: [
         WorkDirectory(
+          guide: _staffGuide(ref, workplace),
           key: ValueKey(workplace.id),
           colors: colors,
           vertical: workplace.vertical,
