@@ -1,0 +1,161 @@
+import 'package:azaman/business_ride/parcel_request.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/screens/marketplace/parcel_request_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import '../../support/business_page_harness.dart';
+
+class _Account extends AuthProvider {
+  void clear() {
+    user = null;
+    notifyListeners();
+  }
+
+  @override
+  User? user = User.fromJson({
+    'id': '55',
+    'username': 'Ama',
+    'email': 'ama@example.test',
+    'role': 'USER',
+  });
+}
+
+final _departure = DateTime.utc(2099, 12, 5, 12);
+RideDeparture _trip({bool open = true}) => RideDeparture.fromJson({
+  'id': 'trip-1',
+  'businessProfileId': 'operator',
+  'operator': {'name': 'Cape Transport'},
+  'origin': 'Accra Circle',
+  'destination': 'Kumasi Asafo',
+  'routeName': 'Express',
+  'status': 'SCHEDULED',
+  'departureAt': _departure.toIso8601String(),
+  'parcelRequestsOpen': open,
+  'bookable': false,
+});
+
+class _Counter extends BusinessServer {
+  @override
+  String get kind => 'LOGISTICS';
+  Json? row;
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path == ParcelRequestApi.path) {
+      return (
+        200,
+        {
+          'success': true,
+          'requests': [if (row != null) row],
+        },
+      );
+    }
+    if (path == '/marketplace/transit/parcels') {
+      return (200, {'success': true, 'parcels': []});
+    }
+    throw StateError(path);
+  }
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (method == 'POST' && path == ParcelRequestApi.path) {
+      row = {
+        ...body,
+        'id': 'request-1',
+        'status': 'REQUESTED',
+        'senderName': 'Ama',
+        'senderPhone': '+233241111111',
+        'origin': 'Accra Circle',
+        'destination': 'Kumasi Asafo',
+        'departureAt': _departure.toIso8601String(),
+      };
+    } else if (method == 'DELETE' &&
+        path == '${ParcelRequestApi.path}/request-1') {
+      row!['status'] = 'CANCELLED';
+    } else {
+      throw StateError(path);
+    }
+    return (200, {'success': true, 'request': row});
+  }
+}
+
+Future<void> _tap(WidgetTester t, String text) async {
+  final target = find.text(text).last;
+  await t.ensureVisible(target);
+  await t.pump();
+  await t.tap(target);
+  await settle(t);
+}
+
+void main() {
+  test(
+    'parcel eligibility comes from the operator and is independent of seats',
+    () {
+      expect(canRequestParcel(_trip(), DateTime.utc(2026)), isTrue);
+      expect(canRequestParcel(_trip(open: false), DateTime.utc(2026)), isFalse);
+      expect(canRequestParcel(_trip(), _departure), isFalse);
+    },
+  );
+
+  testWidgets(
+    'review, lost response, retry and cancellation on a narrow phone',
+    (t) async {
+      final api = _Counter();
+      await showPage(
+        t,
+        api,
+        ParcelRequestScreen(trip: _trip()),
+        size: const Size(320, 680),
+        more: [authProvider.overrideWith((_) => _Account())],
+      );
+      expect(find.text('Accra Circle'), findsOneWidget);
+      expect(find.text('Kumasi Asafo'), findsOneWidget);
+      await typeIn(t, 'Contents', 'Books');
+      await typeIn(t, 'Weight in kg', '2.5');
+      await typeIn(t, 'Collector name', 'Kofi');
+      await typeIn(t, 'Collector phone', '123');
+      await _tap(t, 'Review request');
+      expect(find.text('Enter a valid phone number.'), findsOneWidget);
+      await typeIn(t, 'Collector phone', '0245551234');
+      await _tap(t, 'Review request');
+      expect(api.said, isEmpty);
+      api.refuse = (503, 'UNAVAILABLE', 'Try again');
+      await _tap(t, 'Send request');
+      expect(find.text('Retry request'), findsOneWidget);
+      await _tap(t, 'Retry request');
+      expect(api.said.length, 2);
+      expect(api.said.first.body, api.said.last.body);
+      expect(api.said.last.body.containsKey('senderPhone'), isFalse);
+      expect(api.said.last.body['transitTripId'], 'trip-1');
+      expect(
+        find.text('Bring it to the station for inspection'),
+        findsOneWidget,
+      );
+      await _tap(t, 'Cancel request');
+      expect(api.said.length, 2);
+      await _tap(t, 'Cancel request');
+      expect(api.last.method, 'DELETE');
+      expect(find.text('Cancelled'), findsOneWidget);
+    },
+  );
+  testWidgets('large text and account switch hide the previous draft', (
+    t,
+  ) async {
+    final account = _Account();
+    await showPage(
+      t,
+      _Counter(),
+      ParcelRequestScreen(trip: _trip()),
+      text: 2,
+      size: const Size(320, 640),
+      more: [authProvider.overrideWith((_) => account)],
+    );
+    await typeIn(t, 'Contents', 'Books');
+    expect(t.takeException(), isNull);
+    account.clear();
+    await settle(t);
+    expect(find.text('Books'), findsNothing);
+    expect(find.text('Sign in to request a parcel.'), findsOneWidget);
+  });
+}

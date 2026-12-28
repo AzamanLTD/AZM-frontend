@@ -7,10 +7,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
 import 'package:azaman/business_ride/trip_data.dart';
@@ -150,7 +152,14 @@ enum _Ask { trip, what, weight, sender, receiver, price, done }
 
 /// Taking a parcel in.
 class TakeInSteps extends ConsumerStatefulWidget {
-  const TakeInSteps({super.key, required this.businessId, this.trip});
+  const TakeInSteps({
+    super.key,
+    required this.businessId,
+    this.trip,
+    this.request,
+  }) : assert(trip == null || request == null);
+
+  final ParcelRequest? request;
 
   final String businessId;
 
@@ -177,7 +186,26 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   String? _error;
   NewCode? _made;
 
-  _Ask get _first => widget.trip == null ? _Ask.trip : _Ask.what;
+  bool _agreed = false;
+  _Ask get _first => widget.request != null
+      ? _Ask.weight
+      : widget.trip == null
+      ? _Ask.trip
+      : _Ask.what;
+
+  @override
+  void initState() {
+    super.initState();
+    final request = widget.request;
+    if (request == null) return;
+    _what.text = request.description;
+    _kilos.text = request.weightKg.toString();
+    _sender.text = request.senderName;
+    _senderPhone.text = request.senderPhone;
+    _receiver.text = request.receiverName;
+    _receiverPhone.text = request.receiverPhone;
+    _fragile = request.fragile;
+  }
 
   @override
   void dispose() {
@@ -199,7 +227,9 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
 
   double? get _weight {
     final kilos = double.tryParse(_of(_kilos));
-    return kilos == null || kilos <= 0 ? null : kilos;
+    return kilos == null || !kilos.isFinite || kilos <= 0 || kilos > 5000
+        ? null
+        : kilos;
   }
 
   bool get _said => switch (_ask) {
@@ -211,7 +241,8 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
           (_of(_senderPhone).isEmpty || ridePhoneOk(_of(_senderPhone))),
     _Ask.receiver =>
       _of(_receiver).isNotEmpty && ridePhoneOk(_of(_receiverPhone)),
-    _Ask.price => twoPlaces(_of(_price)) != null,
+    _Ask.price =>
+      twoPlaces(_of(_price)) != null && (widget.request == null || _agreed),
     _Ask.done => true,
   };
 
@@ -224,12 +255,17 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
     if (!_said || _busy) return;
     if (_ask == _Ask.price) {
       _save();
+    } else if (widget.request != null && _ask == _Ask.weight) {
+      _go(_Ask.price);
     } else {
       _go(_Ask.values[_ask.index + 1]);
     }
   }
 
-  void _back() => _go(_Ask.values[_ask.index - 1]);
+  void _back() {
+    _agreed = false;
+    _go(widget.request == null ? _Ask.values[_ask.index - 1] : _Ask.weight);
+  }
 
   Future<void> _save() async {
     setState(() {
@@ -238,7 +274,8 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
     });
     try {
       final made = await ref.read(parcelApiProvider(widget.businessId)).takeIn({
-        'transitTripId': _trip!.id,
+        if (widget.request != null) 'parcelRequestId': widget.request!.id,
+        'transitTripId': widget.request?.transitTripId ?? _trip!.id,
         'description': _of(_what),
         'weightKg': _weight,
         'fragile': _fragile,
@@ -266,37 +303,51 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   }
 
   @override
-  Widget build(BuildContext context) => AskPage(
-    title: _trip == null ? 'New parcel' : _trip!.route,
-    step: _ask.index,
-    busy: _busy,
-    onBack: _ask == _first || _ask == _Ask.done ? null : _back,
-    children: (tone, look) => _ask == _Ask.done
-        ? [
-            StepQuestion('The parcel is taken in', look: look),
-            CodeToGive(tone: tone, look: look, made: _made!),
-            StepButtons(
-              nextKey: const ValueKey('parcel-done'),
-              look: look,
-              label: 'Done',
-              onNext: () => Navigator.of(context).pop(),
-            ),
-          ]
-        : [
-            ..._question(tone, look),
-            if (_ask == _Ask.trip)
-              const SizedBox(height: 12)
-            else
+  Widget build(BuildContext context) {
+    if (widget.request != null &&
+        !mayRide(ref, widget.businessId, workParcels)) {
+      return SettingsPage(
+        title: 'Parcel requests',
+        lower: (context, tone, look) => SettingsNote(
+          'Only staff who take in parcels can inspect requests.',
+          look: look,
+        ),
+      );
+    }
+    return AskPage(
+      title: widget.request != null
+          ? 'Inspect parcel'
+          : _trip?.route ?? 'New parcel',
+      step: _ask.index,
+      busy: _busy,
+      onBack: _ask == _first || _ask == _Ask.done ? null : _back,
+      children: (tone, look) => _ask == _Ask.done
+          ? [
+              StepQuestion('The parcel is taken in', look: look),
+              CodeToGive(tone: tone, look: look, made: _made!),
               StepButtons(
-                nextKey: const ValueKey('parcel-next'),
+                nextKey: const ValueKey('parcel-done'),
                 look: look,
-                label: _ask == _Ask.price ? 'Take the parcel' : 'Next',
-                busy: _busy,
-                onBack: _ask == _first ? null : _back,
-                onNext: _said ? _next : null,
+                label: 'Done',
+                onNext: () => Navigator.of(context).pop(),
               ),
-          ],
-  );
+            ]
+          : [
+              ..._question(tone, look),
+              if (_ask == _Ask.trip)
+                const SizedBox(height: 12)
+              else
+                StepButtons(
+                  nextKey: const ValueKey('parcel-next'),
+                  look: look,
+                  label: _ask == _Ask.price ? 'Take the parcel' : 'Next',
+                  busy: _busy,
+                  onBack: _ask == _first ? null : _back,
+                  onNext: _said ? _next : null,
+                ),
+            ],
+    );
+  }
 
   List<Widget> _question(AzTwoTone tone, SettingsLook look) {
     StepQuestion ask(String text, [String? under]) => StepQuestion(
@@ -329,7 +380,10 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
         keyboard: keyboard,
         capitals: capitals,
         only: only,
-        onChanged: () => setState(() => _error = null),
+        onChanged: () => setState(() {
+          _error = null;
+          _agreed = false;
+        }),
         onDone: last ? _next : null,
       ),
     );
@@ -369,12 +423,47 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
         ),
       ],
       _Ask.weight => [
-        ask('How heavy is it?', 'About right is enough.'),
+        if (widget.request case final r?) ...[
+          ask(
+            '${r.origin} → ${r.destination}',
+            '${dayAndClock(r.departureAt.toUtc())} · Ghana time',
+          ),
+          SettingsCard(
+            tone: tone,
+            children: [
+              SettingsRow(
+                look: look,
+                icon: HugeIconsStroke.package,
+                title: r.description,
+                subtitle:
+                    '${r.size.toLowerCase()}${r.fragile ? ' · Fragile' : ''}',
+              ),
+              SettingsRow(
+                look: look,
+                icon: HugeIconsStroke.user,
+                title: 'From ${r.senderName}',
+                subtitle: r.senderPhone,
+              ),
+              SettingsRow(
+                look: look,
+                icon: HugeIconsStroke.user,
+                title: 'For ${r.receiverName}',
+                subtitle: r.receiverPhone,
+              ),
+            ],
+          ),
+          SettingsNote(
+            'Check the contents and contacts with the sender. Enter the measured weight below.',
+            look: look,
+          ),
+          rideGap,
+        ] else
+          ask('How heavy is it?', 'About right is enough.'),
         field(
           'parcel-kilos',
           _kilos,
           'Kilos',
-          first: true,
+          first: widget.request == null,
           last: true,
           keyboard: number,
           only: [cedisTyped],
@@ -405,7 +494,9 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
       _Ask.price => [
         ask(
           'What does it cost?',
-          'The price is written down. You take the money yourself.',
+          widget.request == null
+              ? 'The price is written down. You take the money yourself.'
+              : '${_what.text} · ${_kilos.text} kg. Agree the price in person. This does not record payment.',
         ),
         field(
           'parcel-price',
@@ -417,6 +508,24 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
           keyboard: number,
           only: [cedisTyped],
         ),
+        if (widget.request != null)
+          SettingsCard(
+            tone: tone,
+            children: [
+              SettingsSwitchRow(
+                key: const ValueKey('parcel-agreed'),
+                tone: tone,
+                look: look,
+                icon: HugeIconsStroke.package,
+                title:
+                    'I inspected the parcel and the sender agreed to this price',
+                value: _agreed,
+                onChanged: _busy || twoPlaces(_of(_price)) == null
+                    ? null
+                    : (v) => setState(() => _agreed = v),
+              ),
+            ],
+          ),
       ],
       _Ask.done => const [],
     };

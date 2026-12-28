@@ -11,6 +11,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/parcel_steps.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
@@ -37,6 +38,7 @@ class ParcelsScreen extends ConsumerStatefulWidget {
 
 class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
   final _number = TextEditingController();
+  bool _showAllRequests = false;
   bool _looking = false;
   String? _notFound;
 
@@ -52,6 +54,7 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
   }
 
   Future<void> _again() async {
+    ref.invalidate(deskRequestsProvider(_key));
     ref.invalidate(parcelsProvider(_key));
     try {
       await ref.read(parcelsProvider(_key).future);
@@ -102,6 +105,9 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
     final read = ref.watch(parcelsProvider(_key));
     final works = mayRide(ref, widget.businessId, workParcels);
     final trip = widget.trip;
+    final requests = works && (trip == null || trip.waits)
+        ? ref.watch(deskRequestsProvider(_key))
+        : null;
     return SettingsPage(
       title: 'Parcels',
       onRefresh: _again,
@@ -109,7 +115,19 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
-          if (works && (trip == null || trip.waits)) ...[
+          if (requests != null) ...[
+            ...requests.when<List<Widget>>(
+              skipLoadingOnRefresh: false,
+              loading: () => const [LinearProgressIndicator()],
+              error: (e, _) => [
+                SettingsProblem(
+                  tone: tone,
+                  text: 'Could not load parcel requests. ${plainError(e)}',
+                  onRetry: _again,
+                ),
+              ],
+              data: (all) => _requests(tone, look, all),
+            ),
             SettingsButton(
               key: const ValueKey('parcel-add'),
               look: look,
@@ -175,6 +193,44 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
         ],
       ),
     );
+  }
+
+  List<Widget> _requests(
+    AzTwoTone tone,
+    SettingsLook look,
+    List<ParcelRequest> all,
+  ) {
+    if (all.isEmpty) return const [];
+    return [
+      SettingsGroupTitle('Awaiting inspection', look: look),
+      SettingsCard(
+        tone: tone,
+        children: [
+          for (final request in _showAllRequests ? all : all.take(3))
+            SettingsRow(
+              key: ValueKey('inspect-${request.id}'),
+              look: look,
+              icon: HugeIconsStroke.package,
+              title: '${request.origin} → ${request.destination}',
+              subtitle:
+                  '${dayAndClock(request.departureAt.toUtc())} · '
+                  '${request.senderName} · ${request.description}',
+              onTap: () => _go(
+                TakeInSteps(businessId: widget.businessId, request: request),
+              ),
+            ),
+        ],
+      ),
+      if (all.length > 3)
+        SettingsButton(
+          look: look,
+          label: _showAllRequests
+              ? 'Show fewer'
+              : 'See all ${all.length} requests',
+          onTap: () => setState(() => _showAllRequests = !_showAllRequests),
+        ),
+      rideGap,
+    ];
   }
 
   List<Widget> _list(

@@ -41,6 +41,7 @@ RideDeparture _dep(
   bool soldOut = false,
   String? fromGhs = '150.00',
   String operator = 'VIP Jeoun',
+  bool parcel = false,
 }) => RideDeparture(
   id: id,
   businessProfileId: 'biz-1',
@@ -48,7 +49,8 @@ RideDeparture _dep(
   routeName: 'Accra - Kumasi',
   origin: 'Accra Circle',
   destination: 'Kumasi Asafo',
-  departureAt: DateTime(2026, 12, 24, hour, minute),
+  parcelRequestsOpen: parcel,
+  departureAt: DateTime(parcel ? 2099 : 2026, 12, 24, hour, minute),
   arrivalAt: mins == null
       ? null
       : DateTime(2026, 12, 24, hour, minute).add(Duration(minutes: mins)),
@@ -141,6 +143,7 @@ Future<(_FakeRide, List<String>)> _pump(
   WidgetTester tester, {
   bool dark = false,
   String? businessProfileId,
+  bool parcels = false,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   tester.view
@@ -149,6 +152,12 @@ Future<(_FakeRide, List<String>)> _pump(
   addTearDown(tester.view.reset);
   await tester.runAsync(_loadFonts);
   final ride = _FakeRide();
+  if (parcels) {
+    ride.byDay['2026-12-24'] = [
+      _dep('parcel', hour: 12, left: 0, soldOut: true, parcel: true),
+      _dep('other', hour: 8),
+    ];
+  }
   final pushed = <String>[];
   final tp = ThemeProvider();
   final router = GoRouter(
@@ -226,6 +235,31 @@ Future<void> _flipTo(WidgetTester tester, List<String> ids) async {
 }
 
 void main() {
+  testWidgets(
+    'parcel mode uses eligible departures without seats or a passenger fare',
+    (tester) async {
+      final (_, pushed) = await _pump(tester, parcels: true);
+      final mode = find.byKey(const ValueKey('ride-parcel-mode'));
+      await tester.ensureVisible(mode);
+      await tester.pump();
+      await tester.tap(mode);
+      await _frames(tester);
+      expect(find.text('Accra Circle → Kumasi Asafo'), findsOneWidget);
+      expect(find.byKey(const ValueKey('parcel-trip-parcel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('parcel-trip-other')), findsNothing);
+      expect(find.byKey(const ValueKey('ride-departure-parcel')), findsNothing);
+      expect(find.text('My parcels'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ride-seat-mode')));
+      await _frames(tester);
+      // Seats return to the first bookable coach, not the sold-out parcel trip.
+      expect(
+        find.byKey(const ValueKey('ride-departure-other')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('parcel-trip-parcel')), findsNothing);
+      expect(pushed, isEmpty);
+    },
+  );
   testWidgets('journey duration stays centred between both clocks', (
     tester,
   ) async {

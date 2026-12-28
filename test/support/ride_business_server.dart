@@ -167,6 +167,8 @@ class RideServer extends BusinessServer {
   List<Json> unpaid = [];
   List<Json> journeys = [];
   List<Json> parcels = [];
+  List<Json> parcelRequests = [];
+  final requestTrips = <String?>[];
   List<Json> passengers = [];
   List<Json> people = [];
   bool sms = false;
@@ -261,6 +263,10 @@ class RideServer extends BusinessServer {
       });
     }
     if (path.endsWith('/ticket')) return yes({'ticket': ticket});
+    if (path == '/transit/parcel-requests') {
+      requestTrips.add(query['tripId']);
+      return yes({'requests': parcelRequests});
+    }
     if (path == '/transit/cargo') {
       return yes({
         'parcels': [

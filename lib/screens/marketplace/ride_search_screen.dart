@@ -12,6 +12,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'parcel_request_screen.dart';
+import 'my_parcels_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -51,6 +53,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
 
 class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   late RideQuery _query;
+  bool _parcel = false;
 
   /// The one operator the "every operator" board is narrowed to, or null for
   /// any operator (the default). Only ever set on the every-operator board;
@@ -176,6 +179,10 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
     final lower = homeLowerColors(theme);
     final lowerFill = homeLowerFill(theme.colors.isDark, theme.cardVariant);
     final effective = _effectiveQuery;
+    final departures = ref.watch(rideDeparturesProvider(effective)).valueOrNull;
+    final showParcelMode =
+        _parcel ||
+        (departures?.any((d) => canRequestParcel(d, DateTime.now())) ?? false);
     final days = ref.watch(rideDaysProvider(effective)).valueOrNull;
 
     // Recent roads are offered only on the every-operator board, and only once
@@ -339,7 +346,64 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_next case final next?)
+                if (showParcelMode)
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final mode in [false, true])
+                        ChoiceChip(
+                          key: ValueKey(
+                            mode ? 'ride-parcel-mode' : 'ride-seat-mode',
+                          ),
+                          label: Text(mode ? 'Send a parcel' : 'Seats'),
+                          avatar: Icon(
+                            mode
+                                ? HugeIconsStroke.package
+                                : HugeIconsStroke.ticket01,
+                            size: 18,
+                            color: _parcel == mode
+                                ? lower.background
+                                : lower.textPrimary,
+                          ),
+                          labelStyle: TextStyle(
+                            color: _parcel == mode
+                                ? lower.background
+                                : lower.textPrimary,
+                          ),
+                          selectedColor: lower.textPrimary,
+                          backgroundColor: lower.card,
+                          selected: _parcel == mode,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() {
+                            _parcel = mode;
+                            _next = null;
+                          }),
+                        ),
+                      if (_parcel)
+                        TextButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => const MyParcelsScreen(),
+                            ),
+                          ),
+                          child: Text(
+                            'My parcels',
+                            style: TextStyle(color: lower.textPrimary),
+                          ),
+                        ),
+                    ],
+                  ),
+                if (_parcel)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Choose a departure. The operator checks the parcel and confirms the fare at the station.',
+                      style: TextStyle(color: lower.textPrimary),
+                    ),
+                  ),
+                if (_parcel ? null : _next case final next?)
                   RideNextPanel(
                     key: ValueKey(next),
                     query: next,
@@ -362,6 +426,67 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                   query: effective,
                   colors: lower,
                   onOpen: _open,
+                  listBuilder: !_parcel
+                      ? null
+                      : (departures) {
+                          final available = departures
+                              .where((d) => canRequestParcel(d, DateTime.now()))
+                              .toList();
+                          if (available.isEmpty) {
+                            return Text(
+                              'No upcoming departures for parcels today.',
+                              style: TextStyle(color: lower.textPrimary),
+                            );
+                          }
+                          return Column(
+                            children: [
+                              for (final d in available)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: Material(
+                                    color: lower.card,
+                                    borderRadius: BorderRadius.circular(24),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: ListTile(
+                                      key: ValueKey('parcel-trip-${d.id}'),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 10,
+                                          ),
+                                      title: Text(
+                                        '${d.origin} → ${d.destination}',
+                                        style: TextStyle(
+                                          color: lower.textPrimary,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        '${d.operatorName ?? '—'} · ${rideClock(d.departureAt)}',
+                                        style: TextStyle(
+                                          color: lower.textPrimary,
+                                        ),
+                                      ),
+                                      trailing: Icon(
+                                        HugeIconsStroke.package,
+                                        color: lower.textPrimary,
+                                      ),
+                                      onTap: () {
+                                        _remember();
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                ParcelRequestScreen(trip: d),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                   showOperator: widget.businessProfileId == null,
                   nextDayWithDepartures: next,
                   onJumpToDay: (d) =>

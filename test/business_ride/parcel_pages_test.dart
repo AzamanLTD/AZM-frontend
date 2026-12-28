@@ -3,6 +3,7 @@
 // another trip; and what the sender and the receiver see.
 
 import 'package:azaman/business_ride/parcels_screen.dart';
+import 'package:azaman/business_ride/trip_data.dart' show Trip;
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +13,114 @@ import '../support/ride_business_server.dart';
 
 const _page = ParcelsScreen(businessId: 'b1');
 
+const _request = <String, dynamic>{
+  'id': 'pr1',
+  'transitTripId': 't1',
+  'origin': 'Accra',
+  'destination': 'Ho',
+  'departureAt': '2027-01-04T10:00:00.000Z',
+  'senderName': 'Esi',
+  'senderPhone': '0244000001',
+  'receiverName': 'Kwame',
+  'receiverPhone': '0244000002',
+  'description': 'Tea cups',
+  'size': 'SMALL',
+  'weightKg': 4.5,
+  'fragile': true,
+  'status': 'REQUESTED',
+};
+
 void main() {
+  testWidgets('inspect a request before taking it in at the agreed price', (
+    tester,
+  ) async {
+    final server = RideServer()
+      ..parcelRequests = [
+        _request,
+        {..._request, 'status': 'CANCELLED', 'id': 'cancelled'},
+      ];
+    await showRide(tester, server, _page);
+    expect(byKey('inspect-cancelled'), findsNothing);
+    expect(find.text('0244000002'), findsNothing);
+    expect(byKey('parcel-add'), findsOneWidget);
+    await tapKey(tester, 'inspect-pr1');
+    expect(find.text('For Kwame'), findsOneWidget);
+    expect(find.text('0244000002'), findsOneWidget);
+    expect(find.text('4.5'), findsOneWidget);
+    expect(byKey('onto-t1'), findsNothing);
+    await typeIn(tester, 'parcel-kilos', '5.25');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-price', '20');
+    await tapKey(tester, 'parcel-next');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'parcel-agreed');
+    await typeIn(tester, 'parcel-price', '25');
+    await tapKey(tester, 'parcel-next');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'parcel-agreed');
+    await tapKey(tester, 'parcel-next');
+    expect(server.said, hasLength(1));
+    expect(server.last.path, '/transit/cargo');
+    expect(server.last.body, {
+      'parcelRequestId': 'pr1',
+      'transitTripId': 't1',
+      'description': 'Tea cups',
+      'weightKg': 5.25,
+      'fragile': true,
+      'senderName': 'Esi',
+      'senderPhone': '0244000001',
+      'receiverName': 'Kwame',
+      'receiverPhone': '0244000002',
+      'priceGhs': '25.00',
+    });
+    expect(find.text('482915'), findsOneWidget);
+    server.parcelRequests.clear();
+    await tapKey(tester, 'parcel-done');
+    expect(byKey('inspect-pr1'), findsNothing);
+  });
+
+  testWidgets('closed request does not show a waybill or a code', (
+    tester,
+  ) async {
+    final server = RideServer()..parcelRequests = [_request];
+    await showRide(
+      tester,
+      server,
+      _page,
+      text: 1.6,
+      size: const Size(320, 640),
+    );
+    await tapKey(tester, 'inspect-pr1');
+    await tapKey(tester, 'parcel-next');
+    await typeIn(tester, 'parcel-price', '20');
+    await tapKey(tester, 'parcel-agreed');
+    server.refuse = (409, 'PARCEL_REQUEST_CLOSED', 'This request has closed.');
+    await tapKey(tester, 'parcel-next');
+    expect(find.text('This request has closed.'), findsOneWidget);
+    expect(find.text('482915'), findsNothing);
+    expect(find.text('The parcel is taken in'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('trip intake only shows requests for that departure', (
+    tester,
+  ) async {
+    final server =
+        RideServer(owner: false, rights: const ['transit.cargo.manage'])
+          ..parcelRequests = [
+            _request,
+            {..._request, 'transitTripId': 't2', 'id': 'other'},
+          ];
+    await showRide(
+      tester,
+      server,
+      ParcelsScreen(businessId: 'b1', trip: Trip.fromJson(rideTrip('t1'))),
+    );
+    expect(server.requestTrips, ['t1']);
+    expect(byKey('inspect-pr1'), findsOneWidget);
+    expect(byKey('inspect-other'), findsNothing);
+  });
+
   testWidgets('one is taken in, and its code is shown', (tester) async {
     final server = RideServer();
     await showRide(tester, server, _page);
@@ -177,6 +285,7 @@ void main() {
       rights: const ['transit.cargo.view'],
     )..parcels = [rideParcel('1', needsTrip: true)];
     await showRide(tester, server, _page);
+    expect(server.requestTrips, isEmpty);
     expect(byKey('parcel-add'), findsNothing);
     expect(byKey('parcels-stranded'), findsNothing);
     await tapKey(tester, 'parcel-1');

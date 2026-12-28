@@ -21,8 +21,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/business_kit/business_api.dart'
-    hide readTime;
+import 'package:azaman/business_kit/business_api.dart' hide readTime;
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, readTime;
 import 'package:azaman/services/api_client.dart';
 
@@ -198,6 +198,21 @@ class ParcelApi {
   Future<List<Parcel>> all({String? tripId}) =>
       _list(tripId == null ? '' : '?tripId=${inPath(tripId)}');
 
+  Future<List<ParcelRequest>> requests({String? tripId}) async {
+    final query = tripId == null ? '' : '?tripId=${inPath(tripId)}';
+    final body = await _api.read('/business-os/transit/parcel-requests$query');
+    if (body['requests'] is! List) {
+      throw const FormatException('The parcel requests did not come.');
+    }
+    return readList(body['requests'], ParcelRequest.fromJson)
+        .where(
+          (r) =>
+              r.status == 'REQUESTED' &&
+              (tripId == null || r.transitTripId == tripId),
+        )
+        .toList();
+  }
+
   /// The parcel with this number, typed with or without "W-".
   Future<Parcel?> find(String number) async =>
       (await _list('?waybill=${inPath(number.trim())}')).firstOrNull;
@@ -237,6 +252,13 @@ class ParcelApi {
 final parcelApiProvider = Provider.autoDispose.family<ParcelApi, String>(
   (ref, businessId) => ParcelApi(ref.watch(apiClientProvider), businessId),
 );
+
+/// Only requested items awaiting physical inspection.
+final deskRequestsProvider = FutureProvider.autoDispose
+    .family<List<ParcelRequest>, (String, String?)>(
+      (ref, key) =>
+          ref.watch(parcelApiProvider(key.$1)).requests(tripId: key.$2),
+    );
 
 /// Every parcel of a business, or those of one trip.
 final parcelsProvider = FutureProvider.autoDispose

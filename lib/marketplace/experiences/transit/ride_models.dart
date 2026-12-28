@@ -85,6 +85,7 @@ class RideDeparture {
   /// Tier → cedi fare, in the order the coach has them.
   final List<(String, String)> tierFaresGhs;
   final bool bookable;
+  final bool parcelRequestsOpen;
   final String? notBookableReason;
 
   /// The operator is one of Azaman's own testing businesses (shown with its tag).
@@ -100,6 +101,7 @@ class RideDeparture {
     required this.status,
     required this.seats,
     required this.bookable,
+    this.parcelRequestsOpen = false,
     this.operatorName,
     this.operatorLogoUrl,
     this.operatorAccentHex,
@@ -171,6 +173,7 @@ class RideDeparture {
                   ('${t['tier']}', _ghs(t['fareGhs'])!),
             ]
           : const [],
+      parcelRequestsOpen: json['parcelRequestsOpen'] == true,
       bookable: json['bookable'] != false,
       notBookableReason: json['notBookableReason']?.toString(),
     );
