@@ -182,6 +182,27 @@ class ParcelApi {
 
   static const _root = '/business-os/transit/cargo';
 
+  Future<Json> limits([Json? update]) async {
+    const path = '/business-os/transit/parcel-limits';
+    final response = update == null
+        ? await _api.read(path)
+        : await _api.put(path, update);
+    final saved = readMap(response['parcelLimits']);
+    final kg = saved['maxWeightKg'];
+    final size = saved['maxSize'];
+    if (response['success'] != true ||
+        !saved.containsKey('maxSize') ||
+        !saved.containsKey('maxWeightKg') ||
+        saved['allowFragile'] is! bool ||
+        (size != null && !const ['SMALL', 'MEDIUM', 'LARGE'].contains(size)) ||
+        (kg != null && !(kg is num && kg > 0 && kg <= 5000)) ||
+        (update != null &&
+            update.entries.any((e) => saved[e.key] != e.value))) {
+      throw const FormatException('Parcel limits were not confirmed.');
+    }
+    return saved;
+  }
+
   static Parcel _one(Json body) {
     final parcel = readMap(body['parcel']);
     if (parcel.isEmpty) throw const FormatException('No parcel came.');

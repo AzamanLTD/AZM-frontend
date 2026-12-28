@@ -187,6 +187,13 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
             ? 'No confirmation yet. Retry this same request or check My parcels.'
             : e is ApiException && e.code == 'TRIP_CLOSED'
             ? 'This departure has closed. Choose another trip.'
+            : e is ApiException &&
+                  const {
+                    'PARCEL_SIZE_LIMIT',
+                    'PARCEL_WEIGHT_LIMIT',
+                    'PARCEL_FRAGILE_LIMIT',
+                  }.contains(e.code)
+            ? 'Parcel limits changed. Refresh departures to check the latest limits.'
             : e is ApiException && e.statusCode == 409
             ? 'Check My parcels before requesting again.'
             : 'Request refused. Check the details and try again.';
@@ -199,6 +206,7 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
   @override
   Widget build(BuildContext context) {
     final d = widget.trip;
+    final limits = d.parcelLimits;
     final current = ref.watch(authProvider.select((s) => s.user?.id));
     if (owner != current || current == null) {
       return const Scaffold(
@@ -290,6 +298,14 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
                 const SizedBox(height: 16),
                 if (!reviewing) ...[
                   SettingsGroupTitle('What are you sending?', look: look),
+                  if (limits.summary.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        limits.summary,
+                        style: TextStyle(color: look.ink),
+                      ),
+                    ),
                   field('Contents', contents, 180),
                   LayoutBuilder(
                     builder: (context, box) {
@@ -330,9 +346,14 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
                                           ),
                                         ),
                                       ),
-                                      onPressed: () => setState(
-                                        () => size = label.toUpperCase(),
-                                      ),
+                                      onPressed:
+                                          !limits.acceptsSize(
+                                            label.toUpperCase(),
+                                          )
+                                          ? null
+                                          : () => setState(
+                                              () => size = label.toUpperCase(),
+                                            ),
                                       child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -370,6 +391,8 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
                       final n = double.tryParse(v);
                       return n == null || !n.isFinite || n <= 0 || n > 5000
                           ? 'Enter a valid weight in kilos.'
+                          : n > (limits.maxWeightKg ?? 5000)
+                          ? 'This parcel exceeds the weight limit.'
                           : null;
                     },
                   ),
@@ -377,7 +400,9 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text('Fragile', style: TextStyle(color: look.ink)),
                     value: fragile,
-                    onChanged: (v) => setState(() => fragile = v),
+                    onChanged: limits.allowFragile
+                        ? (v) => setState(() => fragile = v)
+                        : null,
                   ),
                   SettingsGroupTitle('Who will collect it?', look: look),
                   field('Collector name', name, 100),

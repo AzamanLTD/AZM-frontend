@@ -184,6 +184,7 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   late DateTime _day = dayOf(ref.read(rideNowProvider)());
   late _Ask _ask = _first;
   bool _fragile = false;
+  String? _size;
   bool _busy = false;
   String? _error;
   NewCode? _made;
@@ -286,6 +287,7 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
         'transitTripId': widget.request?.transitTripId ?? _trip!.id,
         'description': _of(_what),
         'weightKg': _weight,
+        if (_size != null) 'size': _size!.toUpperCase(),
         'fragile': _fragile,
         'senderName': _of(_sender),
         if (_of(_senderPhone).isNotEmpty) 'senderPhone': _of(_senderPhone),
@@ -530,6 +532,13 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
           first: true,
           last: true,
           capitals: TextCapitalization.sentences,
+        ),
+        StepChips(
+          tone: tone,
+          keyName: 'parcel',
+          all: const ['Small', 'Medium', 'Large'],
+          chosen: (s) => _size == s,
+          onTap: (s) => setState(() => _size = s),
         ),
         StepChips(
           tone: tone,
