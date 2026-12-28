@@ -16,13 +16,14 @@ import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 bool _hasStation(
   WidgetRef ref,
   String businessId,
-  String stop, {
-  bool all = false,
+  String stop,
+  String grade, {
+  bool adding = false,
+  Set<String>? bulk,
 }) {
   final boards = ref.watch(visibleFuelBoardProvider(businessId)).valueOrNull;
-  return boards != null &&
-      (!all || boards.everyStation) &&
-      boards.stops.any((s) => s.id == stop);
+  return boards?.allows(stop, grade: grade, adding: adding, bulk: bulk) ??
+      false;
 }
 
 Widget _unavailable() => SettingsPage(
@@ -59,7 +60,7 @@ class _FuelAddStepState extends ConsumerState<FuelAddStep> with SavesOnce {
     save(
       () => ref
           .read(fuelBoardProvider(widget.businessId).notifier)
-          .say(widget.stop.id, widget.grade.id, have: have),
+          .say(widget.stop.id, widget.grade.id, have: have, adding: true),
       done: have
           ? 'Drivers now see that you have it.'
           : 'Drivers now see that it is finished.',
@@ -68,7 +69,13 @@ class _FuelAddStepState extends ConsumerState<FuelAddStep> with SavesOnce {
 
   @override
   Widget build(BuildContext context) =>
-      !_hasStation(ref, widget.businessId, widget.stop.id)
+      !_hasStation(
+        ref,
+        widget.businessId,
+        widget.stop.id,
+        widget.grade.id,
+        adding: true,
+      )
       ? _unavailable()
       : SettingsPage(
           title: widget.grade.label,
@@ -112,8 +119,8 @@ class FuelPriceStep extends ConsumerStatefulWidget {
   final FuelStop stop;
   final FuelLine line;
 
-  /// How many stations this person may price at once.
-  final int stations;
+  /// Snapshot of the stations that would receive a bulk price.
+  final Set<String> stations;
 
   @override
   ConsumerState<FuelPriceStep> createState() => _FuelPriceStepState();
@@ -145,7 +152,12 @@ class _FuelPriceStepState extends ConsumerState<FuelPriceStep> with SavesOnce {
     if (price == null) return;
     save(
       () => _all
-          ? _board.priceEverywhere(widget.line.grade, price)
+          ? _board.priceEverywhere(
+              widget.stop.id,
+              widget.line.grade,
+              price,
+              widget.stations,
+            )
           : _board.price(widget.stop.id, widget.line.grade, price),
       done: _all ? 'Saved for all your stations.' : 'Saved.',
     );
@@ -174,7 +186,8 @@ class _FuelPriceStepState extends ConsumerState<FuelPriceStep> with SavesOnce {
         ref,
         widget.businessId,
         widget.stop.id,
-        all: widget.stations > 1,
+        widget.line.grade,
+        bulk: widget.stations.length > 1 ? widget.stations : null,
       )
       ? _unavailable()
       : SettingsPage(
@@ -203,7 +216,7 @@ class _FuelPriceStepState extends ConsumerState<FuelPriceStep> with SavesOnce {
                 onChanged: () => setState(() {}),
                 onDone: _save,
               ),
-              if (widget.stations > 1) ...[
+              if (widget.stations.length > 1) ...[
                 const SizedBox(height: 14),
                 StepChips(
                   tone: tone,

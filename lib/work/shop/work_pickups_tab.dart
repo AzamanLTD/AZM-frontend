@@ -62,7 +62,9 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
       _problems.remove(o.id);
     });
     try {
-      await ref.read(staffShopApiProvider(store)).moveStage(o.id, next);
+      await ref
+          .read(staffShopApiProvider(store))
+          .moveStage(o.id, next, expectedCourier: o.courier);
     } catch (e) {
       if (mounted) _problems[o.id] = handoverRefusal(e);
     } finally {
@@ -288,6 +290,11 @@ class _OrderCard extends ConsumerWidget {
           '${o.paymentWord}',
           style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
         ),
+        if (o.courierLabel case final service?)
+          Text(
+            'Delivery · $service',
+            style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+          ),
         if (problem != null) ...[
           const SizedBox(height: 8),
           Text(
@@ -310,9 +317,17 @@ class _OrderCard extends ConsumerWidget {
           else if (o.nextStage != null)
             WorkButton(
               key: ValueKey('pickup-move-${o.id}'),
-              label: busy ? 'Waiting for the server…' : _stepLabel(o.nextStage),
+              label: busy
+                  ? 'Waiting for the server…'
+                  : o.reviewDelivery
+                  ? 'Review delivery'
+                  : _stepLabel(o.nextStage),
               tone: tone,
-              onTap: busy ? null : onMove,
+              onTap: busy
+                  ? null
+                  : o.reviewDelivery
+                  ? onOpen
+                  : onMove,
             ),
         ],
       ],

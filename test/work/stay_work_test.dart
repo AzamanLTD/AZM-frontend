@@ -87,6 +87,33 @@ void main() {
   });
 
   group('the demo requests', () {
+    test('display and refresh use only a currently permitted station', () {
+      final rooms = _access({'hotel.housekeeping.manage'});
+      final desk = _access({'hotel.front_desk.manage'});
+      expect(resolveStayStation(rooms, StayView.arrivals), StayView.rooms);
+      expect(resolveStayStation(desk, StayView.rooms), StayView.arrivals);
+      expect(
+        resolveStayStation(_access({'shifts.view'}), StayView.rooms),
+        isNull,
+      );
+    });
+
+    testWidgets('losing all hotel stations hides the header through refresh', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: StayServiceHeader(access: _access({'shifts.view'})),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 31));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Front desk'), findsNothing);
+      expect(find.text('My rooms'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
     test(
       'four open, the urgent one first, and ages come from the server',
       () async {

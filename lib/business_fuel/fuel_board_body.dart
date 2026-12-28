@@ -44,7 +44,8 @@ class FuelBoardBody extends ConsumerStatefulWidget {
   ConsumerState<FuelBoardBody> createState() => _FuelBoardBodyState();
 }
 
-class _FuelBoardBodyState extends ConsumerState<FuelBoardBody> {
+class _FuelBoardBodyState extends ConsumerState<FuelBoardBody>
+    with WidgetsBindingObserver {
   /// What is on its way to the server: "station/grade/answer".
   String? _busy;
   Timer? _tick;
@@ -52,6 +53,7 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // "20 min ago" keeps counting while the page stays open.
     _tick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
@@ -59,7 +61,15 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(fuelBoardProvider(widget.businessId));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     super.dispose();
   }
@@ -171,7 +181,9 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody> {
                     businessId: widget.businessId,
                     stop: stop,
                     line: line,
-                    stations: all.everyStation ? all.stops.length : 1,
+                    stations: all.everyStation
+                        ? all.selling(line.grade)
+                        : {stop.id},
                   ),
                 ),
               ),
