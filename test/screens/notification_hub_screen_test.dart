@@ -25,7 +25,9 @@ class _FakeNotifications extends StateNotifier<List<AppNotification>>
   @override
   Future<bool> deleteNotification(String id) async {
     deleted.add(id);
-    if (deleteOk) state = [for (final n in state) if (n.id != id) n];
+    if (deleteOk) {
+      state = [for (final n in state) if (n.id != id) n];
+    }
     return deleteOk;
   }
 
@@ -111,6 +113,38 @@ void main() {
   final today = DateTime(now.year, now.month, now.day, 12);
   final yesterday = today.subtract(const Duration(days: 1));
   final older = today.subtract(const Duration(days: 9));
+
+  testWidgets(
+    'confirmed owner activity displays a handle and vertical without a buyer profile link',
+    (tester) async {
+      final rows = [
+        for (final purchase in [false, true])
+          AppNotification.fromJson({
+            'id': purchase ? 'purchase' : 'signup',
+            'category': 'ADMIN_SYSTEM',
+            'title': purchase
+                ? 'Shop purchase completed'
+                : 'New Azaman account',
+            'body': purchase
+                ? 'A customer completed a purchase in Shop.'
+                : '@ama joined Azaman.',
+            'actionPayload': {
+              'type': purchase ? 'OWNER_PURCHASE' : 'OWNER_SIGNUP',
+            },
+            'createdAt': today.toUtc().toIso8601String(),
+          }),
+      ];
+      await _pump(tester, rows);
+      expect(
+        rows.every((row) => row.category == NotificationCategory.system),
+        isTrue,
+      );
+      expect(find.text('@ama joined Azaman.'), findsOneWidget);
+      expect(find.text('Shop purchase completed'), findsOneWidget);
+      expect(find.text('2 unread'), findsOneWidget);
+      expect(find.text('Open'), findsNothing);
+    },
+  );
 
   List<AppNotification> sample() => [
     _n(

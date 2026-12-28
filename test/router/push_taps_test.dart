@@ -97,6 +97,24 @@ void main() {
   setUp(resetLaunchPlayGuard);
   setUp(PushTaps.clearForTest);
 
+  testWidgets(
+    'owner activity taps go to one inbox after startup and in the foreground',
+    (tester) async {
+      await _pumpApp(tester);
+      PushTaps.tapped(const {'type': 'OWNER_SIGNUP'});
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(NotificationHubScreen), findsNothing);
+      await _finishSplash(tester);
+      expect(find.byType(NotificationHubScreen), findsOneWidget);
+      PushTaps.tapped(const {'type': 'OWNER_PURCHASE'});
+      await _settle(tester);
+      expect(
+        find.byType(NotificationHubScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('a tap that starts the app waits for the shell, then opens', (
     tester,
   ) async {
