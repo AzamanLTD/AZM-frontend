@@ -556,7 +556,11 @@ void main() {
       expect(find.textContaining('Azaman has 12.'), findsOneWidget);
       await typeIn(tester, 'count-field', '10');
       await tapKey(tester, 'count-keep');
-      expect(server.last.body, {'countedQty': 10, 'systemQty': 12});
+      expect(server.last.body, {
+        'countedQty': 10,
+        'systemQty': 12,
+        'expectedCountedQty': null,
+      });
       expect(find.textContaining('2 more are set aside'), findsOneWidget);
       await tapKey(tester, 'count-skip');
       expect(_textOf(tester, 'count-done'), '1 of 2');
@@ -567,6 +571,9 @@ void main() {
       expect(find.text('12 to 10'), findsOneWidget);
       await tapKey(tester, 'finish-save');
       expect(server.last.path, '/retail/stock-counts/c1/reconcile');
+      expect(server.last.body['expectedLines'], [
+        {'id': 'a', 'systemQty': 12, 'countedQty': 10},
+      ]);
       expect(byKey('stock-low'), findsOneWidget);
     });
 
@@ -601,7 +608,64 @@ void main() {
       expect(_textOf(tester, 'count-error'), contains('Count again'));
       await typeIn(tester, 'count-field', '11');
       await tapKey(tester, 'count-keep');
-      expect(server.last.body, {'countedQty': 11, 'systemQty': 11});
+      expect(server.last.body, {
+        'countedQty': 11,
+        'systemQty': 11,
+        'expectedCountedQty': null,
+      });
+    });
+
+    testWidgets('a colleague counts zero while this field is open', (
+      tester,
+    ) async {
+      final server = _Shop()
+        ..counts = [
+          {
+            'id': 'c1',
+            'countNumber': 'SC-1',
+            'status': 'OPEN',
+            'items': [_counted('a', 'Rice', 12)],
+          },
+        ];
+      await _show(
+        tester,
+        server,
+        const CountScreen(businessId: 'biz', countId: 'c1'),
+      );
+      await tapKey(tester, 'count-next');
+      await typeIn(tester, 'count-field', '12');
+      server.refuse = (
+        409,
+        'STOCK_COUNT_REVIEW_CHANGED',
+        'Count changed. Count again.',
+      );
+      (server.counts.first['items'] as List<Json>)[0] = _counted(
+        'a',
+        'Rice',
+        12,
+        counted: 0,
+      );
+      await tapKey(tester, 'count-keep');
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: byKey('count-field'),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        isEmpty,
+      );
+      expect(_textOf(tester, 'count-error'), contains('Count again'));
+      await typeIn(tester, 'count-field', '11');
+      await tapKey(tester, 'count-keep');
+      expect(server.last.body, {
+        'countedQty': 11,
+        'systemQty': 12,
+        'expectedCountedQty': 0,
+      });
     });
 
     testWidgets('what moved after counting has to be counted again first', (
@@ -649,6 +713,8 @@ void main() {
       await tapKey(tester, 'count-keep');
       await tapKey(tester, 'count-finish');
       await tapKey(tester, 'finish-save');
+      expect(server.said[1].body['expectedCountedQty'], 5);
+      expect(server.last.body['expectedLines'], hasLength(2));
       // The count of what is gone goes before the rest is put in place.
       expect(server.said.skip(1).map((s) => (s.method, s.path)), [
         ('PATCH', '/retail/stock-counts/c1/items/c'),
@@ -664,6 +730,7 @@ void main() {
       await tapKey(tester, 'stock-count');
       expect(find.textContaining('do not count any'), findsOneWidget);
       expect(server.last.path, endsWith('/reconcile'));
+      expect(server.last.body['expectedLines'], isEmpty);
       expect(byKey('stock-low'), findsOneWidget);
     });
   });

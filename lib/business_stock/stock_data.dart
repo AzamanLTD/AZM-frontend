@@ -295,7 +295,7 @@ class StockCount {
   final bool open;
 
   /// Lines counted before their good left the shop: their counts go too.
-  final List<String> gone;
+  final List<CountLine> gone;
 
   /// Without what is no longer sold or no longer counted.
   final List<CountLine> lines;
@@ -317,7 +317,7 @@ class StockCount {
       ],
       gone: [
         for (final l in all)
-          if (l.state == LineState.gone && l.counted != null) l.id,
+          if (l.state == LineState.gone && l.counted != null) l,
       ],
       started: readTime(j['createdAt']),
     );
@@ -439,27 +439,38 @@ class StockApi extends BusinessApi {
     String lineId,
     int counted, {
     required int shown,
+    required int? previous,
   }) async {
     final item = readMap(
       (await patch('$_counts/${inPath(countId)}/items/${inPath(lineId)}', {
         'countedQty': counted,
         'systemQty': shown,
+        'expectedCountedQty': previous,
       }))['item'],
     );
     if (readInt(item['countedQty']) != counted) _sure(null);
   }
 
-  /// All of it at once. The counts of what is [gone] are taken back first.
-  Future<void> putInPlace(
-    String countId, {
-    List<String> gone = const [],
-  }) async {
-    final at = '$_counts/${inPath(countId)}';
-    for (final line in gone) {
-      await patch('$at/items/${inPath(line)}', const {'countedQty': null});
+  /// Submit the figures on the review screen, including an empty count.
+  Future<void> putInPlace(StockCount count) async {
+    final at = '$_counts/${inPath(count.id)}';
+    for (final line in count.gone) {
+      await patch('$at/items/${inPath(line.id)}', {
+        'countedQty': null,
+        'expectedCountedQty': line.counted,
+      });
     }
-    final body = await post('$at/reconcile');
-    if (readMap(body['stockCount'])['status'] != 'RECONCILED') _sure(null);
+    final body = await post('$at/reconcile', {
+      'expectedLines': [
+        for (final line in count.lines)
+          if (line.counted != null)
+            {'id': line.id, 'systemQty': line.had, 'countedQty': line.counted},
+      ],
+    });
+    final saved = readMap(body['stockCount']);
+    if (saved['id'] != count.id || saved['status'] != 'RECONCILED') {
+      _sure(null);
+    }
   }
 }
 

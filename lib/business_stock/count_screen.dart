@@ -333,7 +333,13 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
     });
     final api = ref.read(stockApiProvider(widget.businessId));
     try {
-      await api.count(widget.countId, _l.id, n, shown: _shown);
+      await api.count(
+        widget.countId,
+        _l.id,
+        n,
+        shown: _shown,
+        previous: _l.counted,
+      );
     } catch (e) {
       // It may have been sold meanwhile: the figure to count against is new.
       final fresh = await _readAgain(api);
@@ -341,7 +347,8 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
       AzamanHaptics.warn();
       setState(() {
         _busy = false;
-        if (fresh != null && fresh.now != _shown) {
+        if (fresh != null &&
+            (fresh.now != _shown || fresh.counted != _l.counted)) {
           _lines[_at] = fresh;
           _text.clear();
         }
@@ -451,6 +458,13 @@ class _FinishCountState extends ConsumerState<_FinishCount>
   @override
   Widget build(BuildContext context) {
     final c = widget.count;
+    final mayApply =
+        ref
+            .watch(handsProvider(widget.businessId))
+            .asData
+            ?.value
+            .can('retail.manage') ??
+        false;
     final off = [
       for (final l in c.lines)
         if (l.done && l.off != 0) l,
@@ -504,12 +518,12 @@ class _FinishCountState extends ConsumerState<_FinishCount>
               look: look,
               label: c.counted == 0 ? 'Close it' : 'Finish the count',
               busy: busy,
-              onNext: again > 0
+              onNext: !mayApply || again > 0
                   ? null
                   : () => save(
                       () => ref
                           .read(stockApiProvider(widget.businessId))
-                          .putInPlace(c.id, gone: c.gone),
+                          .putInPlace(c),
                       done: c.counted == 0
                           ? 'Closed. Nothing changed.'
                           : 'Your stock is as you counted it.',
