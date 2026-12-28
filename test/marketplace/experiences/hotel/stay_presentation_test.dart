@@ -163,6 +163,7 @@ void main() {
     _Hotel hotel,
     Map<String, dynamic>? experience, {
     VoidCallback? onBook,
+    VoidCallback? onFollow,
     String? initialRoomId,
     String? accent,
     String tier = 'still',
@@ -201,6 +202,7 @@ void main() {
             isBookmarked: false,
             onBack: () {},
             onShare: () {},
+            onToggleFollow: onFollow,
             onToggleBookmark: () {},
             onBook: onBook ?? () {},
             onBookRoomType: (_) {},
@@ -295,6 +297,16 @@ void main() {
     final ColoredBox b => b.color,
     final other => throw StateError('$other'),
   };
+
+  testWidgets('Stay shares the storefront cover height and follow action', (
+    t,
+  ) async {
+    var taps = 0;
+    await pump(t, _Hotel(_building), null, onFollow: () => taps++);
+    expect(t.getSize(key('stay-gallery')).height, 252);
+    await t.tap(key('storefront-follow'));
+    expect(taps, 1);
+  });
 
   group('which page is shown', () {
     testWidgets('no design, or one that is not valid, keeps the page', (

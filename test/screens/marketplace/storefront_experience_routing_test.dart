@@ -28,6 +28,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart'
+    show followingListProvider;
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
+    show storefrontHotelRoomsProvider;
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
@@ -85,6 +89,24 @@ class _Client extends ApiClient {
   /// When set, the experience answer waits here (a slow read).
   Completer<void>? experienceGate;
 
+  final followReply = Completer<bool>();
+  bool followed = false;
+  final followRequests = <String>[];
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    if (endpoint != '/follows') return _json(404, {'success': false});
+    followRequests.add(body['businessProfileId'] as String);
+    followed = await followReply.future;
+    return _json(201, {'success': followed});
+  }
+
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -135,8 +157,16 @@ class _Client extends ApiClient {
         'nextCursor': null,
       });
     }
+    if (endpoint.startsWith('/follows/following')) {
+      return _json(200, {
+        'success': true,
+        'following': [
+          if (followed) {'id': 'biz-1'},
+        ],
+      });
+    }
     if (endpoint.startsWith('/follows/check/')) {
-      return _json(200, {'success': true, 'isFollowing': false});
+      return _json(200, {'success': true, 'isFollowing': followed});
     }
     if (endpoint.startsWith('/showcases/')) {
       return _json(200, {'success': true, 'items': const []});
@@ -200,6 +230,8 @@ Future<ProviderContainer> _pump(
     ProviderScope(
       overrides: [
         apiClientProvider.overrideWithValue(client),
+        if (category == 'HOSPITALITY')
+          storefrontHotelRoomsProvider.overrideWith((ref, id) async => []),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
         ),
@@ -223,6 +255,38 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  testWidgets(
+    'a hotel follow refreshes the rail only after the server confirms it',
+    (tester) async {
+      late _Client api;
+      final container = await _pump(
+        tester,
+        category: 'HOSPITALITY',
+        onClient: (client) => api = client,
+      );
+      final rail = container.listen(followingListProvider, (_, __) {});
+      addTearDown(rail.close);
+      await tester.pump();
+      expect(rail.read().valueOrNull, isEmpty);
+      final follow = find.byKey(const Key('storefront-follow'));
+      await tester.tap(follow);
+      await tester.pump();
+      await tester.tap(follow);
+      await tester.pump();
+      expect(api.followRequests, ['biz-1']);
+      expect(rail.read().valueOrNull, isEmpty);
+      api.followReply.complete(true);
+      await tester.pump();
+      await tester.pump();
+      expect(rail.read().valueOrNull?.single['id'], 'biz-1');
+      expect(
+        api.requested.where((path) => path == '/follows/check/biz-1'),
+        hasLength(2),
+      );
+      expect(tester.getSize(follow).width, greaterThanOrEqualTo(48));
+    },
+  );
+
   for (final category in ['FOOD_BEVERAGE', 'RETAIL']) {
     testWidgets(
       'Published components own the $category header and retain store actions',

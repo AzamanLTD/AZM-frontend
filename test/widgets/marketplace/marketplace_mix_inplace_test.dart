@@ -31,6 +31,10 @@ import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/models/marketplace_booking_models.dart'
+    show BusinessStory;
+import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
+import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
 
@@ -112,7 +116,7 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
     String? subcategory,
   }) async {
     searchedCategories.add(category);
-    if (category == 'HOSPITALITY') {
+    if (MixDialCategoryBoundary.dialToMix(category) == 'HOSPITALITY') {
       state = BusinessSearchState(results: [_hotel]);
     }
   }
@@ -133,6 +137,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   bool disableAnimations = false,
   bool shell = false,
   String? initialCategory,
+  String Function()? announcement,
 }) async {
   final gateway = _FakeGateway()
     ..behavior = (cat, tax, cursor) async =>
@@ -141,6 +146,25 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        stayEventStories.overrideWith(
+          (ref, id) async => [
+            for (final (hotel, caption, days) in [
+              ('h1', announcement?.call() ?? '#event Jazz night', 1),
+              ('h1', 'Breakfast', 1),
+              ('h1', '#event Past', -1),
+              ('wrong', '#event Foreign', 1),
+            ])
+              BusinessStory(
+                id: caption,
+                userId: 'owner',
+                businessProfileId: hotel,
+                mediaUrl: 'image',
+                caption: caption,
+                createdAt: DateTime.now(),
+                expiresAt: DateTime.now().add(Duration(days: days)),
+              ),
+          ],
+        ),
         rideDaysProvider.overrideWith((ref, query) async => []),
         rideDeparturesProvider.overrideWith(
           (ref, query) async => [
@@ -179,6 +203,31 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
 }
 
 void main() {
+  test(
+    'scheduled events accept integer API ids and outlive ordinary stories',
+    () {
+      final story = BusinessStory.fromJson({
+        'id': 17,
+        'businessProfileId': 'h1',
+        'caption': 'Live jazz #event',
+        'mediaUrl': 'event.jpg',
+        'createdAt': '2027-01-01T10:00:00Z',
+        'eventStartsAt': '2027-01-07T18:00:00Z',
+        'expiresAt': '2027-01-07T21:00:00Z',
+      });
+      expect(story.id, '17');
+      expect(
+        stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 6)),
+        'Live jazz',
+      );
+      expect(
+        stayEventDetails(story, 'Inn'),
+        'Inn\n7 Jan 2027, 18:00 to 7 Jan 2027, 21:00 GMT',
+      );
+      expect(stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 7, 21)), isNull);
+    },
+  );
+
   test('Ride labels retain unknown towns and distinguish direction', () {
     expect(
       rideRouteLabels([
@@ -275,6 +324,57 @@ void main() {
       expect(find.text('Other product'), findsOneWidget);
     });
   }
+  testWidgets(
+    'pulling on Events refreshes announcements without querying products',
+    (tester) async {
+      var caption = '#event Jazz night';
+      final (gateway, search) = await _pumpHome(
+        tester,
+        initialCategory: 'HOSPITALITY',
+        announcement: () => caption,
+      );
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsOneWidget);
+      final previousCalls = gateway.calls.length;
+      final searches = search.searchedCategories.length;
+      caption = '#event Garden show';
+      final pull = find.ancestor(
+        of: find.byType(StayEvents),
+        matching: find.byType(AzPullToRefresh),
+      );
+      await tester.widget<AzPullToRefresh>(pull).onRefresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsNothing);
+      expect(find.text('Garden show'), findsOneWidget);
+      expect(search.searchedCategories, hasLength(searches + 1));
+      expect(search.searchedCategories.last, 'HOSPITALITY');
+      expect(gateway.calls, hasLength(previousCalls));
+    },
+  );
+
+  testWidgets(
+    'Stay opens hotels then shows only current event announcements from that hotel',
+    (tester) async {
+      await _pumpHome(tester, initialCategory: 'HOSPITALITY');
+      expect(find.byType(StayEvents), findsNothing);
+      expect(find.text('Events'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsOneWidget);
+      expect(find.text('Breakfast'), findsNothing);
+      expect(find.text('Past'), findsNothing);
+      expect(find.text('Foreign'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'rock');
+      await tester.pumpAndSettle();
+      expect(find.text('Jazz night'), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('marketplace-places')));
+      await tester.pumpAndSettle();
+      expect(find.byType(StayEvents), findsNothing);
+    },
+  );
   for (final wire in ['FOOD_BEVERAGE', 'RETAIL', 'HOSPITALITY']) {
     testWidgets(
       '$wire opens unboxed product photos and searches within the vertical',
@@ -282,7 +382,11 @@ void main() {
         final (gateway, _) = await _pumpHome(tester, initialCategory: wire);
         final actions = find.byKey(const ValueKey('marketplace-places-items'));
         final before = tester.getRect(actions);
-        await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+        await tester.tap(
+          wire == 'HOSPITALITY'
+              ? find.text('Browse rooms')
+              : find.byKey(const ValueKey('marketplace-items')),
+        );
         await tester.pumpAndSettle();
         expect(tester.getRect(actions), before);
         expect(gateway.calls.last.$1, wire);
@@ -386,26 +490,36 @@ void main() {
     expect(search.searchedCategories, hasLength(1));
   });
 
-  testWidgets('on a Stay entrance Items is the category feed: REAL_ESTATE '
-      'translates through the boundary to HOSPITALITY', (tester) async {
-    final (gateway, _) = await _pumpHome(
-      tester,
-      initialCategory: 'REAL_ESTATE',
-    );
+  testWidgets(
+    'on a Stay entrance Events and Browse rooms keep distinct feeds: REAL_ESTATE '
+    'translates through the boundary to HOSPITALITY',
+    (tester) async {
+      final (gateway, _) = await _pumpHome(
+        tester,
+        initialCategory: 'REAL_ESTATE',
+      );
 
-    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await tester.pumpAndSettle();
 
-    // The discovery wire is HOSPITALITY — REAL_ESTATE would be a 422 at the
-    // canonical endpoint.
-    expect(gateway.calls.last.$1, 'HOSPITALITY');
+      expect(find.text('Jazz night'), findsOneWidget);
+      expect(gateway.calls, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('marketplace-places')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browse rooms'));
+      await tester.pumpAndSettle();
 
-    // The taxonomy bubbles for Stay render (ROOMS is Hospitality-scoped).
-    expect(
-      find.byKey(const ValueKey('mix_taxonomy_bubble_ROOMS')),
-      findsOneWidget,
-    );
-  });
+      // The discovery wire is HOSPITALITY — REAL_ESTATE would be a 422 at the
+      // canonical endpoint.
+      expect(gateway.calls.last.$1, 'HOSPITALITY');
+
+      // The taxonomy bubbles for Stay render (ROOMS is Hospitality-scoped).
+      expect(
+        find.byKey(const ValueKey('mix_taxonomy_bubble_ROOMS')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('taxonomy bubbles appear only for a selected category — '
       'the Mix shuffle across every vertical has NO rail', (tester) async {

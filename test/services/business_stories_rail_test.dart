@@ -97,6 +97,23 @@ void main() {
       },
     );
 
+    test(
+      'a failed event feed must offer retry instead of reporting an empty calendar',
+      () async {
+        final client = _RailRecordingClient({
+          '/marketplace/business/hotel/stories': _json(200, {
+            'success': false,
+            'stories': [],
+          }),
+        });
+        final svc = MarketplaceBookingService(apiClient: client);
+        await expectLater(
+          svc.getEventStories('hotel'),
+          throwsA(isA<MarketplaceBookingException>()),
+        );
+      },
+    );
+
     test('a failed rail never yields stories', () async {
       final client = _RailRecordingClient({
         '/marketplace/business/BIZ-REST-001/stories': _json(200, {

@@ -66,17 +66,20 @@ class FollowingListNotifier
     extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
   final ApiClient _api;
   FollowingListNotifier(this._api) : super(const AsyncValue.loading());
+  int _revision = 0;
 
   Future<void> load() async {
+    final revision = ++_revision;
     state = const AsyncValue.loading();
     try {
       final res = await _api.get('/follows/following?limit=50');
+      if (!mounted || revision != _revision) return;
       final body = jsonDecode(res.body);
       final following =
           (body['following'] as List?)?.cast<Map<String, dynamic>>() ?? [];
       state = AsyncValue.data(following);
     } catch (e, st) {
-      state = AsyncValue.error(e, st);
+      if (mounted && revision == _revision) state = AsyncValue.error(e, st);
     }
   }
 }
@@ -213,8 +216,9 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
       });
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       final itemJson = body['item'];
-      if (itemJson is! Map)
+      if (itemJson is! Map) {
         throw const FormatException('Dine-in item response is invalid.');
+      }
       await loadTab(tabId);
       return DineInTabItem.fromJson(Map<String, dynamic>.from(itemJson));
     } catch (e, st) {
@@ -287,8 +291,12 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
 
 /// The customer's table tabs still in play: OPEN (eating, running total) and
 /// FINALIZED (the bill is ready to pay). GET /dine-in/my-tabs?set=active.
-final myDineInTabsProvider = FutureProvider.autoDispose<List<DineInTab>>((ref) async {
-  final res = await ref.read(apiClientProvider).get('/dine-in/my-tabs?set=active');
+final myDineInTabsProvider = FutureProvider.autoDispose<List<DineInTab>>((
+  ref,
+) async {
+  final res = await ref
+      .read(apiClientProvider)
+      .get('/dine-in/my-tabs?set=active');
   final body = jsonDecode(res.body);
   final list = body is Map ? body['tabs'] : null;
   if (list is! List) return const [];
