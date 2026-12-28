@@ -390,6 +390,17 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     );
     final headerState = ref.watch(premiumChatProvider(params));
     final group = groupAsync.valueOrNull;
+    final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
+    final reactionNames = <int, String>{
+      if (currentMember != null &&
+          currentMember == _myUserId &&
+          !groupAsync.isLoading &&
+          !groupAsync.hasError &&
+          group?.id == widget.groupId)
+        for (final member in group!.activeMembers)
+          if (member.userId > 0 && member.name != null)
+            member.userId: member.name!,
+    };
     final activeMembers = group == null
         ? 0
         : group.members.where((m) => m.removedAt == null).length;
@@ -624,8 +635,12 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                               ? chatState.messages[i - 1]
                                               : null,
                                         ),
+                                        reactionNames: reactionNames,
                                         myUserId:
-                                            int.tryParse(_myUserId ?? '0') ?? 0,
+                                            int.tryParse(
+                                              currentMember ?? '0',
+                                            ) ??
+                                            0,
                                         showAvatar: true,
                                         showSenderName: true,
                                         onSenderTap: (m) {

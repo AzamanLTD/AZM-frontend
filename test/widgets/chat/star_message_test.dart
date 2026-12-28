@@ -160,6 +160,9 @@ void main() {
   ) async {
     await hold(tester, _message(id: ''), (_) {});
     expect(key('chat_menu_star'), findsNothing);
+    // Dismiss the first menu so the second press reaches its own bubble.
+    await tester.tapAt(const Offset(6, 600));
+    await tester.pumpAndSettle();
     await hold(tester, _message(), null);
     expect(key('chat_menu_star'), findsNothing);
   });

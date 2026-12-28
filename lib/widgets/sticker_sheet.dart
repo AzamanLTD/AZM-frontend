@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/sticker_history.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
@@ -131,6 +134,17 @@ class PersonalSticker extends ConsumerWidget {
                 enabled: moving,
                 builder: (play) => LottieBuilder(
                   lottie: StickerFile(asset),
+                  frameBuilder: (context, child, composition) {
+                    if (composition != null) return child;
+                    final preview = asset
+                        .replaceFirst('/packs/', '/previews/')
+                        .replaceFirst('.tgs', '.png');
+                    return Image.asset(
+                      preview,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Text(name),
+                    );
+                  },
                   frameRate: const FrameRate(30),
                   controller: moving
                       ? null
@@ -211,63 +225,226 @@ class StickerSheet extends ConsumerStatefulWidget {
   ConsumerState<StickerSheet> createState() => _StickerSheetState();
 }
 
+final _history = Provider<StickerHistory>((ref) {
+  final member = ref.watch(authProvider.select((a) => a.user?.id));
+  final history = StickerHistory(member, chatStickers.keys.toSet());
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  unawaited(
+    history.load().then((_) {
+      if (!disposed) ref.notifyListeners();
+    }),
+  );
+  return history;
+});
+
 class _StickerSheetState extends ConsumerState<StickerSheet> {
   bool sent = false;
+  final portal = OverlayPortalController();
+  String? preview;
+  final cells = <String, GlobalKey>{};
+
+  void show(String path) {
+    if (preview == path) return;
+    setState(() => preview = path);
+    portal.show();
+  }
+
+  void dismiss() {
+    portal.hide();
+    setState(() => preview = null);
+  }
+
+  void slide(String tab, Offset point) {
+    for (final cell in cells.entries) {
+      if (!cell.key.startsWith('$tab/')) continue;
+      final box = cell.value.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null &&
+          box.attached &&
+          box.hasSize &&
+          box.size.contains(box.globalToLocal(point))) {
+        show(cell.key.substring(tab.length + 1));
+        return;
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    return SafeArea(
-      top: false,
-      child: DefaultTabController(
-        length: stickerTabs.length,
-        child: Container(
-          height: 330,
-          color: colors.surface,
-          child: Column(
-            children: [
-              TabBar(
-                labelColor: colors.textPrimary,
-                unselectedLabelColor: colors.textSecondary,
-                indicatorColor: colors.accent,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [
-                  for (final title in stickerTabs.keys)
-                    Tab(height: 52, text: title),
+    final history = ref.watch(_history);
+    final tabs = {
+      ...stickerTabs,
+      for (final entry in {
+        'Recent': history.recent,
+        'Favourites': history.favourites,
+      }.entries)
+        entry.key: {for (final path in entry.value) path: chatStickers[path]!},
+    };
+    final path = preview;
+    final saved = history.favourites.contains(path);
+    return PopScope(
+      canPop: path == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && preview != null) dismiss();
+      },
+      child: OverlayPortal(
+        controller: portal,
+        overlayChildBuilder: (context) => path == null
+            ? const SizedBox.shrink()
+            : Stack(
+                children: [
+                  Positioned.fill(
+                    child: ModalBarrier(
+                      color: Colors.black38,
+                      onDismiss: dismiss,
+                      semanticsLabel: 'Close preview',
+                    ),
+                  ),
+                  SafeArea(
+                    child: Align(
+                      alignment: const Alignment(0, -.65),
+                      child: Material(
+                        borderRadius: BorderRadius.circular(28),
+                        color: colors.surface,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: PersonalSticker(path, size: 160),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: saved
+                                        ? 'Remove from favourites'
+                                        : 'Add to favourites',
+                                    onPressed: () {
+                                      unawaited(history.toggle(path));
+                                      dismiss();
+                                    },
+                                    icon: Icon(
+                                      saved
+                                          ? HugeIconsSolid.star
+                                          : HugeIconsStroke.star,
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Close preview',
+                                    onPressed: dismiss,
+                                    icon: Icon(
+                                      HugeIconsStroke.cancel01,
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              Expanded(
-                child: TabBarView(
+        child: TickerMode(
+          enabled: path == null,
+          child: SafeArea(
+            top: false,
+            child: DefaultTabController(
+              length: tabs.length,
+              child: Container(
+                height: 330,
+                color: colors.surface,
+                child: Column(
                   children: [
-                    for (final pack in stickerTabs.values)
-                      GridView.extent(
-                        // Prepare one neighbouring row, not several screens of vectors.
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(100),
-                        maxCrossAxisExtent: 100,
-                        padding: const EdgeInsets.all(12),
+                    TabBar(
+                      labelColor: colors.textPrimary,
+                      unselectedLabelColor: colors.textSecondary,
+                      indicatorColor: colors.accent,
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      tabs: [
+                        for (final title in tabs.keys)
+                          Tab(height: 52, text: title),
+                      ],
+                    ),
+                    Expanded(
+                      child: TabBarView(
                         children: [
-                          for (final entry in pack.entries)
-                            IconButton(
-                              tooltip: 'Send ${entry.value} sticker',
-                              icon: ExcludeSemantics(
-                                child: PersonalSticker(entry.key, size: 72),
+                          for (final tab in tabs.entries)
+                            if (tab.value.isEmpty)
+                              Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(
+                                    tab.key == 'Recent'
+                                        ? 'Stickers you choose will appear here.'
+                                        : 'Hold a sticker to add it to favourites.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              GridView.extent(
+                                scrollCacheExtent:
+                                    const ScrollCacheExtent.pixels(100),
+                                maxCrossAxisExtent: 100,
+                                padding: const EdgeInsets.all(12),
+                                children: [
+                                  for (final entry in tab.value.entries)
+                                    GestureDetector(
+                                      key: cells.putIfAbsent(
+                                        '${tab.key}/${entry.key}',
+                                        () => GlobalKey(),
+                                      ),
+                                      onLongPressStart: (_) => show(entry.key),
+                                      onLongPressMoveUpdate: (event) =>
+                                          slide(tab.key, event.globalPosition),
+                                      onLongPressCancel: () {
+                                        if (preview != null) dismiss();
+                                      },
+                                      child: Tooltip(
+                                        triggerMode: TooltipTriggerMode.manual,
+                                        message: 'Send ${entry.value} sticker',
+                                        child: IconButton(
+                                          icon: ExcludeSemantics(
+                                            child: PersonalSticker(
+                                              entry.key,
+                                              size: 72,
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            if (sent || preview != null) return;
+                                            sent = true;
+                                            unawaited(
+                                              history.remember(entry.key),
+                                            );
+                                            Navigator.pop(context);
+                                            widget.onStickerSelected(
+                                              entry.key,
+                                              animatedSticker(entry.key),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                              onPressed: () {
-                                if (sent) return;
-                                sent = true;
-                                Navigator.pop(context);
-                                widget.onStickerSelected(
-                                  entry.key,
-                                  animatedSticker(entry.key),
-                                );
-                              },
-                            ),
                         ],
                       ),
+                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

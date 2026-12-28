@@ -219,6 +219,28 @@ class ChatMessage {
     this.expiresAt,
   });
 
+  /// One entry per member per emoji, for both history and live events.
+  static Map<String, List<int>>? parseReactions(Object? raw) {
+    if (raw is! Map) return null;
+    final result = <String, List<int>>{};
+    for (final entry in raw.entries) {
+      final emoji = entry.key;
+      final members = entry.value;
+      if (emoji is! String || emoji.trim().isEmpty || members is! List) {
+        continue;
+      }
+      final ids = members.whereType<int>().where((id) => id > 0).toSet();
+      if (ids.isNotEmpty) result[emoji] = ids.toList();
+    }
+    // Only a genuine clear may erase all existing reactions.
+    if (result.isEmpty &&
+        raw.isNotEmpty &&
+        !raw.values.every((v) => v is List && v.isEmpty)) {
+      return null;
+    }
+    return result;
+  }
+
   /// Parse a server JSON payload into a ChatMessage.
   /// Works for DirectMessage, Message (trade), GroupMessage, TicketMessage.
   factory ChatMessage.fromJson(
@@ -231,15 +253,8 @@ class ChatMessage {
     final rawType = (json['messageType'] ?? json['type'] ?? 'TEXT')
         .toString()
         .toUpperCase();
-    final rawReactions = json['reactions'];
-    Map<String, List<int>> parsedReactions = {};
-    if (rawReactions is Map) {
-      rawReactions.forEach((k, v) {
-        if (v is List) {
-          parsedReactions[k.toString()] = v.whereType<int>().toList();
-        }
-      });
-    }
+    final parsedReactions =
+        parseReactions(json['reactions']) ?? <String, List<int>>{};
     List<int>? waveform;
     final rawWave = json['mediaWaveformPeaks'];
     if (rawWave is List) waveform = rawWave.whereType<int>().toList();

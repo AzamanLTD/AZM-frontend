@@ -1,0 +1,93 @@
+import 'package:flutter/services.dart';
+import 'package:azaman/services/sticker_history.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('only active stickers have a bundled still preview', () async {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    expect(
+      manifest.listAssets().where(
+        (p) => p.startsWith('assets/stickers/previews/'),
+      ),
+      unorderedEquals(
+        chatStickers.keys.map(
+          (path) => path
+              .replaceFirst('/packs/', '/previews/')
+              .replaceFirst('.tgs', '.png'),
+        ),
+      ),
+    );
+  });
+  test(
+    'member history is bounded, deduplicated, filtered and isolated',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final paths = chatStickers.keys.toSet();
+      final a = StickerHistory('a', paths);
+      for (final path in paths.take(21)) {
+        await a.remember(path);
+      }
+      await a.remember(paths.first);
+      await a.remember(paths.first);
+      await a.toggle(paths.last);
+      await a.toggle('retired');
+      final restored = StickerHistory('a', paths);
+      await restored.load();
+      expect(restored.recent.length, 16);
+      expect(restored.recent.first, paths.first);
+      expect(restored.recent.toSet().length, 16);
+      expect(restored.favourites, [paths.last]);
+      final b = StickerHistory('b', paths);
+      await b.load();
+      expect(b.recent, isEmpty);
+      expect(b.favourites, isEmpty);
+      await restored.toggle(paths.last);
+      expect(restored.favourites, isEmpty);
+    },
+  );
+  testWidgets('hold and slide previews the second sticker without sending', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final sent = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: StickerSheet(onStickerSelected: (p, _) => sent.add(p)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final first = find.byTooltip('Send Laughing till I cry sticker');
+    final second = find.byTooltip('Send Big kiss sticker');
+    final start = tester.getCenter(first);
+    final end = tester.getCenter(second);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pump();
+    expect(find.byTooltip('Add to favourites'), findsOneWidget);
+    await gesture.moveTo(end);
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.tap(find.byTooltip('Add to favourites'));
+    await tester.pump();
+    await tester.tap(find.text('Favourites'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(second, findsOneWidget);
+    expect(first, findsNothing);
+    expect(sent, isEmpty);
+  });
+}

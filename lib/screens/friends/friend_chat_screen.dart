@@ -259,10 +259,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     // Any other component's listener stays attached.
     if (socket != null) {
       if (_onFriendTyping != null) socket.off('friend_typing', _onFriendTyping);
-      if (_onTicketPresence != null)
+      if (_onTicketPresence != null) {
         socket.off('ticket_presence_update', _onTicketPresence);
-      if (_onTicketStatus != null)
+      }
+      if (_onTicketStatus != null) {
         socket.off('ticket_status_changed', _onTicketStatus);
+      }
     }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -654,7 +656,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     final presence = ref.watch(presenceProvider(widget.friendId));
     final online = presence?.online ?? peer?.isOnline == true;
     final myUserId =
-        int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
+        int.tryParse(
+          ref.watch(authProvider.select((a) => a.user?.id)) ?? '0',
+        ) ??
+        0;
 
     final tone = ChatTone.of(ref.watch(themeProvider));
     final blocked = ref.watch(isBlockedProvider(widget.friendId));
@@ -869,6 +874,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                     myUserId: myUserId,
                                     showAvatar: false,
                                     showSenderName: false,
+                                    reactionNames: {
+                                      if (!blocked &&
+                                          widget.friendId > 0 &&
+                                          myUserId > 0)
+                                        widget.friendId: widget.friendUsername,
+                                    },
                                     peerName: widget.friendUsername,
                                     peerAvatar: peer?.pictureUrl,
                                     onRequestAgain: _openRequestModal,

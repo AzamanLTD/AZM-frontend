@@ -263,6 +263,62 @@ void main() {
     });
   });
 
+  group('double tap', () {
+    Future<void> twice(WidgetTester tester) async {
+      final words = find.text('See you at six');
+      await tester.tap(words);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(words);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a double tap asks once and waits for the server chip', (
+      tester,
+    ) async {
+      final calls = _Calls();
+      await tester.pumpWidget(_host(_msg(me: false), calls));
+      await tester.pumpAndSettle();
+      await twice(tester);
+      expect(calls.reacts, ['m1❤️']);
+      expect(find.byType(ChatReactionPop), findsNothing);
+    });
+    testWidgets('pending and disabled messages cannot quick react', (
+      tester,
+    ) async {
+      final calls = _Calls();
+      await tester.pumpWidget(_host(_msg(id: ''), calls));
+      await twice(tester);
+      SharedPreferences.setMockInitialValues({'chat.doubleTap.1': ''});
+      await tester.pumpWidget(_host(_msg(), calls));
+      await twice(tester);
+      expect(calls.reacts, isEmpty);
+      expect(await quickReactionFor(0), isNull);
+    });
+    testWidgets(
+      'choosing a shortcut is private to this member and does not react',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final calls = _Calls();
+        await tester.pumpWidget(_host(_msg(), calls));
+        await _longPress(tester);
+        final settings = find.byTooltip('Double-tap reaction');
+        expect(tester.getSize(settings).shortestSide, greaterThanOrEqualTo(48));
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Use 😂'));
+        await tester.pumpAndSettle();
+        expect(calls.reacts, isEmpty);
+        expect(await quickReactionFor(1), '😂');
+        expect(await quickReactionFor(2), '❤️');
+        await tester.tapAt(const Offset(6, 6));
+        await tester.pumpAndSettle();
+        await twice(tester);
+        expect(calls.reacts, ['m1😂']);
+      },
+    );
+  });
+
   group('menu', () {
     testWidgets('opens over the bubble with the pill and the actions', (
       tester,

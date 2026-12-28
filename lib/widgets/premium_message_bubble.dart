@@ -49,6 +49,9 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
   final int myUserId;
   final OnReplyCallback? onReply;
   final OnReactCallback? onReact;
+
+  /// Display names available to this conversation, never a global directory.
+  final Map<int, String> reactionNames;
   final OnEditCallback? onEdit;
   final OnDeleteCallback? onDelete;
   final VoidCallback? onRetry; // called on failed bubble tap
@@ -71,6 +74,7 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
     this.showSenderName = false,
     this.onReply,
     this.onReact,
+    this.reactionNames = const {},
     this.onEdit,
     this.onDelete,
     this.onRetry,
@@ -325,6 +329,29 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   // ── REACTION SHELF ─────────────────────────────────────────────────────
+  String? _participantsFor;
+
+  @override
+  void didUpdateWidget(covariant PremiumMessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message.id != oldWidget.message.id ||
+        widget.message.localId != oldWidget.message.localId ||
+        widget.myUserId != oldWidget.myUserId ||
+        !widget.message.reactions.containsKey(_participantsFor)) {
+      _participantsFor = null;
+    }
+  }
+
+  String _reactionName(int id) {
+    if (id <= 0) return '\u2014';
+    if (id == widget.myUserId) return 'You';
+    final name = widget.reactionNames[id]?.trim() ?? '';
+    if (name.isEmpty || RegExp(r'^@?member_[0-9a-f]{12}$').hasMatch(name)) {
+      return '\u2014';
+    }
+    return name;
+  }
+
   Widget _reactionShelf(AzamanColors c, ChatTone tone, AzTier tier) {
     final reactions = widget.message.reactions;
     if (reactions.isEmpty) return const SizedBox.shrink();
@@ -337,56 +364,100 @@ class _State extends ConsumerState<PremiumMessageBubble>
     }
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        alignment: _isMe ? WrapAlignment.end : WrapAlignment.start,
-        children: reactions.entries.map((e) {
-          final iMine = e.value.contains(widget.myUserId);
-          return ChatReactionPop(
-            key: ValueKey('reaction-${e.key}'),
-            animate: freshSet.contains(e.key),
-            tier: tier,
-            child: GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                widget.onReact?.call(widget.message.id, e.key);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: iMine
-                      ? Color.alphaBlend(
-                          tone.accent.withValues(alpha: 0.22),
-                          tone.incomingFill,
-                        )
-                      : tone.incomingFill,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text.rich(
-                      chatGlyphs(e.key),
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${e.value.length}',
-                      style: TextStyle(
-                        color: tone.incomingInk.withValues(
-                          alpha: iMine ? 1 : 0.7,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: _isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            alignment: _isMe ? WrapAlignment.end : WrapAlignment.start,
+            children: reactions.entries.map((e) {
+              final iMine = e.value.contains(widget.myUserId);
+              return ChatReactionPop(
+                key: ValueKey('reaction-${e.key}'),
+                animate: freshSet.contains(e.key),
+                tier: tier,
+                child: Semantics(
+                  button: true,
+                  selected: iMine,
+                  expanded: _participantsFor == e.key,
+                  onLongPressHint: _participantsFor == e.key
+                      ? 'Hide who reacted'
+                      : 'Show who reacted',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPress: () => setState(() {
+                      _participantsFor = _participantsFor == e.key
+                          ? null
+                          : e.key;
+                    }),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.onReact?.call(widget.message.id, e.key);
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: iMine
+                                ? Color.alphaBlend(
+                                    tone.accent.withValues(alpha: 0.22),
+                                    tone.incomingFill,
+                                  )
+                                : tone.incomingFill,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text.rich(
+                                chatGlyphs(e.key),
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${e.value.length}',
+                                style: TextStyle(
+                                  color: tone.incomingInk.withValues(
+                                    alpha: iMine ? 1 : 0.7,
+                                  ),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
+                  ),
                 ),
+              );
+            }).toList(),
+          ),
+          if (reactions[_participantsFor] case final ids?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                ids.map(_reactionName).join(' \u00b7 '),
+                key: const ValueKey('reaction_participants'),
+                style: TextStyle(color: tone.groundInk, fontSize: 13),
               ),
             ),
-          );
-        }).toList(),
+        ],
       ),
     );
   }
@@ -560,6 +631,34 @@ class _State extends ConsumerState<PremiumMessageBubble>
   // ── LONG PRESS ─────────────────────────────────────────────────────────
   // The floating menu (the bubble lifted, a reaction pill above, actions
   // below). If the bubble cannot be captured the old sheet opens instead.
+  Future<void> _quickReact() async {
+    final member = widget.myUserId;
+    final id = widget.message.id;
+    final emoji = await quickReactionFor(member);
+    if (!mounted ||
+        member != widget.myUserId ||
+        id != widget.message.id ||
+        emoji == null ||
+        !_canQuickReact ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    widget.onReact?.call(id, emoji);
+  }
+
+  bool get _canQuickReact {
+    final m = widget.message;
+    return widget.onReact != null &&
+        widget.myUserId > 0 &&
+        m.id.isNotEmpty &&
+        !m.isDeleted &&
+        !m.isExpired &&
+        (m.kind == MessageKind.text || m.kind == MessageKind.sticker) &&
+        (m.status == MessageStatus.sent ||
+            m.status == MessageStatus.delivered ||
+            m.status == MessageStatus.read);
+  }
+
   Future<void> _onLongPress(
     BuildContext ctx,
     AzamanColors c,
@@ -890,7 +989,14 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         if (msg.kind == MessageKind.sticker &&
                                             (msg.mediaUrl ?? '').isEmpty &&
                                             !msg.isDeleted)
-                                          PersonalSticker(msg.stickerAssetPath),
+                                          GestureDetector(
+                                            onDoubleTap: _canQuickReact
+                                                ? _quickReact
+                                                : null,
+                                            child: PersonalSticker(
+                                              msg.stickerAssetPath,
+                                            ),
+                                          ),
                                         // Media bubble
                                         if (barePhoto)
                                           _barePhoto(c, tone, bubbleMaxWidth)
@@ -978,6 +1084,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               if (msg.text.isNotEmpty)
                                                 ChatLinkText(
                                                   msg.text,
+                                                  onDoubleTap: _canQuickReact
+                                                      ? _quickReact
+                                                      : null,
                                                   style: TextStyle(
                                                     color: _isMe
                                                         ? tone.outgoingInk
