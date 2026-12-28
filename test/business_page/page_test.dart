@@ -6,6 +6,7 @@ import 'package:azaman/business_page/page_data.dart';
 import 'package:azaman/business_page/page_preview.dart';
 import 'package:azaman/business_page/page_screen.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -251,8 +252,16 @@ void main() {
   ) async {
     final shop = _Shop();
     await _open(t, shop);
+    StorefrontFrame frame() =>
+        t.widget<StorefrontFrame>(find.byType(StorefrontFrame));
+    final cover = frame().headerBackground;
+    expect(cover, isNotNull);
+    expect(frame().namesStore, isTrue);
     await tapKey(t, 'page-look-drop');
     expect(_shown(t).publishedDesign!.template, 'drop');
+    expect(frame().headerBackground, isNotNull);
+    expect(frame().headerBackground, isNot(cover));
+    expect(frame().namesStore, isTrue);
     expect(_state(t), 'Only you see this. It is not kept yet.');
     expect(shop.said, isEmpty);
 

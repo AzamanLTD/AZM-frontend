@@ -393,6 +393,7 @@ class PageDesk {
     required this.look,
     required this.version,
     this.brand,
+    this.businessName,
     this.live,
     this.liveSince,
     this.everLive = false,
@@ -411,6 +412,7 @@ class PageDesk {
 
   /// The business's own colour, when it chose one.
   final int? brand;
+  final String? businessName;
 
   /// What customers see.
   final PageLook? live;
@@ -465,6 +467,7 @@ class PageApi extends BusinessApi {
     return PageDesk(
       businessId: readText(business['id']) ?? businessId ?? '',
       code: code,
+      businessName: readText(business['businessName']),
       kind: kind,
       look: PageLook(kind, readMap(data['blueprint'])),
       version: version,

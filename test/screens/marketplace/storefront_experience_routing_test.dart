@@ -270,6 +270,77 @@ void main() {
     );
   }
 
+  for (final (category, template, named) in [
+    ('RETAIL', 'lookbook', true),
+    ('RETAIL', 'drop', true),
+    ('RETAIL', 'boutique', true),
+    ('RETAIL', 'aisles', false),
+    ('FOOD_BEVERAGE', 'dishbook', true),
+    ('FOOD_BEVERAGE', 'tasting', true),
+    ('FOOD_BEVERAGE', 'counter', false),
+    ('LOGISTICS', 'route', false),
+  ]) {
+    testWidgets(
+      '$template replaces the stock cover and keeps one store identity',
+      (tester) async {
+        final experience = <String, dynamic>{
+          'presentation': {
+            'version': 1,
+            'template': template,
+            'palette': 'forest',
+            'density': 'airy',
+            'media': 'square',
+            'heading': 'Today',
+            'showDescription': true,
+            'selection': <String>[],
+          },
+        };
+        await _pump(
+          tester,
+          category: category,
+          publishedDesign: StorePresentation.fromExperience(
+            experience,
+            category,
+          )!,
+          ghsById: const {'p1': '42.00'},
+        );
+        final header = find.byKey(const Key('storefront-header'));
+        final frame = tester.widget<StorefrontFrame>(
+          find.byType(StorefrontFrame),
+        );
+        expect(frame.designed, isTrue);
+        expect(frame.namesStore, named);
+        expect(
+          find.descendant(
+            of: header,
+            matching: find.byWidgetPredicate(
+              (w) => w is ClipPath && w.clipper is StoreCoverClipper,
+            ),
+          ),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('storefront-actions')), findsOneWidget);
+        expect(find.byKey(const Key('storefront-back')), findsOneWidget);
+        expect(
+          find.descendant(of: header, matching: find.text('Asanka Kitchen')),
+          named ? findsNothing : findsOneWidget,
+        );
+        if (named) {
+          expect(
+            find.text(
+              category == 'RETAIL' ? 'ASANKA KITCHEN' : 'Asanka Kitchen',
+            ),
+            findsOneWidget,
+          );
+        }
+        if (category == 'FOOD_BEVERAGE') {
+          expect(find.text('Full menu book'), findsOneWidget);
+          expect(find.byKey(const Key('eat-serving-line')), findsOneWidget);
+        }
+      },
+    );
+  }
+
   group('storefrontExperienceFor', () {
     BusinessProfile biz(String category) => BusinessProfile.fromJson({
       'id': 'biz-1',

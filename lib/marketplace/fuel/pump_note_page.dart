@@ -21,11 +21,13 @@ class PumpNotePage extends ConsumerWidget {
     this.isTesting = false,
     this.brand,
     this.design,
+    this.asPreview = false,
   });
 
   final String businessId;
   final BusinessLocation station;
   final String title;
+  final bool asPreview;
   final bool isTesting;
   final Color? brand;
 
@@ -38,13 +40,23 @@ class PumpNotePage extends ConsumerWidget {
     final trying = design;
     Widget note(StorePresentation? look) => FuelPumpJourney(
       design: look,
+      previewStation: asPreview,
       branches: [station],
       brand: brand ?? const Color(0xff103d33),
       retry: () => ref.invalidate(provider),
     );
     return Scaffold(
       appBar: AppBar(
-        title: NameWithTestingTag(isTesting: isTesting, name: Text(title)),
+        title: NameWithTestingTag(
+          isTesting: isTesting,
+          name: Text(
+            asPreview && title.trim() == station.label.trim()
+                ? (trying?.template == 'pump_ticket'
+                      ? 'Pump ticket'
+                      : 'Pump board')
+                : title,
+          ),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(

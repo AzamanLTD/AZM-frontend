@@ -73,6 +73,7 @@ import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/widgets/component_store.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_presentation.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
 import 'package:azaman/models/business_models.dart';
@@ -2235,90 +2236,64 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 item.product.businessProfileId == business.id)
               item.product.id: (section, item),
       };
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!custom)
-            Wrap(
-              alignment: WrapAlignment.spaceEvenly,
-              children: [
-                if (!page.data.isEmpty)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: () => openEatServeYourself(context, page),
-                    child: const Text('Serve yourself'),
-                  ),
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: _openMenuBook,
-                  child: const Text('Full menu book'),
-                ),
-              ],
-            ),
-          EatPresentation(
-            ordering: ordering,
-            componentBrand: business.storefrontAccent,
-            branch: _locations.length == 1 ? _locations.single.label : null,
-            onCart: () => context.push(AzRoutes.cart),
-            actionFor: (dish) => Consumer(
-              builder: (context, ref, _) {
-                final order = page.ordering;
-                final count = ref.watch(
-                  cartProvider.select(
-                    (cart) => order.countInBasket(cart, dish.id),
-                  ),
-                );
-                final price = double.tryParse(dish.priceGhs ?? '');
-                if (order.atTable ||
-                    order.hasOptions(dish) ||
-                    dish.hasOptions ||
-                    price == null ||
-                    !price.isFinite ||
-                    price <= 0) {
-                  return count == 0
-                      ? const SizedBox.shrink()
-                      : Text('$count in basket');
-                }
-                return TextButton(
-                  onPressed: () => eatTap(order, context, dish),
-                  child: Text(
-                    'Add ${dish.name}${count == 0 ? '' : ' ($count in basket)'}',
-                  ),
-                );
-              },
-            ),
-            sections: {
-              for (final entry in menu.entries) entry.key: entry.value.$1.title,
-            },
-            unavailable: {
-              for (final entry in menu.entries)
-                if (entry.value.$1.unavailableReason(entry.value.$2)
-                    case final reason?)
-                  entry.key: reason,
-            },
-            key: ValueKey((business.id, design.template)),
-            presentation: design,
-            brand: brand,
-            storeName: business.businessName,
-            products: [for (final entry in menu.values) entry.$2.product],
-            onOpen: (p) {
-              final entry = menu[p.id];
-              if (entry != null) {
-                showEatDish(
-                  context,
-                  entry.$2,
-                  entry.$1,
-                  page,
-                  palette,
-                  detailStyle: design.components?.sections?.forms['detail'],
-                  showCalories: design.components?.sections?.calories == true,
-                );
-              }
-            },
-          ),
-        ],
+      return EatPresentation(
+        ordering: ordering,
+        componentBrand: business.storefrontAccent,
+        branch: _locations.length == 1 ? _locations.single.label : null,
+        onCart: () => context.push(AzRoutes.cart),
+        actionFor: (dish) => Consumer(
+          builder: (context, ref, _) {
+            final order = page.ordering;
+            final count = ref.watch(
+              cartProvider.select((cart) => order.countInBasket(cart, dish.id)),
+            );
+            final price = double.tryParse(dish.priceGhs ?? '');
+            if (order.atTable ||
+                order.hasOptions(dish) ||
+                dish.hasOptions ||
+                price == null ||
+                !price.isFinite ||
+                price <= 0) {
+              return count == 0
+                  ? const SizedBox.shrink()
+                  : Text('$count in basket');
+            }
+            return TextButton(
+              onPressed: () => eatTap(order, context, dish),
+              child: Text(
+                'Add ${dish.name}${count == 0 ? '' : ' ($count in basket)'}',
+              ),
+            );
+          },
+        ),
+        sections: {
+          for (final entry in menu.entries) entry.key: entry.value.$1.title,
+        },
+        unavailable: {
+          for (final entry in menu.entries)
+            if (entry.value.$1.unavailableReason(entry.value.$2)
+                case final reason?)
+              entry.key: reason,
+        },
+        key: ValueKey((business.id, design.template)),
+        presentation: design,
+        brand: brand,
+        storeName: business.businessName,
+        products: [for (final entry in menu.values) entry.$2.product],
+        onOpen: (p) {
+          final entry = menu[p.id];
+          if (entry != null) {
+            showEatDish(
+              context,
+              entry.$2,
+              entry.$1,
+              page,
+              palette,
+              detailStyle: design.components?.sections?.forms['detail'],
+              showCalories: design.components?.sections?.calories == true,
+            );
+          }
+        },
       );
     }
 
@@ -2349,11 +2324,51 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ),
     );
 
+    // Keep the normal cover until the matching template can actually
+    // render. The studio and the published route use this same decision.
+    final rendered =
+        experience == StorefrontExperience.ride ||
+        ((isEat || experience == StorefrontExperience.retail) &&
+            items.isNotEmpty);
+    final paper = custom && rendered
+        ? ComponentStore.background(design!.components!)
+        : null;
+    final headerFill = !rendered || design == null
+        ? null
+        : paper ??
+              switch (experience) {
+                StorefrontExperience.restaurant => EatPresentation.headerFill(
+                  context,
+                  design,
+                  brand,
+                ),
+                StorefrontExperience.retail => ShopPresentation.headerFill(
+                  context,
+                  design,
+                  brand,
+                ),
+                StorefrontExperience.ride => RideLook.of(
+                  context,
+                  design,
+                  brand: brand,
+                  base: colors,
+                ).band,
+                _ => null,
+              };
     final frame = StorefrontFrame(
       compactCover: design != null,
-      componentBackground: custom
-          ? ComponentStore.background(design!.components!)
-          : null,
+      headerBackground: headerFill,
+      namesStore:
+          rendered &&
+          (custom ||
+              const {
+                'dishbook',
+                'tasting',
+                'lookbook',
+                'drop',
+                'boutique',
+              }.contains(design?.template)),
+      componentBackground: paper,
       sliverBodyBuilder: isEat
           ? (context, colors) => [
               SliverToBoxAdapter(
@@ -2461,7 +2476,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: [
-        if (isEat && custom) ...[
+        if (isEat && design != null) ...[
           StorefrontAction(
             label: 'Full menu book',
             icon: HugeIconsStroke.menuRestaurant,

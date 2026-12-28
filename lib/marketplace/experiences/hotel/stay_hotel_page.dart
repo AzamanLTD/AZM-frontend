@@ -328,7 +328,12 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(20, safeTop + 76, 20, 14),
-                    child: _DesignHead(business: b, colors: colors),
+                    child: _DesignHead(
+                      business: b,
+                      colors: colors,
+                      namedInHero:
+                          design.template == 'retreat' && listed.isNotEmpty,
+                    ),
                   ),
                 ),
                 SliverToBoxAdapter(
@@ -919,7 +924,12 @@ class _HotelMark extends StatelessWidget {
 
 /// Whose storefront this is, above a published design.
 class _DesignHead extends StatelessWidget {
-  const _DesignHead({required this.business, required this.colors});
+  const _DesignHead({
+    required this.business,
+    required this.colors,
+    required this.namedInHero,
+  });
+  final bool namedInHero;
   final BusinessProfile business;
   final AzamanColors colors;
 
@@ -931,14 +941,17 @@ class _DesignHead extends StatelessWidget {
         child: _HotelMark(business: business, colors: colors, size: 40),
       ),
       const SizedBox(width: 12),
-      Expanded(
-        child: Text(
-          business.businessName,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: AzText.titleL.copyWith(color: colors.textPrimary),
+      if (namedInHero)
+        const Spacer()
+      else
+        Expanded(
+          child: Text(
+            business.businessName,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AzText.titleL.copyWith(color: colors.textPrimary),
+          ),
         ),
-      ),
       const SizedBox(width: 12),
       Text('STAY', style: AzText.eyebrow.copyWith(color: colors.textSecondary)),
     ],

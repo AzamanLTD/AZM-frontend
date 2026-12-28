@@ -109,7 +109,12 @@ class StorefrontAction {
 class StorefrontFrame extends ConsumerWidget {
   final bool compactCover;
   final Color? componentBackground;
-  bool get componentHeader => componentBackground != null;
+
+  /// A published layout supplies its own cover. Some layouts also print
+  /// the business name on that cover, while others lead with a product.
+  final Color? headerBackground;
+  final bool namesStore;
+  bool get designed => headerBackground != null;
   final BusinessProfile business;
 
   /// Banner priority is resolved by the caller (showcase → cover → logo →
@@ -165,6 +170,8 @@ class StorefrontFrame extends ConsumerWidget {
   const StorefrontFrame({
     this.compactCover = false,
     this.componentBackground,
+    this.headerBackground,
+    this.namesStore = false,
     super.key,
     required this.business,
     required this.bannerUrl,
@@ -213,19 +220,19 @@ class StorefrontFrame extends ConsumerWidget {
     final theme = ref.watch(themeProvider);
     final base = StorefrontTones.of(theme);
     final paper = componentBackground;
-    final tones = paper == null
-        ? base
-        : StorefrontTones(
-            upper: base.upper,
-            upperFill: base.upperFill,
-            lower: ThemeProvider.getColors(
-              ThemeData.estimateBrightnessForColor(paper) == Brightness.dark
-                  ? AzamanTheme.dark
-                  : AzamanTheme.light,
-            ),
-            lowerFill: paper,
-            palette: base.palette,
-          );
+    final headerFill = headerBackground;
+    AzamanColors on(Color fill) => ThemeProvider.getColors(
+      ThemeData.estimateBrightnessForColor(fill) == Brightness.dark
+          ? AzamanTheme.dark
+          : AzamanTheme.light,
+    );
+    final tones = StorefrontTones(
+      upper: headerFill == null ? base.upper : on(headerFill),
+      upperFill: headerFill ?? base.upperFill,
+      lower: paper == null ? base.lower : on(paper),
+      lowerFill: paper ?? base.lowerFill,
+      palette: base.palette,
+    );
     if (showTray && trayIcon == HugeIconsStroke.restaurant01) {
       ref.watch(latestDishProvider);
     }
@@ -354,12 +361,12 @@ class _Header extends ConsumerWidget {
 
     return Padding(
       key: const Key('storefront-header'),
-      padding: EdgeInsets.only(bottom: frame.componentHeader ? 6 : AzSpace.lg),
+      padding: EdgeInsets.only(bottom: frame.designed ? 6 : AzSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (frame.componentHeader)
+          if (frame.designed)
             Padding(
               padding: EdgeInsets.only(top: safeTop + 4, bottom: 4),
               child: Row(
@@ -620,7 +627,7 @@ class _Header extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!frame.componentHeader)
+        if (!frame.namesStore)
           Row(
             children: [
               Flexible(
@@ -666,7 +673,7 @@ class _Header extends ConsumerWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (business.isTesting) TestingTag(ink: colors.textPrimary),
-            if (frame.componentHeader && business.isVerified)
+            if (frame.namesStore && business.isVerified)
               Icon(
                 HugeIconsSolid.checkmarkBadge01,
                 size: 16,
@@ -1201,8 +1208,8 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
             key: const Key('storefront-lower-area'),
             decoration: BoxDecoration(
               color: tones.lowerFill,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AzRadius.xxl),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(frame.designed ? 0 : AzRadius.xxl),
               ),
             ),
             sliver: SliverMainAxisGroup(
@@ -1221,7 +1228,9 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
                     child: HomePanelScope(
                       colors: tones.lower,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: AzSpace.lg),
+                        padding: EdgeInsets.only(
+                          top: frame.designed ? 0 : AzSpace.lg,
+                        ),
                         child: frame.bodyBuilder(context, tones.lower),
                       ),
                     ),

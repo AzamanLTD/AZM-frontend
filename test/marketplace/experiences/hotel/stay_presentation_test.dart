@@ -743,6 +743,20 @@ void main() {
       final c = await pump(t, _Hotel(villas), _design('retreat'), dark: dark);
       final colors = c.read(themeProvider).colors;
       expect(colors.isDark, dark);
+      expect(
+        find.descendant(
+          of: key('stay-design-head'),
+          matching: find.text('Palm House'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: key('stay-design-hero'),
+          matching: find.text('PALM HOUSE'),
+        ),
+        findsOneWidget,
+      );
       for (final place in ['stay-design-head', 'stay-host']) {
         final ink = t
             .widget<Text>(
