@@ -651,12 +651,7 @@ class _FloorTableSheetState extends ConsumerState<FloorTableSheet>
   }
 
   Future<void> _give(FloorSnapshot snap, FloorTable t) async {
-    final to = await showAssignSheet(
-      context,
-      ref,
-      snap.waiters,
-      current: t.waiter?.id,
-    );
+    final to = await showAssignSheet(context, ref, snap.waiters, table: t);
     if (to == null || !mounted) return;
     final saved = await change(
       (s) => s.assign(
