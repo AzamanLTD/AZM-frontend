@@ -432,6 +432,10 @@ void main() {
         container.read(navPageFocusProvider.notifier).state = true;
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 110));
+        expect(
+          tester.getCenter(find.byKey(_launcher)).dx,
+          closeTo(tester.getCenter(pill).dx, 1),
+        );
         final offset = tester.getCenter(pill).dx - centre;
         expect(index == 1 ? -offset : offset, greaterThan(4));
         await tester.pumpAndSettle();
@@ -439,6 +443,45 @@ void main() {
       },
     );
   }
+
+  testWidgets('a direct switch carries focus from Chat toward Marketplace', (
+    tester,
+  ) async {
+    await _pumpNav(tester, selectedIndex: 1, focused: true);
+    final centre = tester.getCenter(find.byKey(_chatPill)).dx;
+    final host = tester.state<_NavHostState>(find.byType(_NavHost));
+    tester
+        .widget<PremiumBottomNav>(find.byType(PremiumBottomNav))
+        .onItemSelected(2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 95));
+    expect(tester.getCenter(find.byKey(_pill)).dx, greaterThan(centre + 4));
+    expect(host.homeTaps, 0);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.byKey(_pill)).dx, closeTo(centre, 1));
+  });
+
+  testWidgets('returning mid-flight keeps the launcher on the current path', (
+    tester,
+  ) async {
+    final container = await _pumpNav(tester, selectedIndex: 1);
+    final centre = tester.getCenter(find.byKey(_launcher)).dx;
+    final focus = container.read(navPageFocusProvider.notifier);
+    focus.state = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final before = tester.getCenter(find.byKey(_chatPill)).dx;
+    expect(before, lessThan(centre - 4));
+    focus.state = false;
+    await tester.pump();
+    expect(tester.getCenter(find.byKey(_launcher)).dx, closeTo(before, 1));
+    await tester.pump(const Duration(milliseconds: 110));
+    final returning = tester.getCenter(find.byKey(_launcher)).dx;
+    expect(returning, inInclusiveRange(before, centre));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.byKey(_launcher)).dx, closeTo(centre, 1));
+    expect(find.byKey(_chatPill), findsNothing);
+  });
 
   testWidgets('reduced motion: both directions land on the next frame', (
     tester,

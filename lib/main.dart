@@ -811,7 +811,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
               Tween<Offset>(
                 begin: Offset(_arrivalTravel * direction, 0),
                 end: Offset.zero,
-              ).chain(CurveTween(curve: MotionTokens.decelerate)),
+              ).chain(CurveTween(curve: MotionTokens.symmetric)),
             )
           // Reduced motion: the page simply is there.
           : _atRest;
