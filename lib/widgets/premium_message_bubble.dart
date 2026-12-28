@@ -759,10 +759,11 @@ class _State extends ConsumerState<PremiumMessageBubble>
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final msg = widget.message;
     final bubbleMaxWidth = MediaQuery.of(context).size.width * 0.74;
-    // A photo with nothing written around it is drawn edge to edge: no fill,
+    // A photo or video with nothing written around it is drawn edge to edge: no fill,
     // no frame, the time laid on the picture (owner, 23 Dec 2026).
-    final barePhoto =
-        msg.kind == MessageKind.image &&
+    final bareMedia =
+        (msg.kind == MessageKind.image || msg.kind == MessageKind.video) &&
+        msg.storyReply == null &&
         msg.hasMedia &&
         msg.text.trim().isEmpty &&
         msg.replyToId == null &&
@@ -964,7 +965,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
                           // Bubble body: fully rounded (a pill for one line),
                           // a neutral fill for incoming and the accent for
-                          // outgoing; no tail corner, no drop shadow.
+                          // outgoing; only bare media casts a small shadow.
                           AnimatedContainer(
                             key: const ValueKey('message_bubble_body'),
                             duration: const Duration(milliseconds: 300),
@@ -972,12 +973,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             constraints: BoxConstraints(
                               maxWidth: bubbleMaxWidth,
                             ),
-                            clipBehavior: barePhoto
+                            clipBehavior: bareMedia
                                 ? Clip.antiAlias
                                 : Clip.none,
                             decoration: BoxDecoration(
                               color:
-                                  barePhoto ||
+                                  bareMedia ||
                                       (emojiSize != null &&
                                           !widget.isHighlighted)
                                   ? Colors.transparent
@@ -992,9 +993,18 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         ? tone.outgoingFill
                                         : tone.incomingFill),
                               borderRadius: bubbleRadius,
+                              boxShadow: bareMedia
+                                  ? const [
+                                      BoxShadow(
+                                        color: Color(0x1A000000),
+                                        blurRadius: 5,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ]
+                                  : null,
                             ),
                             child: Padding(
-                              padding: barePhoto
+                              padding: bareMedia
                                   ? EdgeInsets.zero
                                   : EdgeInsets.fromLTRB(
                                       msg.replyToId != null ? 6 : 14,
@@ -1047,8 +1057,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             ),
                                           ),
                                         // Media bubble
-                                        if (barePhoto)
-                                          _barePhoto(c, tone, bubbleMaxWidth)
+                                        if (bareMedia)
+                                          _bareMedia(c, tone, bubbleMaxWidth)
                                         else if (msg.hasMedia) ...[
                                           _overItsTime(
                                             time: _captionOf(msg) == null
@@ -1250,9 +1260,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
-  /// A photo with no caption, reply or forward note: the picture is the
+  /// A photo or video with no caption, reply or forward note: the picture is the
   /// bubble, and the time sits on a small pill in its corner.
-  Widget _barePhoto(AzamanColors c, ChatTone tone, double maxWidth) {
+  Widget _bareMedia(AzamanColors c, ChatTone tone, double maxWidth) {
     final msg = widget.message;
     final dims = msg.mediaDimensions;
     return Stack(
@@ -1262,7 +1272,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
           sending: _sendingRing,
           maxWidth: maxWidth,
           payload: ChatMediaPayload(
-            type: 'IMAGE',
+            type: msg.kind == MessageKind.video ? 'VIDEO' : 'IMAGE',
+            messageId: msg.id.isEmpty ? msg.localId : msg.id,
+            uploadId: msg.localId,
+            duration: msg.mediaDuration,
             url: msg.mediaUrl,
             file: msg.localFile,
             mimeType: msg.mediaMimeType,

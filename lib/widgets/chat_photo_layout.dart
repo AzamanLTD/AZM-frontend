@@ -28,8 +28,28 @@ const double kChatPhotoWidest = 1 / 2;
 /// The box an unmeasured photo holds while it loads (height / width).
 const double kChatPhotoUnknown = 5 / 4;
 
-/// The widest a photo is drawn, even on a tablet.
+/// Stable request size shared with the full-screen viewer.
 const double kChatPhotoMaxWidth = 300;
+
+/// Leave room for the conversation around a preview. The viewer still gets
+/// the same cached image, independent of screen size and orientation.
+Size chatPreviewBox({
+  required Size screen,
+  double? maxWidth,
+  int? width,
+  int? height,
+  bool video = false,
+}) {
+  final limit = (screen.width * 0.64).clamp(0.0, 248.0).toDouble();
+  final film =
+      video && (width == null || height == null || width <= 0 || height <= 0);
+  return chatPhotoBox(
+    maxWidth: maxWidth == null || maxWidth > limit ? limit : maxWidth,
+    maxHeight: screen.height * 0.46,
+    width: film ? 16 : width,
+    height: film ? 9 : height,
+  );
+}
 
 /// The on-screen box for a photo of [width] x [height] pixels in a bubble at
 /// most [maxWidth] wide, never taller than [maxHeight]. Unknown sizes get the
