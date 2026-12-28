@@ -16,6 +16,7 @@
 //     honest 'GHS equivalent unavailable' — a guess is never rendered.
 // =============================================================================
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:azaman/business_payments/shop_payment.dart';
 import 'package:azaman/business_payments/shop_payments_api.dart';
@@ -241,6 +242,16 @@ class _FakeDashboardService extends BusinessService {
       page;
 }
 
+class _ProfileReads extends BusinessService {
+  final reads = <Completer<BusinessProfile?>>[];
+  @override
+  Future<BusinessProfile?> getMyBusiness() {
+    final pending = Completer<BusinessProfile?>();
+    reads.add(pending);
+    return pending.future;
+  }
+}
+
 class _PresetBusinessNotifier extends MyBusinessNotifier {
   _PresetBusinessNotifier(super.service, MyBusinessState preset) {
     state = preset;
@@ -358,6 +369,55 @@ Future<void> _openReport(WidgetTester tester) async {
 }
 
 void main() {
+  test(
+    'an older owner lookup cannot clear a newer profile or a saved edit',
+    () async {
+      final service = _ProfileReads();
+      final owner = MyBusinessNotifier(service);
+      addTearDown(owner.dispose);
+      final old = owner.load();
+      final latest = owner.load();
+      service.reads.last.complete(_dashboardProfile('FUEL'));
+      await latest;
+      service.reads.first.complete(null);
+      await old;
+      expect(owner.state.profile?.category, 'FUEL');
+      final refresh = owner.load();
+      owner.setProfile(_dashboardProfile('RETAIL'));
+      service.reads.last.completeError(Exception('offline'));
+      await refresh;
+      expect(owner.state.profile?.category, 'RETAIL');
+      expect(owner.state.error, isNull);
+      expect(owner.state.isLoading, isFalse);
+    },
+  );
+
+  testWidgets('a failed owner lookup offers retry instead of registration', (
+    tester,
+  ) async {
+    final service = _ProfileReads();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          myBusinessProvider.overrideWith((ref) => MyBusinessNotifier(service)),
+        ],
+        child: MaterialApp(home: BusinessDashboardScreen(service: service)),
+      ),
+    );
+    service.reads.single.completeError(Exception('offline'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Could not load your business.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(service.reads, hasLength(2));
+    service.reads.last.completeError(Exception('still offline'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Try again'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('order figures stay behind one report until requested', (
     tester,
   ) async {
@@ -387,8 +447,9 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(line), waiting == 0 ? findsNothing : findsOneWidget);
-      if (waiting != 0)
+      if (waiting != 0) {
         expect(find.text('2 payments to check'), findsOneWidget);
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });

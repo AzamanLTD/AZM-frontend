@@ -24,6 +24,9 @@ import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/utils/merchant_cedi.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -34,8 +37,45 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+/// Each scanner owns its search and results. A route parameter selects a
+/// workplace, while the server still checks access on every operation.
+class BusinessCheckInRoute extends ConsumerWidget {
+  const BusinessCheckInRoute({super.key, this.businessId});
+  final String? businessId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final member = ref.watch(authProvider.select((auth) => auth.user?.id));
+    final id = businessId;
+    if (id != null && !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Choose a valid workplace.')),
+      );
+    }
+    return ProviderScope(
+      key: ValueKey((member, id)),
+      overrides: [
+        marketplaceBookingServiceProvider.overrideWith(
+          (ref) => MarketplaceBookingService(
+            apiClient: ref.watch(apiClientProvider),
+            workplaceId: id,
+          ),
+        ),
+        checkInActionProvider.overrideWith(
+          (ref) => CheckInActionNotifier(
+            ref.watch(marketplaceBookingServiceProvider),
+          ),
+        ),
+      ],
+      child: BusinessCheckInScreen(businessId: id),
+    );
+  }
+}
+
 class BusinessCheckInScreen extends ConsumerStatefulWidget {
-  const BusinessCheckInScreen({super.key});
+  const BusinessCheckInScreen({super.key, this.businessId});
+  final String? businessId;
 
   @override
   ConsumerState<BusinessCheckInScreen> createState() =>
@@ -83,6 +123,16 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final checkInState = ref.watch(checkInActionProvider);
+    final id = widget.businessId;
+    final owned = ref.watch(myBusinessProvider).profile;
+    final staff = ref.watch(staffAccessProvider).asData?.value;
+    final ownerHere = owned != null && owned.id == id;
+    final business = ownerHere ? owned : staff?.business;
+    final canConfigure =
+        id != null &&
+        business?.id == id &&
+        const {'LOGISTICS', 'TRANSIT'}.contains(business?.category) &&
+        (ownerHere || staff?.can('settings.manage') == true);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -96,12 +146,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
         // Boarding rules are a business setting (owner or settings rights);
         // staff scanning at the door do not get the switch.
         actions: [
-          if (ref
-                  .watch(staffAccessProvider)
-                  .asData
-                  ?.value
-                  ?.can('settings.manage') ??
-              true)
+          if (canConfigure)
             IconButton(
               key: const ValueKey('boarding-rules'),
               tooltip: 'Boarding rules',

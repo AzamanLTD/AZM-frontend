@@ -24,6 +24,33 @@ class _Call {
 
 /// A scripted employer: each post takes the next step, which may answer, fail
 /// with a refusal, or throw as a dead network does.
+class _BriefEmployer extends _Employer {
+  _BriefEmployer() : super([]);
+  final headersSeen = <String?>[];
+  final payload = <String, dynamic>{
+    'success': true,
+    'businessProfileId': 'eat',
+    'shiftId': 's1',
+    'checked': ['Open tabs'],
+    'items': [
+      {'text': 'Open tabs: 2'},
+    ],
+    'metrics': [
+      {'label': 'Open tabs', 'value': 2},
+    ],
+  };
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    expect(endpoint, '/business-os/employees/work/brief?shiftId=s1');
+    headersSeen.add(headers?['x-azaman-business']);
+    return _ok(payload);
+  }
+}
+
 class _Employer extends ApiClient {
   _Employer(this.steps, {this.schedule});
   final List<FutureOr<http.Response> Function()> steps;
@@ -141,6 +168,72 @@ class _Member extends AuthProvider {
 }
 
 void main() {
+  ProviderContainer working(_BriefEmployer client) {
+    final c = _container(client);
+    c
+        .read(workSessionProvider.notifier)
+        .hydrate(
+          _eat,
+          Shift.fromJson(
+            _row(
+              's1',
+              status: 'CLOCKED_IN',
+              clockIn: DateTime.now().toIso8601String(),
+            ),
+          ),
+        );
+    return c;
+  }
+
+  test('end-shift reads current duties independently of Today', () async {
+    final client = _BriefEmployer();
+    final c = working(client);
+    expect((await c.read(workTodayProvider.future)).metrics.single, (
+      'Open tabs',
+      '2',
+    ));
+    client.payload['items'] = [];
+    final open = await c.read(workOpenItemsProvider.future);
+    expect(open.known, isTrue);
+    expect(open.checked, ['Open tabs']);
+    expect(open.items, isEmpty);
+    expect(open.handOver, isEmpty);
+    expect(client.headersSeen, ['eat', 'eat']);
+  });
+
+  for (final change in [
+    {'businessProfileId': 'other'},
+    {'shiftId': 's2'},
+    {'success': false},
+  ]) {
+    test('reject an unrelated or failed shift snapshot $change', () async {
+      final c = working(_BriefEmployer()..payload.addAll(change));
+      expect((await c.read(workTodayProvider.future)).metrics, isEmpty);
+      expect((await c.read(workOpenItemsProvider.future)).known, isFalse);
+    });
+  }
+
+  test('a malformed task never means nothing is open', () async {
+    final c = working(_BriefEmployer()..payload['items'] = [{}]);
+    expect((await c.read(workOpenItemsProvider.future)).known, isFalse);
+  });
+
+  test(
+    'changing workplace discards open items and does not query the previous job',
+    () async {
+      final client = _BriefEmployer();
+      final c = working(client);
+      final sub = c.listen(workOpenItemsProvider, (_, __) {});
+      addTearDown(sub.close);
+      expect((await c.read(workOpenItemsProvider.future)).items, [
+        'Open tabs: 2',
+      ]);
+      c.read(activeWorkplaceProvider.notifier).state = 'west';
+      expect((await c.read(workOpenItemsProvider.future)).known, isFalse);
+      expect(client.headersSeen, ['eat']);
+    },
+  );
+
   testWidgets(
     'a workplace chooser closes on account change without popping a newer page',
     (tester) async {
@@ -440,6 +533,7 @@ void main() {
     await session.endShift();
     final s = c.read(workSessionProvider);
     expect(s.phase, WorkPhase.ended);
+    expect(s.summary!.rows, contains(('Time after breaks', '7 h 32 min')));
     expect(
       s.summary!.worked,
       const Duration(hours: 8, minutes: 2, seconds: 11),
@@ -477,6 +571,7 @@ void main() {
     final s = c.read(workSessionProvider);
     expect(s.phase, WorkPhase.ended);
     expect(s.summary!.worked, const Duration(hours: 8));
+    expect(s.summary!.rows, isEmpty, reason: 'No net hours were confirmed');
   });
 
   test('no scheduled shift: the proposed unscheduled path is used', () async {
@@ -589,6 +684,21 @@ void main() {
     final s = c.read(workSessionProvider);
     expect(s.phase, WorkPhase.onShift);
     expect(s.message, 'Close the till first.');
+  });
+
+  test('a shift for a different workplace cannot attach to this job', () {
+    final c = _container(_Employer([]));
+    final shift = Shift.fromJson({
+      'id': 'other-shift',
+      'businessProfileId': 'another-store',
+      'status': 'CLOCKED_IN',
+      'clockedInAt': '2026-12-16T08:02:00.000',
+    });
+    final session = c.read(workSessionProvider.notifier);
+    session.hydrate(_scheduled(), shift);
+    expect(c.read(workSessionProvider).phase, WorkPhase.off);
+    session.hydrate(null, shift);
+    expect(c.read(workSessionProvider).phase, WorkPhase.off);
   });
 
   test('the server saying you are clocked in puts the phone on shift', () {

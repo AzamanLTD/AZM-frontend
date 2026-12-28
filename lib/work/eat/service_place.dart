@@ -26,7 +26,7 @@ final serviceOpenProvider = StateProvider<String?>((ref) => null);
 /// The business the floor, the kitchen and the bookings are asked for. Null
 /// lets the server choose, as it does for somebody with one job.
 final serviceBusinessProvider = Provider<String?>(
-  (ref) => ref.watch(serviceOpenProvider) ?? ref.watch(activeWorkplaceProvider),
+  (ref) => ref.watch(serviceOpenProvider) ?? ref.watch(workBusinessIdProvider),
 );
 
 /// The branch somebody works in, kept on this phone. Null is every branch.

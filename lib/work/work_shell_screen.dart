@@ -135,6 +135,29 @@ class WorkShellScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // A role change can arrive while the phone is offline or suspended.
+    _lifecycle = AppLifecycleListener(
+      onRestart: () {
+        ref.invalidate(workTodayProvider);
+        ref.invalidate(workOpenItemsProvider);
+        ref.invalidate(myWorkplacesProvider);
+        ref.invalidate(staffAccessProvider);
+        ref.invalidate(workerDashboardProvider);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   int _tab = 0;
   String? _coverJob;
   bool _choseTab = false;

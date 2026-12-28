@@ -31,9 +31,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/workplace_headers.dart';
 
 final rideWorkplaceProvider = Provider<String?>(
-  (ref) =>
-      ref.watch(activeWorkplaceProvider) ??
-      ref.watch(currentWorkplaceProvider)?.id,
+  (ref) => ref.watch(workBusinessIdProvider),
 );
 
 final rideCrewServiceProvider = Provider<RideCrewService>(

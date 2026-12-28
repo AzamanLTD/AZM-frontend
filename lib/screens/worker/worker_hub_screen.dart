@@ -536,7 +536,9 @@ List<WorkAction> workShortcuts(
         icon: HugeIconsStroke.qrCodeScan,
         title: 'Check in / Board',
         body: 'Scan a guest or passenger code, or find them by AZM-ID',
-        onTap: () => context.push('/marketplace/business/checkin'),
+        onTap: () => context.push(
+          '/marketplace/business/checkin?business=${Uri.encodeQueryComponent(access.business.id)}',
+        ),
       ),
     if ((standalone || goods) && access.canShootProducts)
       WorkAction(

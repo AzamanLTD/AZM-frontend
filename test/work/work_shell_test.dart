@@ -188,7 +188,8 @@ Future<_Server> _pump(
                 'businessName': 'Restaurant',
                 'category': 'FOOD_BEVERAGE',
               }),
-              permissions: eatRights ?? const {'restaurant.floor.serve'},
+              permissions:
+                  eatRights?.toSet() ?? const {'restaurant.floor.serve'},
             );
           }
           return null;
@@ -301,6 +302,41 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('returning from the background drops a revoked role', (
+    tester,
+  ) async {
+    final rights = {'marketing.view'};
+    await _pump(tester, gm: false, eatRights: rights);
+    await tester.tap(find.byKey(const ValueKey('work-tab-Work')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-reviews')), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    rights.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-reviews')), findsNothing);
+    expect(find.textContaining('Open Team for shift swaps'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'customer chat access opens the same tool on Work without granting team or money controls',
+    (tester) async {
+      await _pump(tester, gm: false, eatRights: {'customers.messages'});
+      await tester.tap(find.byKey(const ValueKey('work-tab-Work')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-chats')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-people')), findsNothing);
+      expect(find.byKey(const ValueKey('work-money')), findsNothing);
+      expect(find.textContaining('Open Team for shift swaps'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Stay housekeeping has no reception switch or desk shortcut', (
     tester,
   ) async {

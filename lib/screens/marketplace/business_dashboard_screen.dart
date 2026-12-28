@@ -61,15 +61,22 @@ final ownerDeskProvider = FutureProvider.autoDispose
       ).frontDesk(DateUtils.dateOnly(DateTime.now())),
     );
 
-class BusinessDashboardScreen extends ConsumerStatefulWidget {
+class BusinessDashboardScreen extends ConsumerWidget {
   /// Test seam: defaults to the real service; tests inject a subclass
   /// returning DTO-shaped fixtures. Production call sites are unchanged.
   final BusinessService? service;
   const BusinessDashboardScreen({super.key, this.service});
 
   @override
-  ConsumerState<BusinessDashboardScreen> createState() =>
-      _BusinessDashboardScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The notifier changes on account switches, including a new owner with
+    // no loaded profile. Never reuse another desk's figures or menu.
+    final owner = ref.watch(myBusinessProvider.notifier);
+    final id = ref.watch(
+      myBusinessProvider.select((state) => state.profile?.id),
+    );
+    return _OwnerDesk(key: ValueKey((owner, id)), service: service);
+  }
 
   /// The latest seven dated buckets of the backend revenue series, in
   /// chronological order. Sorting by `date` ('YYYY-MM-DD', so lexicographic
@@ -86,9 +93,14 @@ class BusinessDashboardScreen extends ConsumerStatefulWidget {
   }
 }
 
-class _BusinessDashboardScreenState
-    extends ConsumerState<BusinessDashboardScreen> {
-  late final _service = widget.service ?? BusinessService();
+class _OwnerDesk extends ConsumerStatefulWidget {
+  const _OwnerDesk({required super.key, this.service});
+  final BusinessService? service;
+  @override
+  ConsumerState<_OwnerDesk> createState() => _BusinessDashboardScreenState();
+}
+
+class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
   BusinessStats? _stats;
   List<BusinessProduct> _products = const [];
   bool _loading = true;
@@ -98,11 +110,14 @@ class _BusinessDashboardScreenState
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!ref.read(myBusinessProvider).hasLoaded) {
-        await ref.read(myBusinessProvider.notifier).load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(myBusinessProvider).profile == null) {
+        // Loading a profile mounts a new desk keyed by the returned id.
+        unawaited(ref.read(myBusinessProvider.notifier).loadOnce());
+        return;
       }
-      _loadDashboard();
+      unawaited(_loadDashboard());
     });
   }
 
@@ -110,18 +125,21 @@ class _BusinessDashboardScreenState
     if (!mounted) return;
     final request = ++_request;
     final profile = ref.read(myBusinessProvider).profile;
-    if (profile?.category == 'HOSPITALITY' || profile?.category == 'HOTEL') {
-      ref.invalidate(ownerDeskProvider(profile!.id));
+    if (profile == null) return;
+    final service =
+        widget.service ?? BusinessService(catalogueWorkplace: profile.id);
+    if (profile.category == 'HOSPITALITY' || profile.category == 'HOTEL') {
+      ref.invalidate(ownerDeskProvider(profile.id));
       ref.invalidate(waitingProvider(profile.id));
     }
-    if (profile != null) ref.invalidate(shopPaymentCountsProvider(profile.id));
+    ref.invalidate(shopPaymentCountsProvider(profile.id));
     BusinessStats? stats;
     ProductPage? page;
     await Future.wait<void>([
-      _service.getBusinessStats().then<void>((value) {
+      service.getBusinessStats().then<void>((value) {
         stats = value;
       }, onError: (Object _) {}),
-      _service.getMyProducts().then<void>((value) {
+      service.getMyProducts().then<void>((value) {
         page = value;
       }, onError: (Object _) {}),
     ]);
@@ -139,10 +157,28 @@ class _BusinessDashboardScreenState
     final colors = ref.watch(themeProvider).colors;
     final myBiz = ref.watch(myBusinessProvider);
 
-    // Redirect to register if no business once loaded.
-    if (myBiz.hasLoaded && myBiz.profile == null) {
+    if (myBiz.profile == null && myBiz.error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('My Business')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Could not load your business.'),
+              FilledButton(
+                onPressed: () => ref.read(myBusinessProvider.notifier).load(),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Redirect only after a confirmed absence of ownership.
+    if (myBiz.hasLoaded && !myBiz.isLoading && myBiz.profile == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+        if (mounted && identical(myBiz, ref.read(myBusinessProvider))) {
           // NEW-A: canonical /business/register route; deep-linkable and
           // swap-safe via the router.
           context.pushReplacement(AzRoutes.businessRegister);
@@ -900,7 +936,9 @@ class _BusinessDashboardScreenState
         (
           'Check-In',
           HugeIconsStroke.qrCode,
-          () => context.push('/marketplace/business/checkin'),
+          () => context.push(
+            '/marketplace/business/checkin?business=${Uri.encodeQueryComponent(profile.id)}',
+          ),
         ),
     ];
     final priority = switch (profile.category) {

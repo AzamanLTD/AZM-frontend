@@ -34,7 +34,10 @@ Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
       GoRoute(path: '/worker', builder: (_, _) => const WorkerHubScreen()),
       GoRoute(
         path: '/marketplace/business/checkin',
-        builder: (_, _) => const Scaffold(body: Text('scanner open')),
+        builder: (_, state) {
+          expect(state.uri.queryParameters['business'], 'bp-1');
+          return const Scaffold(body: Text('scanner open'));
+        },
       ),
     ],
   );

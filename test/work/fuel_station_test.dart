@@ -573,6 +573,16 @@ void main() {
       }
     });
 
+    testWidgets('a manager can start adding the first station from Work', (
+      tester,
+    ) async {
+      final server = _Server((_) => _ok([]));
+      await show(tester, server, station({'locations.manage'}));
+      await tap(tester, 'stations-add');
+      expect(find.byKey(const ValueKey('where-address')), findsOneWidget);
+      expect(find.byKey(const ValueKey('where-name')), findsNothing);
+    });
+
     testWidgets('a manager sees a deactivated station marked as such', (
       tester,
     ) async {
@@ -599,6 +609,7 @@ void main() {
       await settle(tester);
       expect(find.byKey(const ValueKey('stations-loading')), findsNothing);
       expect(find.textContaining('Your manager can add one'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stations-add')), findsNothing);
     });
 
     testWidgets('a failure says why and can be tried again', (tester) async {
