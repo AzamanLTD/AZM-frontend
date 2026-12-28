@@ -575,6 +575,38 @@ void main() {
     expect(emitted().single['disappearAfterSeconds'], 60);
   });
 
+  chatTest('a damaged or foreign row cannot block or join a retry', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('keep this');
+    await settle(tester);
+    final id = mine().single.localId;
+    await closeApp(tester);
+
+    final record = jsonDecode(kept[ChatOutbox.storageKey]!) as Map;
+    final original = (record['messages'] as List).single as Map;
+    record['messages'] = [
+      {...original, 'reason': 42},
+      {
+        ...original,
+        'message': {
+          ...(original['message'] as Map),
+          'senderId': '8',
+          'content': 'another account',
+        },
+      },
+      original,
+    ];
+    kept[ChatOutbox.storageKey] = jsonEncode(record);
+    await openApp(tester);
+    expect(mine().single.text, 'keep this');
+    goOnline();
+    await settle(tester);
+    expect(emitted().single['localId'], id);
+    expect(emitted().single['content'], 'keep this');
+  });
+
   chatTest('another account finds nothing, and the record goes', (
     tester,
   ) async {
