@@ -4,6 +4,7 @@ import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -32,6 +33,7 @@ void main() {
               as List;
       expect(hotels, hasLength(2));
       final events = <String>{};
+      final posters = <String?>{};
       for (final hotel in hotels) {
         final id = hotel['id'] as String;
         final stories = await service.getEventStories(id);
@@ -43,6 +45,8 @@ void main() {
         expect(events.add(event.id), isTrue);
         expect(event.userId, hotel['userId'].toString());
         expect(event.mediaUrl, startsWith('art:stay:'));
+        expect(posters.add(event.mediaUrl), isTrue);
+        expect(azArtFromUrl(event.mediaUrl), isNotNull);
         expect(
           event.eventStartsAt!.isAfter(now.add(const Duration(days: 1))),
           isTrue,

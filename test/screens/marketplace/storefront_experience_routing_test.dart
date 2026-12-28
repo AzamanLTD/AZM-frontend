@@ -315,7 +315,7 @@ void main() {
             'action': 'bar',
           },
         }, category)!;
-        await _pump(
+        final scope = await _pump(
           tester,
           category: category,
           publishedDesign: design,
@@ -331,6 +331,20 @@ void main() {
         if (category == 'FOOD_BEVERAGE') {
           expect(find.text('Full menu book'), findsOneWidget);
         }
+        expect(find.byTooltip('Open cart'), findsOneWidget);
+        final cart = scope.read(cartProvider.notifier);
+        cart.addItem(
+          businessProfileId: 'other',
+          businessName: 'Other shop',
+          productId: 'other-product',
+          name: 'Other item',
+          unitPrice: 5,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open cart'), findsNothing);
+        cart.clearCart();
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open cart'), findsOneWidget);
       },
     );
   }

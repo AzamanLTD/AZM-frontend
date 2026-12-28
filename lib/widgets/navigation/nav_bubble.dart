@@ -456,7 +456,12 @@ class _NavBubbleState extends ConsumerState<NavBubble>
                 height: mark,
                 child: Transform.translate(
                   offset: Offset(widget.launcherDx, 0),
-                  child: _launcher(colors, mark, fill, locked),
+                  // During the handoff the mark crosses a tab. Keep the
+                  // tab underneath tappable without opening Home by mistake.
+                  child: IgnorePointer(
+                    ignoring: widget.launcherDx.abs() > mark / 3,
+                    child: _launcher(colors, mark, fill, locked),
+                  ),
                 ),
               ),
               if (shown > 0)

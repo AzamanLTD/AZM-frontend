@@ -774,6 +774,16 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A change to system or in-app motion settings also applies to the
+    // current arrival. Finish both transforms without replacing the page.
+    if (!AzMotion.of(context).travel && _transitionCtrl.isAnimating) {
+      _transitionCtrl.value = 1;
+    }
+  }
+
   void _onNavItemSelected(int i) {
     if (i == _selectedIndex) return;
     // NEW-HOME audit §3: switching shell tabs CLOSES the + launcher. The
@@ -814,12 +824,14 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     setState(() {
       _pages[i] = page;
       _selectedIndex = i;
+      // The bottom-centred scale moves the edges too. With two curves
+      // the left edge of Chat moves away before it glides back in.
       _arrival = tier == AzTier.full
           ? _transitionCtrl.drive(
               Tween<Offset>(
                 begin: Offset(_arrivalTravel * direction, 0),
                 end: Offset.zero,
-              ).chain(CurveTween(curve: MotionTokens.symmetric)),
+              ).chain(CurveTween(curve: MotionTokens.decelerate)),
             )
           // Reduced motion: the page simply is there.
           : _atRest;
@@ -1045,6 +1057,11 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    ref.listen(azBaseTierProvider, (_, tier) {
+      if (tier != AzTier.full && _transitionCtrl.isAnimating) {
+        _transitionCtrl.value = 1;
+      }
+    });
     // Sends chat messages that waited for the connection.
     ref.watch(chatOutboxSenderProvider);
     ref.watch(installChatStickersProvider);

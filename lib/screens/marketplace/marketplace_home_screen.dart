@@ -698,6 +698,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Future<void> _refresh() async {
     if (_showHub) {
+      ref.invalidate(upcomingEventHotels);
       await Future.wait([
         ref.read(followingListProvider.notifier).load(),
         if (_presenceActive) NearbyScanTriggers(ref: ref).onPullToRefresh(),
@@ -1885,6 +1886,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   }
 
   Widget _personalHub(AzamanColors colors) {
+    final discovery = _visible && _showUpcomingEvents
+        ? ref.watch(upcomingEventHotels)
+        : null;
+    final venues = discovery != null && !discovery.isLoading
+        ? discovery.asData?.value
+        : null;
     final unlocked = !ref.watch(moneyAccessProvider).isLocked;
     final available =
         unlocked &&
@@ -1984,6 +1991,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             ),
           ),
           const ResumeMarketplaceVertical(),
+          if (venues != null && venues.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: StayEvents.rail(hotels: venues),
+            ),
           const RecentShopVisits(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),

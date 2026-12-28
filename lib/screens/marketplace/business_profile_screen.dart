@@ -2263,6 +2263,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ..._uncategorisedProducts,
     ].where((p) => p.isActive && p.businessProfileId == business.id).toList();
     final custom = design?.components != null && items.isNotEmpty;
+    // A published header must respect the same business boundary as the
+    // floating bag. A different store's basket stays available on Marketplace.
+    final showStoreCart =
+        design != null &&
+        ref.watch(
+          cartProvider.select(
+            (c) => c.isEmpty || c.businessProfileId == business.id,
+          ),
+        );
     Widget? restaurantDesign(
       EatPageConfig page,
       AzamanColors palette, [
@@ -2280,7 +2289,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ordering: ordering,
         componentBrand: business.storefrontAccent,
         branch: _locations.length == 1 ? _locations.single.label : null,
-        onCart: () => openStoreBag(context),
+        onCart: showStoreCart && !page.ordering.atTable
+            ? () => openStoreBag(context)
+            : null,
         actionFor: (dish) => Consumer(
           builder: (context, ref, _) {
             final order = page.ordering;
@@ -2473,7 +2484,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ShopPresentation(
                 componentBrand: business.storefrontAccent,
                 branch: _locations.length == 1 ? _locations.single.label : null,
-                onCart: () => openStoreBag(context),
+                onCart: showStoreCart ? () => openStoreBag(context) : null,
                 key: ValueKey((business.id, design.template)),
                 presentation: design,
                 brand: brand,

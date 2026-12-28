@@ -25,6 +25,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/experience/gateways/marketplace_mix_gateway.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
 import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
@@ -143,6 +145,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   bool shell = false,
   String? initialCategory,
   String Function()? announcement,
+  List<BusinessProfile> Function()? hubHotels,
   List<BusinessStory> Function(String)? events,
 }) async {
   final gateway = _FakeGateway()
@@ -152,6 +155,12 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (hubHotels != null) ...[
+          upcomingEventHotels.overrideWith((ref) async => hubHotels()),
+          followingListProvider.overrideWith(
+            (ref) => FollowingListNotifier(ApiClient(), signedOut: true),
+          ),
+        ],
         stayEventStories.overrideWith(
           (ref, id) async =>
               events?.call(id) ??
@@ -230,6 +239,57 @@ BusinessProfile _venue(int index) => BusinessProfile.fromJson({
 });
 
 void main() {
+  testWidgets(
+    'personal hub bounds and refreshes upcoming events independently',
+    (tester) async {
+      var discoveryCalls = 0;
+      final reads = <String>[];
+      final (gateway, search) = await _pumpHome(
+        tester,
+        shell: true,
+        hubHotels: () {
+          discoveryCalls++;
+          return discoveryCalls == 1 ? List.generate(8, _venue) : [_hotel];
+        },
+        events: (id) {
+          reads.add(id);
+          return [_scheduled(id, hours: 72)];
+        },
+      );
+      await tester.pumpAndSettle();
+      final hub = find.byKey(const ValueKey('personal-marketplace'));
+      final rail = find.byKey(const ValueKey('marketplace-upcoming-events'));
+      expect(find.descendant(of: hub, matching: rail), findsOneWidget);
+      expect(reads, ['hotel0', 'hotel1', 'hotel2', 'hotel3']);
+      expect(find.text('Concert hotel0'), findsOneWidget);
+      final pull = find.ancestor(
+        of: hub,
+        matching: find.byType(AzPullToRefresh),
+      );
+      await tester.widget<AzPullToRefresh>(pull).onRefresh();
+      await tester.pumpAndSettle();
+      expect(discoveryCalls, 2);
+      expect(find.text('Concert h1'), findsOneWidget);
+      expect(find.text('Concert hotel0'), findsNothing);
+      expect(search.searchedCategories, isEmpty);
+      expect(gateway.calls, isEmpty);
+    },
+  );
+
+  testWidgets('unavailable event discovery leaves personal hub usable', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      shell: true,
+      hubHotels: () => throw StateError('offline'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(StayEvents), findsNothing);
+    expect(find.text('Explore categories'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('main Marketplace has one compact upcoming rail before stores', (
     tester,
   ) async {

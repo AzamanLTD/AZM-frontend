@@ -11,6 +11,7 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,6 +41,19 @@ String stayEventDetails(BusinessStory story, String venue) {
   final to = format.format(story.expiresAt.toUtc());
   return '$venue\n$from to $to GMT';
 }
+
+// The personal hub does not run a catalogue search. Read one small hotel
+// page independently so the rail cannot replace a shopper's search results.
+final upcomingEventHotels = FutureProvider.autoDispose<List<BusinessProfile>>((
+  ref,
+) async {
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  if (userId == null) return const [];
+  final page = await ref
+      .watch(businessServiceProvider)
+      .searchBusinesses(category: 'HOSPITALITY', limit: 20);
+  return page.businesses.where(isEventHotel).toList();
+});
 
 final stayEventStories = FutureProvider.autoDispose
     .family<List<BusinessStory>, String>((ref, id) {

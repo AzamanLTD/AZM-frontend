@@ -448,6 +448,31 @@ void main() {
     );
   }
 
+  testWidgets(
+    'fast taps reach visible tabs before the page controls take over',
+    (tester) async {
+      await _pumpNav(tester, selectedIndex: 0);
+      final chat = find.byKey(const ValueKey('nav-item-1'));
+      final market = find.byKey(const ValueKey('nav-item-2'));
+      await tester.tap(market);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(_cart), findsOneWidget);
+      expect(find.byKey(_cart).hitTestable(), findsNothing);
+      expect(find.byKey(_launcher).hitTestable(), findsNothing);
+      expect(chat.hitTestable(), findsOneWidget);
+      await tester.tap(chat);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(find.byKey(_chatPill).hitTestable(), findsOneWidget);
+      final host = tester.state<_NavHostState>(find.byType(_NavHost));
+      expect(host.homeTaps, 0);
+      expect(host.carts, 0);
+      await tester.pumpAndSettle();
+      expect(find.byKey(_chatBack).hitTestable(), findsOneWidget);
+    },
+  );
+
   testWidgets('a direct switch carries focus from Chat toward Marketplace', (
     tester,
   ) async {

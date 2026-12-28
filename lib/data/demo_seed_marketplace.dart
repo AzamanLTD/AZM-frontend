@@ -2778,7 +2778,12 @@ class DemoMarketplaceSeed {
         'name': 'The Gallery',
         'logo': DemoMedia.hLogo,
         'stories': [
-          event('bs-gallery-jazz', 'Rooftop jazz night', DemoMedia.hCover, 2),
+          event(
+            'bs-gallery-jazz',
+            'Rooftop jazz night',
+            'art:stay:event:jazz',
+            2,
+          ),
           {
             'id': 'bs-h1',
             'mediaUrl': DemoMedia.hAlt,
@@ -2808,7 +2813,7 @@ class DemoMarketplaceSeed {
           event(
             'bs-coastline-sunset',
             'Sunset supper by the sea',
-            DemoMedia.hThird,
+            'art:stay:event:sunset',
             4,
           ),
           {

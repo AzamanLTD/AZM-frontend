@@ -1305,7 +1305,33 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   if (!leaves) _onBackBlocked();
                 },
                 onDismiss: () => Navigator.maybePop(context),
-                child: child,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    child,
+                    if (leaves)
+                      Positioned(
+                        top: MediaQuery.paddingOf(context).top + 3,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              key: const ValueKey('bag-dismiss-handle'),
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AzTwoTone.of(
+                                  ref.watch(themeProvider),
+                                ).upper.textPrimary.withValues(alpha: .28),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               )
             : child,
       );

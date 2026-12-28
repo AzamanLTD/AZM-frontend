@@ -810,6 +810,10 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
       builder: (context, _) {
         final t = _c.value;
         final last = _last;
+        // Hand off while the tab slots are still open. A fast second tap
+        // can change destination instead of hitting an invisible cart.
+        final pageReady = onPage && t >= .30;
+        final normalReady = onPage ? !pageReady : t <= .70;
         return Stack(
           alignment: Alignment.center,
           clipBehavior: Clip.none,
@@ -821,9 +825,9 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
               maintainAnimation: true,
               maintainSize: true,
               child: IgnorePointer(
-                ignoring: onPage,
+                ignoring: !normalReady,
                 child: ExcludeSemantics(
-                  excluding: onPage,
+                  excluding: !normalReady,
                   child: Opacity(
                     // Closed into the mark first, gone after that.
                     opacity: travels ? ((1 - t) * 1.6).clamp(0.0, 1.0) : 1 - t,
@@ -838,9 +842,9 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
             if (t > 0 && last != null)
               Positioned.fill(
                 child: IgnorePointer(
-                  ignoring: !onPage,
+                  ignoring: !pageReady,
                   child: ExcludeSemantics(
-                    excluding: !onPage,
+                    excluding: !pageReady,
                     child: Opacity(
                       opacity: t,
                       child: Center(
