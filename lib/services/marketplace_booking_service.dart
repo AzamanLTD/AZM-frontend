@@ -737,14 +737,24 @@ class MarketplaceBookingService {
   }
 
   /// Get business stories (viral loop).
-  Future<List<BusinessStory>> getBusinessStories(
-    String businessProfileId,
-  ) async {
+  Future<List<BusinessStory>> getBusinessStories(String businessProfileId) =>
+      _readStories(businessProfileId, forEvents: false);
+
+  /// A failed calendar needs a retry, while a failed rail falls back to
+  /// opening the profile without any story group.
+  Future<List<BusinessStory>> getEventStories(String businessProfileId) =>
+      _readStories(businessProfileId, forEvents: true);
+
+  Future<List<BusinessStory>> _readStories(
+    String businessProfileId, {
+    required bool forEvents,
+  }) async {
     final res = await _client.get(
       '/marketplace/business/$businessProfileId/stories',
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true || body['stories'] is! List) {
+      if (!forEvents) return const [];
       throw MarketplaceBookingException('Could not load the latest stories.');
     }
     final stories = body['stories'] as List;

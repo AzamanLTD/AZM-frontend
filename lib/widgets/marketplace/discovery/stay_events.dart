@@ -41,9 +41,7 @@ String stayEventDetails(BusinessStory story, String venue) {
 final stayEventStories = FutureProvider.autoDispose
     .family<List<BusinessStory>, String>((ref, id) {
       ref.watch(authProvider.select((s) => s.user?.id));
-      return ref
-          .watch(marketplaceBookingServiceProvider)
-          .getBusinessStories(id);
+      return ref.watch(marketplaceBookingServiceProvider).getEventStories(id);
     });
 
 class StayEvents extends ConsumerStatefulWidget {
