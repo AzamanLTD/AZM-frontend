@@ -45,6 +45,8 @@
 // =============================================================================
 
 import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/models/business_models.dart' show BusinessProfile;
+import 'package:azaman/services/business_service.dart' show StaffAccess;
 import 'package:azaman/demo/handlers/work_eat_handlers.dart';
 import 'package:azaman/demo/handlers/work_fuel_handlers.dart';
 import 'package:azaman/demo/handlers/work_ride_handlers.dart';
@@ -732,7 +734,15 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     'priority': priority,
     'mine': mine || b['hk-$id'] == 'IN_PROGRESS',
     'forGuest': false,
-    if (id == 't3' && b['hk-t3'] != 'COMPLETED') ...{
+    'businessProfileId': 'stay',
+    'roomId': room['id'],
+    'completedAt':
+        b['hk-time-$id'] ??
+        (status == 'COMPLETED' ? _day(0, 9).toUtc().toIso8601String() : null),
+    if (b['hk-reason-$id'] != null) ...{
+      'needsRework': true,
+      'inspectionReason': b['hk-reason-$id'],
+    } else if (id == 't3' && b['hk-t3'] == null) ...{
       'needsRework': true,
       'inspectionReason': 'Replace the hand towels by the sink.',
     },
@@ -1073,9 +1083,62 @@ Map<String, dynamic> _workToday(_Job j) {
 
 // ── The handler ─────────────────────────────────────────────────────────────
 
+StaffAccess demoStayAccess() {
+  final job = _heldJobs().firstWhere((j) => j.id == 'stay');
+  return StaffAccess(
+    business: BusinessProfile.fromJson(_business(job)),
+    permissions: job.rights.toSet(),
+  );
+}
+
+DemoReply _inspection(DemoCall call, DemoState state, String? id) {
+  if (!demoStayAccess().canInspectRooms) {
+    return DemoReply.error(403, 'Inspection access required.');
+  }
+  final data = _housekeeping(state)['data'] as Map;
+  final completed = (data['doneToday'] as List)
+      .whereType<Map>()
+      .where((t) => t['status'] == 'COMPLETED')
+      .toList();
+  if (id == null) {
+    return DemoReply.ok({
+      'success': true,
+      'board': {'completed': completed},
+    });
+  }
+  final task = completed.where((t) => t['id'] == id).firstOrNull;
+  if (task == null || task['completedAt'] != call.body['expectedCompletedAt']) {
+    return DemoReply.error(409, 'Review the latest clean.');
+  }
+  final passed = call.body['passed'];
+  final reason = call.body['notes']?.toString().trim() ?? '';
+  if (passed is! bool || (!passed && reason.isEmpty)) {
+    return DemoReply.error(400, 'Check the inspection details.');
+  }
+  final b = state.bucket(_bucketName);
+  final status = passed ? 'INSPECTED' : 'IN_PROGRESS';
+  b['hk-$id'] = status;
+  if (!passed) b['hk-reason-$id'] = reason;
+  state.poke();
+  return DemoReply.ok({
+    'success': true,
+    'task': {...task, 'status': status, 'inspectionPassed': passed},
+  });
+}
+
 DemoReply? workHandler(DemoCall call) {
   final state = DemoState.instance;
   final path = call.path;
+  // The catalog can open the supervisor's board outside the Work shell.
+  if (path == '/business-os/hotel/housekeeping' && call.method == 'GET') {
+    return _inspection(call, state, null);
+  }
+  final inspection = RegExp(
+    r'^/business-os/hotel/housekeeping/([^/]+)/inspect$',
+  ).firstMatch(path);
+  if (inspection != null && call.method == 'POST') {
+    return _inspection(call, state, inspection.group(1));
+  }
   if (call.method == 'GET' && path == '/direct-messages/my-inbox') {
     return const DemoReply.ok({'success': true, 'conversations': []});
   }
@@ -1497,6 +1560,10 @@ DemoReply? workHandler(DemoCall call) {
   ).firstMatch(path);
   if (call.method == 'POST' && hk != null) {
     final done = hk.group(2) == 'done';
+    if (done) {
+      b['hk-time-${hk.group(1)}'] = DateTime.now().toUtc().toIso8601String();
+      b.remove('hk-reason-${hk.group(1)}');
+    }
     b['hk-${hk.group(1)}'] = done ? 'COMPLETED' : 'IN_PROGRESS';
     state.poke();
     return DemoReply.ok({

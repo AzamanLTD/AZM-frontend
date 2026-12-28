@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'package:azaman/config.dart';
+import 'package:azaman/demo/demo_catalog_pushed.dart';
+import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/hotel/room_inspections.dart';
@@ -118,6 +121,40 @@ Future<void> tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets(
+    'catalog opens a populated board and returns work to the cleaner',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      AppConfig.enableDemoMode();
+      DemoState.instance.reset();
+      addTearDown(AppConfig.clearDemoModeOverrideForTest);
+      addTearDown(DemoState.instance.reset);
+      final entry = demoPushedCatalog.singleWhere(
+        (s) => s.id == 'room-inspections',
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(home: Builder(builder: entry.builder!)),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Room 101'), findsOneWidget);
+      await tap(t, 'Review');
+      await t.enterText(find.byType(TextField), 'Replace towels');
+      await tap(t, 'Send back');
+      expect(find.text('No finished work waiting'), findsOneWidget);
+      DemoState.instance.workMode = true;
+      final rooms = await HotelStaffService(
+        ApiClient(),
+        workplaceId: 'stay',
+      ).myRooms();
+      expect(
+        rooms.sentBack.singleWhere((task) => task.id == 't4').inspectionReason,
+        'Replace towels',
+      );
+    },
+  );
+
   for (final mismatch in ['roomId', 'businessProfileId', 'status']) {
     test('reject a board with an unexpected $mismatch', () async {
       final api = _Hotel();

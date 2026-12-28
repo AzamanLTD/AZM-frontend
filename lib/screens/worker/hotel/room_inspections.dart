@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -6,6 +7,12 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/widgets/az_loading.dart';
+
+// The demo uses a job key for requests and a separate business ID for access.
+String? _hotelId(HotelStaffService service) {
+  final id = service.workplaceId;
+  return AppConfig.demoMode && id == 'stay' ? 'biz-stay' : id;
+}
 
 class RoomInspections extends ConsumerWidget {
   const RoomInspections({super.key, required this.businessId});
@@ -19,7 +26,7 @@ class RoomInspections extends ConsumerWidget {
     if (staff == null ||
         !staff.canInspectRooms ||
         staff.business.id != businessId ||
-        service.workplaceId != businessId) {
+        _hotelId(service) != businessId) {
       return SettingsPage(
         title: 'Room inspections',
         lower: (_, tone, look) => access.isLoading
@@ -75,7 +82,7 @@ class _QueueState extends ConsumerState<_Queue> {
     final staff = ref.read(staffAccessProvider).asData?.value;
     return staff != null &&
         staff.canInspectRooms &&
-        staff.business.id == widget.service.workplaceId;
+        staff.business.id == _hotelId(widget.service);
   }
 
   Future<void> decide(HousekeepingTask task, bool passed) async {
