@@ -422,6 +422,24 @@ void main() {
     );
   });
 
+  for (final index in [1, 2]) {
+    testWidgets(
+      'focus travels from the launcher toward tab $index and settles',
+      (tester) async {
+        final container = await _pumpNav(tester, selectedIndex: index);
+        final centre = tester.getCenter(find.byKey(_launcher)).dx;
+        final pill = find.byKey(index == 1 ? _chatPill : _pill);
+        container.read(navPageFocusProvider.notifier).state = true;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+        final offset = tester.getCenter(pill).dx - centre;
+        expect(index == 1 ? -offset : offset, greaterThan(4));
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(pill).dx, closeTo(centre, 1));
+      },
+    );
+  }
+
   testWidgets('reduced motion: both directions land on the next frame', (
     tester,
   ) async {

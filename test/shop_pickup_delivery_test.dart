@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/shop/chat_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/cart_provider.dart';
@@ -444,6 +445,8 @@ void main() {
       WidgetTester tester,
       _FakeApi api, {
       String? preset,
+      String? notes,
+      String? request,
     }) async {
       final svc = _RecordingStorefront();
       await tester.binding.setSurfaceSize(const Size(430, 1400));
@@ -471,10 +474,59 @@ void main() {
             unitPriceGhs: '2450.00',
             quantity: 1,
             experiencePreset: preset,
+            notes: notes,
+            request: request,
           );
       await _frames(tester);
       return svc;
     }
+
+    testWidgets(
+      'chat changes only its own open basket and never shares the address',
+      (tester) async {
+        final container = ProviderContainer(
+          overrides: [shopFulfilmentApiProvider.overrideWithValue(_FakeApi())],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    ChatFulfilment(businessId: 'bp-1'),
+                    ChatFulfilment(businessId: 'other'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final cart = container.read(cartProvider.notifier);
+        expect(find.text('Delivery'), findsNothing);
+        cart.addItem(
+          businessProfileId: 'bp-1',
+          businessName: 'Market',
+          productId: 'p1',
+          name: 'Bag',
+          quantity: 1,
+          unitPriceGhs: '25.00',
+        );
+        await _frames(tester);
+        expect(find.text('Delivery'), findsOneWidget);
+        await tester.tap(find.text('Delivery'));
+        await _frames(tester);
+        expect(container.read(cartProvider).fulfilment, 'DELIVERY');
+        cart.chooseFulfilment('other', 'PICKUP');
+        expect(container.read(cartProvider).fulfilment, 'DELIVERY');
+        expect(find.byType(TextField), findsNothing);
+        cart.clearCart();
+        await _frames(tester);
+        expect(find.text('Delivery'), findsNothing);
+        expect(container.read(cartProvider).selectedFulfilment, isNull);
+      },
+    );
 
     Future<void> checkout(WidgetTester tester) async {
       final button = find.byKey(const ValueKey('cart-checkout'));
@@ -515,9 +567,62 @@ void main() {
       await _frames(tester);
       expect(find.byKey(const ValueKey('cart-address-ad-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('cart-directions')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('cart-directions')),
+        '  Call at the gate  ',
+      );
       await checkout(tester);
-      expect(svc.sent.single, {'fulfilment': 'DELIVERY', 'addressId': 'ad-2'});
+      expect(svc.sent.single, {
+        'fulfilment': 'DELIVERY',
+        'addressId': 'ad-2',
+        'deliveryNotes': 'Call at the gate',
+      });
     });
+
+    testWidgets('switching to pickup keeps private directions off the order', (
+      tester,
+    ) async {
+      final svc = await pumpCart(
+        tester,
+        _FakeApi(
+          addressList: const [
+            SavedAddress(id: 'ad-1', line1: '3 Ring Rd', isDefault: true),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('cart-fulfilment-delivery')));
+      await _frames(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('cart-directions')),
+        'Use the side entrance',
+      );
+      final pickup = find.byKey(const ValueKey('cart-fulfilment-pickup'));
+      await tester.ensureVisible(pickup);
+      await tester.tap(pickup);
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('cart-directions')), findsNothing);
+      await checkout(tester);
+      expect(svc.sent.single, {'fulfilment': 'PICKUP', 'addressId': null});
+    });
+
+    for (final request in [null, 'No pepper', 'Delivery']) {
+      testWidgets('Eat pickup drops the menu hint and keeps request $request', (
+        tester,
+      ) async {
+        final svc = await pumpCart(
+          tester,
+          _FakeApi(),
+          preset: 'DINING_JOURNEY',
+          notes: 'Delivery',
+          request: request,
+        );
+        await tester.tap(find.byKey(const ValueKey('cart-fulfilment-pickup')));
+        await _frames(tester);
+        await checkout(tester);
+        expect(svc.sent.single['fulfilment'], 'PICKUP');
+        expect(svc.lines.single['notes'], request);
+      });
+    }
 
     testWidgets('delivery with no address is stopped before anything is sent', (
       tester,
@@ -570,6 +675,7 @@ void main() {
 /// Records what the cart sent, then refuses (nothing to pay in a test).
 class _RecordingStorefront extends StorefrontService {
   final sent = <Map<String, String?>>[];
+  final lines = <Map<String, dynamic>>[];
 
   @override
   Future<Map<String, dynamic>> checkoutCart({
@@ -585,7 +691,12 @@ class _RecordingStorefront extends StorefrontService {
     String? fulfilment,
     String? addressId,
   }) async {
-    sent.add({'fulfilment': fulfilment, 'addressId': addressId});
+    lines.addAll(items);
+    sent.add({
+      'fulfilment': fulfilment,
+      'addressId': addressId,
+      'deliveryNotes': ?deliveryNotes,
+    });
     throw ApiException(
       message: 'Stopped in the test.',
       statusCode: 400,

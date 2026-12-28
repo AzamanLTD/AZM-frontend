@@ -127,7 +127,7 @@ class ChatMediaBubble extends ConsumerWidget {
   /// The widest the media may be drawn (the bubble's own width cap).
   final double? maxWidth;
 
-  /// A photo drawn edge to edge, its corners left to the bubble's own clip.
+  /// A photo or video drawn edge to edge, its corners left to the bubble's own clip.
   final bool bare;
 
   /// Builds the ring that shows the file on its way up. Null once it is there.
@@ -169,6 +169,7 @@ class ChatMediaBubble extends ConsumerWidget {
         );
       case 'VIDEO':
         return _VideoBubble(
+          bare: bare,
           payload: payload,
           colors: colors,
           sending: sending,
@@ -351,9 +352,9 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
     final payload = widget.payload;
     if (payload.isEmpty) return const SizedBox.shrink();
     final screen = MediaQuery.sizeOf(context);
-    final box = chatPhotoBox(
-      maxWidth: widget.maxWidth ?? screen.width * 0.74,
-      maxHeight: screen.height * 0.62,
+    final box = chatPreviewBox(
+      screen: screen,
+      maxWidth: widget.maxWidth,
       width: _w,
       height: _h,
     );
@@ -467,7 +468,9 @@ class _VideoBubble extends ConsumerWidget {
   final AzamanColors colors;
   final ChatRingBuilder? sending;
   final double? maxWidth;
+  final bool bare;
   const _VideoBubble({
+    required this.bare,
     this.maxWidth,
     required this.payload,
     required this.colors,
@@ -482,15 +485,13 @@ class _VideoBubble extends ConsumerWidget {
     );
     if (payload.isEmpty) return const SizedBox.shrink();
     final screen = MediaQuery.sizeOf(context);
-    final known = payload.width != null && payload.height != null;
-    final box = known
-        ? chatPhotoBox(
-            maxWidth: maxWidth ?? screen.width * 0.74,
-            maxHeight: screen.height * 0.5,
-            width: payload.width,
-            height: payload.height,
-          )
-        : const Size(260, 160);
+    final box = chatPreviewBox(
+      screen: screen,
+      maxWidth: maxWidth,
+      video: true,
+      width: payload.width,
+      height: payload.height,
+    );
     // The video's first picture. Until there is one: a strip of film.
     final still = payload.url == null || !ref.watch(chatPicturesLoadProvider)
         ? null
@@ -509,12 +510,13 @@ class _VideoBubble extends ConsumerWidget {
       button: true,
       label: 'Video',
       child: GestureDetector(
+        key: const ValueKey('chat_video'),
         onTap: () {
           HapticFeedback.lightImpact();
           _openMediaViewer(context, payload);
         },
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: bare ? BorderRadius.zero : BorderRadius.circular(12),
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -546,7 +548,8 @@ class _VideoBubble extends ConsumerWidget {
               if (payload.duration != null)
                 Positioned(
                   right: 8,
-                  bottom: 6,
+                  top: bare ? 8 : null,
+                  bottom: bare ? null : 6,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,

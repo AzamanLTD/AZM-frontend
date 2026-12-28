@@ -11,11 +11,13 @@ import 'package:azaman/widgets/stories/product/story_product_tones.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/liquid/az_hold_dial.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/story_audience.dart';
@@ -250,6 +252,32 @@ class StoryScoopClipper extends CustomClipper<Path> {
   bool shouldReclip(StoryScoopClipper oldClipper) => scale != oldClipper.scale;
 }
 
+/// Use only stories already supplied to this viewer. Seen state decides where
+/// playback starts, not which picture represents the author on the rail.
+String? storyPreviewUrl(StoryGroup group, {bool less = false}) {
+  StoryItem? latest;
+  for (final story in group.stories) {
+    if (story.pending != null) continue;
+    if (latest == null || story.createdAt.isAfter(latest.createdAt)) {
+      latest = story;
+    }
+  }
+  if (latest == null) return null;
+  final thumbnail = latest.thumbnailUrl?.trim();
+  if (thumbnail != null && thumbnail.isNotEmpty) return thumbnail;
+
+  final media = latest.mediaUrl.trim();
+  // Ask for a still, never the video itself, even on older feeds without
+  // a media type. Skip originals that cannot be resized for the rail.
+  final still = videoStillUrl(media, less: true);
+  if (still != null) return still;
+  if (latest.mediaType == 'IMAGE') {
+    final preview = sizedPictureUrl(media, 240, less: less);
+    if (preview != media) return preview;
+  }
+  return latest.shownOffers.firstOrNull?.imageUrl;
+}
+
 /// Both the moving overlay and the resting rail use the same silhouette.
 class StoryPreviewCard extends ConsumerWidget {
   const StoryPreviewCard({
@@ -271,14 +299,11 @@ class StoryPreviewCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final g = group;
-    final item =
-        g?.stories.where((s) => !s.seen).firstOrNull ?? g?.stories.firstOrNull;
-    // The feed may omit a poster. Never fetch a full video or full-size
-    // image just because an author came into view.
-    // A product's picture is small and says what it is before it is opened.
     final selling = g?.selling;
-    final product = selling?.offers.first.imageUrl;
-    final poster = (cover ?? product ?? item?.thumbnailUrl)?.trim();
+    final preview = g == null
+        ? null
+        : storyPreviewUrl(g, less: ref.watch(fetchLessProvider));
+    final poster = (cover ?? preview)?.trim();
     final url = poster != null && poster.isNotEmpty
         ? poster
         : g?.authorAvatarUrl ?? (merchant == null ? null : myAvatar);

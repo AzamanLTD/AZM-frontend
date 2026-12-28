@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'chat_fulfilment.dart';
+
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/config.dart';
@@ -355,6 +357,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         top: false,
         child: Column(
           children: [
+            if (!_isTrip &&
+                widget.canReply &&
+                _stopped == null &&
+                !compact &&
+                MediaQuery.viewInsetsOf(context).bottom == 0)
+              ChatFulfilment(businessId: _businessId),
             if (_isTrip)
               Padding(
                 padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 16),

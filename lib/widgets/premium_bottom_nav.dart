@@ -454,6 +454,7 @@ class PremiumBottomNav extends ConsumerWidget {
             ? null
             : selectedIndex == 2
             ? _PageBar(
+                direction: 1,
                 height: h,
                 colors: colors,
                 travel: tier == AzTier.full,
@@ -482,6 +483,7 @@ class PremiumBottomNav extends ConsumerWidget {
                       ),
               )
             : _PageBar(
+                direction: -1,
                 height: h,
                 colors: colors,
                 travel: tier == AzTier.full,
@@ -726,11 +728,10 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
   void didUpdateWidget(_BandModeSwitch old) {
     super.didUpdateWidget(old);
     _last = widget.page ?? _last;
-    if ((old.page == null) == (widget.page == null)) return;
     final target = widget.page == null ? 0.0 : 1.0;
     if (widget.tier == AzTier.still) {
       _c.value = target;
-    } else {
+    } else if ((old.page == null) != (widget.page == null)) {
       _c.animateTo(target, curve: MotionTokens.symmetric);
     }
   }
@@ -814,6 +815,7 @@ class _PageBarOpening extends InheritedWidget {
 /// the screen's centre line. The circles come out from behind the pill.
 class _PageBar extends StatelessWidget {
   const _PageBar({
+    required this.direction,
     required this.height,
     required this.colors,
     required this.travel,
@@ -832,6 +834,7 @@ class _PageBar extends StatelessWidget {
   final double height;
   final AzamanColors colors;
   final bool travel;
+  final double direction;
   final Widget? left, right;
   final Key pillKey;
   final IconData icon;
@@ -864,7 +867,14 @@ class _PageBar extends StatelessWidget {
       children: [
         side(-1, left),
         const SizedBox(width: gap),
-        Flexible(child: _pill()),
+        // The launcher and the settled pill share the centre. Carry the
+        // focus briefly toward the chosen side, retracing it on reversal.
+        Flexible(
+          child: Transform.translate(
+            offset: Offset(direction * height * away * (1 - away), 0),
+            child: Transform.scale(scale: 1 - 0.18 * away, child: _pill()),
+          ),
+        ),
         const SizedBox(width: gap),
         side(1, right),
       ],

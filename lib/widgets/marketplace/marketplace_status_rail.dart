@@ -17,6 +17,10 @@
 // its scroll position) and an `onToggle` callback.
 // =============================================================================
 
+import 'dart:async';
+
+import 'package:azaman/providers/data_use_provider.dart';
+import 'package:azaman/utils/picture_size.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -53,7 +57,10 @@ class MarketplaceCollapsedAvatars extends ConsumerWidget {
     // label-only presentation — honest (no invented avatars) and no layout
     // jump when real data arrives.
     final following = followingState.valueOrNull ?? const [];
-    final unseen = following.where(businessHasUnseenStory).length;
+    final unseenBusinesses = following
+        .where((biz) => businessHasUnseenStory(biz) && _freshStory(ref, biz))
+        .toSet();
+    final unseen = unseenBusinesses.length;
 
     return Semantics(
       button: true,
@@ -67,11 +74,8 @@ class MarketplaceCollapsedAvatars extends ConsumerWidget {
           for (final biz in following.take(3))
             CompactStoryItem(
               avatarUrl: biz['logoUrl']?.toString(),
-              // Count-less source (§9): the business feed carries only
-              // lastStoryAt/lastViewedAt — the dash renders, the numeric
-              // badge does NOT (never a manufactured count).
               counts: StoryRingCounts.fromUnseenFlag(
-                businessHasUnseenStory(biz),
+                unseenBusinesses.contains(biz),
               ),
               // Business VERIFICATION is not a story boost. The followed
               // business feed carries no boost field, so the boost ring
@@ -93,10 +97,47 @@ class MarketplaceCollapsedAvatars extends ConsumerWidget {
   }
 }
 
+/// Use only a current, server-approved preview. Never fetch an original movie.
+String? businessStoryPreview(
+  Map<String, dynamic> biz, {
+  required DateTime now,
+  bool less = false,
+}) {
+  final state = biz['storyState'];
+  if (state is! Map || state['hasActiveStory'] != true) return null;
+  final expires = DateTime.tryParse(state['latestExpiresAt']?.toString() ?? '');
+  final media = state['latestMediaUrl'];
+  if (expires == null || !expires.isAfter(now) || media is! String) return null;
+  final still = videoStillUrl(media, less: true);
+  if (still != null) return still;
+  final small = sizedPictureUrl(media, 240, less: less);
+  return small == media ? null : small;
+}
+
+// Rebuild a visible card at expiry even if the feed stays open.
+final _coverFresh = Provider.autoDispose.family<bool, DateTime>((ref, expiry) {
+  final left = expiry.difference(DateTime.now());
+  if (left <= Duration.zero) return false;
+  final timer = Timer(left, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return true;
+});
+
+bool _freshStory(WidgetRef ref, Map<String, dynamic> biz) {
+  final state = biz['storyState'];
+  if (state is! Map || state['latestExpiresAt'] == null) return true;
+  final expiry = DateTime.tryParse(state['latestExpiresAt'].toString());
+  return expiry != null && ref.watch(_coverFresh(expiry));
+}
+
 /// Real-data unseen test for a followed-business map: a story exists and
 /// has not been viewed. Shared by the expanded rail and the collapsed
 /// affordance so the two presentations can never disagree.
 bool businessHasUnseenStory(Map<String, dynamic> biz) {
+  final state = biz['storyState'];
+  if (state is Map) {
+    return state['hasActiveStory'] == true && state['hasUnseenStory'] == true;
+  }
   final lastStoryAt = biz['lastStoryAt'];
   final lastViewedAt = biz['lastViewedAt'];
   if (lastStoryAt == null) return false;
@@ -158,38 +199,49 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                 separatorBuilder: (_, __) => const SizedBox(
                   width: StoryRailMetrics.pitch - StoryRailMetrics.card,
                 ),
-                itemBuilder: (context, index) {
-                  final biz = following[index];
-                  final id = biz['id']?.toString() ?? '';
-                  final name = biz['businessName']?.toString() ?? '';
-                  final logoUrl = biz['logoUrl']?.toString();
-                  // Review A4 — verification is not a story boost; the
-                  // feed carries no boost field, so the expanded ring
-                  // keeps the boost treatment OFF too (honest §9 data).
-                  final hasUnseen = businessHasUnseenStory(biz);
+                itemBuilder: (context, index) => Consumer(
+                  builder: (context, ref, _) {
+                    final biz = following[index];
+                    final id = biz['id']?.toString() ?? '';
+                    final name = biz['businessName']?.toString() ?? '';
+                    final logoUrl = biz['logoUrl']?.toString();
+                    // Review A4 — verification is not a story boost; the
+                    // feed carries no boost field, so the expanded ring
+                    // keeps the boost treatment OFF too (honest §9 data).
+                    final fresh = _freshStory(ref, biz);
+                    final hasUnseen = fresh && businessHasUnseenStory(biz);
+                    final preview = fresh
+                        ? businessStoryPreview(
+                            biz,
+                            now: DateTime.now(),
+                            less: ref.watch(fetchLessProvider),
+                          )
+                        : null;
 
-                  return GestureDetector(
-                    onTap: () => onOpenBusiness(id),
-                    child: SizedBox(
-                      width: StoryRailMetrics.card,
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: Hero(
-                          tag: 'marketplace-story-ring-$id',
-                          child: StoryPreviewCard(
-                            group: null,
-                            merchant: name,
-                            myAvatar: logoUrl,
-                            cover: biz['coverPhotoUrl']?.toString(),
-                            merchantCounts: StoryRingCounts.fromUnseenFlag(
-                              hasUnseen,
+                    return GestureDetector(
+                      onTap: () => onOpenBusiness(id),
+                      child: SizedBox(
+                        width: StoryRailMetrics.card,
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Hero(
+                            tag: 'marketplace-story-ring-$id',
+                            child: StoryPreviewCard(
+                              group: null,
+                              merchant: name,
+                              myAvatar: logoUrl,
+                              cover:
+                                  preview ?? biz['coverPhotoUrl']?.toString(),
+                              merchantCounts: StoryRingCounts.fromUnseenFlag(
+                                hasUnseen,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 4),

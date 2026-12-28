@@ -233,14 +233,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   // Pickup or delivery: the store's own switches decide which are offered; a
   // delivery goes to a saved address.
-  String? _picked;
   String? _addressId;
-
-  /// What they picked here, else what the menu's Delivery switch wrote on the
-  /// dishes, else pickup.
-  String _fulfilmentOf(CartState cart) =>
-      _picked ??
-      (cart.items.any((i) => i.notes == 'Delivery') ? 'DELIVERY' : 'PICKUP');
 
   /// The branch, when the shop has several to choose from.
   String? _branchId;
@@ -490,7 +483,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty || cart.businessProfileId == null) return false;
     if (widget.external && cart.checkoutCurrency != 'GHS') return false;
-    if (_fulfilmentOf(cart) == 'DELIVERY' && _addressId == null) {
+    if (cart.fulfilment == 'DELIVERY' && _addressId == null) {
       AzamanHaptics.warn();
       ScaffoldMessenger.of(
         context,
@@ -526,7 +519,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Future<void> _placeOrder(String? receipt, {bool direct = false}) async {
     if (_isPlacingOrder || !_readyToSend()) return;
     final cart = ref.read(cartProvider);
-    final fulfilment = _fulfilmentOf(cart);
+    final fulfilment = cart.fulfilment;
     final ask = _askFor(cart);
     if (ask != null && ref.read(basketPriceProvider(ask)).isLoading) {
       return _checkoutOnceCounted(ask, receipt);
@@ -557,12 +550,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           'Order notes: ${_orderNotesCtrl.text.trim()}',
       ].join(' | ');
 
-      final combinedDelivery = [
-        if (_deliveryAddressCtrl.text.trim().isNotEmpty)
-          _deliveryAddressCtrl.text.trim(),
-      ].join(' | ');
+      // Switching back to pickup hides the directions but keeps the draft.
+      // Only the delivery order may send it to the store.
+      final combinedDelivery = fulfilment == 'DELIVERY'
+          ? _deliveryAddressCtrl.text.trim()
+          : '';
 
       final itemsJson = cart.toCheckoutItems();
+      // A dish's automatic menu hint must not contradict the final choice.
+      // Keep the customer's kitchen request, even if it has the same text.
+      if (fulfilment == 'PICKUP' && cart.experiencePreset == 'DINING_JOURNEY') {
+        for (final (index, item) in cart.items.indexed) {
+          if (item.request == null && item.notes == 'Delivery') {
+            itemsJson[index].remove('notes');
+          }
+        }
+      }
       // Cedis whenever every line has a cedi price (the server prices every
       // line again and refuses one it cannot price in cedis).
       var currency = cart.checkoutCurrency;
@@ -1201,7 +1204,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     final presentation = _CartPresentation.fromPreset(
       cart.experiencePreset,
-      delivery: _fulfilmentOf(cart) == 'DELIVERY',
+      delivery: cart.fulfilment == 'DELIVERY',
     );
     final motion = MotionTokens.accessibleDuration(
       context,
@@ -1502,9 +1505,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ShopFulfilmentPicker(
               businessProfileId: cart.businessProfileId!,
               colors: colors,
-              fulfilment: _fulfilmentOf(cart),
+              fulfilment: cart.fulfilment,
               addressId: _addressId,
-              onFulfilment: (f) => setState(() => _picked = f),
+              onFulfilment: (mode) {
+                if (!mounted) return;
+                ref
+                    .read(cartProvider.notifier)
+                    .chooseFulfilment(cart.businessProfileId!, mode);
+              },
               onAddress: (id) => setState(() => _addressId = id),
             ),
             const SizedBox(height: 12),
@@ -1517,14 +1525,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               BasketBranches(
                 branches: options.branches,
                 chosen: _branchFor(cart),
-                delivery: _fulfilmentOf(cart) == 'DELIVERY',
+                delivery: cart.fulfilment == 'DELIVERY',
                 colors: colors,
                 onBranch: (id) => setState(() => _branchId = id),
               ),
               const SizedBox(height: 12),
             ],
           ],
-          if (_fulfilmentOf(cart) == 'DELIVERY') ...[
+          if (cart.fulfilment == 'DELIVERY') ...[
             Container(
               decoration: BoxDecoration(
                 color: colors.surface,
