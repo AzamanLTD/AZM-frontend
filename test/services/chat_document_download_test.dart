@@ -58,6 +58,38 @@ void main() {
   });
 
   test(
+    'restart removes abandoned documents and partials but leaves unrelated files alone',
+    () async {
+      final path = (await document().download())!;
+      final parent = File(path).parent;
+      final partial = await File(
+        '${parent.path}/document.part',
+      ).writeAsString('pending');
+      final other = await File(
+        '${parent.path}/other.pdf',
+      ).writeAsString('keep');
+      final outside = await File(
+        '${root.path}/document.pdf',
+      ).writeAsString('keep');
+      await ChatDocumentDownloads.removeAbandoned(() async => root);
+      expect(await File(path).exists(), isFalse);
+      expect(await partial.exists(), isFalse);
+      expect(await other.exists(), isTrue);
+      expect(await outside.exists(), isTrue);
+      await ChatDocumentDownloads.removeAbandoned(() async => root);
+      expect(await document().download(), isNotNull);
+      expect(requests, 2);
+    },
+  );
+
+  test('a missing cache is harmless on cold start', () async {
+    await ChatDocumentDownloads.removeAbandoned(
+      () async => throw const FileSystemException('gone'),
+    );
+    expect(await document().download(), isNotNull);
+  });
+
+  test(
     'one request, exact byte progress, private path and reusable file',
     () async {
       respond = () async => http.StreamedResponse(
