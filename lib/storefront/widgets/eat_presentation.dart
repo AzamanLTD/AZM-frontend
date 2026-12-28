@@ -40,6 +40,23 @@ import '../models/store_presentation.dart';
 import 'component_store.dart';
 
 class EatPresentation extends StatefulWidget {
+  static Color headerFill(
+    BuildContext context,
+    StorePresentation design,
+    Color brand,
+  ) {
+    final look = _Look.of(
+      design.palette,
+      brand,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    return switch (design.template) {
+      'dishbook' || 'combos' => look.tone,
+      'tasting' || 'counter' => look.paper,
+      _ => look.wash,
+    };
+  }
+
   const EatPresentation({
     super.key,
     required this.presentation,

@@ -13,11 +13,16 @@ class FuelPumpJourney extends StatefulWidget {
     required this.brand,
     required this.branches,
     required this.retry,
+    this.previewStation = false,
   });
   final StorePresentation? design;
   final Color brand;
   final List<BusinessLocation> branches;
   final VoidCallback retry;
+
+  /// The studio absorbs taps, so it shows the first editable step for its
+  /// one real branch. A customer still has to confirm their station.
+  final bool previewStation;
   @override
   State<FuelPumpJourney> createState() => _FuelPumpJourneyState();
 }
@@ -72,7 +77,9 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
     final branches = widget.branches
         .where((b) => b.isActive && b.id.isNotEmpty && name(b).isNotEmpty)
         .toList();
-    final current = branches.where((b) => b.id == branchId).firstOrNull;
+    final current = widget.previewStation && branches.length == 1
+        ? branches.single
+        : branches.where((b) => b.id == branchId).firstOrNull;
     final design = widget.design;
     final tone = switch (design?.palette) {
       'clay' => const Color(0xff883619),

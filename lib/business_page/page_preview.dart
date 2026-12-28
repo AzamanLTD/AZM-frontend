@@ -167,7 +167,8 @@ class PagePreview extends ConsumerWidget {
               : PumpNotePage(
                   businessId: desk.businessId,
                   station: station.place,
-                  title: station.place.label,
+                  title: desk.businessName ?? station.place.label,
+                  asPreview: true,
                   brand: desk.brand == null ? null : Color(desk.brand!),
                   design: look.design,
                 ),

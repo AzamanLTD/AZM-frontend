@@ -10,6 +10,45 @@ import 'fuel_presentation_test.dart' show station;
 
 void main() {
   setUpAll(loadGoldenFonts);
+  testWidgets(
+    'studio reveals each pump layout while customers confirm the station',
+    (t) async {
+      Future<void> show(String layout, {required bool preview}) => t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FuelPumpJourney(
+                design: StorePresentation.fromExperience({
+                  'presentation': {
+                    'version': 1,
+                    'template': layout,
+                    'heading': '',
+                    'selection': [],
+                    'palette': 'forest',
+                    'media': 'square',
+                    'density': 'airy',
+                    'showDescription': true,
+                  },
+                }, 'FUEL')!,
+                brand: const Color(0xff189653),
+                branches: [station('Accra', 'Airport').place],
+                retry: () {},
+                previewStation: preview,
+              ),
+            ),
+          ),
+        ),
+      );
+      await show('pump_board', preview: true);
+      expect(find.text('Enter the number on your pump'), findsOneWidget);
+      await show('pump_ticket', preview: true);
+      expect(find.text('Which fuel do you need?'), findsOneWidget);
+      expect(find.text('Enter the number on your pump'), findsNothing);
+      await show('pump_ticket', preview: false);
+      expect(find.text('Confirm your station'), findsOneWidget);
+      expect(find.text('Which fuel do you need?'), findsNothing);
+    },
+  );
   for (final layout in ['pump_board', 'pump_ticket']) {
     for (final scale in [1.0, 2.0]) {
       testWidgets(

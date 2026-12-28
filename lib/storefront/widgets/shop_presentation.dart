@@ -40,6 +40,20 @@ import '../models/store_presentation.dart';
 import 'component_store.dart';
 
 class ShopPresentation extends StatelessWidget {
+  static Color headerFill(
+    BuildContext context,
+    StorePresentation design,
+    Color brand,
+  ) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tone = _tone(design.palette, brand);
+    return switch (design.template) {
+      'drop' => tone,
+      'catalogue' || 'lookbook' => _paper(dark),
+      _ => _wash(design.palette, dark, tone),
+    };
+  }
+
   const ShopPresentation({
     super.key,
     required this.presentation,
@@ -135,6 +149,21 @@ const _washes = {
   'ocean': Color(0xFFE2EDF5),
 };
 
+Color _tone(String palette, Color brand) =>
+    _tones[palette] ??
+    _readable(
+      brand.withValues(alpha: 1),
+      on: Colors.white,
+      towards: Colors.black,
+    );
+
+Color _paper(bool dark) =>
+    dark ? const Color(0xFF151716) : const Color(0xFFFAF9F6);
+
+Color _wash(String palette, bool dark, Color tone) => dark
+    ? Color.lerp(_paper(dark), tone, 0.4)!
+    : _washes[palette] ?? Color.lerp(Colors.white, tone, 0.12)!;
+
 double _contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
@@ -188,17 +217,9 @@ class _Shop {
   ) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final palette = view.presentation.palette;
-    final tone =
-        _tones[palette] ??
-        _readable(
-          view.brand.withValues(alpha: 1),
-          on: Colors.white,
-          towards: Colors.black,
-        );
-    final paper = dark ? const Color(0xFF151716) : const Color(0xFFFAF9F6);
-    final wash = dark
-        ? Color.lerp(paper, tone, 0.4)!
-        : _washes[palette] ?? Color.lerp(Colors.white, tone, 0.12)!;
+    final tone = _tone(palette, view.brand);
+    final paper = _paper(dark);
+    final wash = _wash(palette, dark, tone);
     return _Shop(
       view: view,
       items: items,
