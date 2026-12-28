@@ -42,11 +42,15 @@ final stayStationProvider = StateProvider.autoDispose.family<StayView?, String>(
   (ref, id) => null,
 );
 
-StayView stayStation(StaffAccess access, WidgetRef ref) {
+StayView? resolveStayStation(StaffAccess access, StayView? choice) {
   final views = liveStayViewsFor(access);
-  final choice = ref.watch(stayStationProvider(access.business.id));
-  return views.contains(choice) ? choice! : views.first;
+  return views.contains(choice) ? choice : views.firstOrNull;
 }
+
+StayView? stayStation(StaffAccess access, WidgetRef ref) => resolveStayStation(
+  access,
+  ref.watch(stayStationProvider(access.business.id)),
+);
 
 class StayServiceHeader extends ConsumerStatefulWidget {
   const StayServiceHeader({super.key, required this.access});
@@ -86,9 +90,11 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
     final day = DateUtils.dateOnly(DateTime.now());
     if (day != ref.read(_deskDate)) ref.read(_deskDate.notifier).state = day;
     final access = widget.access;
-    final station =
-        ref.read(stayStationProvider(access.business.id)) ??
-        liveStayViewsFor(access).first;
+    final station = resolveStayStation(
+      access,
+      ref.read(stayStationProvider(access.business.id)),
+    );
+    if (station == null) return;
     if (station == StayView.rooms && access.canKeepRooms) {
       if (!ref.read(myRoomsProvider).isLoading) ref.invalidate(myRoomsProvider);
     } else if (access.canViewFrontDesk &&
@@ -109,7 +115,9 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
 
   @override
   Widget build(BuildContext context) {
-    final rooms = stayStation(widget.access, ref) == StayView.rooms;
+    final station = stayStation(widget.access, ref);
+    if (station == null) return const SizedBox.shrink();
+    final rooms = station == StayView.rooms;
     String caption = '\u2014';
     if (rooms) {
       final data = ref.watch(myRoomsProvider).asData?.value;
@@ -178,7 +186,7 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
         ? stayViewsFor(widget.access)
         : liveStayViewsFor(widget.access);
     if (widget.inShell && views.isNotEmpty) {
-      _view = stayStation(widget.access, ref);
+      _view = stayStation(widget.access, ref) ?? views.first;
     }
     if (views.isEmpty) return const SizedBox.shrink();
     if (!views.contains(_view)) _view = views.first;
