@@ -286,8 +286,10 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
     state = const CheckInActionState(isLoading: true);
     try {
       final result = await _svc.verifyCheckInToken(token);
+      if (!mounted) return;
       state = CheckInActionState(result: result);
     } catch (e) {
+      if (!mounted) return;
       state = CheckInActionState(error: plainError(e));
     }
   }
@@ -302,8 +304,10 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
     state = const CheckInActionState(isLoading: true);
     try {
       final result = await _svc.boardTransit(scan.token);
+      if (!mounted) return;
       state = CheckInActionState(result: result);
     } catch (e) {
+      if (!mounted) return;
       state = CheckInActionState(
         error: e is ApiException ? e.message : plainError(e),
       );
@@ -314,8 +318,10 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
     state = const CheckInActionState(isLoading: true);
     try {
       final result = await _svc.searchByAzamanId(azamanId);
+      if (!mounted) return;
       state = CheckInActionState(searchResult: result);
     } catch (e) {
+      if (!mounted) return;
       state = CheckInActionState(error: plainError(e));
     }
   }
@@ -331,8 +337,10 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
         booking.id,
         card?.azamanId ?? search?.azamanId ?? '',
       );
+      if (!mounted) return;
       state = CheckInActionState(result: result.withPassenger(card));
     } catch (e) {
+      if (!mounted) return;
       state = CheckInActionState(
         searchResult: search,
         error: e is ApiException ? e.message : plainError(e),
@@ -344,8 +352,10 @@ class CheckInActionNotifier extends StateNotifier<CheckInActionState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       final result = await _svc.directCheckIn(reservationId);
+      if (!mounted) return;
       state = CheckInActionState(result: result);
     } catch (e) {
+      if (!mounted) return;
       state = CheckInActionState(error: plainError(e));
     }
   }

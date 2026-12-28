@@ -155,13 +155,19 @@ final currentWorkplaceProvider = Provider<Workplace?>((ref) {
   return null;
 });
 
+/// Use the job shown in Work even before the member uses the switcher.
+/// An unscoped business request may otherwise resolve to a store they own.
+final workBusinessIdProvider = Provider<String?>(
+  (ref) =>
+      ref.watch(activeWorkplaceProvider) ??
+      ref.watch(currentWorkplaceProvider)?.id,
+);
+
 /// The business whose shifts the worker screens show: the picked workplace,
 /// else the first listed. Null while the workplaces are unknown, when shifts
 /// from several jobs cannot be told apart.
 final scheduleBusinessIdProvider = Provider<String?>((ref) {
-  final id =
-      ref.watch(activeWorkplaceProvider) ??
-      ref.watch(currentWorkplaceProvider)?.id;
+  final id = ref.watch(workBusinessIdProvider);
   // The demo names a job and its business differently; the server does not.
   return id != null && AppConfig.demoMode ? 'biz-$id' : id;
 });
@@ -186,10 +192,16 @@ final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
     ref.state = const AsyncLoading();
   }
   // A network error is distinct from a confirmed absence of staff access.
-  final selected = ref.watch(activeWorkplaceProvider);
-  final access = await ref
-      .watch(businessServiceProvider)
-      .getStaffAccess(workplaceId: selected);
+  final service = ref.watch(businessServiceProvider);
+  var selected = ref.watch(workBusinessIdProvider);
+  if (selected == null) {
+    var retired = false;
+    ref.onDispose(() => retired = true);
+    final jobs = await ref.watch(myWorkplacesProvider.future);
+    if (retired) return null;
+    selected = jobs.firstOrNull?.id;
+  }
+  final access = await service.getStaffAccess(workplaceId: selected);
   if (selected != null &&
       access != null &&
       access.business.id != selected &&
@@ -220,15 +232,32 @@ final workerDashboardProvider = _workRecords<WorkerDashboard?>(null, (
   }
   final dash = body['dashboard'];
   if (dash == null) return null;
-  return WorkerDashboard.fromJson(dash as Map<String, dynamic>);
+  final dashboard = WorkerDashboard.fromJson(dash as Map<String, dynamic>);
+  final employee = dashboard.employee;
+  if (selected != null &&
+      employee != null &&
+      employee.businessProfileId != selected &&
+      !(AppConfig.demoMode && employee.businessProfileId == 'biz-$selected')) {
+    throw const FormatException('The dashboard belongs to another workplace.');
+  }
+  for (final shift in [dashboard.currentShift, dashboard.nextShift]) {
+    if (shift == null || employee == null) continue;
+    if ((shift.employeeId.isNotEmpty && shift.employeeId != employee.id) ||
+        (shift.businessProfileId.isNotEmpty &&
+            shift.businessProfileId != employee.businessProfileId)) {
+      throw const FormatException('Could not confirm the shift assignment.');
+    }
+  }
+  return dashboard;
 });
 
 final myEmployeeProvider = _workRecords<BusinessEmployee?>(null, (ref) async {
   final client = ref.read(apiClientProvider);
+  final selected = ref.watch(activeWorkplaceProvider);
   try {
     final res = await client.get(
       _at(ref, '/business-os/employees/me'),
-      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+      headers: workplaceHeaders(selected),
     );
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -242,7 +271,14 @@ final myEmployeeProvider = _workRecords<BusinessEmployee?>(null, (ref) async {
         (emp['id']?.toString().trim() ?? '').isEmpty) {
       return null;
     }
-    return BusinessEmployee.fromJson(emp);
+    final employee = BusinessEmployee.fromJson(emp);
+    if (selected != null &&
+        employee.businessProfileId != selected &&
+        !(AppConfig.demoMode &&
+            employee.businessProfileId == 'biz-$selected')) {
+      return null;
+    }
+    return employee;
   } catch (_) {
     return null;
   }

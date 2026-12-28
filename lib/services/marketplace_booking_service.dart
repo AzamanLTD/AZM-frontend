@@ -12,6 +12,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'package:azaman/services/workplace_headers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
@@ -95,8 +96,10 @@ extension TransitBookingFailureClassIsUnconfirmed
 // ── SERVICE ──────────────────────────────────────────────────────────────────
 
 class MarketplaceBookingService {
-  MarketplaceBookingService({ApiClient? apiClient})
-    : _client = apiClient ?? ApiClient();
+  MarketplaceBookingService({ApiClient? apiClient, String? workplaceId})
+    : _client = apiClient ?? ApiClient(),
+      _deskHeaders = workplaceHeaders(workplaceId);
+  final Map<String, String>? _deskHeaders;
   final ApiClient _client;
 
   // ── QR CHECK-IN ────────────────────────────────────────────────────────────
@@ -119,7 +122,7 @@ class MarketplaceBookingService {
   Future<CheckInResult> verifyCheckInToken(String token) async {
     final res = await _client.post('/marketplace/business/checkin', {
       'token': token,
-    });
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(body['message'] ?? 'Check-in failed');
@@ -130,7 +133,9 @@ class MarketplaceBookingService {
   /// Boards a transit passenger by their signed boarding code (the only
   /// boarding that releases a paid fare to the operator at completion).
   Future<CheckInResult> boardTransit(String token) async {
-    final res = await _client.post('/transit/boarding', {'token': token});
+    final res = await _client.post('/transit/boarding', {
+      'token': token,
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(body['message'] ?? 'Boarding failed');
@@ -155,7 +160,7 @@ class MarketplaceBookingService {
   ) async {
     final res = await _client.post('/transit/bookings/$bookingId/board-by-id', {
       'azamanId': azamanId,
-    });
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(
@@ -206,16 +211,24 @@ class MarketplaceBookingService {
 
   /// Whether this business lets staff board by ID check (false: QR only).
   Future<bool> transitBoardingAllowsIdCheck() async {
-    final res = await _client.get('/transit/boarding-policy');
+    final res = await _client.get(
+      '/transit/boarding-policy',
+      headers: _deskHeaders,
+    );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final policy = body['policy'];
-    return !(policy is Map && policy['allowIdCheck'] == false);
+    if (body['success'] != true ||
+        policy is! Map ||
+        policy['allowIdCheck'] is! bool) {
+      throw MarketplaceBookingException('Could not confirm boarding rules.');
+    }
+    return policy['allowIdCheck'] as bool;
   }
 
   Future<bool> setTransitBoardingAllowsIdCheck(bool allow) async {
     final res = await _client.put('/transit/boarding-policy', {
       'allowIdCheck': allow,
-    });
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(
@@ -223,7 +236,12 @@ class MarketplaceBookingService {
       );
     }
     final policy = body['policy'];
-    return !(policy is Map && policy['allowIdCheck'] == false);
+    if (body['success'] != true ||
+        policy is! Map ||
+        policy['allowIdCheck'] is! bool) {
+      throw MarketplaceBookingException('Could not confirm boarding rules.');
+    }
+    return policy['allowIdCheck'] as bool;
   }
 
   /// The guest cancels a stay or table before check-in. A stay paid in the
@@ -316,7 +334,7 @@ class MarketplaceBookingService {
   Future<AzamanIdSearchResult> searchByAzamanId(String azamanId) async {
     final res = await _client.post('/marketplace/business/checkin', {
       'azamanId': azamanId,
-    });
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(body['message'] ?? 'Search failed');
@@ -328,7 +346,7 @@ class MarketplaceBookingService {
   Future<CheckInResult> directCheckIn(String reservationId) async {
     final res = await _client.post('/marketplace/business/checkin', {
       'reservationId': reservationId,
-    });
+    }, headers: _deskHeaders);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) {
       throw MarketplaceBookingException(body['message'] ?? 'Check-in failed');

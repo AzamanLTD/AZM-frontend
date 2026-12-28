@@ -27,6 +27,7 @@
 // server does not send one, the screen shows "—" rather than a guess.
 // =============================================================================
 
+import 'package:azaman/config.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -599,7 +600,12 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
   /// says the member is on shift, whatever this phone remembers (a restart, a
   /// clock-in from another device).
   void hydrate(Workplace? w, Shift? current) {
-    if (current == null) return;
+    if (current == null || w == null || current.id.isEmpty) return;
+    if (current.businessProfileId.isNotEmpty &&
+        current.businessProfileId != w.id &&
+        !(AppConfig.demoMode && current.businessProfileId == 'biz-${w.id}')) {
+      return;
+    }
     if (state.phase != WorkPhase.off) return;
     if (current.clockedInAt == null) return;
     state = WorkSession(
@@ -682,6 +688,9 @@ class WorkHandOver {
 final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
   ref,
 ) async {
+  // Only the local demo implements this endpoint. Keep the live state
+  // unknown until the server can answer for this worker.
+  if (!AppConfig.demoMode) return WorkOpenItems.unknown;
   ref.watch(authProvider.select((auth) => auth.user?.id));
   if (ref.state.hasValue) {
     ref.state = const AsyncData(WorkOpenItems.unknown);
@@ -753,6 +762,9 @@ class WorkTarget {
 
 /// GET /business-os/employees/work/today  (PROPOSED).
 final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
+  // Only the local demo implements this endpoint. Keep the live state
+  // unknown until the server can answer for this worker.
+  if (!AppConfig.demoMode) return WorkToday.none;
   ref.watch(authProvider.select((auth) => auth.user?.id));
   if (ref.state.hasValue) {
     ref.state = const AsyncData(WorkToday.none);

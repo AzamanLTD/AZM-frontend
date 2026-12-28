@@ -55,7 +55,9 @@ String arrivalRoomLabel(String? status) => switch (status) {
   _ => '\u2014',
 };
 
-const _scanner = '/marketplace/business/checkin';
+String _scanner(String? id) => id == null
+    ? '/marketplace/business/checkin'
+    : '/marketplace/business/checkin?business=${Uri.encodeQueryComponent(id)}';
 
 /// The hotel this desk is for: the one it was opened for, else the job that is
 /// selected in Work. Null while that is not known.
@@ -83,7 +85,9 @@ Future<void> openStayCheckIn(
   );
   if (!context.mounted) return;
   if (how == 'scan') {
-    await context.push(_scanner);
+    await context.push(
+      _scanner(scope.read(hotelStaffServiceProvider).workplaceId),
+    );
     if (context.mounted) reload();
   } else if (how != null) {
     showStaffNote(context, how, aboveWorkNav: accent != null);
@@ -246,7 +250,7 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
                 label: 'Scan',
                 semanticLabel: 'Scan a guest code',
                 primary: true,
-                onTap: () => context.push(_scanner),
+                onTap: () => context.push(_scanner(desk)),
               ),
               if (maySeat)
                 AzFrameAction(

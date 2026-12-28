@@ -57,7 +57,7 @@ class StayConfirmService {
 final stayConfirmServiceProvider = Provider<StayConfirmService>(
   (ref) => StayConfirmService(
     ref.watch(apiClientProvider),
-    workplaceId: ref.watch(activeWorkplaceProvider),
+    workplaceId: ref.watch(workBusinessIdProvider),
   ),
 );
 

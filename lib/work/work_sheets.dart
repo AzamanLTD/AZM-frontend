@@ -457,30 +457,6 @@ class _EndShiftSheetState extends ConsumerState<_EndShiftSheet> {
                 error: (_, __) => [_unknown(colors)],
                 data: (o) => o.known ? _known(o, colors) : [_unknown(colors)],
               ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Cash in hand',
-                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                  ),
-                  // Shown once the till is closed; never zero while unknown.
-                  Text(
-                    'GH₵ —',
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Shown once the till is closed.',
-                style: TextStyle(color: colors.textTertiary, fontSize: 12),
-              ),
               const SizedBox(height: 16),
               Row(
                 children: [

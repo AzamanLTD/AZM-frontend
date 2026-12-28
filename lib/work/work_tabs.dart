@@ -607,6 +607,7 @@ String _initials(String? name) {
 }
 
 Future<void> _refresh(WidgetRef ref) async {
+  ref.invalidate(staffAccessProvider);
   ref.invalidate(workerDashboardProvider);
   ref.invalidate(myShiftsProvider);
   ref.invalidate(workScheduleProvider);
@@ -619,17 +620,20 @@ Future<void> _refresh(WidgetRef ref) async {
 List<WorkAction> _allTools(
   BuildContext context,
   WidgetRef ref,
-  Workplace workplace,
-) {
+  Workplace workplace, {
+  bool hideFloor = true,
+  bool hideRooms = true,
+  bool hideDesk = true,
+}) {
   final access = ref.watch(staffAccessProvider).asData?.value;
   final actions = <WorkAction>[
     if (access != null)
       ...workShortcuts(
         context,
         access,
-        hideFloor: true,
-        hideRooms: true,
-        hideDesk: true,
+        hideFloor: hideFloor,
+        hideRooms: hideRooms,
+        hideDesk: hideDesk,
       ),
 
     ?_ordersAction(context, ref),
@@ -1255,15 +1259,14 @@ class WorkToolsTab extends ConsumerWidget {
     final inlineRooms = stayTools && access.canKeepRooms;
     final showingRooms =
         stayTools && stayStation(access, ref) == StayView.rooms;
-    final extras = access == null
-        ? <WorkAction>[]
-        : workShortcuts(
-            context,
-            access,
-            hideRooms: inlineRooms,
-            hideFloor: eatTools,
-            hideDesk: stayTools,
-          );
+    final extras = _allTools(
+      context,
+      ref,
+      workplace,
+      hideRooms: inlineRooms,
+      hideFloor: eatTools,
+      hideDesk: stayTools,
+    );
     final hasExtras = extras.isNotEmpty;
     return _Page(
       bottomInset: bottomInset,
@@ -1341,23 +1344,7 @@ class WorkToolsTab extends ConsumerWidget {
           vertical: workplace.vertical,
           colors: colors,
           featured: false,
-          actions: [
-            ...extras,
-            ?_fuelAction(context, ref),
-            ?_tripsAction(context, ref),
-            ?_vehiclesAction(context, ref),
-            ?_roomsAction(context, ref),
-            ?_ordersAction(context, ref),
-            ?_goodsAction(context, ref),
-            ?_stockAction(context, ref),
-            ?_guestsAction(context, ref),
-            ?_reviewsAction(context, ref),
-            ?_newsAction(context, ref),
-            ?_pageAction(context, ref),
-            ?_visitorsAction(context, ref),
-            ?_placeAction(context, ref),
-            ?_paymentsAction(context, ref),
-          ],
+          actions: extras,
         ),
         if (!hasTask && !hasExtras)
           _Plain(

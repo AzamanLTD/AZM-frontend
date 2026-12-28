@@ -61,6 +61,7 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
   MyBusinessNotifier(this._service) : super(const MyBusinessState());
 
   Future<void>? _running;
+  int _revision = 0;
 
   /// For pages that only need the profile to be there: does nothing when it
   /// is, and joins a call that is already on its way.
@@ -70,25 +71,25 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
 
   /// Always asks the server, so a change just made is in the answer.
   Future<void> load() {
-    final run = _load();
+    final run = _load(++_revision);
     _running = run;
     return run.whenComplete(() {
       if (identical(_running, run)) _running = null;
     });
   }
 
-  Future<void> _load() async {
+  Future<void> _load(int revision) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final profile = await _service.getMyBusiness();
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
       state = MyBusinessState(
         profile: profile,
         isLoading: false,
         hasLoaded: true,
       );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
       state = state.copyWith(
         isLoading: false,
         hasLoaded: true,
@@ -99,7 +100,8 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
 
   /// Replace the cached profile after a register / profile-update mutation.
   void setProfile(BusinessProfile profile) {
-    state = state.copyWith(profile: profile, hasLoaded: true);
+    _revision++;
+    state = MyBusinessState(profile: profile, hasLoaded: true);
   }
 }
 

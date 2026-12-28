@@ -591,6 +591,21 @@ void main() {
     expect(s.message, 'Close the till first.');
   });
 
+  test('a shift for a different workplace cannot attach to this job', () {
+    final c = _container(_Employer([]));
+    final shift = Shift.fromJson({
+      'id': 'other-shift',
+      'businessProfileId': 'another-store',
+      'status': 'CLOCKED_IN',
+      'clockedInAt': '2026-12-16T08:02:00.000',
+    });
+    final session = c.read(workSessionProvider.notifier);
+    session.hydrate(_scheduled(), shift);
+    expect(c.read(workSessionProvider).phase, WorkPhase.off);
+    session.hydrate(null, shift);
+    expect(c.read(workSessionProvider).phase, WorkPhase.off);
+  });
+
   test('the server saying you are clocked in puts the phone on shift', () {
     final c = _container(_Employer([]));
     c

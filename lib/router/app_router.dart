@@ -982,7 +982,9 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const BusinessCheckInScreen(),
+        child: BusinessCheckInRoute(
+          businessId: state.uri.queryParameters['business'],
+        ),
       ),
     ),
     // The conductor's phone: today's trips, status taps and boarding by

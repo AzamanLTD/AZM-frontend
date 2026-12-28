@@ -158,11 +158,19 @@ class BusinessService {
   Future<BusinessProfile?> getMyBusiness() async {
     try {
       final res = await _client.get('/business/me');
+      if (res.statusCode == 404) return null;
       final body = jsonDecode(res.body);
-      final access = body is Map ? body['access'] : null;
+      if (res.statusCode != 200 || body is! Map || body['success'] == false) {
+        throw const FormatException('Could not check business ownership.');
+      }
+      final access = body['access'];
       if (access is Map && access['isOwner'] == false) return null;
       final biz = body['business'];
-      return biz is Map<String, dynamic> ? BusinessProfile.fromJson(biz) : null;
+      if (biz is! Map<String, dynamic> ||
+          (biz['id']?.toString().trim() ?? '').isEmpty) {
+        throw const FormatException('Could not confirm your business.');
+      }
+      return BusinessProfile.fromJson(biz);
     } on ApiException catch (e) {
       if (e.statusCode == 404) return null;
       rethrow;
@@ -182,8 +190,14 @@ class BusinessService {
             : '/business/me?workplace=${Uri.encodeQueryComponent(workplaceId)}',
         headers: workplaceHeaders(workplaceId),
       );
+      if (res.statusCode == 403 || res.statusCode == 404) return null;
+      if (res.statusCode != 200) {
+        throw const FormatException('Could not check work permissions.');
+      }
       final body = jsonDecode(res.body);
-      if (body is! Map) return null;
+      if (body is! Map || body['success'] == false) {
+        throw const FormatException('Could not check work permissions.');
+      }
       final access = body['access'];
       if (access is! Map || access['isOwner'] != false) return null;
       final biz = body['business'];
@@ -616,7 +630,10 @@ class BusinessService {
 
   /// GET /business/orders/stats
   Future<BusinessStats> getBusinessStats() async {
-    final res = await _client.get('/business/orders/stats');
+    final res = await _client.get(
+      '/business/orders/stats',
+      headers: _catalogueHeaders,
+    );
     final body = _ok(res.body, res.statusCode, 'Stats failed');
     final stats = body['stats'];
     return BusinessStats.fromJson(stats is Map<String, dynamic> ? stats : body);
