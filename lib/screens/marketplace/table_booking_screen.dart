@@ -81,6 +81,8 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
   String? _busy;
   TableBooking? _justBooked;
   int _ask = 0;
+  int _mineVersion = 0;
+  int _placeVersion = 0;
 
   DateTime get _now => (widget.clock ?? DateTime.now)().toUtc();
 
@@ -91,6 +93,7 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
     _day = DateTime.utc(n.year, n.month, n.day);
     _loadSlots();
     _loadMine();
+    _loadPlace();
   }
 
   TableBookingService get _svc => ref.read(tableBookingServiceProvider);
@@ -128,23 +131,36 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
   }
 
   Future<void> _loadMine() async {
+    final version = ++_mineVersion;
     try {
-      final results = await Future.wait([_svc.mine(), _svc.myWaitlist()]);
-      if (!mounted) return;
-      final bookings = (results[0] as List<TableBooking>)
-          .where((b) => _here(b.businessProfileId, b.businessName))
-          .where((b) => b.isBooked)
-          .toList();
-      final places = (results[1] as List<WaitlistPlace>)
-          .where((p) => _here(p.businessProfileId, p.businessName))
-          .where((p) => p.waiting)
-          .toList();
+      final bookings = await _svc.mine();
+      if (!mounted || version != _mineVersion) return;
       setState(() {
-        _mine = bookings;
-        _place = places.isEmpty ? null : places.first;
+        _mine = bookings
+            .where(
+              (b) => b.isBooked && _here(b.businessProfileId, b.businessName),
+            )
+            .toList();
       });
     } catch (_) {
-      // The free times still work; the guest's own list just stays empty.
+      // The guest can still check availability and their waiting place.
+    }
+  }
+
+  Future<void> _loadPlace() async {
+    final version = ++_placeVersion;
+    try {
+      final places = await _svc.myWaitlist();
+      if (!mounted || version != _placeVersion) return;
+      setState(() {
+        _place = places
+            .where(
+              (p) => p.waiting && _here(p.businessProfileId, p.businessName),
+            )
+            .firstOrNull;
+      });
+    } catch (_) {
+      // A waitlist outage must not hide confirmed bookings.
     }
   }
 
@@ -177,7 +193,8 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
         if (!mounted) return;
         setState(() {
           _justBooked = booking;
-          _mine = [..._mine, booking]
+          _mineVersion++;
+          _mine = [..._mine.where((b) => b.id != booking.id), booking]
             ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
         });
         await _loadSlots();
@@ -187,6 +204,7 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
     await _svc.cancel(b.id);
     if (!mounted) return;
     setState(() {
+      _mineVersion++;
       _mine = _mine.where((x) => x.id != b.id).toList();
       if (_justBooked?.id == b.id) _justBooked = null;
     });
@@ -200,12 +218,20 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
       partySize: _party,
     );
     AzamanHaptics.confirm();
-    if (mounted) setState(() => _place = place);
+    if (!mounted) return;
+    setState(() {
+      _placeVersion++;
+      _place = place;
+    });
   });
 
   Future<void> _leave() => _run('leave', () async {
     await _svc.leaveWaitlist(_place!.id);
-    if (mounted) setState(() => _place = null);
+    if (!mounted) return;
+    setState(() {
+      _placeVersion++;
+      _place = null;
+    });
   });
 
   @override
