@@ -9,6 +9,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_session.dart';
+import 'package:azaman/work/work_session_route.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
@@ -35,10 +36,13 @@ Future<WorkChoice?> showWorkplaceChooser(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _ChooserSheet(
-      workplaces: workplaces,
-      preselectId: preselectId,
-      onShiftAtId: onShiftAtId,
+    builder: workSessionRoute(
+      context,
+      _ChooserSheet(
+        workplaces: workplaces,
+        preselectId: preselectId,
+        onShiftAtId: onShiftAtId,
+      ),
     ),
   );
 }
@@ -390,7 +394,7 @@ Future<EndShiftResult?> showEndShiftSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => const _EndShiftSheet(),
+    builder: workSessionRoute(context, const _EndShiftSheet()),
   );
 }
 

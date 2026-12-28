@@ -64,11 +64,16 @@ class WorkOnShiftCard extends ConsumerWidget {
       final container = ProviderScope.containerOf(context);
       final notifier = container.read(workSessionProvider.notifier);
 
+      bool currentMember() =>
+          nav.mounted &&
+          identical(notifier, container.read(workSessionProvider.notifier));
+
       // The clock page, then Today once the server has confirmed.
       Future<void> clockThenToday() async {
-        if (!nav.context.mounted) return;
+        if (!nav.mounted) return;
         await openWorkClock(nav.context);
-        if (nav.context.mounted &&
+        if (nav.mounted &&
+            currentMember() &&
             container.read(workSessionProvider).phase == WorkPhase.onShift) {
           await openWorkMode(nav.context);
         }
@@ -82,10 +87,11 @@ class WorkOnShiftCard extends ConsumerWidget {
       onClose();
       if (on) {
         final res = await showEndShiftSheet(nav.context);
-        if (res == null) return;
+        if (res == null || !currentMember()) return;
         notifier.endShift(handOverTo: res.handOverTo);
-        if (nav.context.mounted)
+        if (nav.mounted) {
           await openWorkClock(nav.context, clockOut: true);
+        }
         return;
       }
       if (all.length > 1) {
@@ -94,12 +100,12 @@ class WorkOnShiftCard extends ConsumerWidget {
           workplaces: all,
           preselectId: current?.id,
         );
-        if (choice == null) return;
+        if (choice == null || !currentMember()) return;
         if (choice.action == WorkChoiceAction.myBusiness) {
           container.read(activeWorkplaceProvider.notifier).state =
               choice.workplace.id;
           refreshWorkerContainer(container);
-          if (nav.context.mounted) await openWorkMode(nav.context);
+          if (nav.mounted) await openWorkMode(nav.context);
           return;
         }
         notifier.clockIn(choice.workplace);
@@ -108,7 +114,7 @@ class WorkOnShiftCard extends ConsumerWidget {
       }
       final only = current ?? (all.isEmpty ? null : all.first);
       if (only == null) {
-        if (nav.context.mounted) await openWorkMode(nav.context);
+        if (nav.mounted) await openWorkMode(nav.context);
         return;
       }
       notifier.clockIn(only);
