@@ -248,6 +248,8 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
           widget.business.id,
           widget.product.id,
           widget.product.stock.left,
+          widget.product.stock.choices,
+          selectionAsVariants(_selection),
         );
     final blocker = shopAddBlocker(
       unavailable: unavailable,
@@ -255,7 +257,11 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
           selectionProblem ??
           (left != null && _quantity > left
               ? (left == 0
-                    ? 'All available units in bag'
+                    ? widget.product.stock.soldOutFor(
+                            selectionAsVariants(_selection),
+                          )
+                          ? 'Sold out'
+                          : 'All available units in bag'
                     : 'Only $left more available')
               : null) ??
           (priced ? null : 'Price unavailable'),

@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/shop/product_stock.dart' show CountedChoices;
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/storefront/models/storefront_models.dart';
 import 'package:azaman/storefront/widgets/retail_collection_box_widget.dart';
@@ -26,6 +27,7 @@ class _RecordingCartNotifier extends CartNotifier {
     String? experiencePreset,
     int quantity = 1,
     int? stockLimit,
+    CountedChoices? stockChoices,
     String? notes,
     String? request,
     Map<String, String> variants = const {},
@@ -120,6 +122,57 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('quick look follows the available units for each size', (
+    tester,
+  ) async {
+    final cart = _RecordingCartNotifier();
+    await tester.pumpWidget(
+      buildWidget(
+        cart: cart,
+        products: [
+          {
+            'id': 'p1',
+            'name': 'Everyday Bag',
+            'priceGhs': '25.00',
+            'variants': [
+              {
+                'name': 'Size',
+                'options': [
+                  {'name': 'Small'},
+                  {'name': 'Large'},
+                ],
+              },
+            ],
+            'stockBySize': [
+              {'name': 'Small', 'soldOut': true},
+              {'name': 'Large', 'left': 1},
+            ],
+          },
+        ],
+      ),
+    );
+    await openQuickLook(tester);
+    await reveal(tester, find.text('Small'));
+    await tester.tap(find.text('Small'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sold out'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('Large'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+    final increase = find.byWidgetPredicate(
+      (w) => w is IconButton && w.tooltip == 'Increase quantity',
+    );
+    await reveal(tester, increase);
+    expect(tester.widget<IconButton>(increase).onPressed, isNull);
+  });
 
   testWidgets('quick look commits selections to the shared tray', (
     tester,

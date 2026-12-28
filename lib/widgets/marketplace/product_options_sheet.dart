@@ -101,11 +101,17 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
           widget.product.businessProfileId,
           widget.product.id,
           widget.product.stock.left,
+          widget.product.stock.choices,
+          selectionAsVariants(_selection),
         );
     final problem =
         (left != null && _quantity > left
             ? (left == 0
-                  ? 'All available units in bag'
+                  ? widget.product.stock.soldOutFor(
+                          selectionAsVariants(_selection),
+                        )
+                        ? 'Sold out'
+                        : 'All available units in bag'
                   : 'Only $left more available')
             : null) ??
         optionSelectionProblem(_groups, _selection) ??

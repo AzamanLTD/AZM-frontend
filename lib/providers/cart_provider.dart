@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'package:azaman/marketplace/shop/product_stock.dart' show CountedChoices;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ class CartItem {
 
   /// Last disclosed product-wide limit. Local only, never a reservation.
   final int? stockLimit;
+  final CountedChoices? stockChoices;
   final String? imageUrl;
   final String? notes;
 
@@ -45,6 +47,7 @@ class CartItem {
     this.unitPrice,
     required this.quantity,
     this.stockLimit,
+    this.stockChoices,
     this.unitPriceGhs,
     this.imageUrl,
     this.notes,
@@ -72,20 +75,25 @@ class CartItem {
     return '$productId:${entries.map((entry) => '${entry.key}=${entry.value}').join('|')}$asked';
   }
 
-  CartItem copyWith({int? quantity, String? notes, int? stockLimit}) =>
-      CartItem(
-        productId: productId,
-        name: name,
-        unitPrice: unitPrice,
-        unitPriceGhs: unitPriceGhs,
-        quantity: quantity ?? this.quantity,
-        stockLimit: stockLimit ?? this.stockLimit,
-        imageUrl: imageUrl,
-        notes: notes ?? this.notes,
-        request: request,
-        category: category,
-        variants: variants,
-      );
+  CartItem copyWith({
+    int? quantity,
+    String? notes,
+    int? stockLimit,
+    CountedChoices? stockChoices,
+  }) => CartItem(
+    productId: productId,
+    name: name,
+    unitPrice: unitPrice,
+    unitPriceGhs: unitPriceGhs,
+    quantity: quantity ?? this.quantity,
+    stockLimit: stockLimit ?? this.stockLimit,
+    stockChoices: stockChoices ?? this.stockChoices,
+    imageUrl: imageUrl,
+    notes: notes ?? this.notes,
+    request: request,
+    category: category,
+    variants: variants,
+  );
 
   Map<String, dynamic> toCheckoutJson() => {
     'productId': productId,
@@ -104,6 +112,7 @@ class CartItem {
     if (unitPriceGhs != null) 'unitPriceGhs': unitPriceGhs,
     'quantity': quantity,
     if (stockLimit != null) 'stockLimit': stockLimit,
+    ...?stockChoices?.toJson(),
     'imageUrl': imageUrl,
     'notes': notes,
     if (request != null) 'request': request,
@@ -131,6 +140,7 @@ class CartItem {
           : (json['unitPriceGhs'] as String).trim(),
       quantity: json['quantity'] as int,
       stockLimit: json['stockLimit'] as int?,
+      stockChoices: CountedChoices.read(json),
       imageUrl: json['imageUrl'] as String?,
       notes: json['notes'] as String?,
       request: json['request'] as String?,
@@ -178,22 +188,66 @@ class CartState {
 
   bool get isEmpty => items.isEmpty;
 
-  /// Variant and note lines draw from the same product inventory. A read
-  /// without a count must not bypass a known limit on another line.
-  int? remainingStock(String? business, String productId, [int? limit]) {
-    if (business != businessProfileId) return limit;
-    var units = 0;
+  int? _knownLimit(String productId) {
+    int? limit;
     for (final line in items) {
-      if (line.productId != productId) continue;
-      units += line.quantity;
-      limit ??= line.stockLimit;
+      final count = line.stockLimit;
+      if (line.productId == productId &&
+          count != null &&
+          (limit == null || count < limit)) {
+        limit = count;
+      }
     }
-    if (limit == null) return null;
-    return units >= limit ? 0 : limit - units;
+    return limit;
   }
 
-  bool canIncrease(CartItem item) =>
-      remainingStock(businessProfileId, item.productId) != 0;
+  CountedChoices? _knownChoices(String productId) => items
+      .where((i) => i.productId == productId && i.stockChoices != null)
+      .firstOrNull
+      ?.stockChoices;
+
+  /// Different colours and notes still draw from the selected size. A
+  /// product-wide count also caps the total across every size.
+  int? remainingStock(
+    String? business,
+    String productId, [
+    int? limit,
+    CountedChoices? choices,
+    Map<String, String> variants = const {},
+  ]) {
+    final same = business == businessProfileId;
+    if (same) {
+      limit ??= _knownLimit(productId);
+      choices ??= _knownChoices(productId);
+    }
+    final group = choices?.group;
+    final name = variants[group];
+    final choiceLimit = choices?.limits[name];
+    if (limit == null && choiceLimit == null) return null;
+    var units = 0;
+    var selected = 0;
+    if (same) {
+      for (final line in items) {
+        if (line.productId != productId) continue;
+        units += line.quantity;
+        if (line.variants[group] == name) selected += line.quantity;
+      }
+    }
+    final all = limit == null ? null : (units >= limit ? 0 : limit - units);
+    if (choiceLimit == null) return all;
+    final left = selected >= choiceLimit ? 0 : choiceLimit - selected;
+    return all != null && all < left ? all : left;
+  }
+
+  int? _remainingFor(CartItem item) => remainingStock(
+    businessProfileId,
+    item.productId,
+    null,
+    null,
+    item.variants,
+  );
+
+  bool canIncrease(CartItem item) => _remainingFor(item) != 0;
 
   int get itemCount => items.fold(0, (sum, item) => sum + item.quantity);
 
@@ -400,6 +454,7 @@ class CartNotifier extends StateNotifier<CartState> {
     String? experiencePreset,
     int quantity = 1,
     int? stockLimit,
+    CountedChoices? stockChoices,
     String? notes,
     String? request,
     Map<String, String> variants = const {},
@@ -420,14 +475,18 @@ class CartNotifier extends StateNotifier<CartState> {
       return false;
     }
 
-    stockLimit ??= state.items
-        .where((line) => line.productId == productId)
-        .firstOrNull
-        ?.stockLimit;
+    stockLimit ??= state._knownLimit(productId);
+    stockChoices ??= state._knownChoices(productId);
+    if (stockChoices != null &&
+        !stockChoices.limits.containsKey(variants[stockChoices.group])) {
+      return false;
+    }
     final remaining = state.remainingStock(
       businessProfileId,
       productId,
       stockLimit,
+      stockChoices,
+      variants,
     );
     if (quantity < 1 || (remaining != null && quantity > remaining)) {
       return false;
@@ -446,6 +505,7 @@ class CartNotifier extends StateNotifier<CartState> {
           : unitPriceGhs!.trim(),
       quantity: quantity,
       stockLimit: stockLimit,
+      stockChoices: stockChoices,
       imageUrl: imageUrl,
       notes: notes,
       request: request?.trim().isEmpty ?? true ? null : request!.trim(),
@@ -457,8 +517,9 @@ class CartNotifier extends StateNotifier<CartState> {
     );
     final newItems = [
       for (final line in state.items)
-        if (line.productId == productId && stockLimit != null)
-          line.copyWith(stockLimit: stockLimit)
+        if (line.productId == productId &&
+            (stockLimit != null || stockChoices != null))
+          line.copyWith(stockLimit: stockLimit, stockChoices: stockChoices)
         else
           line,
     ];
@@ -515,7 +576,7 @@ class CartNotifier extends StateNotifier<CartState> {
     }
     final line = state.items.where((i) => i.lineKey == lineKey).firstOrNull;
     if (line == null) return;
-    final left = state.remainingStock(state.businessProfileId, line.productId);
+    final left = state._remainingFor(line);
     if (left != null && quantity - line.quantity > left) return;
     state = state.copyWith(
       items: state.items
@@ -572,16 +633,34 @@ class CartNotifier extends StateNotifier<CartState> {
         state.businessProfileId != businessProfileId) {
       return false;
     }
-    final remaining =
-        state.remainingStock(businessProfileId, item.productId) ??
-        state.remainingStock(
-          businessProfileId,
-          item.productId,
-          item.stockLimit,
-        );
+    // A removed line can predate a newer count on another variant. Undo
+    // must keep that count even when inserted first or later left alone.
+    final limit = state._knownLimit(item.productId) ?? item.stockLimit;
+    final choices = state._knownChoices(item.productId) ?? item.stockChoices;
+    if (choices != null &&
+        !choices.limits.containsKey(item.variants[choices.group])) {
+      return false;
+    }
+    final remaining = state.remainingStock(
+      businessProfileId,
+      item.productId,
+      limit,
+      choices,
+      item.variants,
+    );
     if (remaining != null && item.quantity > remaining) return false;
-    final items = List<CartItem>.from(state.items)
-      ..insert(index.clamp(0, state.items.length), item);
+    final items =
+        [
+          for (final line in state.items)
+            if (line.productId == item.productId &&
+                (limit != null || choices != null))
+              line.copyWith(stockLimit: limit, stockChoices: choices)
+            else
+              line,
+        ]..insert(
+          index.clamp(0, state.items.length),
+          item.copyWith(stockLimit: limit, stockChoices: choices),
+        );
     state = state.copyWith(
       businessProfileId: businessProfileId,
       businessName: businessName,

@@ -281,6 +281,43 @@ void main() {
     },
   );
 
+  testWidgets('sold out and low counts follow the chosen size', (t) async {
+    await pump(
+      t,
+      _p(
+        'a',
+        extra: {
+          ...sizes,
+          'stockBySize': [
+            {'name': 'M', 'soldOut': true},
+            {'name': 'L', 'left': 1},
+          ],
+        },
+      ),
+    );
+    final add = find.byKey(const Key('shop-product-add'));
+    final medium = find.byKey(const ValueKey('shop-option-Size-M'));
+    await t.scrollUntilVisible(
+      medium,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    // Leave the whole swatch row clear of the pinned header after it settles.
+    await Scrollable.ensureVisible(t.element(medium), alignment: .5);
+    await t.pumpAndSettle();
+    await t.tap(medium);
+    await t.pump();
+    expect(tester(t, add).onPressed, isNull);
+    expect(find.text('Sold out'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('shop-option-Size-L')));
+    await t.pump();
+    expect(tester(t, add).onPressed, isNotNull);
+    expect(
+      t.widget<InkWell>(find.byKey(const Key('shop-product-plus'))).onTap,
+      isNull,
+    );
+  });
+
   testWidgets('a product with sizes asks for one before it can be added', (
     t,
   ) async {

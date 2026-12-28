@@ -5,6 +5,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/models/product_options.dart' show parseProductOptions;
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -83,6 +85,7 @@ const List<double> _kDesaturateMatrix = <double>[
 ];
 
 class RetailProduct {
+  final String? businessProfileId;
   final String id;
   final String name;
   final String? description;
@@ -112,6 +115,7 @@ class RetailProduct {
   final String? cutoutUrl;
 
   const RetailProduct({
+    this.businessProfileId,
     required this.id,
     required this.name,
     this.description,
@@ -131,7 +135,21 @@ class RetailProduct {
     final images = json['imageUrls'] ?? json['images'];
     final tags = json['tags'];
     final variants = json['variants'];
+    final stock = ProductStock.fromJson(json);
+    // Counted products may arrive as option groups or as the older
+    // swatch map. A quick look can only quote a flat price.
+    final groups = stock.choices == null
+        ? null
+        : parseProductOptions(variants, null);
+    final flat =
+        groups == null ||
+        groups.every(
+          (g) => g.options.every(
+            (o) => o.priceDelta == 0 && (o.priceDeltaGhsPesewas ?? 0) == 0,
+          ),
+        );
     return RetailProduct(
+      businessProfileId: json['businessProfileId']?.toString(),
       id: (json['id'] ?? json['productId'] ?? '').toString(),
       name: (json['name'] ?? json['title'] ?? 'Product').toString(),
       description: json['description']?.toString(),
@@ -141,17 +159,24 @@ class RetailProduct {
       priceGhs: AzMoney.ghsExact(json['priceGhs']?.toString()) == null
           ? null
           : json['priceGhs'].toString().trim(),
-      stock: ProductStock.fromJson(json),
+      stock: stock,
       imageUrls: images is List
           ? images.map((v) => v.toString()).where((v) => v.isNotEmpty).toList()
           : const [],
       tags: tags is List
           ? tags.map((v) => v.toString()).where((v) => v.isNotEmpty).toList()
           : const [],
-      variants: variants is Map
+      variants: groups != null
+          ? {
+              for (final group in groups)
+                if (group.required || group.name == stock.choices?.group)
+                  group.name: [for (final option in group.options) option.name],
+            }
+          : variants is Map
           ? Map<String, dynamic>.from(variants)
           : const {},
-      available: json['available'] != false && json['isActive'] != false,
+      available:
+          flat && json['available'] != false && json['isActive'] != false,
     );
   }
 
@@ -891,6 +916,17 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
         ? null
         : widget.product.imageUrls.first;
     final variants = widget.product.variants;
+    final product = widget.product;
+    final left = ref
+        .watch(cartProvider)
+        .remainingStock(
+          product.businessProfileId,
+          product.id,
+          product.stock.left,
+          product.stock.choices,
+          _selections,
+        );
+    final canIncrease = left == null || _quantity < left;
 
     // NEW-B: the weight owns surface, radius, handle and safe-area, so the old
     // SafeArea + Material + clip are deleted. The Add-to-bag row is PINNED
@@ -1027,11 +1063,13 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
                       ),
                       IconButton(
                         tooltip: 'Increase quantity',
-                        onPressed: () => setState(() => _quantity++),
+                        onPressed: canIncrease
+                            ? () => setState(() => _quantity++)
+                            : null,
                         icon: Icon(
                           HugeIconsStroke.plusSign,
                           size: 18,
-                          color: colors.accent,
+                          color: canIncrease ? colors.accent : colors.divider,
                         ),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -1046,7 +1084,10 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
             width: double.infinity,
             child: FilledButton.icon(
               // An unknown price is not zero — never commit it to the tray.
-              onPressed: widget.product.canEnterTray && _allVariantsSelected
+              onPressed:
+                  widget.product.canEnterTray &&
+                      _allVariantsSelected &&
+                      (left == null || _quantity <= left)
                   ? () => widget.onAddToCart(
                       RetailCartSelection(
                         product: widget.product,
@@ -1056,7 +1097,15 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
                     )
                   : null,
               icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
-              label: Text(widget.product.addLabel),
+              label: Text(
+                product.stock.soldOutFor(_selections)
+                    ? 'Sold out'
+                    : left == 0
+                    ? 'All available units in bag'
+                    : left != null && _quantity > left
+                    ? 'Only $left more available'
+                    : product.addLabel,
+              ),
             ),
           ),
         ],

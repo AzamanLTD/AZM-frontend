@@ -63,6 +63,8 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
           widget.businessProfileId,
           widget.product.id,
           widget.product.stock.left,
+          widget.product.stock.choices,
+          _selections,
         );
     final canAdd =
         (left == null || _quantity <= left) &&
@@ -145,7 +147,9 @@ class _RetailDossierPickerState extends ConsumerState<RetailDossierPicker> {
             icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
             label: Text(
               left == 0
-                  ? 'All available units in bag'
+                  ? widget.product.stock.soldOutFor(_selections)
+                        ? 'Sold out'
+                        : 'All available units in bag'
                   : widget.product.addLabel,
             ),
           ),

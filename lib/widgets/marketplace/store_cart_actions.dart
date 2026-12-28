@@ -79,9 +79,22 @@ Future<bool> addStoreProductToCart(
     quantity = picked.quantity;
   }
   if (!context.mounted) return false;
+  final counted = product.stock.choices;
+  if (counted != null && !counted.limits.containsKey(variants[counted.group])) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('This option is unavailable.')),
+    );
+    return false;
+  }
   final remaining = ref
       .read(cartProvider)
-      .remainingStock(business.id, product.id, product.stock.left);
+      .remainingStock(
+        business.id,
+        product.id,
+        product.stock.left,
+        product.stock.choices,
+        variants,
+      );
   if (remaining != null && quantity > remaining) {
     messenger?.showSnackBar(
       SnackBar(
@@ -100,6 +113,7 @@ Future<bool> addStoreProductToCart(
     businessName: business.businessName,
     productId: product.id,
     stockLimit: product.stock.left,
+    stockChoices: product.stock.choices,
     name: product.name,
     unitPrice: unitPrice,
     unitPriceGhs: unitPriceGhs,
@@ -111,7 +125,18 @@ Future<bool> addStoreProductToCart(
 
   var added = add();
   if (!added) {
-    final other = ref.read(cartProvider).businessName ?? 'another store';
+    final previous = ref.read(cartProvider);
+    if (previous.items.isEmpty || previous.businessProfileId == business.id) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This item could not be added. Please refresh the shop.',
+          ),
+        ),
+      );
+      return false;
+    }
+    final other = previous.businessName ?? 'another store';
     final fresh = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

@@ -46,10 +46,19 @@ Future<bool> retailCommitToTray(
   }
 
   final cart = ref.read(cartProvider);
+  final counted = product.stock.choices;
+  if (counted != null && !counted.limits.containsKey(variants[counted.group])) {
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(azMessage('This option is unavailable.'));
+    return false;
+  }
   final remaining = cart.remainingStock(
     businessProfileId,
     product.id,
     product.stock.left,
+    product.stock.choices,
+    variants,
   );
   if (remaining != null && quantity > remaining) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -104,6 +113,7 @@ Future<bool> retailCommitToTray(
     businessName: businessName,
     productId: product.id,
     stockLimit: product.stock.left,
+    stockChoices: product.stock.choices,
     name: product.name,
     unitPrice: unitPrice,
     unitPriceGhs: unitPriceGhs ?? product.priceGhs,
