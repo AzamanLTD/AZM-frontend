@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
@@ -196,8 +197,10 @@ class ContextInboxState extends ConsumerState<ContextInbox>
         imageUrl: widget.work ? person?.avatar : row['logoUrl'] as String?,
       ),
       title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${widget.work ? business : 'Marketplace'}${preview == null || preview.trim().isEmpty ? '' : ' · $preview'}',
+      subtitle: Text.rich(
+        chatGlyphs(
+          '${widget.work ? business : 'Marketplace'}${preview == null || preview.trim().isEmpty ? '' : ' · $preview'}',
+        ),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
@@ -240,6 +241,8 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                   children: [
                     for (final pack in stickerTabs.values)
                       GridView.extent(
+                        // Prepare one neighbouring row, not several screens of vectors.
+                        scrollCacheExtent: const ScrollCacheExtent.pixels(100),
                         maxCrossAxisExtent: 100,
                         padding: const EdgeInsets.all(12),
                         children: [
@@ -303,7 +306,8 @@ class _ViewportMotionState extends State<_ViewportMotion>
 
   void _detach() {
     for (final p in _positions) {
-      p.removeListener(_schedule);
+      p.removeListener(_onOffset);
+      p.isScrollingNotifier.removeListener(_schedule);
     }
     _positions.clear();
     _scrolls.clear();
@@ -317,7 +321,8 @@ class _ViewportMotionState extends State<_ViewportMotion>
       final scroll = Scrollable.maybeOf(context, axis: axis);
       if (scroll != null) {
         _scrolls.add(scroll);
-        _positions.add(scroll.position..addListener(_schedule));
+        _positions.add(scroll.position..addListener(_onOffset));
+        scroll.position.isScrollingNotifier.addListener(_schedule);
       }
     }
     _schedule();
@@ -332,12 +337,23 @@ class _ViewportMotionState extends State<_ViewportMotion>
   @override
   void didChangeMetrics() => _schedule();
 
+  bool get _scrolling => _positions.any((p) => p.isScrollingNotifier.value);
+
+  // Measure once after the scroll settles. Direct jumps still need an update.
+  void _onOffset() {
+    if (!_scrolling) _schedule();
+  }
+
   void _schedule() {
     if (pending) return;
     pending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       pending = false;
       if (!mounted) return;
+      if (_scrolling) {
+        if (visible) setState(() => visible = false);
+        return;
+      }
       final box = context.findRenderObject() as RenderBox?;
       if (box == null || !box.attached || !box.hasSize) return;
       var rect = box.localToGlobal(Offset.zero) & box.size;

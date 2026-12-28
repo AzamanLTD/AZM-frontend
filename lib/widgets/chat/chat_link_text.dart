@@ -3,6 +3,7 @@
 // The words are drawn exactly as they were written: a link is only underlined,
 // never shortened or renamed. Holding a link still opens the message menu.
 
+import 'chat_emoji.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -64,12 +65,16 @@ class _ChatLinkTextState extends State<ChatLinkText> {
   @override
   Widget build(BuildContext context) {
     final text = widget.text;
-    if (_links.isEmpty) return Text(text, style: widget.style);
+    if (_links.isEmpty) {
+      final glyphs = chatGlyphs(text);
+      if (glyphs.children == null) return Text(text, style: widget.style);
+      return Text.rich(glyphs, style: widget.style);
+    }
     final spans = <InlineSpan>[];
     var at = 0;
     for (final (i, link) in _links.indexed) {
       if (link.start > at) {
-        spans.add(TextSpan(text: text.substring(at, link.start)));
+        spans.add(chatGlyphs(text.substring(at, link.start)));
       }
       spans.add(
         TextSpan(
@@ -83,7 +88,7 @@ class _ChatLinkTextState extends State<ChatLinkText> {
       );
       at = link.end;
     }
-    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    if (at < text.length) spans.add(chatGlyphs(text.substring(at)));
     return Text.rich(TextSpan(children: spans), style: widget.style);
   }
 }

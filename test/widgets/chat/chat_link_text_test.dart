@@ -1,5 +1,6 @@
 // Links inside a message: what a tap opens, what stays as it was, and a card
 // that shows the real host, asks once and never moves the chat.
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -223,6 +224,67 @@ void main() {
   }
 
   final card = find.byKey(const ValueKey('chat_link_card'));
+
+  test('count whole emoji without treating ordinary symbols as pictures', () {
+    for (final symbol in [
+      '❤️',
+      '❤',
+      '👍🏿',
+      '👩‍👩‍👧‍👦',
+      '🇬🇭',
+      '1️⃣',
+      '❤️‍🔥',
+    ]) {
+      expect(standaloneEmojiSize(symbol), 54, reason: symbol);
+    }
+    expect(standaloneEmojiSize('😂 😂'), 44);
+    expect(standaloneEmojiSize('🔥❤️👏'), 36);
+    for (final text in [
+      '❤︎',
+      '1',
+      '©',
+      'Hello ❤️',
+      '😂😂😂😂',
+      '',
+      '🇬🇭\n❤️',
+    ]) {
+      expect(standaloneEmojiSize(text), isNull, reason: text);
+    }
+    expect(chatGlyphs('❤︎').toPlainText(), '❤︎');
+    expect(chatGlyphs('❤').toPlainText(), '❤️');
+  });
+
+  linkTest('emoji stay intact beside a tappable link', (tester) async {
+    preview.complete(null);
+    final message = _msg('❤ example.com/menu 👩‍👩‍👧‍👦');
+    await show(tester, [message]);
+    expect(
+      find.text('❤️ example.com/menu 👩‍👩‍👧‍👦', findRichText: true),
+      findsOneWidget,
+    );
+    expect(message.text, '❤ example.com/menu 👩‍👩‍👧‍👦');
+    await tapWords(tester, 'example.com/menu');
+    expect(opened, ['https://example.com/menu']);
+  });
+
+  linkTest('a single red heart uses large native emoji type in chat', (
+    tester,
+  ) async {
+    await show(tester, [_msg('❤️')]);
+    final rich = tester.widget<RichText>(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText() == '❤️',
+      ),
+    );
+    expect(rich.text.style?.fontSize, 54);
+    expect(
+      rich.text
+          .getSpanForPosition(const TextPosition(offset: 0))
+          ?.style
+          ?.fontFamilyFallback,
+      contains('Noto Color Emoji'),
+    );
+  });
 
   linkTest('links, emails and numbers open in the right app', (tester) async {
     preview.complete(null);

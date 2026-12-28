@@ -160,6 +160,46 @@ Future<void> _teardown(WidgetTester tester, ProviderContainer c) async {
 }
 
 void main() {
+  for (final me in [false, true]) {
+    testWidgets(
+      'reply drag for me=$me cancels and settles without a duplicate',
+      (t) async {
+        final message = _msg(id: 'reply', text: 'Swipe here', me: me);
+        var replies = 0;
+        await t.pumpWidget(
+          _host(
+            PremiumMessageBubble(
+              message: message,
+              myUserId: 1,
+              onReply: (_) => replies++,
+            ),
+          ),
+        );
+        final words = find.text('Swipe here');
+        final start = t.getCenter(words);
+        final direction = me ? -1.0 : 1.0;
+        for (final cancel in [true, false]) {
+          final drag = await t.startGesture(start);
+          await drag.moveBy(Offset(24 * direction, 0));
+          await drag.moveBy(Offset(55 * direction, 0));
+          await t.pump();
+          expect(
+            (t.getCenter(words).dx - start.dx) * direction,
+            greaterThan(38),
+          );
+          if (cancel) {
+            await drag.cancel();
+          } else {
+            await drag.up();
+          }
+          await t.pumpAndSettle();
+          expect(t.getCenter(words), start);
+          expect(replies, cancel ? 0 : 1);
+        }
+      },
+    );
+  }
+
   testWidgets('the composer is three separate shapes, not one pill', (
     tester,
   ) async {

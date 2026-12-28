@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+
+/// Presentation only. Link ranges, copy, reactions and storage use the source.
+final _picture = RegExp(
+  r'\p{Extended_Pictographic}|\p{Emoji_Presentation}|\u20E3',
+  unicode: true,
+);
+final _eligible = RegExp(
+  r'\p{Emoji_Presentation}|\uFE0F|\u20E3|\u2764',
+  unicode: true,
+);
+
+bool _colour(String cluster) =>
+    !cluster.contains('\uFE0E') &&
+    _picture.hasMatch(cluster) &&
+    _eligible.hasMatch(cluster);
+
+double? standaloneEmojiSize(String source) {
+  var count = 0;
+  for (final cluster in source.trim().characters) {
+    if (cluster == ' ') continue;
+    if (++count > 3 || !_colour(cluster)) return null;
+  }
+  return switch (count) {
+    1 => 54,
+    2 => 44,
+    3 => 36,
+    _ => null,
+  };
+}
+
+const _nativeEmoji = TextStyle(
+  fontFamily: 'Apple Color Emoji',
+  fontFamilyFallback: ['Noto Color Emoji', 'Segoe UI Emoji'],
+  fontWeight: FontWeight.normal,
+);
+
+/// Keep the plain Text path for ordinary prose. Segment only grapheme clusters,
+/// never the individual parts of a joined family, flag, or skin tone.
+TextSpan chatGlyphs(String source) {
+  if (!_picture.hasMatch(source)) return TextSpan(text: source);
+  final spans = <InlineSpan>[];
+  var start = 0;
+  var offset = 0;
+  for (final cluster in source.characters) {
+    if (_colour(cluster)) {
+      if (offset > start) {
+        spans.add(TextSpan(text: source.substring(start, offset)));
+      }
+      spans.add(
+        TextSpan(text: cluster == '❤' ? '❤️' : cluster, style: _nativeEmoji),
+      );
+      start = offset + cluster.length;
+    }
+    offset += cluster.length;
+  }
+  if (spans.isEmpty) return TextSpan(text: source);
+  if (start < source.length) spans.add(TextSpan(text: source.substring(start)));
+  return TextSpan(children: spans);
+}
