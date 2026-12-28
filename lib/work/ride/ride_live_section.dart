@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 import 'package:azaman/providers/ride_crew_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -187,6 +188,7 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
             onTrip: _pickTrip,
           ),
           RideLiveView.vehicle => RideFleetView(
+            access: widget.access,
             mayMaintain: widget.access.can('transit.maintenance.manage'),
           ),
         },
@@ -1538,7 +1540,12 @@ class _SummaryView extends ConsumerWidget {
 // ── Vehicle ─────────────────────────────────────────────────────────────────
 
 class RideFleetView extends ConsumerWidget {
-  const RideFleetView({super.key, required this.mayMaintain});
+  const RideFleetView({
+    super.key,
+    required this.mayMaintain,
+    required this.access,
+  });
+  final StaffAccess access;
   final bool mayMaintain;
   Future<void> _report(
     BuildContext context,
@@ -1617,11 +1624,17 @@ class RideFleetView extends ConsumerWidget {
           data: (fleet) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _info(
-                'live-fleet-help',
-                'To move a trip to another vehicle, use Manifests in the business portal.',
-              ),
-              const SizedBox(height: 12),
+              if (access.can('transit.trips.view') &&
+                  access.can('transit.trips.manage')) ...[
+                WorkButton(
+                  key: const ValueKey('live-fleet-trips'),
+                  label: 'Change a trip?s vehicle',
+                  kind: WorkButtonKind.quiet,
+                  onTap: () =>
+                      context.push(AzRoutes.businessTrips(access.business.id)),
+                ),
+                const SizedBox(height: 12),
+              ],
               if (fleet.isEmpty)
                 _info('live-fleet-none', 'No vehicles are registered yet.'),
               for (final v in fleet) ...[

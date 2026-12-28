@@ -706,7 +706,9 @@ class WorkTodayTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final session = ref.watch(workSessionProvider);
-    final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
+    final today = session.workplace?.id == workplace.id
+        ? ref.watch(workTodayProvider).asData?.value ?? WorkToday.none
+        : WorkToday.none;
     final employee =
         !AppConfig.demoMode && workplace.vertical.toLowerCase() == 'ride'
         ? ref.watch(workerDashboardProvider).asData?.value?.employee

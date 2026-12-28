@@ -11,8 +11,8 @@
 // Endpoints:
 //   POST /business-os/employees/shifts/:shiftId/clock-in   exists (scheduled)
 //   POST /business-os/employees/shifts/:shiftId/clock-out  exists (scheduled)
-//   POST /business-os/employees/clock-in                   PROPOSED: no shift
-//   POST /business-os/employees/clock-out                  PROPOSED: no shift
+//   POST /business-os/employees/clock-in                   unscheduled
+//   POST /business-os/employees/clock-out                  unscheduled
 //
 // Which shift to start: the workplaces list may name today's shift; the server
 // does not send it today, so the member's own schedule is read instead
@@ -20,7 +20,7 @@
 // shift is matched to the workplace they picked. The same read settles a
 // clock-in or clock-out whose answer was lost.
 //
-// The two PROPOSED calls serve the owner's decision that staff may clock in
+// The two unscheduled calls serve the owner's decision that staff may clock in
 // with no scheduled shift (16 Dec 2026). A server that does not have them
 // refuses, and the phone then says "not confirmed" and stays off shift. The
 // same applies to the optional answer fields (`serverTime`, `summary`): when the
@@ -28,6 +28,7 @@
 // =============================================================================
 
 import 'package:azaman/config.dart';
+import 'package:azaman/work/work_ui.dart' show workHoursMinutes;
 import 'package:azaman/services/workplace_headers.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -573,6 +574,16 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
     final raw = body['summary'];
     final rows = <(String, String?)>[];
     int? held;
+    // Both clock-out routes return net hours beside the nested shift.
+    // The timestamps above the summary show elapsed time, including breaks.
+    final receipt = body['shift'];
+    final hours = receipt is Map ? receipt['workedHours'] : null;
+    if (hours is num && hours.isFinite && hours >= 0 && (hours * 60).isFinite) {
+      rows.add((
+        'Time after breaks',
+        workHoursMinutes(Duration(minutes: (hours * 60).round())),
+      ));
+    }
     if (raw is Map) {
       final list = raw['rows'];
       if (list is List) {
@@ -665,6 +676,7 @@ class WorkOpenItems {
     required this.known,
     this.items = const [],
     this.handOver = const [],
+    this.checked = const [],
   });
 
   /// False when the server could not say. The sheet then states that, and does
@@ -672,6 +684,7 @@ class WorkOpenItems {
   final bool known;
   final List<String> items;
   final List<WorkHandOver> handOver;
+  final List<String> checked;
 
   static const unknown = WorkOpenItems(known: false);
 }
@@ -683,18 +696,70 @@ class WorkHandOver {
   final String? until;
 }
 
-/// GET /business-os/employees/work/open-items  (PROPOSED). A server without it
-/// gives [WorkOpenItems.unknown].
+// The end-shift sheet requests a fresh snapshot even when Today is mounted.
+// A missing, stale or malformed reply cannot clear a worker's duties.
+Future<Map<String, dynamic>?> _shiftBrief(Ref ref) async {
+  final session = ref.watch(workSessionProvider);
+  final id = session.workplace?.id;
+  final shift = session.shiftId;
+  final selected = ref.watch(activeWorkplaceProvider);
+  if (!session.isOnShift ||
+      id == null ||
+      id.isEmpty ||
+      shift == null ||
+      shift.isEmpty ||
+      (selected != null && selected != id)) {
+    return null;
+  }
+  try {
+    final response = await ref
+        .read(apiClientProvider)
+        .get(
+          '/business-os/employees/work/brief?shiftId=${Uri.encodeQueryComponent(shift)}',
+          headers: workplaceHeaders(id),
+        );
+    if (response.statusCode != 200) return null;
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['success'] != true ||
+        body['businessProfileId'] != id ||
+        body['shiftId'] != shift) {
+      return null;
+    }
+    return body;
+  } catch (_) {
+    return null;
+  }
+}
+
 final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
   ref,
 ) async {
-  // Only the local demo implements this endpoint. Keep the live state
-  // unknown until the server can answer for this worker.
-  if (!AppConfig.demoMode) return WorkOpenItems.unknown;
   ref.watch(authProvider.select((auth) => auth.user?.id));
   if (ref.state.hasValue) {
     ref.state = const AsyncData(WorkOpenItems.unknown);
     ref.state = const AsyncLoading();
+  }
+  if (!AppConfig.demoMode) {
+    final body = await _shiftBrief(ref);
+    final checked = body?['checked'];
+    final items = body?['items'];
+    if (checked is! List ||
+        checked.isEmpty ||
+        checked.any((v) => v is! String || v.trim().isEmpty) ||
+        items is! List ||
+        items.any(
+          (v) =>
+              v is! Map ||
+              v['text'] is! String ||
+              (v['text'] as String).trim().isEmpty,
+        )) {
+      return WorkOpenItems.unknown;
+    }
+    return WorkOpenItems(
+      known: true,
+      checked: checked.cast<String>(),
+      items: [for (final item in items) item['text'] as String],
+    );
   }
   final id = ref.watch(activeWorkplaceProvider);
   try {
@@ -760,15 +825,31 @@ class WorkTarget {
   final int of;
 }
 
-/// GET /business-os/employees/work/today  (PROPOSED).
+/// Today uses the same personal scope as the end-shift review.
 final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
-  // Only the local demo implements this endpoint. Keep the live state
-  // unknown until the server can answer for this worker.
-  if (!AppConfig.demoMode) return WorkToday.none;
   ref.watch(authProvider.select((auth) => auth.user?.id));
   if (ref.state.hasValue) {
     ref.state = const AsyncData(WorkToday.none);
     ref.state = const AsyncLoading();
+  }
+  if (!AppConfig.demoMode) {
+    final body = await _shiftBrief(ref);
+    final metrics = body?['metrics'];
+    if (metrics is! List) return WorkToday.none;
+    return WorkToday(
+      metrics: [
+        for (final m in metrics)
+          if (m is Map &&
+              m['label'] is String &&
+              (m['label'] as String).trim().isNotEmpty)
+            (
+              m['label'] as String,
+              m['value'] is int && (m['value'] as int) >= 0
+                  ? m['value'].toString()
+                  : null,
+            ),
+      ],
+    );
   }
   final id = ref.watch(activeWorkplaceProvider);
   try {

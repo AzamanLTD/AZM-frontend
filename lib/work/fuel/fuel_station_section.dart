@@ -13,6 +13,9 @@
 
 import 'dart:async';
 
+import 'package:azaman/business_place/place_steps.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -182,9 +185,31 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
               kind: WorkNoteKind.info,
               icon: HugeIconsStroke.location01,
               text: _manage
-                  ? 'No station has been added. Add one in the business portal, under Fuel stations.'
-                  : 'No station is listed yet. Your manager can add one in the business portal.',
+                  ? 'No station has been added.'
+                  : 'No station is listed yet. Your manager can add one.',
             ),
+          if (_manage && !read.hasError && !read.isLoading) ...[
+            const SizedBox(height: 12),
+            WorkButton(
+              key: const ValueKey('stations-add'),
+              label: 'Add a station',
+              tone: widget.tone,
+              kind: WorkButtonKind.quiet,
+              onTap: () async {
+                final key = _key;
+                await pushWithHorizontalTransition<void>(
+                  context,
+                  WhereSteps.add(
+                    businessId: key.businessId,
+                    word: 'station',
+                    first: stations.isEmpty,
+                  ),
+                );
+                if (mounted && _key == key) again();
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
           for (final s in stations) _card(s, colors, current: !read.hasError),
         ] else if (read.isLoading)
           Padding(

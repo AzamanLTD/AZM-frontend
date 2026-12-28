@@ -143,6 +143,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     // A role change can arrive while the phone is offline or suspended.
     _lifecycle = AppLifecycleListener(
       onRestart: () {
+        ref.invalidate(workTodayProvider);
+        ref.invalidate(workOpenItemsProvider);
         ref.invalidate(myWorkplacesProvider);
         ref.invalidate(staffAccessProvider);
         ref.invalidate(workerDashboardProvider);

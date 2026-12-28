@@ -3,6 +3,7 @@
 // ticket, and the trip summary. Nothing reads as sold or boarded before the
 // server has said so.
 import 'dart:convert';
+import 'package:go_router/go_router.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 
 import 'package:flutter/material.dart';
@@ -226,6 +227,54 @@ class _Server {
 }
 
 void main() {
+  for (final rights in [
+    {'transit.trips.view'},
+    {'transit.trips.manage'},
+    {'transit.trips.view', 'transit.trips.manage'},
+  ]) {
+    testWidgets('fleet trip changes require both planning rights: $rights', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, __) => Scaffold(
+              body: RideFleetView(mayMaintain: false, access: _access(rights)),
+            ),
+          ),
+          GoRoute(
+            path: '/business-trips',
+            builder: (_, state) => Scaffold(
+              body: Text('Trips for ${state.uri.queryParameters['business']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            rideFleetProvider.overrideWith((ref) async => <FleetVehicle>[]),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('live-fleet-trips')),
+        rights.length == 2 ? findsOneWidget : findsNothing,
+      );
+      expect(find.textContaining('business portal'), findsNothing);
+      if (rights.length == 2) {
+        await tester.tap(find.byKey(const ValueKey('live-fleet-trips')));
+        await tester.pumpAndSettle();
+        expect(find.text('Trips for b1'), findsOneWidget);
+      }
+    });
+  }
+
   test('Counter-only staff can reach Work without gaining boarding rights', () {
     expect(_access(_clerk).hasWorkInApp, isTrue);
     expect(_access(_clerk).canRunTrips, isFalse);

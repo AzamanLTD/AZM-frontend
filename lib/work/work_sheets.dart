@@ -502,7 +502,11 @@ class _EndShiftSheetState extends ConsumerState<_EndShiftSheet> {
   List<Widget> _known(WorkOpenItems o, AzamanColors colors) {
     return [
       Text(
-        o.items.isEmpty
+        o.checked.isNotEmpty
+            ? o.items.isEmpty
+                  ? 'Checked ${o.checked.join(' and ').toLowerCase()}. None found.'
+                  : 'Check these with your manager before leaving. Ending your shift does not transfer them.'
+            : o.items.isEmpty
             ? 'Nothing is open. You are clear to end your shift.'
             : '${o.items.length} ${o.items.length == 1 ? 'thing is' : 'things are'} still open. Hand them to someone, or they stay with you.',
         style: TextStyle(
