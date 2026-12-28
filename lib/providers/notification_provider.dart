@@ -33,6 +33,8 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   // outranks our rejected request. Soft dismissal is permanent
   // server-side, so ids collected here never legitimately reappear.
   final Set<String> _authoritativelyDismissed = <String>{};
+  int _session = 0;
+  int _request = 0;
   // Captured at construction: dispose() must not read providers (the
   // container may be mid-teardown, which crashes Riverpod).
   late final SocketService _socketService;
@@ -49,13 +51,19 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     // The list is first asked for when the member's token appears, not only
     // when this notifier is built: a cold start builds it before sign-in has
     // finished, and an empty list that never refetches is a lie.
-    _ref.listen<String?>(authProvider.select((a) => a.user?.token), (
+    _ref.listen(authProvider.select((a) => (a.user?.id, a.user?.token)), (
       previous,
       next,
     ) {
-      if (next != null && next.isNotEmpty && next != previous) {
-        fetchNotifications();
+      final signedIn = next.$2?.isNotEmpty == true;
+      if (!signedIn || previous?.$1 != next.$1) {
+        _session++;
+        _request++;
+        _authoritativelyDismissed.clear();
+        state = [];
+        _setLoad(NotificationLoadState.idle);
       }
+      if (signedIn) fetchNotifications();
     });
     fetchNotifications();
   }
@@ -63,8 +71,9 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   /// Records the load state after the current build, because a provider may
   /// not change another provider while it is being built.
   void _setLoad(NotificationLoadState value) {
+    final request = _request;
     Future.microtask(() {
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       _ref.read(notificationLoadProvider.notifier).state = value;
     });
   }
@@ -86,6 +95,25 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   }
 
   void _handleNewNotification(Map<String, dynamic> data) {
+    if (!mounted) return;
+    final recipient = data['userId'];
+    final member = _ref.read(authProvider).user;
+    if (recipient != null && recipient.toString() != member?.id.toString()) {
+      return;
+    }
+    final action = data['actionPayload'];
+    if (action is Map &&
+        const {'OWNER_SIGNUP', 'OWNER_PURCHASE'}.contains(action['type'])) {
+      if (member == null || member.role != 'ADMIN' || member.token.isEmpty) {
+        return;
+      }
+      // Older socket payloads do not identify the recipient. Resolve them
+      // through the signed-in inbox instead of displaying an unbound name.
+      if (recipient == null) {
+        fetchNotifications();
+        return;
+      }
+    }
     try {
       final notification = AppNotification.fromJson(data);
       addNotification(notification);
@@ -132,19 +160,25 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
 
   /// Fetch notifications from the backend API.
   Future<void> fetchNotifications() async {
+    final request = ++_request;
     try {
       final auth = _ref.read(authProvider);
       final token = auth.user?.token;
       if (token == null || token.isEmpty) return;
 
       _setLoad(NotificationLoadState.loading);
+      final existing = state.map((n) => n.id).toSet();
       final response = await _api.get('/notifications?limit=50');
+      if (!mounted || request != _request) return;
 
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final List notificationsJson = body['notifications'] ?? [];
 
-        state = notificationsJson
+        // A socket alert can arrive after the server built the list.
+        final arrivals = state.where((n) => !existing.contains(n.id)).toList();
+        final seen = arrivals.map((n) => n.id).toSet();
+        final fetched = notificationsJson
             .map<AppNotification>(
               (json) => AppNotification.fromJson(
                 json is Map<String, dynamic>
@@ -152,8 +186,11 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
                     : Map<String, dynamic>.from(json),
               ),
             )
-            .toList();
-
+            .where(
+              (n) =>
+                  !_authoritativelyDismissed.contains(n.id) && seen.add(n.id),
+            );
+        state = [...arrivals, ...fetched];
         _setLoad(NotificationLoadState.loaded);
         debugPrint(
           '[NotificationProvider] Fetched ${state.length} notifications',
@@ -165,6 +202,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
         );
       }
     } catch (e) {
+      if (!mounted || request != _request) return;
       _setLoad(NotificationLoadState.failed);
       debugPrint('[NotificationProvider] Fetch error: $e');
     }
@@ -280,6 +318,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   ///  - Repeated dismissal is idempotent on both sides (server 200s on
   ///    already-dismissed rows).
   Future<bool> deleteNotification(String id) async {
+    final session = _session;
     // ROLLBACK CORRECTNESS (review 4.4): the optimistic removal is
     // operation-scoped, so its rollback must be too. Restoring a FULL
     // snapshot here could resurrect an item another concurrent
@@ -293,6 +332,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     state = state.where((n) => n.id != id).toList();
     try {
       final response = await _api.delete('/notifications/$id');
+      if (!mounted || session != _session) return response.statusCode == 200;
       if (response.statusCode == 200) {
         _authoritativelyDismissed.add(id);
         return true;
@@ -303,7 +343,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     } catch (e) {
       debugPrint('[NotificationProvider] dismissal error: $e');
     }
-    _restoreDismissed(dismissedItem, index);
+    if (mounted && session == _session) _restoreDismissed(dismissedItem, index);
     return false;
   }
 
