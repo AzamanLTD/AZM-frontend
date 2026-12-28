@@ -406,6 +406,9 @@ abstract final class AzRoutes {
       '/business-trips?business=${_encode(business)}'
       '${trip == null ? '' : '&trip=${_encode(trip)}'}';
 
+  static String businessParcelQueue(String business, String trip) =>
+      '${businessTrips(business, trip: trip)}&parcelQueue=1';
+
   /// The rooms of a hotel, and what they cost.
   static String businessRooms(String business) =>
       '/business-rooms?business=${_encode(business)}';

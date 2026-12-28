@@ -11,6 +11,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/request_pages.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
@@ -26,7 +27,15 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class ParcelsScreen extends ConsumerStatefulWidget {
-  const ParcelsScreen({super.key, required this.businessId, this.trip});
+  const ParcelsScreen({
+    super.key,
+    required this.businessId,
+    this.trip,
+    this.requestTripId,
+  }) : assert(trip == null || requestTripId == null);
+
+  /// A station notice opens only pending requests for this departure.
+  final String? requestTripId;
 
   final String businessId;
 
@@ -46,7 +55,8 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
   /// How many of the ones that are over are shown.
   static const _oldest = 20;
 
-  (String, String?) get _key => (widget.businessId, widget.trip?.id);
+  (String, String?) get _key =>
+      (widget.businessId, widget.requestTripId ?? widget.trip?.id);
 
   @override
   void dispose() {
@@ -56,6 +66,10 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
 
   Future<void> _again() async {
     ref.invalidate(deskRequestsProvider(_key));
+    if (widget.requestTripId != null) {
+      ref.invalidate(handsProvider(widget.businessId));
+      return;
+    }
     ref.invalidate(parcelsProvider(_key));
     try {
       await ref.read(parcelsProvider(_key).future);
@@ -103,19 +117,33 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final read = ref.watch(parcelsProvider(_key));
-    final works = mayRide(ref, widget.businessId, workParcels);
+    final queueOnly = widget.requestTripId != null;
+    final read = queueOnly ? null : ref.watch(parcelsProvider(_key));
+    final access = ref.watch(handsProvider(widget.businessId));
+    final works =
+        !access.isLoading &&
+        !access.hasError &&
+        access.asData?.value.can('transit.cargo.manage') == true;
     final trip = widget.trip;
     final requests = works && (trip == null || trip.waits)
         ? ref.watch(deskRequestsProvider(_key))
         : null;
     return SettingsPage(
-      title: 'Parcels',
+      title: queueOnly ? 'Parcel requests' : 'Parcels',
       onRefresh: _again,
       lower: (context, tone, look) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
+          if (queueOnly && !works)
+            if (access.isLoading)
+              const LinearProgressIndicator()
+            else
+              SettingsProblem(
+                tone: tone,
+                text: 'Could not confirm parcel intake access here.',
+                onRetry: _again,
+              ),
           if (requests != null) ...[
             ...requests.when<List<Widget>>(
               skipLoadingOnRefresh: false,
@@ -128,28 +156,34 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
                 ),
               ],
               data: (first) => [
+                if (queueOnly && first.rows.isEmpty && first.nextCursor == null)
+                  SettingsNote(
+                    'No requests awaiting inspection on this trip.',
+                    look: look,
+                  ),
                 RequestPages(
                   first: first,
                   look: look,
                   read: (cursor) => ref
                       .read(parcelApiProvider(widget.businessId))
-                      .requests(tripId: trip?.id, cursor: cursor),
+                      .requests(tripId: _key.$2, cursor: cursor),
                   items: (page) => _requests(tone, look, page),
                 ),
               ],
             ),
-            SettingsButton(
-              key: const ValueKey('parcel-add'),
-              look: look,
-              solid: true,
-              icon: HugeIconsStroke.add01,
-              label: 'Take a parcel in',
-              onTap: () =>
-                  _go(TakeInSteps(businessId: widget.businessId, trip: trip)),
-            ),
+            if (!queueOnly)
+              SettingsButton(
+                key: const ValueKey('parcel-add'),
+                look: look,
+                solid: true,
+                icon: HugeIconsStroke.add01,
+                label: 'Take a parcel in',
+                onTap: () =>
+                    _go(TakeInSteps(businessId: widget.businessId, trip: trip)),
+              ),
             rideGap,
           ],
-          if (trip == null) ...[
+          if (!queueOnly && trip == null) ...[
             Row(
               children: [
                 Expanded(
@@ -193,12 +227,13 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
               ),
             const SizedBox(height: 6),
           ],
-          ...readRows(
-            read,
-            tone: tone,
-            again: _again,
-            rows: (all) => _list(tone, look, all, works),
-          ),
+          if (read != null)
+            ...readRows(
+              read,
+              tone: tone,
+              again: _again,
+              rows: (all) => _list(tone, look, all, works),
+            ),
           const SizedBox(height: 12),
         ],
       ),

@@ -155,6 +155,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  const noticePage = ParcelsScreen(businessId: 'b1', requestTripId: 't1');
+
+  testWidgets('a cargo notice opens only this trip and no manual intake', (
+    tester,
+  ) async {
+    final server =
+        RideServer(owner: false, rights: const ['transit.cargo.manage'])
+          ..parcelRequests = [
+            _request,
+            {..._request, 'transitTripId': 't2', 'id': 'other'},
+          ];
+    await showRide(tester, server, noticePage);
+    expect(server.requestTrips, ['t1']);
+    expect(byKey('inspect-pr1'), findsOneWidget);
+    expect(byKey('inspect-other'), findsNothing);
+    expect(byKey('parcel-add'), findsNothing);
+    expect(byKey('parcel-find'), findsNothing);
+  });
+
+  testWidgets('a notice cannot open the queue for read-only staff', (
+    tester,
+  ) async {
+    final server = RideServer(
+      owner: false,
+      rights: const ['transit.cargo.view'],
+    )..parcelRequests = [_request];
+    await showRide(tester, server, noticePage);
+    expect(server.requestTrips, isEmpty);
+    expect(byKey('inspect-pr1'), findsNothing);
+    expect(
+      find.textContaining('Could not confirm parcel intake'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('trip intake only shows requests for that departure', (
     tester,
   ) async {
