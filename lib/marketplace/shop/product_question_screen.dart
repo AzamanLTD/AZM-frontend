@@ -94,7 +94,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   final _draft = TextEditingController();
   final _scroll = ScrollController();
   final _viewport = GlobalKey();
-  final _incoming = GlobalKey();
+  final _incoming = <String, GlobalKey>{};
+  bool _checkingFrame = false;
   bool _expired = false;
   bool _onTop = false;
   bool get _active => mounted && !_expired;
@@ -120,10 +121,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   String get _businessId => widget.businessId ?? widget.business!.id;
 
-  /// The newest answer of the business the server was told is seen.
-  String? _seen;
-
-  _Message? get _latestReply => _history?.where((m) => !m.mine).lastOrNull;
+  // Include in-flight acknowledgements to prevent duplicates during a fling.
+  final _seen = <String>{};
 
   void _release() {
     if (_owner == _routeToken) {
@@ -161,42 +160,53 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   }
 
   void _checkVisible() {
-    if (!_active || _owner != _routeToken) return;
+    if (!_active ||
+        _owner != _routeToken ||
+        _checkingFrame ||
+        AppConfig.demoMode) {
+      return;
+    }
+    _checkingFrame = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingFrame = false;
       if (!_active ||
           _owner != _routeToken ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      final row = _incoming.currentContext?.findRenderObject();
       final viewport = _viewport.currentContext?.findRenderObject();
-      if (row is! RenderBox ||
-          viewport is! RenderBox ||
-          !row.hasSize ||
-          !viewport.hasSize) {
-        return;
+      if (viewport is! RenderBox || !viewport.hasSize) return;
+      final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
+      final visible = <String>[];
+      for (final entry in _incoming.entries) {
+        if (_seen.contains(entry.key)) continue;
+        final row = entry.value.currentContext?.findRenderObject();
+        if (row is! RenderBox || !row.attached || !row.hasSize) continue;
+        final intersection = (row.localToGlobal(Offset.zero) & row.size)
+            .intersect(bounds);
+        if (intersection.height >= 16 && intersection.width > 0) {
+          visible.add(entry.key);
+        }
       }
-      final visible = (row.localToGlobal(Offset.zero) & row.size).intersect(
-        viewport.localToGlobal(Offset.zero) & viewport.size,
-      );
-      if (visible.height >= 16 && visible.width > 0) unawaited(_markSeen());
+      if (visible.isNotEmpty) unawaited(_markSeen(visible));
     });
   }
 
   /// A background refresh or a cached row outside the viewport is not a read.
-  Future<void> _markSeen() async {
-    final last = _latestReply;
-    if (AppConfig.demoMode || last == null || last.id == _seen) return;
-    _seen = last.id;
+  Future<void> _markSeen(List<String> ids) async {
+    _seen.addAll(ids);
     try {
-      await ref.read(apiClientProvider).post(
+      final response = await ref.read(apiClientProvider).post(
         '/direct-messages/my-thread/read',
-        {'businessId': _businessId},
+        {'businessId': _businessId, 'messageIds': ids},
       );
+      if (jsonDecode(response.body)['success'] != true) {
+        throw const FormatException();
+      }
       if (_active) ref.invalidate(businessUnreadProvider);
     } catch (_) {
       // Told again with the next look.
-      if (_active && _seen == last.id) _seen = null;
+      if (_active) _seen.removeAll(ids);
     }
   }
 
@@ -296,6 +306,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         if (_scroll.hasClients) _scroll.jumpTo(0);
       } else {
         _history = (body['messages'] as List).map(_read).toList();
+        final current = _history!
+            .where((m) => !m.mine)
+            .map((m) => m.id)
+            .toSet();
+        _seen.retainAll(current);
+        _incoming.removeWhere((id, _) => !current.contains(id));
         if (_check) {
           _error = 'Check the latest messages before sending your draft again.';
         }
@@ -374,7 +390,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       );
     }
     final history = _history;
-    final incoming = history?.lastIndexWhere((message) => !message.mine);
+
     final shop = widget.name ?? widget.business!.businessName;
     final compact =
         MediaQuery.sizeOf(context).height -
@@ -574,9 +590,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                                 ? Alignment.centerRight
                                 : Alignment.centerLeft,
                             child: FractionallySizedBox(
-                              key: history.length - index - 1 == incoming
-                                  ? _incoming
-                                  : null,
+                              key: m.mine || m.id.isEmpty
+                                  ? null
+                                  : _incoming.putIfAbsent(m.id, GlobalKey.new),
                               widthFactor: .88,
                               child: Container(
                                 margin: const EdgeInsets.only(top: 10),

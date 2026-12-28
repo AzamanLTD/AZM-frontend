@@ -36,7 +36,9 @@ class _Api extends ApiClient {
   String incomingId = 'm';
   Completer<http.Response>? nextRead;
   int sentAfter = 0;
+  bool latestAnswer = false;
   final reads = <String>[];
+  final receipts = <Object?>[];
   @override
   Future<http.Response> post(
     String endpoint,
@@ -45,6 +47,7 @@ class _Api extends ApiClient {
     bool requireAuth = true,
     String? idempotencyKey,
   }) async {
+    if (endpoint.endsWith('/my-thread/read')) receipts.add(body['messageIds']);
     reads.add(
       '$endpoint ${headers?['x-azaman-business']} ${body['messageId']}',
     );
@@ -84,6 +87,7 @@ class _Api extends ApiClient {
               'senderType': 'user',
               'text': 'Dispatch $i',
             },
+          if (latestAnswer) {...message, 'id': 'new', 'text': 'Fresh towels'},
         ],
         'conversations': [
           {
@@ -216,6 +220,40 @@ void main() {
     list.controller!.jumpTo(list.controller!.position.maxScrollExtent);
     await t.pumpAndSettle();
     expect(api.reads, ['/direct-messages/my-thread/read null null']);
+    expect(api.receipts, [
+      ['m'],
+    ]);
+  });
+
+  testWidgets('store read acknowledgements exclude unseen and outgoing rows', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = await _open(t, _inbox(work: false));
+    api.sentAfter = 35;
+    api.latestAnswer = true;
+    await t.tap(find.text('Bay Hotel'));
+    await t.pumpAndSettle();
+    expect(api.receipts, [
+      ['new'],
+    ]);
+    final list = t.widget<ListView>(
+      find
+          .ancestor(
+            of: find.text('Fresh towels'),
+            matching: find.byType(ListView),
+          )
+          .first,
+    );
+    list.controller!.jumpTo(list.controller!.position.maxScrollExtent);
+    await t.pumpAndSettle();
+    expect(api.receipts, [
+      ['new'],
+      ['m'],
+    ]);
+    list.controller!.jumpTo(0);
+    await t.pumpAndSettle();
+    expect(api.receipts, hasLength(2));
   });
 
   testWidgets('Work inbox opens the right job without selecting it in Work', (
