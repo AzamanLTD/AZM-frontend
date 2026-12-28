@@ -1,0 +1,284 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
+
+enum ChatDownloadPhase { idle, downloading, ready, failed }
+
+@immutable
+class ChatDownloadState {
+  const ChatDownloadState(
+    this.phase, {
+    this.received = 0,
+    this.total,
+    this.path,
+    this.error,
+  });
+
+  final ChatDownloadPhase phase;
+  final int received;
+  final int? total;
+  final String? path;
+  final String? error;
+
+  double? get progress {
+    if (phase == ChatDownloadPhase.ready) return 1;
+    final bytes = total;
+    return bytes == null || bytes <= 0 ? null : received / bytes;
+  }
+}
+
+final chatDocumentDownloadsProvider = Provider<ChatDocumentDownloads>((ref) {
+  final id = ref.watch(authProvider.select((auth) => auth.user?.id));
+  final downloads = ChatDocumentDownloads(userId: id);
+  ref.onDispose(() => unawaited(downloads.close()));
+  return downloads;
+});
+
+/// One cache per signed-in session. The URL and original filename never become
+/// filesystem paths. A new session cannot reuse this session's partial files.
+class ChatDocumentDownloads {
+  ChatDocumentDownloads({
+    required String? userId,
+    Future<Directory> Function()? temporaryDirectory,
+    http.Client Function()? client,
+    this.maxBytes = 25 * 1024 * 1024,
+  }) : _signedIn = userId != null && userId.isNotEmpty,
+       _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
+       _client = client ?? http.Client.new;
+
+  final bool _signedIn;
+  final Future<Directory> Function() _temporaryDirectory;
+  final http.Client Function() _client;
+  final int maxBytes;
+  final _items = <(String?, String), ChatDocumentTransfer>{};
+  Future<Directory>? _folder;
+  bool _closed = false;
+
+  ChatDocumentTransfer forDocument({
+    required String url,
+    required String filename,
+    String? messageId,
+  }) => _items.putIfAbsent((
+    messageId,
+    url,
+  ), () => ChatDocumentTransfer._(this, url, filename));
+
+  Future<Directory> _createFolder() async {
+    final root = await _temporaryDirectory();
+    return root.createTemp('azaman-documents-');
+  }
+
+  Future<Directory> _directory() async {
+    final folder = _folder ??= _createFolder();
+    try {
+      final dir = await folder;
+      // The OS can purge temporary storage while the app is backgrounded.
+      return await dir.create(recursive: true);
+    } catch (_) {
+      if (identical(_folder, folder)) _folder = null;
+      rethrow;
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    final tasks = <Future<String?>>[];
+    for (final item in _items.values) {
+      final task = item._task;
+      if (task != null) tasks.add(task);
+      item.cancel();
+      item.dispose();
+    }
+    _items.clear();
+    await Future.wait(tasks);
+    try {
+      final dir = await _folder;
+      if (dir != null) await dir.delete(recursive: true);
+    } catch (_) {
+      // Storage may have been purged already. No other session uses this path.
+    }
+  }
+}
+
+class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
+  ChatDocumentTransfer._(this._owner, this._url, this._filename)
+    : super(const ChatDownloadState(ChatDownloadPhase.idle));
+
+  final ChatDocumentDownloads _owner;
+  final String _url;
+  final String _filename;
+  Future<String?>? _task;
+  Completer<void>? _stop;
+  static const _timeout = Duration(seconds: 30);
+  static final _ending = RegExp(
+    r'\.(pdf|docx?|xlsx?|pptx?|txt|csv)$',
+    caseSensitive: false,
+  );
+
+  Future<String?> download() {
+    if (_owner._closed) return Future.value(null);
+    if (_task != null) return _task!;
+    final stop = _stop = Completer<void>();
+    return _task = Future<String?>.microtask(() => _download(stop))
+        .whenComplete(() {
+          _stop = null;
+          _task = null;
+        });
+  }
+
+  void cancel() {
+    final stop = _stop;
+    if (stop != null && !stop.isCompleted) stop.complete();
+  }
+
+  Future<String?> _download(Completer<void> stop) async {
+    if (_owner._closed || stop.isCompleted) return null;
+    bool cancelled() => _owner._closed || stop.isCompleted;
+    File? partial;
+    http.Client? client;
+    try {
+      final cached = value.path;
+      if (cached != null) {
+        final file = File(cached);
+        if (await file.exists() && await file.length() == value.received) {
+          return cancelled() ? null : cached;
+        }
+      }
+      if (cancelled()) return null;
+      if (!_owner._signedIn) throw const _Problem('Sign in to download.');
+      final uri = Uri.parse(_url);
+      final api = Uri.parse(AppConfig.apiUrl);
+      final sameApi =
+          uri.scheme == api.scheme &&
+          uri.host == api.host &&
+          uri.port == api.port &&
+          uri.path.startsWith('/uploads/chat/');
+      final cloud =
+          uri.scheme == 'https' &&
+          uri.host == 'res.cloudinary.com' &&
+          uri.port == 443;
+      if (uri.userInfo.isNotEmpty || (!sameApi && !cloud)) {
+        throw const _Problem('This document link is unavailable.');
+      }
+      final extension = _ending.firstMatch(_filename)?.group(0)?.toLowerCase();
+      if (extension == null) {
+        throw const _Problem('Unsupported document type.');
+      }
+      value = const ChatDownloadState(ChatDownloadPhase.downloading);
+      client = _owner._client();
+      final request =
+          http.AbortableRequest('GET', uri, abortTrigger: stop.future)
+            ..followRedirects = false
+            ..headers['Accept-Encoding'] = 'identity';
+      final response = await Future.any<http.StreamedResponse>([
+        client.send(request),
+        stop.future.then<http.StreamedResponse>(
+          (_) => throw const _Cancelled(),
+        ),
+      ]).timeout(_timeout);
+      if (cancelled()) return null;
+      if (response.statusCode != 200) {
+        throw const _Problem('Download failed. Try again.');
+      }
+      final total = response.contentLength;
+      if (total != null && total > _owner.maxBytes) throw const _TooLarge();
+      final folder = await _owner._directory();
+      if (cancelled()) return null;
+      final unique = await folder.createTemp('file-');
+      partial = File('${unique.path}/document.part');
+      final writer = await partial.open(mode: FileMode.write);
+      var received = 0;
+      try {
+        if (cancelled()) return null;
+        value = ChatDownloadState(ChatDownloadPhase.downloading, total: total);
+        final chunks = StreamIterator(response.stream.timeout(_timeout));
+        unawaited(
+          stop.future.then((_) async {
+            try {
+              await chunks.cancel();
+            } catch (_) {
+              // An aborted transport can also report an error while closing.
+            }
+          }),
+        );
+        try {
+          while (!cancelled() && await chunks.moveNext()) {
+            if (cancelled()) return null;
+            final bytes = chunks.current;
+            received += bytes.length;
+            if (received > _owner.maxBytes) throw const _TooLarge();
+            if (total != null && received > total) {
+              throw const _Problem('Invalid document size.');
+            }
+            await writer.writeFrom(bytes);
+            if (cancelled()) return null;
+            value = ChatDownloadState(
+              ChatDownloadPhase.downloading,
+              received: received,
+              total: total,
+            );
+          }
+        } finally {
+          await chunks.cancel();
+        }
+      } finally {
+        await writer.close();
+      }
+      if (cancelled()) return null;
+      if (received == 0 || (total != null && total != received)) {
+        throw const _Problem('Incomplete download. Try again.');
+      }
+      final ready = await partial.rename('${unique.path}/document$extension');
+      if (cancelled()) return null;
+      partial = null;
+      value = ChatDownloadState(
+        ChatDownloadPhase.ready,
+        received: received,
+        total: received,
+        path: ready.path,
+      );
+      return cancelled() ? null : ready.path;
+    } catch (e) {
+      if (!cancelled()) {
+        value = ChatDownloadState(
+          ChatDownloadPhase.failed,
+          error: e is _Problem ? e.message : 'Download failed. Try again.',
+        );
+      }
+      return null;
+    } finally {
+      client?.close();
+      if (partial != null) {
+        try {
+          await partial.parent.delete(recursive: true);
+        } on FileSystemException {
+          // The session folder will be removed on sign-out.
+        }
+      }
+      if (!_owner._closed && stop.isCompleted) {
+        value = const ChatDownloadState(ChatDownloadPhase.idle);
+      }
+    }
+  }
+}
+
+class _Cancelled implements Exception {
+  const _Cancelled();
+}
+
+class _Problem implements Exception {
+  const _Problem(this.message);
+  final String message;
+}
+
+class _TooLarge extends _Problem {
+  const _TooLarge() : super('The document exceeds the download limit.');
+}

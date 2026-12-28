@@ -411,10 +411,14 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                       onLongPressCancel: () {
                                         if (preview != null) dismiss();
                                       },
-                                      child: Tooltip(
-                                        triggerMode: TooltipTriggerMode.manual,
-                                        message: 'Send ${entry.value} sticker',
+                                      child: TooltipTheme(
+                                        data: TooltipTheme.of(context).copyWith(
+                                          triggerMode:
+                                              TooltipTriggerMode.manual,
+                                        ),
                                         child: IconButton(
+                                          tooltip:
+                                              'Send ${entry.value} sticker',
                                           icon: ExcludeSemantics(
                                             child: PersonalSticker(
                                               entry.key,

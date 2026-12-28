@@ -24,7 +24,7 @@ import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
+import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -126,7 +126,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               ),
             ),
       body: state.profileLoading && profile == null
-          ? AzLoadingRows()
+          ? const AzLoadingRows()
           : (profile == null
                 ? _ErrorRetry(
                     error: chatProfileErrorMessage(state.error),
@@ -647,7 +647,7 @@ class _MediaTab extends ConsumerWidget {
     final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
 
     if (state.mediaLoading && state.mediaItems.isEmpty) {
-      return AzLoadingRows();
+      return const AzLoadingRows();
     }
     if (state.mediaItems.isEmpty) {
       return _EmptyVault(
@@ -802,7 +802,7 @@ class _DocsLinksTab extends ConsumerWidget {
     final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
 
     if (state.docsLoading && state.docsLinkItems.isEmpty) {
-      return AzLoadingRows();
+      return const AzLoadingRows();
     }
     if (state.docsLinkItems.isEmpty) {
       return _EmptyVault(
@@ -914,129 +914,25 @@ class _DocLinkRow extends StatelessWidget {
       );
     }
 
-    // DOCUMENT
-    final filename = item.mediaUrl?.split('/').last ?? 'Document';
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => _openDocument(context, item, colors),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.divider),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: colors.warning.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                _iconForMime(item.mediaMimeType),
-                color: colors.warning,
-                size: 18,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    filename,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (item.mediaSize != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        _formatBytes(item.mediaSize!),
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Icon(
-              HugeIconsStroke.download04,
-              color: colors.textTertiary,
-              size: 16,
-            ),
-          ],
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: ChatMediaBubble(
+        isMe: false,
+        ink: colors.textPrimary,
+        payload: ChatMediaPayload(
+          type: 'DOCUMENT',
+          messageId: item.id,
+          caption: item.content,
+          url: item.mediaUrl,
+          mimeType: item.mediaMimeType,
+          size: item.mediaSize,
         ),
       ),
     );
-  }
-
-  Future<void> _openDocument(
-    BuildContext context,
-    VaultItem item,
-    AzamanColors colors,
-  ) async {
-    final url = item.mediaUrl;
-    if (url == null) return;
-    final apiBase = AppConfig.apiUrl;
-    final origin = apiBase.endsWith('/api')
-        ? apiBase.substring(0, apiBase.length - 4)
-        : apiBase;
-    final resolved = url.startsWith('http') ? url : '$origin$url';
-    try {
-      final res = await http.get(Uri.parse(resolved));
-      if (res.statusCode != 200) {
-        throw Exception('Download failed: ${res.statusCode}');
-      }
-      final dir = await getTemporaryDirectory();
-      final filename = url.split('/').last;
-      final file = File('${dir.path}/$filename');
-      await file.writeAsBytes(res.bodyBytes);
-      await OpenFilex.open(file.path);
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(azMessage('Could not open it. ${plainError(e)}'));
-      }
-    }
-  }
-
-  IconData _iconForMime(String? mime) {
-    if (mime == null) return HugeIconsStroke.file01;
-    if (mime.contains('pdf')) return HugeIconsStroke.pdf01;
-    if (mime.contains('word') || mime.contains('msword')) {
-      return HugeIconsStroke.note01;
-    }
-    if (mime.contains('excel') || mime.contains('spreadsheet')) {
-      return HugeIconsStroke.grid;
-    }
-    if (mime.contains('presentation')) return HugeIconsStroke.film01;
-    if (mime.startsWith('text')) return HugeIconsStroke.note01;
-    return HugeIconsStroke.file01;
-  }
-
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    double size = bytes.toDouble();
-    int unit = 0;
-    while (size >= 1024 && unit < units.length - 1) {
-      size /= 1024;
-      unit++;
-    }
-    return '${size.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
   }
 }
 
@@ -1061,7 +957,7 @@ class _TicketsTab extends ConsumerWidget {
     ]..sort((a, b) => b.lastActivityAt.compareTo(a.lastActivityAt));
 
     if (state.isLoading && all.isEmpty) {
-      return AzLoadingRows(rows: 3);
+      return const AzLoadingRows(rows: 3);
     }
     if (all.isEmpty) {
       return _EmptyVault(
@@ -1258,7 +1154,7 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     );
 
     if (state.receiptsLoading && state.receiptItems.isEmpty) {
-      return AzLoadingRows();
+      return const AzLoadingRows();
     }
     if (state.receiptItems.isEmpty) {
       return _EmptyVault(
