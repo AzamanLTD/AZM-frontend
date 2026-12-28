@@ -1,0 +1,111 @@
+import 'dart:convert';
+
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// A request is separate from custody. Only intake creates a waybill.
+class ParcelRequest {
+  ParcelRequest.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      transitTripId = json['transitTripId'] as String,
+      origin = json['origin'] as String,
+      destination = json['destination'] as String,
+      departureAt = DateTime.parse(json['departureAt'] as String).toUtc(),
+      senderName = json['senderName'] as String,
+      senderPhone = json['senderPhone'] as String,
+      receiverName = json['receiverName'] as String,
+      receiverPhone = json['receiverPhone'] as String,
+      description = json['description'] as String,
+      size = json['size'] as String,
+      weightKg = (json['weightKg'] as num).toDouble(),
+      fragile = json['fragile'] as bool,
+      status = json['status'] as String {
+    if (id.isEmpty ||
+        transitTripId.isEmpty ||
+        !weightKg.isFinite ||
+        weightKg <= 0) {
+      throw const FormatException('Incomplete parcel request');
+    }
+  }
+  final String id,
+      transitTripId,
+      origin,
+      destination,
+      senderName,
+      senderPhone,
+      receiverName,
+      receiverPhone,
+      description,
+      size,
+      status;
+  final DateTime departureAt;
+  final double weightKg;
+  final bool fragile;
+}
+
+class ParcelRequestPage {
+  const ParcelRequestPage(this.rows, this.nextCursor);
+
+  final List<ParcelRequest> rows;
+  final String? nextCursor;
+
+  factory ParcelRequestPage.read(Map<String, dynamic> data) {
+    final cursor = data['nextCursor'] as String?;
+    if (cursor != null && cursor.trim().isEmpty) throw const FormatException();
+    return ParcelRequestPage([
+      for (final row in data['requests'] as List)
+        ParcelRequest.fromJson(row as Map<String, dynamic>),
+    ], cursor);
+  }
+}
+
+class ParcelRequestApi {
+  const ParcelRequestApi(this._api);
+  final ApiClient _api;
+  static const path = '/marketplace/transit/parcel-requests';
+
+  Map<String, dynamic> _confirmed(String body) {
+    final data = jsonDecode(body);
+    if (data is! Map<String, dynamic> || data['success'] != true) {
+      throw const FormatException();
+    }
+    return data;
+  }
+
+  Future<ParcelRequestPage> mine([String? cursor]) async {
+    final query = cursor == null
+        ? ''
+        : '?cursor=${Uri.encodeQueryComponent(cursor)}';
+    final response = await _api.get('$path$query');
+    return ParcelRequestPage.read(_confirmed(response.body));
+  }
+
+  Future<ParcelRequest> send(Map<String, dynamic> fields) async {
+    final response = await _api.post(path, fields);
+    final saved = ParcelRequest.fromJson(_confirmed(response.body)['request']);
+    if (saved.transitTripId != fields['transitTripId']) {
+      throw const FormatException();
+    }
+    return saved;
+  }
+
+  Future<void> cancel(String id) async {
+    final response = await _api.delete('$path/${Uri.encodeComponent(id)}');
+    final saved = ParcelRequest.fromJson(_confirmed(response.body)['request']);
+    if (saved.id != id || saved.status != 'CANCELLED') {
+      throw const FormatException();
+    }
+  }
+}
+
+final parcelRequestApiProvider = Provider(
+  (ref) => ParcelRequestApi(ref.watch(apiClientProvider)),
+);
+final myParcelRequestsProvider = FutureProvider.autoDispose<ParcelRequestPage>((
+  ref,
+) {
+  final user = ref.watch(authProvider.select((s) => s.user?.id));
+  if (user == null) return const ParcelRequestPage([], null);
+  return ref.watch(parcelRequestApiProvider).mine();
+});

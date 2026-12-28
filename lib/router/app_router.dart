@@ -142,6 +142,7 @@ import 'package:azaman/business_fuel/fuel_board_screen.dart';
 import 'package:azaman/business_news/news_screen.dart';
 import 'package:azaman/business_page/page_screen.dart';
 import 'package:azaman/business_page/visitors_screen.dart';
+import 'package:azaman/work/shop/delivery_settings.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_sales/sales_screen.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
@@ -1241,6 +1242,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           : null,
       builder: (_, state) =>
           VisitorsScreen(businessId: state.uri.queryParameters['business']!),
+    ),
+    GoRoute(
+      path: '/business-delivery',
+      name: AzRouteNames.businessDelivery,
+      redirect: (_, state) =>
+          (state.uri.queryParameters['business'] ?? '').isEmpty
+          ? AzRoutes.businessMarketDashboard
+          : null,
+      builder: (_, state) =>
+          DeliverySettings(businessId: state.uri.queryParameters['business']!),
     ),
     GoRoute(
       path: '/business-stock',

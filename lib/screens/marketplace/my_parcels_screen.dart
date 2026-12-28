@@ -11,11 +11,15 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_kit/step_kit.dart' show StepQuestion;
 import 'package:azaman/business_ride/parcel_data.dart';
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/parcels_screen.dart' show ParcelHistory;
+import 'package:azaman/business_ride/request_pages.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, many;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -32,9 +36,13 @@ class MyParcelsRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final all = ref.watch(myParcelsProvider).valueOrNull ?? const [];
-    if (all.isEmpty) return const SizedBox.shrink();
+    final first = ref.watch(myParcelRequestsProvider).asData?.value;
+    final pending =
+        first?.rows.where((r) => r.status == 'REQUESTED').length ?? 0;
+    final more = first?.nextCursor != null;
+    if (all.isEmpty && pending == 0 && !more) return const SizedBox.shrink();
     final open = [...all.where((p) => !p.state.over)];
-    final one = open.length == 1 ? open.first : null;
+    final one = !more && pending == 0 && open.length == 1 ? open.first : null;
     return SettingsCard(
       tone: tone,
       children: [
@@ -43,7 +51,11 @@ class MyParcelsRow extends ConsumerWidget {
           look: SettingsLook.of(tone),
           icon: HugeIconsStroke.package,
           title: one?.what ?? 'Parcels',
-          subtitle: one != null
+          subtitle: more
+              ? 'View requests and waybills'
+              : pending > 0
+              ? '${many(pending, 'request')} awaiting inspection'
+              : one != null
               ? _where(one)
               : open.isEmpty
               ? 'All of them were handed over'
@@ -67,6 +79,7 @@ class MyParcelsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SettingsPage(
     title: 'Parcels',
     onRefresh: () async {
+      ref.invalidate(myParcelRequestsProvider);
       ref.invalidate(myParcelsProvider);
       try {
         await ref.read(myParcelsProvider.future);
@@ -78,6 +91,35 @@ class MyParcelsScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 16),
+        ref
+            .watch(myParcelRequestsProvider)
+            .when(
+              skipLoadingOnRefresh: false,
+              loading: () => const LinearProgressIndicator(),
+              error: (_, _) => SettingsProblem(
+                tone: tone,
+                text: 'Could not load parcel requests.',
+                onRetry: () => ref.invalidate(myParcelRequestsProvider),
+              ),
+              data: (first) => RequestPages(
+                first: first,
+                look: look,
+                read: (cursor) =>
+                    ref.read(parcelRequestApiProvider).mine(cursor),
+                items: (page) => [
+                  if (page.rows.isNotEmpty) ...[
+                    SettingsGroupTitle('Requests', look: look),
+                    for (final request in page.rows)
+                      _RequestCard(
+                        key: ValueKey(request.id),
+                        request: request,
+                        tone: tone,
+                      ),
+                    SettingsGroupTitle('Waybills', look: look),
+                  ],
+                ],
+              ),
+            ),
         ...readRows(
           ref.watch(myParcelsProvider),
           tone: tone,
@@ -85,7 +127,7 @@ class MyParcelsScreen extends ConsumerWidget {
           rows: (all) => [
             if (all.isEmpty)
               SettingsNote(
-                'No parcels yet. One shows here when an operator takes it in '
+                'No waybills yet. One shows here when the operator takes in your parcel '
                 'with your phone number.',
                 look: look,
               )
@@ -217,4 +259,108 @@ class MyParcelScreen extends ConsumerWidget {
     SettingsGroupTitle('What happened', look: look),
     ParcelHistory(tone: tone, look: look, steps: p.steps),
   ];
+}
+
+class _RequestCard extends ConsumerStatefulWidget {
+  const _RequestCard({super.key, required this.request, required this.tone});
+  final ParcelRequest request;
+  final AzTwoTone tone;
+  @override
+  ConsumerState<_RequestCard> createState() => _RequestCardState();
+}
+
+class _RequestCardState extends ConsumerState<_RequestCard> {
+  bool busy = false;
+  String? error;
+  Future<void> cancel() async {
+    final id = widget.request.id;
+    final account = ref.read(authProvider).user?.id;
+    if (account == null) return;
+    if (busy) return;
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: 'Cancel parcel request?',
+      message:
+          '${widget.request.origin} → ${widget.request.destination}\n${widget.request.description}',
+      confirmLabel: 'Cancel request',
+      cancelLabel: 'Keep request',
+      destructive: true,
+    );
+    if (!mounted ||
+        confirmed != true ||
+        ref.read(authProvider).user?.id != account ||
+        widget.request.id != id ||
+        widget.request.status != 'REQUESTED') {
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await ref.read(parcelRequestApiProvider).cancel(id);
+      if (mounted) ref.invalidate(myParcelRequestsProvider);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error =
+              'Cancellation unconfirmed. Pull down to check the latest status.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.request;
+    final look = SettingsLook.of(widget.tone);
+    final words = switch (p.status) {
+      'REQUESTED' => 'Bring it to the station for inspection',
+      'ACCEPTED' => 'Taken in · See waybills',
+      'CANCELLED' => 'Cancelled',
+      'EXPIRED' => 'Departure unavailable',
+      _ => '—',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SettingsCard(
+        tone: widget.tone,
+        children: [
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.package,
+            title: '${p.origin} → ${p.destination}',
+            subtitle: '${dayAndClock(p.departureAt)} · ${p.description}',
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  words,
+                  style: TextStyle(
+                    color: look.ink,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (error != null)
+                  Text(error!, style: TextStyle(color: look.danger)),
+                if (p.status == 'REQUESTED')
+                  TextButton(
+                    onPressed: busy ? null : cancel,
+                    child: Text(
+                      busy ? 'Cancelling…' : 'Cancel request',
+                      style: TextStyle(color: look.danger),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -21,9 +21,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/business_kit/business_api.dart'
-    hide readTime;
+import 'package:azaman/business_kit/business_api.dart' hide readTime;
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, readTime;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
 /// Where a parcel is, in the order it travels.
@@ -198,6 +199,25 @@ class ParcelApi {
   Future<List<Parcel>> all({String? tripId}) =>
       _list(tripId == null ? '' : '?tripId=${inPath(tripId)}');
 
+  Future<ParcelRequestPage> requests({String? tripId, String? cursor}) async {
+    final query = Uri(
+      queryParameters: {
+        if (tripId != null) 'tripId': tripId,
+        if (cursor != null) 'cursor': cursor,
+      },
+    ).query;
+    const path = '/business-os/transit/parcel-requests';
+    final page = ParcelRequestPage.read(
+      await _api.read(query.isEmpty ? path : '$path?$query'),
+    );
+    return ParcelRequestPage([
+      for (final r in page.rows)
+        if (r.status == 'REQUESTED' &&
+            (tripId == null || r.transitTripId == tripId))
+          r,
+    ], page.nextCursor);
+  }
+
   /// The parcel with this number, typed with or without "W-".
   Future<Parcel?> find(String number) async =>
       (await _list('?waybill=${inPath(number.trim())}')).firstOrNull;
@@ -237,6 +257,13 @@ class ParcelApi {
 final parcelApiProvider = Provider.autoDispose.family<ParcelApi, String>(
   (ref, businessId) => ParcelApi(ref.watch(apiClientProvider), businessId),
 );
+
+/// Only requested items awaiting physical inspection.
+final deskRequestsProvider = FutureProvider.autoDispose
+    .family<ParcelRequestPage, (String, String?)>((ref, key) {
+      ref.watch(authProvider.select((s) => s.user?.id));
+      return ref.watch(parcelApiProvider(key.$1)).requests(tripId: key.$2);
+    });
 
 /// Every parcel of a business, or those of one trip.
 final parcelsProvider = FutureProvider.autoDispose

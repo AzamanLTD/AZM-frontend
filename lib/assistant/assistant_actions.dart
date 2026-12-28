@@ -674,6 +674,14 @@ AssistantPage _pageFor(List<String> parts, List<String> query) {
             'it and say so: it goes on the shelf.',
         [_work, _notifications],
       );
+    case 'business-delivery':
+      return AssistantPage._(
+        'Pickup and delivery',
+        'Choose how customers can get their orders, then tap Save changes. '
+            'For delivery, choose your own rider or list a primary and backup '
+            'service. Staff arrange each trip and confirm the fee before switching.',
+        [_work, _notifications],
+      );
     case 'business-fuel':
       return AssistantPage._(
         'Fuel and prices',
