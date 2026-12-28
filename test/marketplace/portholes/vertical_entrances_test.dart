@@ -233,12 +233,60 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await _pumpHome(tester, category: 'HOSPITALITY');
-      expect(find.text('Browse rooms'), findsOneWidget);
-      await tester.tap(find.text('Browse rooms'));
+      expect(find.text('Browse rooms and events'), findsOneWidget);
+      await tester.tap(find.text('Browse rooms and events'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('entrance-hero-stay')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final home in [false, true]) {
+      testWidgets(
+        'Stay exposes the full rooms and events action at 320px, category home $home',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(320, 568));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          var taps = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: MediaQuery(
+                  data: const MediaQueryData(
+                    size: Size(320, 568),
+                    textScaler: TextScaler.linear(2),
+                  ),
+                  child: VerticalEntranceHero(
+                    vertical: PortholeVertical.stay,
+                    categoryHome: home,
+                    isDark: false,
+                    tier: AzTier.still,
+                    ink: Colors.black,
+                    mutedInk: Colors.grey,
+                    onExplore: () => taps++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          final label = find.text('Browse rooms and events');
+          final action = find.ancestor(
+            of: label,
+            matching: find.byType(TextButton),
+          );
+          expect(action.hitTestable(), findsOneWidget);
+          final bounds = tester.getRect(action);
+          expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+          expect(bounds.contains(tester.getCenter(label)), isTrue);
+          expect(
+            tester.getRect(label).width,
+            lessThanOrEqualTo(bounds.width + .1),
+          );
+          await tester.tap(label);
+          expect(taps, 1);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     testWidgets('the bare marketplace has no entrance hero', (tester) async {
       await _pumpHome(tester, category: null);
@@ -309,7 +357,10 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await _pumpHero(tester, PortholeVertical.stay, AzTier.still);
-      expect(find.bySemanticsLabel('Stay. Hotels and rooms'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Stay. Hotels, rooms and events'),
+        findsOneWidget,
+      );
       handle.dispose();
     });
   });

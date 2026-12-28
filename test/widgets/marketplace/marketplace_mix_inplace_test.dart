@@ -392,7 +392,7 @@ void main() {
         final before = tester.getRect(actions);
         await tester.tap(
           wire == 'HOSPITALITY'
-              ? find.text('Browse rooms')
+              ? find.text('Browse rooms and events')
               : find.byKey(const ValueKey('marketplace-items')),
         );
         await tester.pumpAndSettle();
@@ -514,7 +514,7 @@ void main() {
       expect(gateway.calls, isEmpty);
       await tester.tap(find.byKey(const ValueKey('marketplace-places')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Browse rooms'));
+      await tester.tap(find.text('Browse rooms and events'));
       await tester.pumpAndSettle();
 
       // The discovery wire is HOSPITALITY — REAL_ESTATE would be a 422 at the
