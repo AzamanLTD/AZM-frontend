@@ -141,6 +141,13 @@ class CartItem {
 
 @immutable
 class CartState {
+  // A choice belongs to this open basket only. Never persist an address in chat.
+  final String? selectedFulfilment;
+
+  String get fulfilment =>
+      selectedFulfilment ??
+      (items.any((i) => i.notes == 'Delivery') ? 'DELIVERY' : 'PICKUP');
+
   final String? businessProfileId;
   final String? businessName;
   final String? experiencePreset;
@@ -152,6 +159,7 @@ class CartState {
   final bool isTesting;
 
   const CartState({
+    this.selectedFulfilment,
     this.businessProfileId,
     this.businessName,
     this.experiencePreset,
@@ -234,6 +242,7 @@ class CartState {
       items.map((item) => item.toCheckoutJson()).toList(growable: false);
 
   CartState copyWith({
+    String? selectedFulfilment,
     String? businessProfileId,
     String? businessName,
     String? experiencePreset,
@@ -242,6 +251,12 @@ class CartState {
     bool? isTesting,
     bool clearBusiness = false,
   }) => CartState(
+    selectedFulfilment:
+        clearBusiness ||
+            (businessProfileId != null &&
+                businessProfileId != this.businessProfileId)
+        ? null
+        : selectedFulfilment ?? this.selectedFulfilment,
     businessProfileId: clearBusiness
         ? null
         : (businessProfileId ?? this.businessProfileId),
@@ -364,8 +379,9 @@ class CartNotifier extends StateNotifier<CartState> {
   }) {
     if (state.businessProfileId != null &&
         state.businessProfileId != businessProfileId &&
-        state.items.isNotEmpty)
+        state.items.isNotEmpty) {
       return false;
+    }
 
     // Never a line without a price, never one that cannot be paid together
     // with the rest. Callers check [CartState.refusalFor] first to say why.
@@ -544,6 +560,17 @@ class CartNotifier extends StateNotifier<CartState> {
     );
     if (item == null) return;
     updateNotesForLine(item.lineKey, notes);
+  }
+
+  void chooseFulfilment(String store, String mode) {
+    if (state.businessProfileId != store ||
+        state.isEmpty ||
+        state.isCheckingOut ||
+        (mode != 'PICKUP' && mode != 'DELIVERY') ||
+        state.selectedFulfilment == mode) {
+      return;
+    }
+    state = state.copyWith(selectedFulfilment: mode);
   }
 
   void clearCart() {
