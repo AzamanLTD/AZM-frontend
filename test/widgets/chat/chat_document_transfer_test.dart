@@ -33,8 +33,10 @@ class _Session extends Fake implements ChatDocumentDownloads {
     required String url,
     required String filename,
     String? messageId,
+    int? expectedBytes,
   }) {
     expect(messageId, 'm1');
+    if (filename == 'Menu.pdf') expect(expectedBytes, 1024);
     return transfer;
   }
 }
@@ -190,6 +192,26 @@ void main() {
     await tester.pump();
     expect(transfer.starts, 2);
   });
+  testWidgets(
+    'a reused row can start a new session before the old read finishes',
+    (tester) async {
+      await tester.pumpWidget(card());
+      await tester.tap(button);
+      await tester.pump();
+      final old = session.transfer;
+      session = _Session();
+      await tester.pumpWidget(card());
+      await tester.tap(button);
+      await tester.pump();
+      expect(session.transfer.starts, 1);
+      old.done.complete(null);
+      await tester.pump();
+      expect(find.byTooltip('Cancel download'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+    },
+  );
+
   testWidgets('outgoing CSV remains readable and tappable at double scale', (
     tester,
   ) async {

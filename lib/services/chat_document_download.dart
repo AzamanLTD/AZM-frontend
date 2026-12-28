@@ -57,7 +57,7 @@ class ChatDocumentDownloads {
   final Future<Directory> Function() _temporaryDirectory;
   final http.Client Function() _client;
   final int maxBytes;
-  final _items = <(String?, String), ChatDocumentTransfer>{};
+  final _items = <(String?, String, String?, int?), ChatDocumentTransfer>{};
   Future<Directory>? _folder;
   bool _closed = false;
 
@@ -65,10 +65,22 @@ class ChatDocumentDownloads {
     required String url,
     required String filename,
     String? messageId,
-  }) => _items.putIfAbsent((
-    messageId,
-    url,
-  ), () => ChatDocumentTransfer._(this, url, filename));
+    int? expectedBytes,
+  }) {
+    final extension = ChatDocumentTransfer._ending
+        .firstMatch(filename)
+        ?.group(0)
+        ?.toLowerCase();
+    final size = expectedBytes != null && expectedBytes > 0
+        ? expectedBytes
+        : null;
+    return _items.putIfAbsent((
+      messageId,
+      url,
+      extension,
+      size,
+    ), () => ChatDocumentTransfer._(this, url, extension, size));
+  }
 
   Future<Directory> _createFolder() async {
     final root = await _temporaryDirectory();
@@ -87,8 +99,10 @@ class ChatDocumentDownloads {
     }
   }
 
-  Future<void> close() async {
-    if (_closed) return;
+  Future<void>? _closing;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     _closed = true;
     final tasks = <Future<String?>>[];
     for (final item in _items.values) {
@@ -109,12 +123,17 @@ class ChatDocumentDownloads {
 }
 
 class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
-  ChatDocumentTransfer._(this._owner, this._url, this._filename)
-    : super(const ChatDownloadState(ChatDownloadPhase.idle));
+  ChatDocumentTransfer._(
+    this._owner,
+    this._url,
+    this._extension,
+    this._expectedBytes,
+  ) : super(const ChatDownloadState(ChatDownloadPhase.idle));
 
   final ChatDocumentDownloads _owner;
   final String _url;
-  final String _filename;
+  final String? _extension;
+  final int? _expectedBytes;
   Future<String?>? _task;
   Completer<void>? _stop;
   static const _timeout = Duration(seconds: 30);
@@ -168,11 +187,15 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       if (uri.userInfo.isNotEmpty || (!sameApi && !cloud)) {
         throw const _Problem('This document link is unavailable.');
       }
-      final extension = _ending.firstMatch(_filename)?.group(0)?.toLowerCase();
+      final extension = _extension;
       if (extension == null) {
         throw const _Problem('Unsupported document type.');
       }
-      value = const ChatDownloadState(ChatDownloadPhase.downloading);
+      if ((_expectedBytes ?? 0) > _owner.maxBytes) throw const _TooLarge();
+      value = ChatDownloadState(
+        ChatDownloadPhase.downloading,
+        total: _expectedBytes,
+      );
       client = _owner._client();
       final request =
           http.AbortableRequest('GET', uri, abortTrigger: stop.future)
@@ -188,7 +211,12 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       if (response.statusCode != 200) {
         throw const _Problem('Download failed. Try again.');
       }
-      final total = response.contentLength;
+      // A chunked response may end cleanly before the declared message size.
+      // Never publish a partial file, even when the server omits its length.
+      final total = response.contentLength ?? _expectedBytes;
+      if (_expectedBytes != null && total != _expectedBytes) {
+        throw const _Problem('Invalid document size.');
+      }
       if (total != null && total > _owner.maxBytes) throw const _TooLarge();
       final folder = await _owner._directory();
       if (cancelled()) return null;

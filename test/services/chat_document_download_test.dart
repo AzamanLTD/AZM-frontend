@@ -223,4 +223,53 @@ void main() {
       expect(await item.download(), isNotNull);
     },
   );
+
+  test(
+    'the declared size checks chunked bodies and changed metadata cannot reuse a file',
+    () async {
+      ChatDocumentTransfer sized(int size, [String name = 'report.pdf']) =>
+          downloads.forDocument(
+            url: url,
+            filename: name,
+            expectedBytes: size,
+            messageId: 'm1',
+          );
+      final item = sized(3);
+      expect(sized(3, 'Estimate.PDF'), same(item));
+      expect(sized(3, 'report.exe'), isNot(same(item)));
+      expect(sized(2), isNot(same(item)));
+      expect(await sized(9).download(), isNull);
+      expect(requests, 0);
+      for (final length in [2, 4]) {
+        respond = () async =>
+            http.StreamedResponse(Stream.value(List.filled(length, 0)), 200);
+        expect(await item.download(), isNull);
+        expect(item.value.phase, ChatDownloadPhase.failed);
+        expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+      }
+      respond = small;
+      expect(await sized(2).download(), isNull);
+      final updates = <double?>[];
+      item.addListener(() => updates.add(item.value.progress));
+      respond = () async => http.StreamedResponse(
+        Stream.fromIterable([
+          [1],
+          [2, 3],
+        ]),
+        200,
+      );
+      expect(await item.download(), isNotNull);
+      expect(updates, contains(1 / 3));
+      expect(await sized(3, 'report.exe').download(), isNull);
+    },
+  );
+
+  test('all sign-out callers wait for the same file cleanup', () async {
+    final path = (await document().download())!;
+    final first = downloads.close();
+    final second = downloads.close();
+    expect(second, same(first));
+    await second;
+    expect(await File(path).exists(), isFalse);
+  });
 }
