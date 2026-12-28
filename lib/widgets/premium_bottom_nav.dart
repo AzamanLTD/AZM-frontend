@@ -364,14 +364,15 @@ class PremiumBottomNav extends ConsumerWidget {
                 t;
         final opacity = 1 - (1 - NavScrollCompression.compressedOpacity) * t;
 
+        double widthFor(double available) => (available - 2 * (workSize + 18))
+            .clamp(168.0, NavBandMetrics.maxBarWidth)
+            .toDouble();
+
         Widget normal(double spread, double dx) => LayoutBuilder(
           builder: (context, box) {
             // Work at the left and an empty place at the right keep the
             // launcher on the screen's own centre line, with or without a job.
-            final width = (box.maxWidth - 2 * (workSize + 18)).clamp(
-              168.0,
-              NavBandMetrics.maxBarWidth,
-            );
+            final width = widthFor(box.maxWidth);
             return SizedBox(
               height: bandHeight,
               child: Row(
@@ -394,38 +395,36 @@ class PremiumBottomNav extends ConsumerWidget {
                           ),
                   ),
                   const SizedBox(width: 8),
-                  Transform.translate(
-                    offset: Offset(dx, 0),
-                    child: NavBubble(
-                      width: width,
-                      barHeight: h + NavBandMetrics.barExtra,
-                      atHome: selectedIndex == 0,
-                      onHome: () => _handleTap(0),
-                      launcher: launcher,
-                      holdFor: holdFor,
-                      onHoldWithoutActions: onHoldWithoutActions,
-                      spread: spread,
-                      opacity: opacity,
-                      left: _NavButton(
-                        index: 1,
-                        icon: HugeIconsStroke.message01,
-                        activeIcon: HugeIconsSolid.message01,
-                        label: 'Chat',
-                        isSelected: selectedIndex == 1,
-                        colors: colors,
-                        onTap: () => _handleTap(1),
-                        onLongPress: _longPress(1),
-                      ),
-                      right: _NavButton(
-                        index: 2,
-                        icon: HugeIconsStroke.store01,
-                        activeIcon: HugeIconsSolid.store01,
-                        label: 'Marketplace',
-                        isSelected: selectedIndex == 2,
-                        colors: colors,
-                        onTap: () => _handleTap(2),
-                        onLongPress: _longPress(2),
-                      ),
+                  NavBubble(
+                    launcherDx: dx,
+                    width: width,
+                    barHeight: h + NavBandMetrics.barExtra,
+                    atHome: selectedIndex == 0,
+                    onHome: () => _handleTap(0),
+                    launcher: launcher,
+                    holdFor: holdFor,
+                    onHoldWithoutActions: onHoldWithoutActions,
+                    spread: spread,
+                    opacity: opacity,
+                    left: _NavButton(
+                      index: 1,
+                      icon: HugeIconsStroke.message01,
+                      activeIcon: HugeIconsSolid.message01,
+                      label: 'Chat',
+                      isSelected: selectedIndex == 1,
+                      colors: colors,
+                      onTap: () => _handleTap(1),
+                      onLongPress: _longPress(1),
+                    ),
+                    right: _NavButton(
+                      index: 2,
+                      icon: HugeIconsStroke.store01,
+                      activeIcon: HugeIconsSolid.store01,
+                      label: 'Marketplace',
+                      isSelected: selectedIndex == 2,
+                      colors: colors,
+                      onTap: () => _handleTap(2),
+                      onLongPress: _longPress(2),
                     ),
                   ),
                   const SizedBox(width: 8 + workSize),
@@ -518,7 +517,18 @@ class PremiumBottomNav extends ConsumerWidget {
         return BackdropGroup(
           backdropKey: _glass,
           child: _SafeBandPad(
-            child: _BandModeSwitch(tier: tier, normal: normal, page: page),
+            child: LayoutBuilder(
+              builder: (_, constraints) => _BandModeSwitch(
+                tier: tier,
+                normal: normal,
+                page: page,
+                reach: NavBubble.reach(
+                  widthFor(constraints.maxWidth),
+                  h + NavBandMetrics.barExtra,
+                ),
+                width: constraints.maxWidth,
+              ),
+            ),
           ),
         );
       },
@@ -699,10 +709,14 @@ class _BandModeSwitch extends StatefulWidget {
   const _BandModeSwitch({
     required this.tier,
     required this.normal,
+    required this.reach,
+    required this.width,
     required this.page,
   });
 
   final AzTier tier;
+  final double reach;
+  final double width;
 
   /// The bubble, opened out by this much (1 = the whole bar).
   final Widget Function(double spread, double dx) normal;
@@ -747,7 +761,8 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
     } else if (previous?.direction != next?.direction) {
       final start = _offset.value;
       final page = next ?? previous!;
-      final peak = page.direction * page.height * .25;
+      // Move the mark to the actual tapped slot before the page pill unfolds.
+      final peak = page.direction * widget.reach;
       final returning = next == null && _travel.isAnimating;
       _offset = _travel.drive(
         TweenSequence<double>([
@@ -812,7 +827,10 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
                   child: Opacity(
                     // Closed into the mark first, gone after that.
                     opacity: travels ? ((1 - t) * 1.6).clamp(0.0, 1.0) : 1 - t,
-                    child: widget.normal(travels ? 1 - t : 1, _offset.value),
+                    child: widget.normal(
+                      travels ? (1 - t * t) : 1,
+                      _offset.value,
+                    ),
                   ),
                 ),
               ),
@@ -829,7 +847,13 @@ class _BandModeSwitchState extends State<_BandModeSwitch>
                         key: const ValueKey('nav-band-focused'),
                         child: Transform.translate(
                           offset: Offset(_offset.value, 0),
-                          child: _PageBarOpening(shown: t, child: last),
+                          child: Transform.scale(
+                            // Keep the incoming side controls inside the band.
+                            scale: (1 - 2 * _offset.value.abs() / widget.width)
+                                .clamp(0.5, 1.0)
+                                .toDouble(),
+                            child: _PageBarOpening(shown: t, child: last),
+                          ),
                         ),
                       ),
                     ),

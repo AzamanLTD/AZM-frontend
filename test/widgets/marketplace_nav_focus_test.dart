@@ -429,6 +429,9 @@ void main() {
         final container = await _pumpNav(tester, selectedIndex: index);
         final centre = tester.getCenter(find.byKey(_launcher)).dx;
         final pill = find.byKey(index == 1 ? _chatPill : _pill);
+        final target = tester
+            .getCenter(find.byKey(ValueKey('nav-item-$index')))
+            .dx;
         container.read(navPageFocusProvider.notifier).state = true;
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 110));
@@ -436,6 +439,7 @@ void main() {
           tester.getCenter(find.byKey(_launcher)).dx,
           closeTo(tester.getCenter(pill).dx, 1),
         );
+        expect(tester.getCenter(pill).dx, closeTo(target, 3));
         final offset = tester.getCenter(pill).dx - centre;
         expect(index == 1 ? -offset : offset, greaterThan(4));
         await tester.pumpAndSettle();

@@ -263,6 +263,25 @@ void main() {
     expect(tester.getTopLeft(find.byType(FriendsHubScreen)).dx, 0.0);
   });
 
+  for (final index in [1, 2]) {
+    testWidgets('tab $index grows from the band and settles without a fade', (
+      tester,
+    ) async {
+      await _pumpShell(tester);
+      _select(tester, index);
+      await tester.pump();
+      final arrival = find.byKey(ValueKey('shell-arrival-$index'));
+      double scale() => tester.widget<ScaleTransition>(arrival).scale.value;
+      final first = scale();
+      expect(first, lessThan(1));
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(scale(), greaterThan(first));
+      expect(scale(), lessThan(1));
+      await tester.pump(const Duration(milliseconds: 310));
+      expect(scale(), 1);
+    });
+  }
+
   testWidgets('reduced motion: the tapped page is simply there, no glide', (
     tester,
   ) async {
