@@ -510,6 +510,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build and verify the smaller ARM64 phone download
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY_ANDROID }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --dart-define=ENV=prod \
+            --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
+            --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
+
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+          DUMP="$BT/aapt2"; [ -x "$DUMP" ] || DUMP="$BT/aapt"
+          test "$("$DUMP" dump packagename "$APK")" = "com.azaman.app"
+          "$BT/apksigner" verify --print-certs "$APK" > /tmp/arm64-certs.txt
+          grep 'SHA-256 digest' /tmp/certs.txt > /tmp/expected-signer.txt
+          grep 'SHA-256 digest' /tmp/arm64-certs.txt | diff /tmp/expected-signer.txt -
+          python3 - "$APK" <<'PY'
+          import re, sys, zipfile
+          source = open('lib/config.dart', encoding='utf-8').read()
+          host = re.search(r"case 'prod':\s*return 'https://([^']+)'", source).group(1).encode()
+          with zipfile.ZipFile(sys.argv[1]) as package:
+              abis = {n.split('/')[1] for n in package.namelist() if n.startswith('lib/') and n.endswith('.so')}
+              if abis != {'arm64-v8a'} or host not in package.read('lib/arm64-v8a/libapp.so'):
+                  sys.exit('Unexpected phone architecture or server address')
+          PY
+
+      - name: Upload the smaller ARM64 phone download
+        id: phone64
+        uses: actions/upload-artifact@v4
+        with:
+          name: azaman-phone-arm64
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          compression-level: 9
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link the phone download
+        run: |
+          echo '[Download the smaller Android APK for ARM64 phones](${{ steps.phone64.outputs.artifact-url }}). Extract the ZIP before installing. For 32-bit ARM phones use azaman-phone-apk.' >> "$GITHUB_STEP_SUMMARY"
+
       # Never leave key material behind, even on a self-hosted or cached runner.
       - name: Remove key material
         if: always()

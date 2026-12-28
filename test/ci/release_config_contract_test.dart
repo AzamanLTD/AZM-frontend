@@ -183,6 +183,32 @@ void main() {
       expect(phone, contains('if-no-files-found: error'));
     });
 
+    test('the ARM64 download is separate and verified before upload', () {
+      final yaml = _read(_integration);
+      final build = _commands(yaml).singleWhere(
+        (line) =>
+            line.contains('apk --release') && line.contains('--split-per-abi'),
+      );
+      expect(build, contains('--target-platform android-arm64'));
+      expect(build, contains('--dart-define=ENV=prod'));
+      final step = yaml
+          .split('Build and verify the smaller ARM64 phone download')
+          .last;
+      expect(step, contains('name: azaman-phone-arm64'));
+      final checks = step.split('name: azaman-phone-arm64').first;
+      expect(checks, contains('apksigner'));
+      expect(checks, contains('diff /tmp/expected-signer.txt'));
+      expect(checks, contains("abis != {'arm64-v8a'}"));
+      expect(checks, contains("host not in package.read"));
+      expect(
+        step,
+        contains(
+          'path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk',
+        ),
+      );
+      expect(step, contains('steps.phone64.outputs.artifact-url'));
+    });
+
     test('the release artifact is separate from the debug artifact', () {
       final yaml = _read(_integration);
       expect(yaml, contains('name: azaman-android-release'));
