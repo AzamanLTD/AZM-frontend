@@ -33,6 +33,7 @@ import 'package:azaman/utils/merchant_cedi.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
@@ -979,6 +980,13 @@ class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
       ],
     };
     return WorkDirectory(
+      guide: WorkGuideScope(
+        member: ref.watch(authProvider.select((a) => a.user?.id)) ?? '',
+        business: profile.id,
+        name: profile.businessName,
+        role: 'Owner',
+        owner: true,
+      ),
       key: ValueKey(profile.id),
       colors: colors,
       vertical: profile.category,

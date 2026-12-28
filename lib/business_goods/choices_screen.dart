@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:uuid/uuid.dart';
+import 'package:azaman/work/shop/size_guides.dart';
 
 import 'package:azaman/business_goods/good_steps.dart';
 import 'package:azaman/business_goods/goods_data.dart';
@@ -30,8 +31,10 @@ class ChoicesScreen extends ConsumerStatefulWidget {
     super.key,
     required this.businessId,
     required this.good,
+    this.retail = false,
   });
 
+  final bool retail;
   final String businessId;
   final WholeGood good;
 
@@ -89,6 +92,14 @@ class _ChoicesScreenState extends ConsumerState<ChoicesScreen> {
       context,
       _ChoiceStep(
         title: group.name,
+        retail: widget.retail,
+        otherKinds: {
+          for (final g in _sizes)
+            for (final c in g.choices)
+              if (!identical(c, which == null ? null : group.choices[which]) &&
+                  c.bodySize != null)
+                c.bodySize!['kind'].toString(),
+        },
         size: size,
         group: group,
         now: which == null ? null : group.choices[which],
@@ -303,12 +314,16 @@ class _ChoiceStep extends StatefulWidget {
     required this.title,
     required this.size,
     required this.group,
+    required this.retail,
+    required this.otherKinds,
     this.now,
   });
 
   final String title;
   final bool size;
   final ChoiceGroup group;
+  final bool retail;
+  final Set<String> otherKinds;
   final Choice? now;
 
   @override
@@ -317,6 +332,7 @@ class _ChoiceStep extends StatefulWidget {
 
 class _ChoiceStepState extends State<_ChoiceStep> {
   late final _name = TextEditingController(text: widget.now?.name);
+  late Json? chart = widget.now?.bodySize;
   late bool _less = widget.now?.adds?.startsWith('-') ?? false;
   late final _adds = TextEditingController(
     text: widget.now?.adds?.replaceFirst('-', ''),
@@ -350,6 +366,7 @@ class _ChoiceStepState extends State<_ChoiceStep> {
       choice: Choice(
         _name.text.trim(),
         costs ? '${_less ? '-' : ''}$adds' : null,
+        chart,
       ),
     ));
   }
@@ -409,6 +426,28 @@ class _ChoiceStepState extends State<_ChoiceStep> {
               ),
           ],
         ),
+        if (widget.size && (widget.retail || chart != null))
+          SettingsButton(
+            key: const ValueKey('choice-guide'),
+            look: look,
+            label: chart == null
+                ? 'Add a body size guide'
+                : 'Edit body size guide',
+            onTap: () async {
+              final result =
+                  await pushWithHorizontalTransition<({Json? chart})>(
+                    context,
+                    SizeGuide(
+                      name: _name.text,
+                      initial: chart,
+                      otherKinds: widget.otherKinds,
+                    ),
+                  );
+              if (mounted && result != null) {
+                setState(() => chart = result.chart);
+              }
+            },
+          ),
         StepButtons(
           nextKey: const ValueKey('choice-done'),
           look: look,
