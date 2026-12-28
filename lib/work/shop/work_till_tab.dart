@@ -24,6 +24,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show shopBranchesProvider;
 import 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopBranch;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart' show staffAccessProvider;
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -225,6 +226,39 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     final cart = ref.read(tillCartProvider(store));
     if (cart.isEmpty) return;
     final service = ref.read(tillServiceProvider(store));
+    final branch = ref.read(tillBranchProvider(store)).asData?.value;
+    final account = ref.read(authProvider).user?.id;
+    final authorised = ref.read(staffAccessProvider).asData?.value;
+    // The modal can outlive the station or the entire Work tab.
+    bool stillCurrent() {
+      if (!mounted || widget.workplaceId != store) return false;
+      if (widget.demo || store == null) return true;
+      if (ref.read(authProvider).user?.id != account) return false;
+      final access = ref.read(staffAccessProvider).asData?.value;
+      if (authorised != null || access != null) {
+        if (access == null ||
+            access.business.id != store ||
+            !access.canUseTill) {
+          return false;
+        }
+      }
+      final saved = ref.read(tillBranchProvider(store));
+      final available = ref.read(shopBranchesProvider(store));
+      if (saved.isLoading || saved.hasError || saved.asData?.value != branch) {
+        return false;
+      }
+      if (available.isLoading || (branch != null && available.hasError)) {
+        return false;
+      }
+      final branches = available.asData?.value ?? const <ShopBranch>[];
+      if (branch == null
+          ? branches.length > 1
+          : !branches.any((b) => b.id == branch)) {
+        return false;
+      }
+      return ref.read(tillCartProvider(store)).saleKey == cart.saleKey;
+    }
+
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -236,12 +270,16 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         service: service,
         cart: cart,
         poll: widget.poll,
-        branchId: ref.read(tillBranchProvider(store)).valueOrNull,
+        branchId: branch,
+        stillCurrent: stillCurrent,
         mayUndo: _mayUndo,
         phone: _phone,
       ),
     );
-    if (done == true && mounted) {
+    if (done == true &&
+        mounted &&
+        widget.workplaceId == store &&
+        ref.read(tillCartProvider(store)).saleKey == cart.saleKey) {
       ref.read(tillCartProvider(store).notifier).clear();
     }
   }
@@ -250,21 +288,37 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final store = widget.workplaceId;
-    // A shop with one branch, or whose branches cannot be read, just sells: the
-    // server says so when it has to know.
-    final branches = store == null || widget.demo
-        ? const <ShopBranch>[]
-        : ref.watch(shopBranchesProvider(store)).valueOrNull ??
-              const <ShopBranch>[];
-    final at = ref.watch(tillBranchProvider(store)).valueOrNull;
+    final cart = ref.watch(tillCartProvider(store));
+    final live = store != null && !widget.demo;
+    final options = live ? ref.watch(shopBranchesProvider(store)) : null;
+    final saved = ref.watch(tillBranchProvider(store));
+    final branches = options?.asData?.value ?? const <ShopBranch>[];
+    final at = saved.asData?.value;
     final here = branches.where((b) => b.id == at).firstOrNull;
-    if (branches.length > 1 && here == null) {
+    if (live && (saved.isLoading || options!.isLoading)) {
+      return const AzLoadingRows();
+    }
+    if (live && (saved.hasError || (at != null && options!.hasError))) {
+      return TextButton(
+        onPressed: () {
+          ref.invalidate(tillBranchProvider(store));
+          ref.invalidate(shopBranchesProvider(store));
+        },
+        child: const Text('Could not check branches. Try again'),
+      );
+    }
+    if (live && at != null && branches.isEmpty) {
+      return TextButton(
+        onPressed: () => _sellAt(null),
+        child: const Text('This branch is unavailable. Reset the basket'),
+      );
+    }
+    if (live && (branches.length > 1 || at != null) && here == null) {
       return _WhichBranch(branches: branches, onChoose: _sellAt);
     }
     final shelf = ref.watch(
       workShelfProvider((bizId: widget.bizId, workplaceId: widget.workplaceId)),
     );
-    final cart = ref.watch(tillCartProvider(widget.workplaceId));
     // Said before anything is rung up, not after.
     final door = store == null || widget.demo
         ? null
@@ -810,6 +864,7 @@ class _TenderSheet extends ConsumerStatefulWidget {
     required this.cart,
     required this.poll,
     required this.branchId,
+    required this.stillCurrent,
     required this.mayUndo,
     required this.phone,
   });
@@ -817,6 +872,7 @@ class _TenderSheet extends ConsumerStatefulWidget {
   /// Kept while this is open: whoever is on the basket gets the receipt.
   final CustomerPhone? phone;
   final String? branchId;
+  final bool Function() stillCurrent;
   final bool mayUndo;
   final WorkTone tone;
 
@@ -865,7 +921,17 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         : int.parse(match[1]! + (match[2] ?? '').padRight(2, '0'));
   }
 
+  bool _canSubmit() {
+    if (widget.stillCurrent()) return true;
+    setState(
+      () => _problem =
+          'The till changed. Close this sheet and check the branch and basket.',
+    );
+    return false;
+  }
+
   Future<void> _cash() async {
+    if (!_canSubmit()) return;
     final given = _givenPesewas;
     if (given == null) {
       setState(
@@ -940,6 +1006,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   }
 
   Future<void> _start(String method) async {
+    if (!_canSubmit()) return;
     String? phone;
     if (method == 'MOMO') {
       phone = _phone.text.replaceAll(RegExp(r'\s'), '');
@@ -1030,6 +1097,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   }
 
   Future<void> _resend() async {
+    if (!_canSubmit()) return;
     final i = _intent;
     if (i == null) return;
     try {

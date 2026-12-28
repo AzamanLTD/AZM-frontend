@@ -62,6 +62,16 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
     String done,
   ) async {
     if (_busy != null) return;
+    final hands = ref.read(handsProvider(_id)).asData?.value;
+    final rows = ref.read(waitingProvider(_id)).asData?.value;
+    if (hands == null ||
+        !answerRights.any(hands.can) ||
+        rows == null ||
+        !rows.any(
+          (r) => r.id == widget.requestId && r.forGuest == (what == 'back'),
+        )) {
+      return;
+    }
     setState(() {
       _busy = what;
       _error = null;
@@ -75,7 +85,8 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
         _busy = null;
         _error = plainError(e);
       });
-      // Somebody else may have answered it: the page then says so.
+      // Somebody else may have answered it or our rights may have changed.
+      ref.invalidate(handsProvider(_id));
       _readAgain();
       return;
     }
@@ -115,9 +126,9 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
   @override
   Widget build(BuildContext context) {
     final read = ref.watch(waitingProvider(_id));
-    final hands = ref.watch(handsProvider(_id)).valueOrNull;
+    final hands = ref.watch(handsProvider(_id)).asData?.value;
     final may = hands != null && answerRights.any(hands.can);
-    final all = read.valueOrNull;
+    final all = read.asData?.value;
     StayRequest? found;
     for (final r in all ?? const <StayRequest>[]) {
       if (r.id == widget.requestId) found = r;
@@ -126,6 +137,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
     return SettingsPage(
       title: 'Request',
       onRefresh: () async {
+        ref.invalidate(handsProvider(_id));
         _readAgain();
         try {
           await ref.read(waitingProvider(_id).future);

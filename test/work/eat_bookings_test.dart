@@ -48,7 +48,7 @@ class _Door extends BusinessServer {
   final asked = <(String, Map<String, String>)>[];
   Answer? slots;
 
-  static const _free = [
+  final _free = <Json>[
     {'id': 't1', 'label': 'T1', 'seats': 2},
     {'id': 't2', 'label': 'T2', 'seats': 6},
     {'id': 't3', 'label': 'T3', 'seats': 4},
@@ -170,6 +170,29 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('a live floor change never silently substitutes another table', (
+    tester,
+  ) async {
+    final server = _Door()..booked = [_booking('b1', '2026-12-25T19:00:00Z')];
+    await showPage(tester, server, _page());
+    await tapKey(tester, 'booking-b1');
+    await tapKey(tester, 'booking-arrived');
+    await tapKey(tester, 'pick-table-t3');
+    server._free.removeWhere((row) => row['id'] == 't3');
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+    expect(
+      find.text('That table is no longer free. Choose another table.'),
+      findsOneWidget,
+    );
+    expect(tester.widget<WorkButton>(byKey('table-open')).onTap, isNull);
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'pick-table-t2');
+    await tapKey(tester, 'table-open');
+    expect(server.last.body, {'tableId': 't2'});
+    await _close(tester);
+  });
+
   testWidgets('they are here: the booked table is offered first and opened', (
     tester,
   ) async {
@@ -215,7 +238,12 @@ void main() {
     final server = _Door()
       ..guestTold = false
       ..booked = [
-        _booking('b1', '2026-12-25T19:00:00Z', app: false, note: 'By the window'),
+        _booking(
+          'b1',
+          '2026-12-25T19:00:00Z',
+          app: false,
+          note: 'By the window',
+        ),
       ];
     await showPage(tester, server, _page());
     await tapKey(tester, 'booking-b1');
@@ -405,10 +433,7 @@ void main() {
   test('days are named from Accra, wherever the phone is', () {
     final today = accraToday(DateTime.utc(2026, 12, 25, 23, 59));
     expect(bookingDayText(today, today), 'Today');
-    expect(
-      bookingDayText(DateTime.utc(2027, 1, 1), today),
-      'Friday 1 January',
-    );
+    expect(bookingDayText(DateTime.utc(2027, 1, 1), today), 'Friday 1 January');
     expect(clockOf(DateTime.utc(2026, 12, 25, 7, 5)), '07:05');
   });
 }

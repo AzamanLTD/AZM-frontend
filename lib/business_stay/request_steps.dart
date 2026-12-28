@@ -13,12 +13,65 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stay/desk_data.dart';
 import 'package:azaman/business_stay/room_data.dart';
 import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/security/step_slider.dart';
+
+// The editor is a separate route. Its original arguments can outlive the
+// request and the member's permission to answer it.
+bool _canAnswer(
+  WidgetRef ref,
+  String business,
+  StayRequest request, {
+  bool listen = false,
+}) {
+  final rights = handsProvider(business);
+  final queue = waitingProvider(business);
+  final hands = (listen ? ref.watch(rights) : ref.read(rights)).asData?.value;
+  final rows = (listen ? ref.watch(queue) : ref.read(queue)).asData?.value;
+  return hands != null &&
+      answerRights.any(hands.can) &&
+      rows != null &&
+      rows.any(
+        (r) =>
+            r.id == request.id &&
+            !r.forGuest &&
+            r.roomId == request.roomId &&
+            r.asks == request.asks &&
+            r.price == request.price,
+      );
+}
+
+Future<void> _answer(
+  WidgetRef ref,
+  String business,
+  Future<void> Function(DeskApi) send,
+) async {
+  try {
+    await send(ref.read(deskApiProvider(business)));
+  } on ApiException catch (e) {
+    if (ref.context.mounted &&
+        e is! SessionUnconfirmedException &&
+        const {401, 403, 404, 409, 410}.contains(e.statusCode)) {
+      ref.invalidate(handsProvider(business));
+      ref.invalidate(waitingProvider(business));
+    }
+    rethrow;
+  }
+}
+
+Widget _unavailable() => SettingsPage(
+  title: 'Request',
+  lower: (context, tone, look) => const Padding(
+    padding: EdgeInsets.all(24),
+    child: Text('Go back to check whether this request is still available.'),
+  ),
+);
 
 class DeclineStep extends ConsumerStatefulWidget {
   const DeclineStep({
@@ -55,60 +108,66 @@ class _DeclineStepState extends ConsumerState<DeclineStep>
   }
 
   void _send() {
+    if (!_canAnswer(ref, widget.businessId, widget.request)) return;
     final why = _why.text.trim();
     if (why.isEmpty) return;
     save(
-      () => ref
-          .read(deskApiProvider(widget.businessId))
-          .decline(widget.request.id, reason: why),
+      () => _answer(
+        ref,
+        widget.businessId,
+        (api) => api.decline(widget.request.id, reason: why),
+      ),
       done: '${widget.request.guest} is told, with your reason.',
       after: () => ref.invalidate(waitingProvider(widget.businessId)),
     );
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: SettingsPage(
-      title: 'Decline',
-      lower: (context, tone, look) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          StepQuestion(
-            'Why not?',
-            look: look,
-            under: '${widget.request.guest} reads this.',
-            error: error,
-            errorKey: const ValueKey('decline-error'),
+  Widget build(BuildContext context) =>
+      !_canAnswer(ref, widget.businessId, widget.request, listen: true)
+      ? _unavailable()
+      : PopScope(
+          canPop: !busy,
+          child: SettingsPage(
+            title: 'Decline',
+            lower: (context, tone, look) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                StepQuestion(
+                  'Why not?',
+                  look: look,
+                  under: '${widget.request.guest} reads this.',
+                  error: error,
+                  errorKey: const ValueKey('decline-error'),
+                ),
+                StepChips(
+                  tone: tone,
+                  keyName: 'decline-why',
+                  all: widget.request.isRoom ? _stay : _other,
+                  chosen: (w) => w == _why.text.trim(),
+                  onTap: (w) => setState(() => _why.text = w),
+                ),
+                const SizedBox(height: 12),
+                StepField(
+                  key: const ValueKey('decline-words'),
+                  tone: tone,
+                  look: look,
+                  controller: _why,
+                  label: 'Or your own words',
+                  onChanged: () => setState(() => error = null),
+                  onDone: _send,
+                ),
+                StepButtons(
+                  nextKey: const ValueKey('decline-send'),
+                  look: look,
+                  label: 'Decline the request',
+                  busy: busy,
+                  onNext: _why.text.trim().isEmpty ? null : _send,
+                ),
+              ],
+            ),
           ),
-          StepChips(
-            tone: tone,
-            keyName: 'decline-why',
-            all: widget.request.isRoom ? _stay : _other,
-            chosen: (w) => w == _why.text.trim(),
-            onTap: (w) => setState(() => _why.text = w),
-          ),
-          const SizedBox(height: 12),
-          StepField(
-            key: const ValueKey('decline-words'),
-            tone: tone,
-            look: look,
-            controller: _why,
-            label: 'Or your own words',
-            onChanged: () => setState(() => error = null),
-            onDone: _send,
-          ),
-          StepButtons(
-            nextKey: const ValueKey('decline-send'),
-            look: look,
-            label: 'Decline the request',
-            busy: busy,
-            onNext: _why.text.trim().isEmpty ? null : _send,
-          ),
-        ],
-      ),
-    ),
-  );
+        );
 }
 
 /// What the room costs for the dates being offered.
@@ -211,17 +270,20 @@ class _OfferStepsState extends ConsumerState<OfferSteps>
   }
 
   void _send() {
+    if (!_canAnswer(ref, widget.businessId, widget.request)) return;
     final when = _dates;
     if (when == null) return;
     final words = _words.text.trim();
     save(
-      () => ref
-          .read(deskApiProvider(widget.businessId))
-          .offer(
-            widget.request.id,
-            when,
-            message: words.isEmpty ? null : words,
-          ),
+      () => _answer(
+        ref,
+        widget.businessId,
+        (api) => api.offer(
+          widget.request.id,
+          when,
+          message: words.isEmpty ? null : words,
+        ),
+      ),
       done:
           '${widget.request.guest} is asked. You are told when they '
           'answer.',
@@ -230,100 +292,104 @@ class _OfferStepsState extends ConsumerState<OfferSteps>
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy && _step == 0,
-    onPopInvokedWithResult: (popped, _) {
-      if (!popped && !busy) setState(() => _step = 0);
-    },
-    child: SettingsPage(
-      title: _day ? 'Another day' : 'Other dates',
-      lower: (context, tone, look) => StepSlider(
-        step: _step,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: _step == 0
-              ? [
-                  StepQuestion(
-                    _day
-                        ? 'Which day can you offer?'
-                        : 'Which dates can you offer?',
-                    look: look,
-                    under: 'They asked for ${widget.request.when!.words}.',
-                    error: error,
-                    errorKey: const ValueKey('offer-error'),
-                  ),
-                  SettingsCard(
-                    tone: tone,
-                    children: [
-                      SettingsRow(
-                        key: const ValueKey('offer-dates'),
-                        look: look,
-                        icon: HugeIconsStroke.calendar03,
-                        title: _dates?.words ?? (_day ? 'Day' : 'Dates'),
-                        value: _dates == null ? 'Choose' : null,
-                        onTap: _pick,
-                      ),
-                    ],
-                  ),
-                  if (_priced != null)
-                    FutureBuilder<_Priced>(
-                      future: _priced,
-                      builder: (context, snap) => SettingsNote(
-                        snap.connectionState != ConnectionState.done
-                            ? 'Looking up the price…'
-                            : snap.hasError
-                            ? 'The price did not come: '
-                                  '${plainError(snap.error)}'
-                            : _cost(snap.requireData),
-                        key: const ValueKey('offer-price'),
-                        look: look,
-                      ),
-                    ),
-                  StepButtons(
-                    nextKey: const ValueKey('offer-next'),
-                    look: look,
-                    label: 'Next',
-                    onNext: _dates == null
-                        ? null
-                        : () => setState(() {
+  Widget build(BuildContext context) =>
+      !_canAnswer(ref, widget.businessId, widget.request, listen: true)
+      ? _unavailable()
+      : PopScope(
+          canPop: !busy && _step == 0,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && !busy) setState(() => _step = 0);
+          },
+          child: SettingsPage(
+            title: _day ? 'Another day' : 'Other dates',
+            lower: (context, tone, look) => StepSlider(
+              step: _step,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _step == 0
+                    ? [
+                        StepQuestion(
+                          _day
+                              ? 'Which day can you offer?'
+                              : 'Which dates can you offer?',
+                          look: look,
+                          under:
+                              'They asked for ${widget.request.when!.words}.',
+                          error: error,
+                          errorKey: const ValueKey('offer-error'),
+                        ),
+                        SettingsCard(
+                          tone: tone,
+                          children: [
+                            SettingsRow(
+                              key: const ValueKey('offer-dates'),
+                              look: look,
+                              icon: HugeIconsStroke.calendar03,
+                              title: _dates?.words ?? (_day ? 'Day' : 'Dates'),
+                              value: _dates == null ? 'Choose' : null,
+                              onTap: _pick,
+                            ),
+                          ],
+                        ),
+                        if (_priced != null)
+                          FutureBuilder<_Priced>(
+                            future: _priced,
+                            builder: (context, snap) => SettingsNote(
+                              snap.connectionState != ConnectionState.done
+                                  ? 'Looking up the price…'
+                                  : snap.hasError
+                                  ? 'The price did not come: '
+                                        '${plainError(snap.error)}'
+                                  : _cost(snap.requireData),
+                              key: const ValueKey('offer-price'),
+                              look: look,
+                            ),
+                          ),
+                        StepButtons(
+                          nextKey: const ValueKey('offer-next'),
+                          look: look,
+                          label: 'Next',
+                          onNext: _dates == null
+                              ? null
+                              : () => setState(() {
+                                  error = null;
+                                  _step = 1;
+                                }),
+                        ),
+                      ]
+                    : [
+                        StepQuestion(
+                          'Anything to say to ${widget.request.guest}?',
+                          look: look,
+                          under: '${_dates!.words}. You can leave this empty.',
+                          error: error,
+                          errorKey: const ValueKey('offer-error'),
+                        ),
+                        StepField(
+                          key: const ValueKey('offer-words'),
+                          tone: tone,
+                          look: look,
+                          controller: _words,
+                          label: 'Your words',
+                          lines: 3,
+                          onChanged: () => setState(() => error = null),
+                        ),
+                        StepButtons(
+                          nextKey: const ValueKey('offer-send'),
+                          look: look,
+                          label: _day ? 'Offer this day' : 'Offer these dates',
+                          busy: busy,
+                          onBack: () => setState(() {
                             error = null;
-                            _step = 1;
+                            _step = 0;
                           }),
-                  ),
-                ]
-              : [
-                  StepQuestion(
-                    'Anything to say to ${widget.request.guest}?',
-                    look: look,
-                    under: '${_dates!.words}. You can leave this empty.',
-                    error: error,
-                    errorKey: const ValueKey('offer-error'),
-                  ),
-                  StepField(
-                    key: const ValueKey('offer-words'),
-                    tone: tone,
-                    look: look,
-                    controller: _words,
-                    label: 'Your words',
-                    lines: 3,
-                    onChanged: () => setState(() => error = null),
-                  ),
-                  StepButtons(
-                    nextKey: const ValueKey('offer-send'),
-                    look: look,
-                    label: _day ? 'Offer this day' : 'Offer these dates',
-                    busy: busy,
-                    onBack: () => setState(() {
-                      error = null;
-                      _step = 0;
-                    }),
-                    onNext: _send,
-                  ),
-                ],
-        ),
-      ),
-    ),
-  );
+                          onNext: _send,
+                        ),
+                      ],
+              ),
+            ),
+          ),
+        );
 
   String _cost(_Priced p) {
     final asked = widget.request.when!;

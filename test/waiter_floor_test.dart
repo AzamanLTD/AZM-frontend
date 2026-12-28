@@ -129,6 +129,39 @@ void main() {
   });
 
   testWidgets(
+    'a refusal clears the floor through an outage until access returns',
+    (tester) async {
+      var code = 200;
+      final api = ApiClient(
+        client: MockClient(
+          (_) async => code == 200
+              ? _json(200, {'success': true, 'floor': floorFixture()})
+              : _json(code, {'success': false, 'message': 'Unavailable'}),
+        ),
+      );
+      final floor = FloorController(FloorService(api), SocketService.instance);
+      try {
+        await tester.pump();
+        expect(floor.state.valueOrNull?.byTab('mine-wait'), isNotNull);
+        code = 503;
+        await floor.refresh();
+        expect(floor.state.hasValue, isTrue);
+        for (final status in [403, 503, 410]) {
+          code = status;
+          await floor.refresh();
+          expect(floor.state.hasError, isTrue);
+          expect(floor.state.valueOrNull, isNull);
+        }
+        code = 200;
+        await floor.refresh();
+        expect(floor.state.valueOrNull?.byTab('mine-wait'), isNotNull);
+      } finally {
+        floor.dispose();
+      }
+    },
+  );
+
+  testWidgets(
     'a slow floor read cannot undo a handoff or reopen a paid table',
     (tester) async {
       final pending = Completer<http.Response>();
