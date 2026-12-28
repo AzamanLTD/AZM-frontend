@@ -204,7 +204,9 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     final store = widget.workplaceId;
     setState(() => _busy.add(order.id));
     try {
-      await ref.read(staffShopApiProvider(store)).moveStage(order.id, stage);
+      await ref
+          .read(staffShopApiProvider(store))
+          .moveStage(order.id, stage, expectedCourier: order.courier);
       AzamanHaptics.confirm();
     } catch (e) {
       if (mounted) {
@@ -663,6 +665,7 @@ class _OrderTile extends StatelessWidget {
     final next = order.nextStage;
     final tags = [
       order.isDelivery ? 'Delivery' : 'Pickup',
+      ?order.courierLabel,
       if (order.branchNeeded) 'No branch yet' else ?order.branch?.label,
       if (order.customerName != null) order.orderRef,
     ];
@@ -808,13 +811,21 @@ class _OrderTile extends StatelessWidget {
                   Expanded(
                     child: FilledButton(
                       key: ValueKey('shop-order-next-${order.id}'),
-                      onPressed: busy ? null : () => onMove(next),
+                      onPressed: busy
+                          ? null
+                          : order.reviewDelivery
+                          ? onTap
+                          : () => onMove(next),
                       style: FilledButton.styleFrom(
                         backgroundColor: ink,
                         foregroundColor: tone.lowerCard,
                         shape: const StadiumBorder(),
                       ),
-                      child: Text(shopActionWord(next)),
+                      child: Text(
+                        order.reviewDelivery
+                            ? 'Review delivery'
+                            : shopActionWord(next),
+                      ),
                     ),
                   ),
                 if (next != null && order.canHandOver) const SizedBox(width: 8),

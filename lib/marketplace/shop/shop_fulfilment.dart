@@ -25,6 +25,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/utils/az_money.dart';
 
+export 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopCourier;
+
 /// A saved delivery address, or the copy an order keeps.
 class SavedAddress {
   const SavedAddress({
@@ -145,18 +147,6 @@ class ShopOrderLine {
     ),
     totalGhs: _text(j['lineTotalGhs']),
   );
-}
-
-typedef ShopCourier = ({String kind, String? name});
-
-ShopCourier? _courier(dynamic value) {
-  if (value is! Map) return null;
-  if (value['kind'] == 'IN_HOUSE') return (kind: 'IN_HOUSE', name: null);
-  final name = value['name'];
-  if (value['kind'] == 'COURIER' && name is String && name.trim().isNotEmpty) {
-    return (kind: 'COURIER', name: name);
-  }
-  return null;
 }
 
 Map<String, dynamic> _choice(ShopCourier value) => {
@@ -312,6 +302,20 @@ class ShopOrderView {
       : 'Not paid';
 
   bool get isDelivery => fulfilment == 'DELIVERY';
+
+  String? get courierLabel =>
+      isDelivery && courier != null ? courier!.name ?? 'Store rider' : null;
+
+  /// Only the order detail returns the current list of services. Staff on
+  /// a list must open an unassigned delivery before marking it sent.
+  bool get reviewDelivery =>
+      isDelivery && nextStage == 'OUT_FOR_DELIVERY' && courier == null;
+
+  bool get needsCourier =>
+      isDelivery &&
+      nextStage == 'OUT_FOR_DELIVERY' &&
+      courierOptions.isNotEmpty &&
+      !courierOptions.contains(courier);
   bool get handedOver => stage == 'HANDED_OVER';
 
   /// Cedis only, through the app's one money formatter.
@@ -379,9 +383,9 @@ class ShopOrderView {
       cancelled: ShopCancelled.maybe(json['cancelled']),
       branch: ShopBranch.maybe(json['branch']),
       branchNeeded: json['branchNeeded'] == true,
-      courier: _courier(json['courier']),
+      courier: readShopCourier(json['courier']),
       courierOptions: (json['courierOptions'] as List? ?? const [])
-          .map(_courier)
+          .map(readShopCourier)
           .whereType<ShopCourier>()
           .toSet()
           .toList(),
@@ -446,7 +450,10 @@ String handoverRefusal(Object error) {
       'Too many wrong codes. Ask the customer to get a new code in the app.',
     'ALREADY_HANDED_OVER' => 'This order was already handed over.',
     'ORDER_NOT_PAID' => 'This order is not paid yet.',
-    'ORDER_CHANGED' => 'This order just changed. Try again.',
+    'ORDER_CHANGED' =>
+      'This order just changed. Check the latest details before trying again.',
+    'COURIER_REQUIRED' || 'COURIER_UNAVAILABLE' =>
+      'Open the order and choose an available delivery service.',
     _ =>
       error is ApiException
           ? error.message
@@ -535,17 +542,38 @@ class ShopFulfilmentApi {
         .toList(growable: false);
   }
 
-  Future<ShopOrderView> moveStage(String orderId, String stage) async {
+  Future<ShopOrderView> moveStage(
+    String orderId,
+    String stage, {
+    ShopCourier? expectedCourier,
+  }) async {
+    final sending = stage == 'OUT_FOR_DELIVERY';
     final data = _body(
       await _client.post(
         '/business-os/shop/orders/${Uri.encodeComponent(orderId)}/stage',
-        {'stage': stage},
+        {
+          'stage': stage,
+          if (sending)
+            'expectedCourier': expectedCourier == null
+                ? null
+                : _choice(expectedCourier),
+        },
         headers: _staffHeaders,
       ),
     );
-    return ShopOrderView.fromJson(
+    final saved = ShopOrderView.fromJson(
       Map<String, dynamic>.from(data['order'] as Map),
     );
+    if (sending &&
+        (saved.id != orderId ||
+            !saved.isDelivery ||
+            saved.stage != stage ||
+            saved.courier != expectedCourier)) {
+      throw const FormatException(
+        'Refresh the order and check the delivery service.',
+      );
+    }
+    return saved;
   }
 
   Future<ShopOrderView> handOver({

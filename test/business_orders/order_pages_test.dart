@@ -58,6 +58,94 @@ void main() {
     expect(server.last.body, {'courier': other, 'previous': own});
   });
 
+  for (final retired in [false, true]) {
+    testWidgets(
+      'a delivery needs an available service before sending (retired $retired)',
+      (tester) async {
+        final server = ShopServer(
+          orders: [
+            orderJson('a', {
+              'fulfilment': 'DELIVERY',
+              'stage': 'PACKED',
+              'nextStages': ['OUT_FOR_DELIVERY'],
+              if (retired)
+                'courier': {'kind': 'COURIER', 'name': 'Old service'},
+              'courierOptions': [
+                {'kind': 'IN_HOUSE'},
+              ],
+            }),
+          ],
+        );
+        await _show(tester, server, order: 'a');
+        expect(byKey('order-next'), findsNothing);
+        expect(find.text('Use a store rider'), findsOneWidget);
+        expect(server.said, isEmpty);
+      },
+    );
+  }
+
+  for (final courier in [
+    null,
+    {'kind': 'IN_HOUSE'},
+    {'kind': 'COURIER', 'name': 'East Express'},
+  ]) {
+    testWidgets('sending checks the service seen by staff ($courier)', (
+      tester,
+    ) async {
+      final order = orderJson('a', {
+        'fulfilment': 'DELIVERY',
+        'stage': 'PACKED',
+        'nextStages': ['OUT_FOR_DELIVERY'],
+        'courier': courier,
+        'courierOptions': [?courier],
+      });
+      final server = ShopServer(orders: [order]);
+      await _show(tester, server, order: 'a');
+      server.answer = {
+        'order': {...order, 'stage': 'OUT_FOR_DELIVERY'},
+      };
+      await tapKey(tester, 'order-next');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/shop/orders/a/stage');
+      expect(server.last.body, {
+        'stage': 'OUT_FOR_DELIVERY',
+        'expectedCourier': courier,
+      });
+    });
+  }
+
+  testWidgets(
+    'a redispatch keeps the former courier in its own history entry',
+    (tester) async {
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {
+            'fulfilment': 'DELIVERY',
+            'stage': 'OUT_FOR_DELIVERY',
+            'nextStages': [],
+            'courier': {'kind': 'IN_HOUSE'},
+            'history': [
+              {
+                'step': 'OUT_FOR_DELIVERY',
+                'courier': {'kind': 'COURIER', 'name': 'First Courier'},
+              },
+              {'step': 'TAKEN_BACK', 'backTo': 'PACKED'},
+              {
+                'step': 'OUT_FOR_DELIVERY',
+                'courier': {'kind': 'IN_HOUSE'},
+              },
+            ],
+          }),
+        ],
+      );
+      await _show(tester, server, order: 'a');
+      expect(find.text('First Courier'), findsNothing);
+      await tapKey(tester, 'order-past');
+      expect(find.text('First Courier'), findsOneWidget);
+      expect(find.text('Store rider'), findsNWidgets(2));
+    },
+  );
+
   testWidgets('pickup cannot choose a delivery service', (tester) async {
     final server = ShopServer(
       orders: [
