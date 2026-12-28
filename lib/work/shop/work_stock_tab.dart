@@ -20,7 +20,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -99,6 +101,35 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
 
   Future<void> _adjust(StockItem item) async {
     final store = widget.workplaceId;
+    final demo = widget.demo;
+    final account = demo ? null : ref.read(authProvider).user?.id;
+    // A modal has its own route and can outlive the station underneath.
+    bool matches() {
+      if (!mounted || widget.workplaceId != store || widget.demo != demo) {
+        return false;
+      }
+      if (demo) return true;
+      if (account == null || ref.read(authProvider).user?.id != account) {
+        return false;
+      }
+      final rights = ref.read(staffAccessProvider);
+      final access = rights.asData?.value;
+      return !rights.isLoading &&
+          !rights.hasError &&
+          access != null &&
+          access.business.id == store &&
+          access.canViewStock &&
+          access.canCountStock &&
+          widget.canCount;
+    }
+
+    // A restored grant must not revive a draft from an earlier session.
+    var expired = false;
+    bool stillCurrent() {
+      if (!expired && !matches()) expired = true;
+      return !expired;
+    }
+
     final service = ref.read(tillServiceProvider(store));
     final saved = await showModalBottomSheet<String>(
       context: context,
@@ -110,10 +141,12 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           service: service,
           tone: widget.tone,
           canCount: widget.canCount,
+          demo: demo,
+          stillCurrent: stillCurrent,
         ),
       ),
     );
-    if (!mounted) return;
+    if (!mounted || !stillCurrent()) return;
     ref.invalidate(lowStockProvider(store));
     if (saved != null) {
       setState(() => _found = null);
@@ -381,6 +414,8 @@ class _CountSheet extends ConsumerStatefulWidget {
     required this.service,
     required this.tone,
     required this.canCount,
+    required this.demo,
+    required this.stillCurrent,
   });
   final StockItem item;
 
@@ -388,6 +423,8 @@ class _CountSheet extends ConsumerStatefulWidget {
   final TillService service;
   final WorkTone tone;
   final bool canCount;
+  final bool demo;
+  final bool Function() stillCurrent;
 
   @override
   ConsumerState<_CountSheet> createState() => _CountSheetState();
@@ -417,6 +454,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
   Future<void> _save() async {
     final n = _count;
     if (_busy || n == null || n > _max || n < 0) return;
+    if (!widget.stillCurrent()) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -429,8 +467,8 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
           n,
           expectedStockQty: widget.item.stock,
         );
-        HapticFeedback.mediumImpact();
-        if (mounted) {
+        if (mounted && widget.stillCurrent()) {
+          HapticFeedback.mediumImpact();
           Navigator.of(
             context,
           ).pop('${widget.item.name}: ${saved.stock ?? '—'} saved');
@@ -444,19 +482,18 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
         }
       }
     } catch (e) {
-      if (mounted && e is ApiException && e.code == 'STOCK_COUNT_CHANGED') {
+      if (!mounted || !widget.stillCurrent()) return;
+      if (e is ApiException && e.code == 'STOCK_COUNT_CHANGED') {
         Navigator.of(
           context,
         ).pop('Stock changed. Check the item and count again.');
         return;
       }
-      if (mounted) {
-        setState(
-          () => _problem = e is ApiException && e.statusCode < 500
-              ? e.message
-              : 'Count unconfirmed. Check stock before trying again.',
-        );
-      }
+      setState(
+        () => _problem = e is ApiException && e.statusCode < 500
+            ? e.message
+            : 'Count unconfirmed. Check stock before trying again.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -465,6 +502,23 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    if (!widget.demo) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      ref.watch(staffAccessProvider);
+      if (!widget.stillCurrent()) {
+        return Material(
+          color: colors.background,
+          child: SafeArea(
+            top: false,
+            child: TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Access changed. Close and reopen Stock.'),
+            ),
+          ),
+        );
+      }
+    }
     Widget step(IconData icon, String key, VoidCallback f) => SizedBox(
       width: 52,
       height: 52,

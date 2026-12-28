@@ -14,6 +14,8 @@ import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/work_shop_handlers.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -57,9 +59,24 @@ Future<void> _frames(WidgetTester tester, [int n = 8]) async {
 Future<void> _real(WidgetTester tester, [int ms = 250]) =>
     tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
 
-StaffAccess _access(Set<String> rights) => StaffAccess(
+class _StockMember extends AuthProvider {
+  @override
+  User? user;
+
+  void select(String id) {
+    user = User.fromJson({
+      'id': id,
+      'username': id,
+      'email': '$id@example.com',
+      'role': 'USER',
+    });
+    notifyListeners();
+  }
+}
+
+StaffAccess _access(Set<String> rights, {String shop = 'b1'}) => StaffAccess(
   business: BusinessProfile.fromJson({
-    'id': 'b1',
+    'id': shop,
     'bizId': _biz,
     'businessName': 'Madina Mart',
     'category': 'RETAIL',
@@ -347,6 +364,73 @@ void main() {
       expect(tab.canCount, isTrue);
       expect(find.text('Count'), findsOneWidget);
     });
+
+    for (final change in ['permission', 'shop', 'account']) {
+      testWidgets('stock: a changed $change invalidates an open count', (
+        tester,
+      ) async {
+        final member = _StockMember()..select('1');
+        final manager = _access({'retail.view', 'retail.manage'});
+        final rights = StateProvider<StaffAccess>((_) => manager);
+        SharedPreferences.setMockInitialValues({});
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              themeProvider.overrideWith((_) => ThemeProvider()),
+              apiClientProvider.overrideWithValue(_demoApi()),
+              authProvider.overrideWith((_) => member),
+              staffAccessProvider.overrideWith(
+                (ref) async => ref.watch(rights),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Consumer(
+                    builder: (_, ref, _) {
+                      ref.watch(staffAccessProvider);
+                      return WorkStockTab(
+                        workplaceId: 'b1',
+                        tone: WorkTone.of(null),
+                        canCount: true,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _real(tester);
+        await _frames(tester);
+        final row = find.byKey(const ValueKey('stock-row-sp2'));
+        final scope = ProviderScope.containerOf(
+          tester.element(row),
+          listen: false,
+        );
+        await tester.tap(row);
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('count-save')), findsOneWidget);
+        if (change == 'account') {
+          member.select('2');
+        } else {
+          scope.read(rights.notifier).state = change == 'permission'
+              ? _access({'retail.view'})
+              : _access({'retail.view', 'retail.manage'}, shop: 'b2');
+        }
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('count-save')), findsNothing);
+        expect(find.byKey(const ValueKey('count-value')), findsNothing);
+        member.select('1');
+        scope.read(rights.notifier).state = manager;
+        await _frames(tester);
+        expect(
+          find.text('Access changed. Close and reopen Stock.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('count-save')), findsNothing);
+      });
+    }
 
     testWidgets('till: search finds an item outside the rendered tiles', (
       tester,
