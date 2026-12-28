@@ -186,6 +186,69 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
         : t.guestCount <= 1
         ? (t.customerName ?? '1 guest')
         : '${t.customerName ?? 'Host'} + ${t.guestCount - 1}';
+    final guest = Row(
+      children: [
+        FloorTableMark(label: t.badge, colors: c, size: 58),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                who,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                [
+                  floorSince(t.openedAt, now),
+                  t.mine
+                      ? 'Your table'
+                      : t.waiter == null
+                      ? 'Nobody\'s table'
+                      : t.waiter!.name,
+                ].where((s) => s.isNotEmpty).join(' · '),
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final total = Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          t.totalGhs == null ? 'Amount unknown' : 'GH₵ ${t.totalGhs}',
+          key: const ValueKey('table-total'),
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: t.totalGhs == null ? 13 : 19,
+            fontWeight: FontWeight.w900,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (t.billRequested)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: FloorChip(
+              text: 'Asked for the bill',
+              color: c.danger,
+              colors: c,
+            ),
+          ),
+      ],
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 18),
@@ -193,71 +256,56 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
         color: fill,
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
       ),
-      child: Row(
-        children: [
-          FloorTableMark(label: t.badge, colors: c, size: 58),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  who,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  [
-                    floorSince(t.openedAt, now),
-                    t.mine
-                        ? 'Your table'
-                        : t.waiter == null
-                        ? 'Nobody\'s table'
-                        : t.waiter!.name,
-                  ].where((s) => s.isNotEmpty).join(' · '),
-                  style: TextStyle(
-                    color: c.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Keep a readable column for the guest when the total or bill
+          // status takes most of the width at a larger system text size.
+          final stacked =
+              constraints.maxWidth < 320 ||
+              MediaQuery.textScalerOf(context).scale(15) > 18 ||
+              (t.totalGhs?.toString().length ?? 0) > 10;
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [guest, const SizedBox(height: 8), total],
+            );
+          }
+          return Row(
             children: [
-              Text(
-                t.totalGhs == null ? 'Amount unknown' : 'GH₵ ${t.totalGhs}',
-                key: const ValueKey('table-total'),
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: t.totalGhs == null ? 13 : 19,
-                  fontWeight: FontWeight.w900,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              if (t.billRequested)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: FloorChip(
-                    text: 'Asked for the bill',
-                    color: c.danger,
-                    colors: c,
-                  ),
-                ),
+              Expanded(child: guest),
+              const SizedBox(width: 8),
+              total,
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
+
+  Widget _detailsWithActions(Widget details, List<Widget> actions) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          if (actions.isEmpty) return details;
+          if (constraints.maxWidth < 290 ||
+              MediaQuery.textScalerOf(context).scale(14) > 17) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                details,
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: actions),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: details),
+              ...actions,
+            ],
+          );
+        },
+      );
 
   Widget _section(
     AzamanColors c,
@@ -276,20 +324,16 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+        _detailsWithActions(
+          Text(
+            title,
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
             ),
-            ?action,
-          ],
+          ),
+          [?action],
         ),
         const SizedBox(height: 6),
         ...children,
@@ -385,33 +429,31 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
               for (final k in waiting)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final i in k.items)
-                              Text(
-                                '${i.name} ×${i.quantity}',
-                                style: TextStyle(
-                                  color: c.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            if (k.station != null)
-                              Text(
-                                k.station!.toLowerCase(),
-                                style: TextStyle(
-                                  color: c.textTertiary,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                  child: _detailsWithActions(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final i in k.items)
+                          Text(
+                            '${i.name} ×${i.quantity}',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        if (k.station != null)
+                          Text(
+                            k.station!.toLowerCase(),
+                            style: TextStyle(
+                              color: c.textTertiary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                    [
                       TextButton(
                         key: ValueKey('decline-${k.id}'),
                         onPressed: _busy != null

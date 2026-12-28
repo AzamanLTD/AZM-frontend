@@ -27,8 +27,11 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
 // ── Stats fetch ────────────────────────────────────────────────────────────────
 
-Future<Map<String, dynamic>> _fetchBusinessAnalytics(String businessId) async {
-  final res = await apiClient.get('/stories/analytics/business/$businessId');
+Future<Map<String, dynamic>> _fetchBusinessAnalytics(
+  ApiClient client,
+  String businessId,
+) async {
+  final res = await client.get('/stories/analytics/business/$businessId');
   if (res.statusCode != 200) return <String, dynamic>{};
   return jsonDecode(res.body) as Map<String, dynamic>;
 }
@@ -67,12 +70,17 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
       _error = null;
     });
     try {
-      final result = await _fetchBusinessAnalytics(widget.businessId);
+      final result = await _fetchBusinessAnalytics(
+        ref.read(apiClientProvider),
+        widget.businessId,
+      );
+      if (!mounted) return;
       setState(() {
         _data = result['data'] as Map<String, dynamic>?;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = plainError(e);
         _loading = false;
@@ -95,7 +103,7 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
         ),
       ],
       body: _loading
-          ? AzLoadingRows()
+          ? const AzLoadingRows()
           : _error != null
           ? Center(
               child: Text(
@@ -170,91 +178,98 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
     final stats = [
       {
         'label': 'Total Views',
-        'value': totals['totalViews'] ?? 0,
+        'value': totals['totalViews'] ?? '\u2014',
         'icon': HugeIconsSolid.search01,
         'color': colors.accent,
       },
       {
         'label': 'Unique Viewers',
-        'value': totals['totalUniqueViewers'] ?? 0,
+        'value': totals['totalUniqueViewers'] ?? '\u2014',
         'icon': HugeIconsSolid.userGroup,
         'color': const Color(0xFF9C59FF),
       },
       {
         'label': 'Reactions',
-        'value': totals['totalReactions'] ?? 0,
+        'value': totals['totalReactions'] ?? '\u2014',
         'icon': HugeIconsSolid.gift,
         'color': const Color(0xFFEF4444),
       },
       {
         'label': 'Replies',
-        'value': totals['totalReplies'] ?? 0,
+        'value': totals['totalReplies'] ?? '\u2014',
         'icon': HugeIconsSolid.message01,
         'color': const Color(0xFF3B97F7),
       },
       {
         'label': 'Shares',
-        'value': totals['totalShares'] ?? 0,
+        'value': totals['totalShares'] ?? '\u2014',
         'icon': HugeIconsSolid.sent,
         'color': const Color(0xFF10B981),
       },
       {
         'label': 'Profile Clicks',
-        'value': totals['totalProfileClicks'] ?? 0,
+        'value': totals['totalProfileClicks'] ?? '\u2014',
         'icon': HugeIconsSolid.touchInteraction01,
         'color': const Color(0xFFFFD700),
       },
     ];
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.0,
-      ),
-      itemCount: stats.length,
-      itemBuilder: (_, i) {
-        final s = stats[i];
-        return PremiumGlassContainer(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      s['icon'] as IconData,
-                      color: s['color'] as Color,
-                      size: 24,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${s['value']}',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final textSize = MediaQuery.textScalerOf(context).scale(11);
+        final columns = ((bounds.maxWidth + 10) / (34 + 7 * textSize))
+            .floor()
+            .clamp(1, 3);
+        final width = (bounds.maxWidth - (columns - 1) * 10) / columns;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: List.generate(stats.length, (i) {
+            final s = stats[i];
+            return SizedBox(
+                  width: width,
+                  child: PremiumGlassContainer(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            s['icon'] as IconData,
+                            color: s['color'] as Color,
+                            size: 24,
+                          ),
+                          const SizedBox(height: 8),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '${s['value']}',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            s['label'] as String,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 11,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      s['label'] as String,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                    ),
-                  ],
-                ),
-              ),
-            )
-            .animate()
-            .fadeIn(delay: 100.ms * i)
-            .scale(begin: const Offset(0.95, 0.95));
+                  ),
+                )
+                .animate()
+                .fadeIn(delay: 100.ms * i)
+                .scale(begin: const Offset(0.95, 0.95));
+          }),
+        );
       },
     );
   }
@@ -311,26 +326,25 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
                       _miniStat(
                         colors,
                         HugeIconsSolid.search01,
                         story['viewCount'] ?? 0,
                       ),
-                      const SizedBox(width: 12),
                       _miniStat(
                         colors,
                         HugeIconsSolid.userGroup,
                         story['uniqueViewerCount'] ?? 0,
                       ),
-                      const SizedBox(width: 12),
                       _miniStat(
                         colors,
                         HugeIconsSolid.gift,
                         story['reactionCount'] ?? 0,
                       ),
-                      const SizedBox(width: 12),
                       _miniStat(
                         colors,
                         HugeIconsSolid.message01,
@@ -353,12 +367,14 @@ class _StoryAnalyticsScreenState extends ConsumerState<StoryAnalyticsScreen> {
       children: [
         Icon(icon, size: 14, color: colors.textTertiary),
         const SizedBox(width: 4),
-        Text(
-          '$count',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: Text(
+            '$count',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

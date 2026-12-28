@@ -436,7 +436,10 @@ class RecentPeopleRail extends StatelessWidget {
     final muted = skin?.inkMuted ?? ink.withValues(alpha: 0.6);
     return SizedBox(
       key: const ValueKey('send-recent-rail'),
-      height: 92,
+      // Reserve the avatar, gap and one complete line at the system scale.
+      height: (64 + MediaQuery.textScalerOf(context).scale(12) * 1.30)
+          .clamp(92.0, double.infinity)
+          .toDouble(),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -528,7 +531,9 @@ class _RailTile extends StatelessWidget {
         label: semantics,
         excludeSemantics: true,
         child: SizedBox(
-          width: 64,
+          width: (MediaQuery.textScalerOf(context).scale(12) * 5)
+              .clamp(64.0, 144.0)
+              .toDouble(),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

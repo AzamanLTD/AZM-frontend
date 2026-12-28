@@ -9,7 +9,8 @@
 // error fallback so scrolling a grid doesn't re-fetch Cloudinary URLs.
 // =============================================================================
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,6 +23,7 @@ import 'package:azaman/widgets/image_lightbox.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
+import 'package:azaman/widgets/az_fit_text.dart';
 
 class ProductCard extends ConsumerWidget {
   final BusinessProduct product;
@@ -51,16 +53,21 @@ class ProductCard extends ConsumerWidget {
         border: Border.all(color: colors.divider, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AspectRatio(
-            aspectRatio: isHorizontal ? 1.4 : 1.5,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          // Grid tiles and the featured carousel have fixed heights. Shrink
+          // the photo first, keeping its full width. When extra lines still
+          // do not fit, the details can scroll without moving the action.
+          const actionHeight = 48.0;
+          const actionPadding = EdgeInsets.fromLTRB(12, 8, 12, 10);
+          final width = bounds.hasBoundedWidth ? bounds.maxWidth : 160.0;
+          final photo = SizedBox(
+            width: width,
+            height: width / (isHorizontal ? 1.4 : 1.5),
             child: _image(context, colors),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          );
+          final details = Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -83,10 +90,9 @@ class ProductCard extends ConsumerWidget {
                 // unpriced case is a status note, not a price: single line,
                 // muted, ellipsized so a narrow card can never overflow.
                 if (price.isKnown)
-                  Text(
+                  AzFitText(
                     price.label(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    largeLines: 1,
                     style: TextStyle(
                       color: colors.accent,
                       fontSize: 15,
@@ -134,10 +140,34 @@ class ProductCard extends ConsumerWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 10),
-                SizedBox(
+              ],
+            ),
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (bounds.hasBoundedHeight) Flexible(child: photo) else photo,
+              if (bounds.hasBoundedHeight)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: math.max(
+                      0.0,
+                      bounds.maxHeight -
+                          actionHeight -
+                          actionPadding.vertical -
+                          48,
+                    ),
+                  ),
+                  child: SingleChildScrollView(primary: false, child: details),
+                )
+              else
+                details,
+              Padding(
+                padding: actionPadding,
+                child: SizedBox(
                   width: double.infinity,
-                  height: 34,
+                  height: actionHeight,
                   child: ElevatedButton(
                     onPressed: () {
                       AzamanHaptics.confirm();
@@ -152,8 +182,9 @@ class ProductCard extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    child: Text(
+                    child: AzFitText(
                       actionLabel,
+                      largeLines: 1,
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
@@ -161,10 +192,10 @@ class ProductCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
 

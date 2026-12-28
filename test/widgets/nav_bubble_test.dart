@@ -68,8 +68,9 @@ class _Bar {
     bool actions = true,
     bool assistant = false,
     bool still = false,
+    Size viewport = const Size(390, 844),
   }) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -82,10 +83,7 @@ class _Bar {
         ],
         child: MaterialApp(
           home: MediaQuery(
-            data: MediaQueryData(
-              size: const Size(390, 844),
-              disableAnimations: still,
-            ),
+            data: MediaQueryData(size: viewport, disableAnimations: still),
             child: Scaffold(
               extendBody: true,
               body: PlusActionLauncher(
@@ -397,6 +395,16 @@ void main() {
   });
 
   group('saying that it can be held', () {
+    testWidgets('short screens keep the reminder clear of the launcher hint', (
+      tester,
+    ) async {
+      await _Bar().pump(tester, viewport: const Size(320, 568));
+      expect(find.byKey(_hint), findsNothing);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('nav-item-0'))).hint,
+        contains('Hold to send'),
+      );
+    });
     testWidgets('the line shows on Home until it was done twice', (
       tester,
     ) async {

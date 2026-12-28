@@ -369,9 +369,9 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
     return LayoutBuilder(
       builder: (context, box) {
         final w = box.maxWidth.isFinite ? box.maxWidth : 360.0;
-        const margin = 16.0;
+        final margin = w < 344 ? 8.0 : 16.0;
         final free = w - margin * 2 - kPortholeSize * order.length;
-        final gap = math.max(8.0, free / (order.length - 1));
+        final gap = math.max(w < 344 ? 4.0 : 8.0, free / (order.length - 1));
         final pitch = kPortholeSize + gap;
         final usedWidth =
             kPortholeSize * order.length + gap * (order.length - 1);
@@ -675,9 +675,9 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
       final slot = list.indexOf(v).clamp(0, list.length - 1);
       // The disc centre: computed from the same layout as build.
       final w = ctx.size.width;
-      const margin = 16.0;
+      final margin = w < 344 ? 8.0 : 16.0;
       final free = w - margin * 2 - kPortholeSize * list.length;
-      final gap = math.max(8.0, free / (list.length - 1));
+      final gap = math.max(w < 344 ? 4.0 : 8.0, free / (list.length - 1));
       final pitch = kPortholeSize + gap;
       final used = kPortholeSize * list.length + gap * (list.length - 1);
       final left0 = math.max(margin, (w - used) / 2);

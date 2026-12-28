@@ -69,6 +69,21 @@ List<String> _labels(WidgetTester tester) => [
 ];
 
 void main() {
+  testWidgets(
+    'all five destinations fit a narrow phone without clipping Fuel',
+    (tester) async {
+      await _pumpRow(tester, tier: AzTier.still);
+      tester.view.physicalSize = const Size(320, 568);
+      await tester.pumpAndSettle();
+      for (final v in PortholeVertical.values) {
+        final rect = tester.getRect(
+          find.byKey(ValueKey('porthole-hit-${v.name}')),
+        );
+        expect(rect.left, greaterThanOrEqualTo(8));
+        expect(rect.right, lessThanOrEqualTo(312));
+      }
+    },
+  );
   group('order', () {
     test('default is Eat, Shop, Stay, Ride, Fuel', () {
       expect(PortholeVertical.defaultOrder.map((v) => v.name).toList(), [
@@ -312,19 +327,15 @@ void main() {
       final first = node('Eat, 1 of 5').getSemanticsData();
       final middle = node('Stay, 3 of 5').getSemanticsData();
       final last = node('Fuel, 5 of 5').getSemanticsData();
-      expect(first.hasFlag(SemanticsFlag.isButton), isTrue);
+      expect(first.flagsCollection.isButton, isTrue);
       expect(first.customSemanticsActionIds!.length, 1);
       expect(middle.customSemanticsActionIds!.length, 2);
       expect(last.customSemanticsActionIds!.length, 1);
 
       // Move Stay earlier through its custom action.
-      final id = CustomSemanticsAction.getIdentifier(
+      tester.semantics.customAction(
+        find.semantics.byLabel('Stay, 3 of 5'),
         const CustomSemanticsAction(label: 'Move earlier'),
-      );
-      tester.binding.pipelineOwner.semanticsOwner!.performAction(
-        node('Stay, 3 of 5').id,
-        SemanticsAction.customAction,
-        id,
       );
       await tester.pump(const Duration(milliseconds: 400));
       expect(

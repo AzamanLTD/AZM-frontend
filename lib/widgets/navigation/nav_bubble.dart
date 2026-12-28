@@ -391,7 +391,10 @@ class _NavBubbleState extends ConsumerState<NavBubble>
     final out = NavBubble.reach(widget.width, bar) * spread;
     final slot = math.min(56.0, 2 * (out.abs() + 1));
     final sides = ((spread - 0.3) / 0.7).clamp(0.0, 1.0);
+    // On short phones the reminder ticket sits immediately above the launcher.
+    // The long-press instruction remains available to screen readers.
     final teach =
+        MediaQuery.sizeOf(context).height >= 620 &&
         widget.atHome &&
         widget.launcher != null &&
         widget.holdFor != null &&
