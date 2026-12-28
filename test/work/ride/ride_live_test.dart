@@ -91,6 +91,12 @@ class _Server {
   Future<http.Response> _answer(http.Request req) async {
     requests.add(req);
     final path = req.url.path;
+    if (path.endsWith('/transit/manifests')) {
+      return _json(200, {
+        'success': true,
+        'manifests': [crewTrip().toJson()],
+      });
+    }
     if (path.endsWith('/transit/counter/trips')) {
       return _json(200, {
         'success': true,
@@ -514,7 +520,11 @@ void main() {
       }
     }
 
-    Future<void> pump(WidgetTester tester, Set<String> rights) async {
+    Future<void> pump(
+      WidgetTester tester,
+      Set<String> rights, {
+      String workplace = 'biz-2',
+    }) async {
       tester.view.physicalSize = const Size(390, 2600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -530,7 +540,7 @@ void main() {
           overrides: [
             themeProvider.overrideWith((ref) => ThemeProvider()),
             apiClientProvider.overrideWithValue(server.api),
-            rideWorkplaceProvider.overrideWithValue('biz-2'),
+            rideWorkplaceProvider.overrideWithValue(workplace),
             rideCrewProvider.overrideWith((ref) => controller),
           ],
           child: MaterialApp(
@@ -559,6 +569,31 @@ void main() {
 
     String text(WidgetTester tester, String key) =>
         tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+    testWidgets('a mismatched workplace never reads the passenger list', (
+      tester,
+    ) async {
+      await pump(tester, {'transit.manifests.view'});
+      expect(find.byKey(const ValueKey('manifest-error')), findsOneWidget);
+      expect(server.requests, isEmpty);
+    });
+
+    testWidgets(
+      'a manifest viewer reads the selected workplace without the crew queue',
+      (tester) async {
+        const grants = {'transit.manifests.view'};
+        expect(_access(grants).canRunTrips, isFalse);
+        expect(_access(grants).hasWorkInApp, isTrue);
+        await pump(tester, grants, workplace: 'b1');
+        expect(find.textContaining('3A'), findsOneWidget);
+        expect(find.byKey(const ValueKey('live-open-trip')), findsNothing);
+        expect(find.byKey(const ValueKey('live-sell')), findsNothing);
+        expect(server.requests.single.headers['x-azaman-business'], 'b1');
+        expect(server.requests.single.method, 'GET');
+        expect(controller.state.downloadedAt, isNull);
+        expect(crew.sent, isEmpty);
+      },
+    );
 
     testWidgets('a driver sees the day’s trip and no selling', (tester) async {
       await pump(tester, _driver);

@@ -1303,7 +1303,7 @@ class WorkToolsTab extends ConsumerWidget {
                 if (showingRooms) {
                   ref.invalidate(myRoomsProvider);
                   await ref.read(myRoomsProvider.future);
-                } else if (access.canRunFrontDesk) {
+                } else if (access.canViewFrontDesk) {
                   ref.invalidate(day);
                   await ref.read(day.future);
                 }

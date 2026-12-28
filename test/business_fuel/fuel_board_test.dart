@@ -1,7 +1,10 @@
 // What a station has, said in one tap: the answer shown is the server's, an
 // old word is asked again, and a price says nothing about stock.
 
+import 'package:azaman/business_fuel/fuel_board_data.dart'
+    show fuelBoardProvider;
 import 'package:azaman/business_fuel/fuel_board_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/fuel_board.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:flutter/material.dart';
@@ -44,6 +47,7 @@ class _Station extends BusinessServer {
   String get kind => 'FUEL';
 
   bool everyStation = true;
+  Answer? readFailure;
   Map<String, List<Json>> boards = {
     'tema': [_line('PETROL', true, price: '15.50')],
   };
@@ -57,19 +61,21 @@ class _Station extends BusinessServer {
   };
 
   @override
-  Answer read(String path, Map<String, String> query) => (
-    200,
-    {
-      'success': true,
-      'freshHours': 12,
-      'everyStation': everyStation,
-      'grades': [
-        for (final g in ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'])
-          {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
-      ],
-      'stations': [for (final id in boards.keys) _stop(id)],
-    },
-  );
+  Answer read(String path, Map<String, String> query) =>
+      readFailure ??
+      (
+        200,
+        {
+          'success': true,
+          'freshHours': 12,
+          'everyStation': everyStation,
+          'grades': [
+            for (final g in ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'])
+              {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
+          ],
+          'stations': [for (final id in boards.keys) _stop(id)],
+        },
+      );
 
   @override
   Answer act(String method, String path, Json body) {
@@ -187,6 +193,106 @@ void main() {
     await tapKey(tester, 'fuel-tema-PETROL-finished');
     expect(_chosen(tester, 'tema-PETROL-have'), isTrue);
     expect(find.text('You do not have that station.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final status in [401, 403, 404, 410]) {
+    testWidgets(
+      'a refused refresh ($status) hides the board until a fresh read',
+      (tester) async {
+        final server = _Station();
+        await _show(tester, server);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(FuelBoardScreen)),
+          listen: false,
+        );
+        expect(byKey('fuel-tema-PETROL-have'), findsOneWidget);
+        server.readFailure = (
+          status,
+          {'success': false, 'message': 'Access refused.'},
+        );
+        scope.invalidate(fuelBoardProvider('b1'));
+        await settle(tester);
+        expect(byKey('fuel-tema-PETROL-have'), findsNothing);
+        expect(find.textContaining('15.50'), findsNothing);
+        expect(find.byType(SettingsProblem), findsOneWidget);
+        server.readFailure = (503, {'success': false});
+        await tester.tap(find.text('Try again'));
+        await settle(tester);
+        expect(byKey('fuel-tema-PETROL-have'), findsNothing);
+        expect(find.textContaining('15.50'), findsNothing);
+        server.readFailure = null;
+        server.boards = {
+          'spintex': [_line('DIESEL', true)],
+        };
+        await tester.tap(find.text('Try again'));
+        await settle(tester);
+        expect(byKey('fuel-spintex-DIESEL-have'), findsOneWidget);
+        expect(byKey('fuel-tema-PETROL-have'), findsNothing);
+        expect(server.said, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('a temporary outage labels the last board and allows retry', (
+    tester,
+  ) async {
+    final server = _Station();
+    await _show(tester, server);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(FuelBoardScreen)),
+      listen: false,
+    );
+    server.readFailure = (503, {'success': false});
+    scope.invalidate(fuelBoardProvider('b1'));
+    await settle(tester);
+    expect(
+      find.textContaining('Showing the last loaded board.'),
+      findsOneWidget,
+    );
+    expect(byKey('fuel-tema-PETROL-have'), findsOneWidget);
+    server.readFailure = null;
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(find.byType(SettingsProblem), findsNothing);
+    expect(byKey('fuel-tema-PETROL-have'), findsOneWidget);
+  });
+
+  testWidgets('a refused board hides an open editor and blocks a late save', (
+    tester,
+  ) async {
+    final server = _Station();
+    await _show(tester, server);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(FuelBoardScreen)),
+      listen: false,
+    );
+    await tapKey(tester, 'fuel-open-tema-PETROL');
+    expect(byKey('fuel-price-save'), findsOneWidget);
+    server.readFailure = (403, {'success': false});
+    scope.invalidate(fuelBoardProvider('b1'));
+    await settle(tester);
+    expect(byKey('fuel-price-save'), findsNothing);
+    expect(byKey('fuel-price'), findsNothing);
+    await expectLater(
+      scope
+          .read(fuelBoardProvider('b1').notifier)
+          .price('tema', 'PETROL', '19.00'),
+      throwsFormatException,
+    );
+    expect(server.said, isEmpty);
+  });
+
+  testWidgets('a rejected write rechecks the station list', (tester) async {
+    final server = _Station();
+    await _show(tester, server);
+    server.refuse = (403, 'OUTLET_FORBIDDEN', 'Station changed.');
+    server.boards = {
+      'spintex': [_line('DIESEL', true)],
+    };
+    await tapKey(tester, 'fuel-tema-PETROL-finished');
+    expect(byKey('fuel-tema-PETROL-have'), findsNothing);
+    expect(byKey('fuel-spintex-DIESEL-have'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   });
 

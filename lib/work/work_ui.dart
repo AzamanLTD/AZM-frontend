@@ -97,7 +97,7 @@ IconData workVerticalIcon(String vertical) {
 
 /// Whether any Ride station can open: trips, the seat counter or the fleet.
 bool _opensRide(StaffAccess a) =>
-    a.canRunTrips ||
+    a.canViewManifest ||
     a.can('transit.counter.sell') ||
     (a.canAssignVehicles && a.can('transit.fleet.view'));
 

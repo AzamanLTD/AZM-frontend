@@ -26,6 +26,7 @@ class _Server extends ApiClient {
   final Completer<http.Response> answer;
   final posts = <String>[];
   final gets = <String>[];
+  http.Response workplaces = http.Response('{}', 404);
 
   @override
   Future<http.Response> post(
@@ -46,6 +47,12 @@ class _Server extends ApiClient {
     bool requireAuth = true,
   }) async {
     gets.add(endpoint);
+    if (endpoint.endsWith('/my-workplaces')) {
+      if (workplaces.statusCode == 404) {
+        throw ApiException(message: 'Not found', statusCode: 404);
+      }
+      return workplaces;
+    }
     return http.Response('{}', 404);
   }
 }
@@ -99,6 +106,7 @@ Future<_Server> _pump(
   WidgetTester tester, {
   required bool gm,
   bool shift = true,
+  List<Workplace>? jobs,
   bool failAccessOnce = false,
   bool floorAccess = false,
   Set<String>? eatRights,
@@ -122,26 +130,28 @@ Future<_Server> _pump(
           ),
         ),
         myWorkplacesProvider.overrideWith(
-          (ref) async => [
-            if (station != null)
-              Workplace(
-                id: station,
-                businessName: 'Test',
-                vertical: station,
-                roleLabel: 'General manager',
-                highestRole: true,
-              )
-            else if (hotelRights != null)
-              Workplace(
-                id: 'stay',
-                businessName: 'The Courtyard',
-                vertical: 'Stay',
-                roleLabel: gm ? 'General manager' : 'Housekeeper',
-                highestRole: gm,
-              )
-            else
-              _job(gm: gm, shift: shift),
-          ],
+          (ref) async =>
+              jobs?.toList() ??
+              [
+                if (station != null)
+                  Workplace(
+                    id: station,
+                    businessName: 'Test',
+                    vertical: station,
+                    roleLabel: 'General manager',
+                    highestRole: true,
+                  )
+                else if (hotelRights != null)
+                  Workplace(
+                    id: 'stay',
+                    businessName: 'The Courtyard',
+                    vertical: 'Stay',
+                    roleLabel: gm ? 'General manager' : 'Housekeeper',
+                    highestRole: gm,
+                  )
+                else
+                  _job(gm: gm, shift: shift),
+              ],
         ),
         if (hotelRights != null) ...[
           frontDeskDayProvider.overrideWith(
@@ -302,6 +312,124 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('an empty list overrides the last active manager dashboard', (
+    tester,
+  ) async {
+    final jobs = [
+      const Workplace(
+        id: 'b1',
+        businessName: 'Restaurant',
+        vertical: 'Eat',
+        roleLabel: 'General manager',
+        highestRole: true,
+      ),
+    ];
+    await _pump(tester, gm: true, jobs: jobs);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkShellScreen)),
+      listen: false,
+    );
+    expect(container.read(workShellWorkplaceProvider)?.highestRole, isTrue);
+    jobs.clear();
+    container.invalidate(myWorkplacesProvider);
+    await _settle(tester);
+    expect(container.read(workShellWorkplaceProvider), isNull);
+    expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
+    expect(find.text('You are not an active employee'), findsOneWidget);
+  });
+
+  test(
+    'only a missing workplace endpoint permits the legacy dashboard',
+    () async {
+      final server = _Server(Completer<http.Response>());
+      final scope = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(server),
+          businessServiceProvider.overrideWithValue(
+            BusinessService(apiClient: server),
+          ),
+          workerDashboardProvider.overrideWith((ref) async => _dash(gm: true)),
+        ],
+      );
+      addTearDown(scope.dispose);
+      await scope.read(workerDashboardProvider.future);
+      expect(scope.read(workShellWorkplaceProvider), isNull);
+      await expectLater(
+        scope.read(myWorkplacesProvider.future),
+        throwsA(isA<WorkplaceListUnsupported>()),
+      );
+      expect(scope.read(workShellWorkplaceProvider)?.id, 'b1');
+      for (final response in [
+        http.Response('{}', 503),
+        http.Response('{}', 403),
+        http.Response('{}', 200),
+        http.Response('{"workplaces":[{}]}', 200),
+      ]) {
+        server.workplaces = response;
+        scope.invalidate(myWorkplacesProvider);
+        await expectLater(
+          scope.read(myWorkplacesProvider.future),
+          throwsFormatException,
+        );
+        expect(scope.read(workShellWorkplaceProvider), isNull);
+      }
+      server.workplaces = http.Response('{"workplaces":[]}', 200);
+      scope.invalidate(myWorkplacesProvider);
+      await scope.read(myWorkplacesProvider.future);
+      expect(scope.read(workShellWorkplaceProvider), isNull);
+      expect(await scope.read(staffAccessProvider.future), isNull);
+      expect(
+        server.gets.every((url) => url.endsWith('/my-workplaces')),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('a live shift pins the job but never the former manager role', (
+    tester,
+  ) async {
+    final jobs = [_job()];
+    await _pump(tester, gm: true, jobs: jobs);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkShellScreen)),
+      listen: false,
+    );
+    container
+        .read(workSessionProvider.notifier)
+        .hydrate(
+          jobs.single,
+          Shift.fromJson({
+            'id': 'shift1',
+            'businessProfileId': 'eat',
+            'status': 'CLOCKED_IN',
+            'clockedInAt': '2026-12-16T08:02:00.000',
+          }),
+        );
+    await _settle(tester);
+    final manager = find.byKey(const ValueKey('work-mode-business'));
+    expect(manager, findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    jobs[0] = _job(gm: false);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(manager, findsNothing);
+    expect(container.read(workShellWorkplaceProvider)?.roleLabel, 'Waiter');
+    jobs[0] = const Workplace(
+      id: 'other',
+      businessName: 'Other job',
+      vertical: 'Shop',
+      roleLabel: 'Manager',
+      highestRole: true,
+    );
+    container.invalidate(myWorkplacesProvider);
+    await _settle(tester);
+    expect(container.read(workShellWorkplaceProvider), isNull);
+    expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
+    expect(find.byKey(const ValueKey('work-end-shift')), findsOneWidget);
+    expect(container.read(workSessionProvider).shiftId, 'shift1');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('returning from the background drops a revoked role', (
     tester,
   ) async {

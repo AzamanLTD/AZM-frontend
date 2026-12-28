@@ -321,10 +321,26 @@ class StationReader {
   }
 }
 
+/// A refusal replaces the previous station list. Throwing it like a network
+/// failure would let Riverpod restore hidden stations on the next offline retry.
+typedef StationRead = ({List<StationDetails>? stations, Object? refusal});
+
 final stationsProvider = FutureProvider.autoDispose
-    .family<List<StationDetails>, StationsKey>(
-      (ref, key) => StationReader(ref.watch(apiClientProvider)).read(key),
-    );
+    .family<StationRead, StationsKey>((ref, key) async {
+      final reader = StationReader(ref.watch(apiClientProvider));
+      try {
+        return (stations: await reader.read(key), refusal: null);
+      } on ApiException catch (e) {
+        if (e is SessionUnconfirmedException ||
+            !const {401, 403, 404, 410}.contains(e.statusCode)) {
+          rethrow;
+        }
+        return (stations: null, refusal: e);
+      } on FormatException catch (e) {
+        // Includes a response for a different workplace.
+        return (stations: null, refusal: e);
+      }
+    });
 
 String stationErrorText(Object e) {
   if (e is FormatException) {
@@ -334,10 +350,15 @@ String stationErrorText(Object e) {
     return 'Not reachable. Check your connection and try again.';
   }
   final code = e.statusCode;
+  if (code == 401 && e is! SessionUnconfirmedException) {
+    return 'Sign in again to see these station details.';
+  }
   if (code == 403) {
     return 'Your role cannot open these station details. Ask your manager.';
   }
-  if (code == 404) return 'Azaman could not find this workplace’s stations.';
+  if (code == 404 || code == 410) {
+    return 'Azaman could not find this workplace’s stations.';
+  }
   if (code >= 500) return 'The server had a problem. Try again in a moment.';
   final said = e.message.trim();
   return said.isEmpty ? 'The station details did not load.' : said;

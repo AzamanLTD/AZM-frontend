@@ -20,6 +20,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/ride_crew_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart'
@@ -29,7 +30,7 @@ import 'package:azaman/screens/marketplace/ride_crew_screen.dart'
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/ride_crew_service.dart'
-    show rideWorkplaceProvider;
+    show rideWorkplaceProvider, RideCrewService;
 import 'package:azaman/work/ride/ride_live_data.dart';
 import 'repair_journal.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
@@ -48,7 +49,7 @@ bool _canSeeManifest(StaffAccess a) => a.can('transit.manifests.view');
 
 /// The views this worker's rights open, matching the server's own checks.
 List<RideLiveView> rideLiveViewsFor(StaffAccess a) => [
-  if (a.canRunTrips) RideLiveView.trip,
+  if (a.canViewManifest) RideLiveView.trip,
   if (_canSell(a)) RideLiveView.seats,
   if ((a.canRunTrips || _canSell(a)) &&
       a.canAny(const ['transit.trips.view', 'transit.trips.manage']))
@@ -164,6 +165,12 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
             ),
           ),
         switch (view) {
+          RideLiveView.trip when !widget.access.canRunTrips => _ManifestReader(
+            businessId: widget.access.business.id,
+            tone: widget.tone,
+            tripId: _tripId,
+            onTrip: _pickTrip,
+          ),
           RideLiveView.trip => _TripView(
             access: widget.access,
             tone: widget.tone,
@@ -432,6 +439,106 @@ _TripChoice _counterChoice(CounterTrip t) => (
 );
 
 // ── Trip ────────────────────────────────────────────────────────────────────
+
+// Loading the crew controller replays offline writes. View-only staff must
+// read the scoped manifest directly and never inherit the crew cache.
+final _manifestDay = FutureProvider.autoDispose.family<List<CrewTrip>, String>((
+  ref,
+  id,
+) {
+  ref.watch(authProvider.select((session) => session.user?.id));
+  if (id.trim().isEmpty || ref.watch(rideWorkplaceProvider) != id) {
+    throw StateError('Missing workplace');
+  }
+  return RideCrewService(
+    ref.watch(apiClientProvider),
+    workplaceId: id,
+  ).today(DateTime.now());
+}, dependencies: [rideWorkplaceProvider]);
+
+class _ManifestReader extends ConsumerWidget {
+  const _ManifestReader({
+    required this.businessId,
+    required this.tone,
+    required this.tripId,
+    required this.onTrip,
+  });
+  final String businessId;
+  final WorkTone tone;
+  final String? tripId;
+  final ValueChanged<String> onTrip;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = _manifestDay(businessId);
+    final state = ref.watch(provider);
+    void refresh() => ref.invalidate(provider);
+    if (state.isLoading) return _spinner;
+    if (state.hasError) {
+      return _problem(
+        'manifest-error',
+        'The passenger list could not be loaded.',
+        refresh,
+      );
+    }
+    final trips = state.requireValue;
+    if (trips.isEmpty) {
+      return _nothing(
+        'manifest-empty',
+        'No trips are scheduled today.',
+        refresh,
+      );
+    }
+    final trip = trips.where((t) => t.id == tripId).firstOrNull ?? trips.first;
+    final colors = ref.watch(themeProvider).colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _TripPicker(
+          trips: trips.map(_crewChoice).toList(),
+          selected: trip.id,
+          colors: colors,
+          tone: tone,
+          onPick: onTrip,
+        ),
+        _Card(
+          colors: colors,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${trip.origin} to ${trip.destination} · ${_hm(trip.departureAt)}',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (trip.passengers.isEmpty)
+                Text(
+                  'No passengers booked yet',
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+              for (final passenger in trip.passengers)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    "${passenger.seats.isEmpty ? '—' : passenger.seatText} · ${passenger.name ?? '—'}",
+                    style: TextStyle(color: colors.textPrimary),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        WorkButton(
+          key: const ValueKey('manifest-refresh'),
+          label: 'Refresh passenger list',
+          kind: WorkButtonKind.quiet,
+          onTap: refresh,
+        ),
+      ],
+    );
+  }
+}
 
 class _TripView extends ConsumerWidget {
   const _TripView({

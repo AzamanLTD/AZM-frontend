@@ -404,6 +404,28 @@ void main() {
       expect(find.text('A front desk role approves this.'), findsOneWidget);
     });
 
+    testWidgets('guest readers see arrivals without desk actions or requests', (
+      tester,
+    ) async {
+      final reader = _access({'hotel.guests.view'});
+      expect(reader.canRunFrontDesk, isFalse);
+      expect(reader.canCheckIn, isFalse);
+      expect(liveStayViewsFor(reader), [StayView.arrivals]);
+      await pump(
+        tester,
+        WorkStaySection(demo: false, access: reader, tone: WorkTone.of(null)),
+      );
+      await _real(tester);
+      await _frames(tester, 4);
+      final arrival = find.byKey(const ValueKey('arrival-s11'));
+      expect(arrival, findsOneWidget);
+      expect(tester.widget<ListTile>(arrival).onTap, isNull);
+      expect(find.text('Check in'), findsNothing);
+      expect(find.text('Confirm booking'), findsNothing);
+      expect(find.byKey(const ValueKey('arrivals-open-desk')), findsNothing);
+      expect(find.byKey(const ValueKey('stay-view-requests')), findsNothing);
+    });
+
     testWidgets('arrivals: today’s arrivals with room readiness', (
       tester,
     ) async {

@@ -59,10 +59,17 @@ Future<void> openWorkMode(BuildContext context) {
 final workShellWorkplaceProvider = Provider<Workplace?>((ref) {
   final session = ref.watch(workSessionProvider);
   final listed = ref.watch(currentWorkplaceProvider);
-  if (session.isOnShift && session.workplace != null) return session.workplace;
-  if (listed != null) return listed;
-  final emp = ref.watch(workerDashboardProvider).valueOrNull?.employee;
-  if (emp == null) return null;
+  // The shift pins the business for clock-out, never the role held at
+  // clock-in. A refresh can remove this job or return another one first.
+  final pinned = session.isOnShift ? session.workplace?.id : null;
+  if (listed != null) {
+    return pinned == null || listed.id == pinned ? listed : null;
+  }
+  final jobs = ref.watch(myWorkplacesProvider);
+  if (jobs.isLoading || jobs.error is! WorkplaceListUnsupported) return null;
+  final emp = ref.watch(workerDashboardProvider).asData?.value?.employee;
+  if (emp == null || emp.status != EmployeeStatus.active) return null;
+  if (pinned != null && emp.businessProfileId != pinned) return null;
   return Workplace(
     id: emp.businessProfileId,
     businessName: emp.businessName ?? 'Workplace',
@@ -142,7 +149,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     super.initState();
     // A role change can arrive while the phone is offline or suspended.
     _lifecycle = AppLifecycleListener(
-      onRestart: () {
+      onResume: () {
         ref.invalidate(workTodayProvider);
         ref.invalidate(workOpenItemsProvider);
         ref.invalidate(myWorkplacesProvider);
@@ -173,20 +180,83 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final w = ref.watch(workShellWorkplaceProvider);
     final session = ref.watch(workSessionProvider);
     final dashAsync = ref.watch(workerDashboardProvider);
-
-    // The server's word wins: a clocked-in shift it reports puts us on shift.
-    ref.listen(workerDashboardProvider, (_, next) {
-      final dash = next.valueOrNull;
-      if (dash?.currentShift != null) {
-        ref
-            .read(workSessionProvider.notifier)
-            .hydrate(ref.read(workShellWorkplaceProvider), dash!.currentShift);
-      }
+    ref.listen(workSessionProvider.notifier, (previous, next) {
+      if (identical(previous, next)) return;
+      setState(() {
+        _tab = 0;
+        _coverJob = null;
+        _business = null;
+        _choseTab = false;
+      });
     });
+
+    final jobsAsync = ref.watch(myWorkplacesProvider);
+    // Either request can finish first. Hydrate only when both records
+    // belong to the current session and are still available after build.
+    final current = dashAsync.asData?.value?.currentShift;
+    if (session.phase == WorkPhase.off && w != null && current != null) {
+      final owner = ref.read(workSessionProvider.notifier);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !identical(owner, ref.read(workSessionProvider.notifier))) {
+          return;
+        }
+        if (identical(
+          ref.read(workerDashboardProvider).asData?.value?.currentShift,
+          current,
+        )) {
+          owner.hydrate(ref.read(workShellWorkplaceProvider), current);
+        }
+      });
+    }
 
     var tone = WorkTone.of(w);
 
-    if (dashAsync.isLoading && w == null) {
+    if (w == null && session.isOnShift) {
+      if (jobsAsync.isLoading || dashAsync.isLoading) {
+        return Scaffold(
+          backgroundColor: tone.upper,
+          body: const AzLoadingRows(ink: Colors.white),
+        );
+      }
+      // Never substitute a different business's tools. Keep the original
+      // shift reachable even when the workplace check is offline.
+      return Scaffold(
+        backgroundColor: colors.background,
+        appBar: AppBar(leading: BackButton(onPressed: _leaveWork)),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  Text(
+                    'Could not confirm access to this workplace.',
+                    style: TextStyle(color: colors.textPrimary),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      ref.invalidate(myWorkplacesProvider);
+                      ref.invalidate(workerDashboardProvider);
+                      ref.invalidate(staffAccessProvider);
+                    },
+                    child: const Text('Try again'),
+                  ),
+                  WorkButton(
+                    key: const ValueKey('work-end-shift'),
+                    label: 'End shift',
+                    kind: WorkButtonKind.dangerOutline,
+                    icon: HugeIconsStroke.shutDown,
+                    onTap: _endShift,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if ((jobsAsync.isLoading || dashAsync.isLoading) && w == null) {
       return Scaffold(
         backgroundColor: tone.upper,
         body: const AzLoadingRows(ink: Colors.white),
@@ -203,7 +273,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
-            child: dashAsync.hasError
+            child:
+                dashAsync.hasError ||
+                    (jobsAsync.hasError &&
+                        jobsAsync.error is! WorkplaceListUnsupported)
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -600,17 +673,22 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     }
     _coverJob = null;
     if (session.isOnShift) return;
-    ref.read(activeWorkplaceProvider.notifier).state = choice.workplace.id;
+    final jobs = ref.read(myWorkplacesProvider).asData?.value;
+    final selected = jobs
+        ?.where((w) => w.id == choice.workplace.id)
+        .firstOrNull;
+    if (selected == null) return;
+    ref.read(activeWorkplaceProvider.notifier).state = selected.id;
     refreshWorkerData(ref);
     setState(() {
       _tab = 0;
       _choseTab = false;
       _business = choice.action == WorkChoiceAction.myBusiness
           ? true
-          : (choice.workplace.highestRole ? false : null);
+          : (selected.highestRole ? false : null);
     });
     if (choice.action == WorkChoiceAction.clockIn) {
-      await _startShift(choice.workplace);
+      await _startShift(selected);
     }
   }
 

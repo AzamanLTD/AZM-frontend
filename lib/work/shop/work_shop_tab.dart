@@ -150,7 +150,13 @@ class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
             tone: widget.tone,
             canCount: a.canCountStock,
             demo: AppConfig.demoMode,
-            canLookup: a.can("orders.view"),
+            // The product endpoint accepts any one of these rights. Saving
+            // a count still requires retail.manage.
+            canLookup: a.canAny(const [
+              'orders.view',
+              'retail.view',
+              'retail.manage',
+            ]),
           ),
           ShopView.pickups => WorkPickupsTab(
             key: ValueKey('pickups-$store'),
