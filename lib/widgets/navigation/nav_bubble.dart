@@ -67,6 +67,7 @@ class NavBubble extends ConsumerStatefulWidget {
     this.holdFor,
     this.onHoldWithoutActions,
     this.spread = 1,
+    this.launcherDx = 0,
     this.opacity = 1,
   });
 
@@ -93,6 +94,10 @@ class NavBubble extends ConsumerStatefulWidget {
   /// 1 = the whole bar, 0 = closed into the launcher. The two buttons come
   /// out of the mark as it opens.
   final double spread;
+  final double launcherDx;
+
+  /// Resting distance between the launcher and either side button.
+  static double reach(double width, double bar) => width / 2 - bar / 2 - 9;
 
   final double opacity;
 
@@ -383,7 +388,7 @@ class _NavBubbleState extends ConsumerState<NavBubble>
     final bar = widget.barHeight;
     final mark = bar + 4;
     // The two buttons travel out of the mark to their places.
-    final out = (widget.width / 2 - bar / 2 - 9) * spread;
+    final out = NavBubble.reach(widget.width, bar) * spread;
     final slot = math.min(56.0, 2 * (out.abs() + 1));
     final sides = ((spread - 0.3) / 0.7).clamp(0.0, 1.0);
     final teach =
@@ -446,7 +451,10 @@ class _NavBubbleState extends ConsumerState<NavBubble>
                 bottom: 2,
                 width: mark,
                 height: mark,
-                child: _launcher(colors, mark, fill, locked),
+                child: Transform.translate(
+                  offset: Offset(widget.launcherDx, 0),
+                  child: _launcher(colors, mark, fill, locked),
+                ),
               ),
               if (shown > 0)
                 Positioned(

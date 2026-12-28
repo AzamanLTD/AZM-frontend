@@ -97,6 +97,7 @@ import 'package:azaman/theme/az_vertical_accent.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_motion_host.dart';
 import 'package:azaman/theme/az_opening.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
@@ -689,6 +690,8 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   /// How far (fraction of the width) the arriving page glides in from the
   /// side of the tab it came from.
   static const double _arrivalTravel = 0.04;
+  static const _settled = AlwaysStoppedAnimation<double>(1);
+  Animation<double> _riseFromBand = _settled;
 
   @override
   void initState() {
@@ -803,10 +806,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // was not selected out from full opacity, so Home, mounted underneath
     // from launch, painted through every switch — even Chat → Marketplace
     // — and the new page only faded in from nothing over 350ms.)
+    final tier = AzMotion.of(context).travel
+        ? ref.read(azBaseTierProvider)
+        : AzTier.still;
     setState(() {
       _pages[i] = page;
       _selectedIndex = i;
-      _arrival = AzMotion.of(context).travel
+      _arrival = tier == AzTier.full
           ? _transitionCtrl.drive(
               Tween<Offset>(
                 begin: Offset(_arrivalTravel * direction, 0),
@@ -816,7 +822,18 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           // Reduced motion: the page simply is there.
           : _atRest;
     });
-    _transitionCtrl.forward(from: 0);
+    if (tier == AzTier.full) {
+      _riseFromBand = _transitionCtrl.drive(
+        Tween<double>(
+          begin: .94,
+          end: 1,
+        ).chain(CurveTween(curve: MotionTokens.decelerate)),
+      );
+      _transitionCtrl.forward(from: 0);
+    } else {
+      _transitionCtrl.value = 1;
+      _riseFromBand = _settled;
+    }
 
     // NEW-C: the contextual band's reopened pill mirrors the live tab.
     appShellBus.setActiveTab(i);
@@ -880,7 +897,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         child: SlideTransition(
           position: selected ? _arrival : _atRest,
           // A search left open on another tab never answers Back here.
-          child: AzBackLayerTab(shown: selected, child: _pages[index]!),
+          child: ScaleTransition(
+            key: ValueKey('shell-arrival-$index'),
+            scale: selected ? _riseFromBand : _settled,
+            alignment: Alignment.bottomCenter,
+            child: AzBackLayerTab(shown: selected, child: _pages[index]!),
+          ),
         ),
       ),
     );
