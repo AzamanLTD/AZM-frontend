@@ -26,6 +26,18 @@ Widget _host(VoiceRecorderController c) => ProviderScope(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('closing the chat detaches pending recorder callbacks', () async {
+    final c = VoiceRecorderController(
+      onRecorded: (_, __, ___) => fail('sent after closing'),
+      onMessage: (_) => fail('notified after closing'),
+    );
+    c.dispose();
+    expect(c.onRecorded, isNull);
+    expect(c.onMessage, isNull);
+    await c.begin();
+    expect(c.active, isFalse);
+  });
+
   testWidgets('a quick tap says how it works and records nothing', (
     tester,
   ) async {

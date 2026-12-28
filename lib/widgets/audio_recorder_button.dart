@@ -116,7 +116,7 @@ class VoiceRecorderController extends ChangeNotifier {
 
   /// The finger is down and held. Starts the recorder.
   Future<void> begin() async {
-    if (_recording || _starting) return;
+    if (_disposed || _recording || _starting) return;
     _starting = true;
     _releasedEarly = false;
     _cancelling = false;
@@ -136,7 +136,9 @@ class VoiceRecorderController extends ChangeNotifier {
           AzamanHaptics.warn();
           return;
         }
+        if (_disposed) return;
         final dir = await getTemporaryDirectory();
+        if (_disposed) return;
         path = p.join(
           dir.path,
           'voice-${DateTime.now().millisecondsSinceEpoch}.m4a',
@@ -151,6 +153,7 @@ class VoiceRecorderController extends ChangeNotifier {
             path: path,
           );
         } catch (_) {
+          if (_disposed) return;
           await recorder.start(const RecordConfig(), path: path);
         }
       } catch (e) {
@@ -158,7 +161,10 @@ class VoiceRecorderController extends ChangeNotifier {
         return;
       }
     }
-    if (_disposed) return;
+    if (_disposed) {
+      await _delete(path);
+      return;
+    }
 
     _filePath = path;
     _startedAt = DateTime.now();
@@ -290,6 +296,10 @@ class VoiceRecorderController extends ChangeNotifier {
     }
     final file = File(finalPath);
     if (!await file.exists()) return;
+    if (_disposed) {
+      await _delete(finalPath);
+      return;
+    }
     AzamanHaptics.commit();
     onRecorded?.call(
       file,
@@ -309,6 +319,9 @@ class VoiceRecorderController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    onRecorded = null;
+    onMessage = null;
+    final abandoned = _recording ? _filePath : null;
     _tick?.cancel();
     _ampSub?.cancel();
     final recorder = _recorder;
@@ -319,7 +332,11 @@ class VoiceRecorderController extends ChangeNotifier {
           try {
             if (_recording) await recorder.stop();
           } catch (_) {}
-          await recorder.dispose();
+          try {
+            await recorder.dispose();
+          } finally {
+            await _delete(abandoned);
+          }
         })(),
       );
     }

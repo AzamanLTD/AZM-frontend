@@ -18,11 +18,12 @@ class StickerHistory {
         'recent': recent,
         'favourites': favourites,
       }.entries) {
-        final stored =
-            prefs.getStringList('chat.stickers.$member.${entry.key}') ?? [];
+        // Corruption in one list must not erase the other on its next edit.
+        final stored = prefs.get('chat.stickers.$member.${entry.key}');
+        if (stored is! List) continue;
         final merged = <String>{
           ...entry.value,
-          ...stored.where(allowed.contains),
+          ...stored.whereType<String>().where(allowed.contains),
         };
         entry.value
           ..clear()

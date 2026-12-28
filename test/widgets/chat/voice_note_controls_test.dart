@@ -54,7 +54,12 @@ void main() {
     player = _Player();
     created = 0;
   });
+  late StateSetter rebuild;
+  late String source;
+  late bool visible;
   Future<void> show(WidgetTester tester) async {
+    source = 'https://example.org/audio';
+    visible = true;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -68,14 +73,22 @@ void main() {
             body: Center(
               child: SizedBox(
                 width: 210,
-                child: ChatMediaBubble(
-                  isMe: false,
-                  payload: ChatMediaPayload(
-                    type: 'AUDIO',
-                    duration: 100,
-                    url: 'https://example.org/audio',
-                    waveformPeaks: List.filled(50, 50),
-                  ),
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    rebuild = setState;
+                    return TickerMode(
+                      enabled: visible,
+                      child: ChatMediaBubble(
+                        isMe: false,
+                        payload: ChatMediaPayload(
+                          type: 'AUDIO',
+                          duration: 100,
+                          url: source,
+                          waveformPeaks: List.filled(50, 50),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -151,6 +164,53 @@ void main() {
   });
 
   for (final preparing in [true, false]) {
+    testWidgets(
+      'replacing a voice source retires its player (loading: $preparing)',
+      (tester) async {
+        await show(tester);
+        final old = player;
+        if (preparing) old.loading = Completer<void>();
+        await tester.tap(play);
+        await tester.pump();
+        await tester.pump();
+        expect(old.resumes, preparing ? 0 : 1);
+        player = _Player();
+        rebuild(() => source = 'https://example.org/next');
+        await tester.pump();
+        expect(old.states.isClosed, isTrue);
+        expect(play, findsOneWidget);
+        await tester.tap(play);
+        await tester.pumpAndSettle();
+        old.loading?.complete();
+        await tester.pumpAndSettle();
+        expect(old.resumes, preparing ? 0 : 1);
+        expect(player.resumes, 1);
+        expect(player.pauses, 0);
+        expect(created, 2);
+      },
+    );
+
+    testWidgets(
+      'hiding a mounted chat tab pauses audio (loading: $preparing)',
+      (tester) async {
+        await show(tester);
+        if (preparing) player.loading = Completer<void>();
+        await tester.tap(play);
+        await tester.pump();
+        await tester.pump();
+        expect(player.resumes, preparing ? 0 : 1);
+        rebuild(() => visible = false);
+        await tester.pump();
+        expect(player.pauses, 1);
+        rebuild(() => visible = true);
+        await tester.pump();
+        player.loading?.complete();
+        await tester.pumpAndSettle();
+        expect(player.resumes, preparing ? 0 : 1);
+        expect(play, findsOneWidget);
+      },
+    );
+
     testWidgets(
       'covering chat pauses voice notes during ${preparing ? "loading" : "playback"}',
       (tester) async {

@@ -240,12 +240,41 @@ final _history = Provider<StickerHistory>((ref) {
 
 class _StickerSheetState extends ConsumerState<StickerSheet> {
   bool sent = false;
+  bool sessionEnded = false;
+
+  bool get activeSession =>
+      !sessionEnded && ref.read(authProvider).user?.id == member;
+
+  late final String? member;
+
+  @override
+  void initState() {
+    super.initState();
+    member = ref.read(authProvider).user?.id;
+    // The callback belongs to the chat that opened this sheet. Never let a
+    // replacement account use it or inherit a preview from the old account.
+    ref.listenManual(authProvider.select((a) => a.user?.id), (_, next) {
+      if (next == member || sessionEnded) return;
+      setState(() {
+        sessionEnded = true;
+        preview = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final route = ModalRoute.of(context);
+        if (route is ModalBottomSheetRoute && route.isActive) {
+          Navigator.of(context).removeRoute(route);
+        }
+      });
+    });
+  }
+
   final portal = OverlayPortalController();
   String? preview;
   final cells = <String, GlobalKey>{};
 
   void show(String path) {
-    if (preview == path) return;
+    if (!activeSession || preview == path) return;
     setState(() => preview = path);
     portal.show();
   }
@@ -272,6 +301,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    if (!activeSession) return const SizedBox.shrink();
     final history = ref.watch(_history);
     final tabs = {
       ...stickerTabs,
@@ -323,6 +353,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                         ? 'Remove from favourites'
                                         : 'Add to favourites',
                                     onPressed: () {
+                                      if (!activeSession) return;
                                       unawaited(history.toggle(path));
                                       dismiss();
                                     },
@@ -427,6 +458,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                           ),
                                           onPressed: () {
                                             if (sent || preview != null) return;
+                                            if (!activeSession) return;
                                             sent = true;
                                             unawaited(
                                               history.remember(entry.key),

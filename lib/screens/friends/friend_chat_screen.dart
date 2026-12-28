@@ -982,6 +982,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 BlockedChatBar(person: _friendAsPerson, tone: tone)
               else
                 PremiumChatInput(
+                  key: ValueKey((myUserId, widget.friendId)),
                   focusNode: _composerFocus,
                   replyTo: replyTo?.copyWith(
                     senderUsername: _senderNameOf(replyTo),

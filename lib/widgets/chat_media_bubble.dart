@@ -176,6 +176,8 @@ class ChatMediaBubble extends ConsumerWidget {
         );
       case 'AUDIO':
         return _AudioBubble(
+          // A recycled row must never resume another message's prepared audio.
+          key: ValueKey((payload.messageId, payload.file, payload.url)),
           payload: payload,
           colors: colors,
           sending: sending,
@@ -592,6 +594,7 @@ class _AudioBubble extends ConsumerStatefulWidget {
   /// Readable on the bubble it is drawn in.
   final Color ink;
   const _AudioBubble({
+    super.key,
     required this.ink,
     this.sending,
     required this.payload,
@@ -621,6 +624,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   bool get _canStart =>
       mounted &&
       identical(_active, this) &&
+      TickerMode.valuesOf(context).enabled &&
       ModalRoute.isCurrentOf(context) != false;
 
   @override
@@ -636,8 +640,11 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // A route can cover the conversation without backgrounding the app.
-    if (ModalRoute.isCurrentOf(context) == false && identical(_active, this)) {
+    // The shell keeps inactive tabs mounted even on the current route.
+    final visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    if (!visible && identical(_active, this)) {
       unawaited(_pause());
     }
   }

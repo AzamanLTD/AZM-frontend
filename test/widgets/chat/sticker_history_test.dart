@@ -1,3 +1,5 @@
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:azaman/services/sticker_history.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
@@ -5,6 +7,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _Session extends AuthProvider {
+  String member = 'one';
+
+  @override
+  User get user => User(
+    id: member,
+    username: member,
+    email: 'member@example.com',
+    token: 'token',
+    role: 'USER',
+    availableBalance: 0,
+  );
+
+  void switchMember() {
+    member = 'two';
+    notifyListeners();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -50,6 +71,62 @@ void main() {
       expect(restored.favourites, isEmpty);
     },
   );
+  test('invalid recents do not erase saved favourites on edit', () async {
+    SharedPreferences.setMockInitialValues({
+      'chat.stickers.one.recent': 'invalid',
+      'chat.stickers.one.favourites': <String>['a'],
+    });
+    final history = StickerHistory('one', {'a', 'b'});
+    await history.load();
+    await history.toggle('b');
+    final restored = StickerHistory('one', {'a', 'b'});
+    await restored.load();
+    expect(restored.recent, isEmpty);
+    expect(restored.favourites, ['b', 'a']);
+  });
+
+  testWidgets('changing member closes the picker and its preview', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = _Session();
+    final sent = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authProvider.overrideWith((_) => auth)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => StickerSheet(
+                    onStickerSelected: (path, _) => sent.add(path),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.longPress(find.byTooltip('Send Big kiss sticker'));
+    await tester.pump();
+    expect(find.byTooltip('Add to favourites'), findsOneWidget);
+    auth.switchMember();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('Add to favourites'), findsNothing);
+    expect(find.byType(StickerSheet), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+    expect(sent, isEmpty);
+  });
+
   testWidgets('hold and slide previews the second sticker without sending', (
     tester,
   ) async {

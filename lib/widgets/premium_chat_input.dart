@@ -94,6 +94,7 @@ class _State extends ConsumerState<PremiumChatInput> {
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
+      _draftVersion++;
       _ctrl.removeListener(_onTextChanged);
       if (oldWidget.controller == null) _ctrl.dispose();
       if (_typingTimer?.isActive ?? false) {
@@ -144,6 +145,8 @@ class _State extends ConsumerState<PremiumChatInput> {
     _ctrl.clear();
   }
 
+  // Native pickers can return after this composer has received a new draft.
+  int _draftVersion = 0;
   bool _choosingSticker = false;
 
   /// One sticker per opening of the sheet, sent once the sheet has closed.
@@ -151,6 +154,7 @@ class _State extends ConsumerState<PremiumChatInput> {
     if (_choosingSticker) return;
     _choosingSticker = true;
     String? picked;
+    final version = _draftVersion;
     try {
       await showModalBottomSheet<void>(
         context: context,
@@ -163,13 +167,16 @@ class _State extends ConsumerState<PremiumChatInput> {
       _choosingSticker = false;
     }
     final path = picked;
-    if (path != null && mounted) widget.onSendSticker?.call(path);
+    if (path != null && mounted && version == _draftVersion) {
+      widget.onSendSticker?.call(path);
+    }
   }
 
   bool _choosing = false;
   Future<void> _pickImage(ImageSource source, {bool video = false}) async {
     if (_choosing) return;
     _choosing = true;
+    final version = _draftVersion;
     try {
       final picker = ImagePicker();
       final file = source == ImageSource.gallery
@@ -184,23 +191,23 @@ class _State extends ConsumerState<PremiumChatInput> {
               maxWidth: 2160,
               imageQuality: 88,
             );
-      if (file == null || !mounted) return;
+      if (file == null || !mounted || version != _draftVersion) return;
       final type = captureType(file);
       if (type == null) throw const FormatException();
       final clip = type.type == 'video';
       if (await file.length() > (clip ? 50 : 10) * 1024 * 1024) {
         throw const FormatException();
       }
-      if (!mounted) return;
+      if (!mounted || version != _draftVersion) return;
       final send = await confirmChatCapture(context, file, clip);
-      if (send != true || !mounted) return;
+      if (send != true || !mounted || version != _draftVersion) return;
       // The photo's own shape, so every bubble can be laid out before the
       // picture loads.
       final size = clip
           ? null
           : await measureChatPhoto(await file.readAsBytes());
       final weight = await file.length();
-      if (!mounted) return;
+      if (!mounted || version != _draftVersion) return;
       widget.onSendFile(
         ChatFileToSend(
           path: file.path,
@@ -212,7 +219,7 @@ class _State extends ConsumerState<PremiumChatInput> {
         ),
       );
     } catch (e) {
-      if (mounted) {
+      if (mounted && version == _draftVersion) {
         ScaffoldMessenger.of(context).showSnackBar(
           azMessage(
             e is FormatException
@@ -233,6 +240,7 @@ class _State extends ConsumerState<PremiumChatInput> {
     if (_choosing) return;
     _choosing = true;
     String? problem;
+    final version = _draftVersion;
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -240,7 +248,12 @@ class _State extends ConsumerState<PremiumChatInput> {
       );
       final file = result?.files.firstOrNull;
       final path = file?.path;
-      if (file == null || path == null || !mounted) return;
+      if (file == null ||
+          path == null ||
+          !mounted ||
+          version != _draftVersion) {
+        return;
+      }
       if (!_documents.contains(file.name.split('.').last.toLowerCase())) {
         problem =
             'Choose a PDF, Word, Excel, PowerPoint, text or CSV document.';
@@ -267,7 +280,7 @@ class _State extends ConsumerState<PremiumChatInput> {
     } finally {
       _choosing = false;
     }
-    if (problem != null && mounted) {
+    if (problem != null && mounted && version == _draftVersion) {
       ScaffoldMessenger.of(context).showSnackBar(azMessage(problem));
     }
   }

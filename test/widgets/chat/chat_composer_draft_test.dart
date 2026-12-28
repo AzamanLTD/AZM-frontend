@@ -1,6 +1,7 @@
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ Widget _host({
   FocusNode? focus,
   ValueChanged<bool>? typing,
   ValueChanged<String>? send,
+  ValueChanged<String>? sticker,
   AzTier tier = AzTier.still,
   bool reduce = false,
 }) => ProviderScope(
@@ -28,6 +30,7 @@ Widget _host({
           controller: controller,
           focusNode: focus,
           onSendText: send ?? (_) {},
+          onSendSticker: sticker,
           onSendFile: (_) {},
           onTypingChanged: typing ?? (_) {},
         ),
@@ -150,4 +153,25 @@ void main() {
       }
     });
   }
+
+  testWidgets('a pending sticker cannot be delivered to a replacement draft', (
+    tester,
+  ) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final sent = <String>[];
+    await tester.pumpWidget(_host(controller: first, sticker: sent.add));
+    await tester.tap(find.byTooltip('Stickers'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final sheet = find.byType(StickerSheet);
+    await tester.pumpWidget(_host(controller: second, sticker: sent.add));
+    tester.widget<StickerSheet>(sheet).onStickerSelected('selected', true);
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(sent, isEmpty);
+  });
 }
