@@ -415,38 +415,27 @@ class ChatMediaService {
       case 'mp4':
       case 'mov':
         return MediaType('video', 'mp4');
-      case 'pdf':
-        return MediaType('application', 'pdf');
-      case 'doc':
-        return MediaType('application', 'msword');
-      case 'docx':
-        return MediaType(
-          'application',
-          'vnd.openxmlformats-officedocument.wordprocessingml.document',
-        );
-      case 'xls':
-        return MediaType('application', 'vnd.ms-excel');
-      case 'xlsx':
-        return MediaType(
-          'application',
-          'vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        );
-      case 'ppt':
-        return MediaType('application', 'vnd.ms-powerpoint');
-      case 'pptx':
-        return MediaType(
-          'application',
-          'vnd.openxmlformats-officedocument.presentationml.presentation',
-        );
-      case 'txt':
-        return MediaType('text', 'plain');
-      case 'csv':
-        return MediaType('text', 'csv');
       default:
-        return null;
+        final mime = chatDocumentTypes[ext];
+        return mime == null ? null : MediaType.parse(mime);
     }
   }
 }
+
+/// Supported chat documents. Some pickers give us an extensionless cache path.
+const chatDocumentTypes = {
+  'pdf': 'application/pdf',
+  'doc': 'application/msword',
+  'docx':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'xls': 'application/vnd.ms-excel',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'ppt': 'application/vnd.ms-powerpoint',
+  'pptx':
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'txt': 'text/plain',
+  'csv': 'text/csv',
+};
 
 class ChatMediaUploadException implements Exception {
   final int statusCode;

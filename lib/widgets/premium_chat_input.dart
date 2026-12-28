@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
 
@@ -16,6 +17,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/chat_media_service.dart' show chatDocumentTypes;
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
@@ -69,16 +71,41 @@ class PremiumChatInput extends ConsumerStatefulWidget {
 class _State extends ConsumerState<PremiumChatInput> {
   late TextEditingController _ctrl;
   late FocusNode _focus;
-  bool _hasText = false;
+  late bool _hasText;
+  late String _lastText;
   Timer? _typingTimer;
   final VoiceRecorderController _voice = VoiceRecorderController();
 
   @override
   void initState() {
     super.initState();
-    _ctrl = widget.controller ?? TextEditingController();
+    _attachController();
     _focus = widget.focusNode ?? FocusNode();
+  }
+
+  void _attachController() {
+    _ctrl = widget.controller ?? TextEditingController();
+    _lastText = _ctrl.text;
+    _hasText = _lastText.trim().isNotEmpty;
     _ctrl.addListener(_onTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PremiumChatInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _ctrl.removeListener(_onTextChanged);
+      if (oldWidget.controller == null) _ctrl.dispose();
+      if (_typingTimer?.isActive ?? false) {
+        _typingTimer?.cancel();
+        oldWidget.onTypingChanged(false);
+      }
+      _attachController();
+    }
+    if (widget.focusNode != oldWidget.focusNode) {
+      if (oldWidget.focusNode == null) _focus.dispose();
+      _focus = widget.focusNode ?? FocusNode();
+    }
   }
 
   @override
@@ -92,7 +119,10 @@ class _State extends ConsumerState<PremiumChatInput> {
   }
 
   void _onTextChanged() {
-    final has = _ctrl.text.trim().isNotEmpty;
+    // Caret movement and IME composing ranges also notify the controller.
+    if (_lastText == _ctrl.text) return;
+    _lastText = _ctrl.text;
+    final has = _lastText.trim().isNotEmpty;
     if (has != _hasText) setState(() => _hasText = has);
     if (has) {
       widget.onTypingChanged(true);
@@ -110,9 +140,8 @@ class _State extends ConsumerState<PremiumChatInput> {
     final t = _ctrl.text.trim();
     if (t.isEmpty) return;
     widget.onSendText(t);
+    // clear() synchronously tells _onTextChanged to stop typing.
     _ctrl.clear();
-    _typingTimer?.cancel();
-    widget.onTypingChanged(false);
   }
 
   bool _choosingSticker = false;
@@ -198,17 +227,7 @@ class _State extends ConsumerState<PremiumChatInput> {
   }
 
   /// What the server takes as a document.
-  static const _documents = [
-    'pdf',
-    'doc',
-    'docx',
-    'xls',
-    'xlsx',
-    'ppt',
-    'pptx',
-    'txt',
-    'csv',
-  ];
+  static final _documents = chatDocumentTypes.keys.toList(growable: false);
 
   Future<void> _pickDocument() async {
     if (_choosing) return;
@@ -238,6 +257,8 @@ class _State extends ConsumerState<PremiumChatInput> {
             // The message has no field of its own for a file name; it travels
             // as the caption (see documentName).
             caption: file.name,
+            mimeType:
+                chatDocumentTypes[file.name.split('.').last.toLowerCase()],
           ),
         );
       }
@@ -288,6 +309,7 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   @override
   Widget build(BuildContext context) {
+    final tier = azTierOf(context, ref);
     final theme = ref.watch(themeProvider);
     final c = theme.colors;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
@@ -462,9 +484,23 @@ class _State extends ConsumerState<PremiumChatInput> {
                       width: _kShape,
                       height: _kShape,
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 180),
-                        transitionBuilder: (child, anim) =>
-                            ScaleTransition(scale: anim, child: child),
+                        key: const ValueKey('chat_composer_switch'),
+                        duration: switch (tier) {
+                          AzTier.full => const Duration(milliseconds: 180),
+                          AzTier.lite => const Duration(milliseconds: 120),
+                          AzTier.still => Duration.zero,
+                        },
+                        transitionBuilder: (child, anim) => switch (tier) {
+                          AzTier.full => ScaleTransition(
+                            scale: anim,
+                            child: child,
+                          ),
+                          AzTier.lite => FadeTransition(
+                            opacity: anim,
+                            child: child,
+                          ),
+                          AzTier.still => child,
+                        },
                         child: _hasText
                             ? AzamanSendButton(
                                 key: const ValueKey('chat_composer_send'),
