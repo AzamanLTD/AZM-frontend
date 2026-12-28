@@ -1,6 +1,9 @@
 // A sale at the counter: the branch is asked once, a size is chosen, a note is
 // written, the sale says all of it, and it can be undone with a reason.
 
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show shopBranchesProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/work/shop/till_sales.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -83,6 +86,38 @@ Future<FakePhone> _show(
 }
 
 void main() {
+  for (final owner in [true, false]) {
+    testWidgets(
+      'a removed branch cannot take a sale from an open cash sheet (owner: $owner)',
+      (tester) async {
+        final server = _Shop(owner: owner, rights: const ['orders.manage'])
+          ..branches = twoBranches;
+        await _show(tester, server);
+        await tapKey(tester, 'till-branch-tema');
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(WorkTillTab)),
+          listen: false,
+        );
+        await tapKey(tester, 'till-tile-soap');
+        await tapKey(tester, 'till-charge');
+        await tapKey(tester, 'tender-cash');
+        await tapKey(tester, 'cash-chip-Exact');
+        server.branches = [twoBranches.first];
+        scope.invalidate(shopBranchesProvider('b1'));
+        await settle(tester);
+        await tapKey(tester, 'cash-confirm');
+        expect(find.textContaining('The till changed'), findsOneWidget);
+        expect(server.said.where((r) => r.path == '/pos/order'), isEmpty);
+        Navigator.of(tester.element(byKey('cash-confirm'))).pop();
+        await settle(tester);
+        expect(byKey('till-which-branch'), findsOneWidget);
+        expect(byKey('till-branch-tema'), findsNothing);
+        await tapKey(tester, 'till-branch-osu');
+        expect(byKey('till-line-soap'), findsNothing);
+        expect(byKey('till-tile-soap'), findsOneWidget);
+      },
+    );
+  }
   testWidgets('the branch, the size and the note reach the sale', (
     tester,
   ) async {

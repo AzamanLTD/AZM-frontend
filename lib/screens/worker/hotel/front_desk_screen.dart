@@ -198,11 +198,11 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
   @override
   Widget build(BuildContext context) {
     final day = ref.watch(frontDeskDayProvider(_day));
-    final d = day.valueOrNull;
+    final d = day.asData?.value;
     final desk = _deskOf(ref);
     final hands = desk == null
         ? null
-        : ref.watch(handsProvider(desk)).valueOrNull;
+        : ref.watch(handsProvider(desk)).asData?.value;
     final maySeat = hands?.can('hotel.front_desk.manage') ?? false;
     final mayClose = hands?.can('hotel.rooms.manage') ?? false;
     // A request that waits is said once, on top, not again as an arrival.
@@ -210,7 +210,7 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
         ? const <String>{}
         : {
             for (final r
-                in ref.watch(waitingProvider(desk)).valueOrNull ??
+                in ref.watch(waitingProvider(desk)).asData?.value ??
                     const <StayRequest>[])
               r.id,
           };

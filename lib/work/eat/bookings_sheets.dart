@@ -365,9 +365,9 @@ class _TablePickState extends ConsumerState<TablePick> {
         final by = _fit(a).compareTo(_fit(b));
         return by != 0 ? by : a.label.compareTo(b.label);
       });
-    final chosen = free.any((t) => t.id == _chosen)
-        ? _chosen
-        : free.firstOrNull?.id;
+    // A live floor update must never silently redirect a seating action.
+    _chosen ??= free.firstOrNull?.id;
+    final chosen = free.any((t) => t.id == _chosen) ? _chosen : null;
     return FloorSheetFrame(
       children: [
         FloorSheetTitle(
@@ -411,6 +411,12 @@ class _TablePickState extends ConsumerState<TablePick> {
                       ),
                     ),
             ),
+        if (free.isNotEmpty && chosen == null)
+          const WorkNote(
+            kind: WorkNoteKind.warning,
+            icon: HugeIconsStroke.clock01,
+            text: 'That table is no longer free. Choose another table.',
+          ),
         ...widget.problem,
         const SizedBox(height: 8),
         WorkButton(

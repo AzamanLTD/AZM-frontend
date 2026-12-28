@@ -823,7 +823,7 @@ class _Arrivals extends ConsumerWidget {
     final waits = {
       if (canManage)
         for (final r
-            in ref.watch(waitingProvider(businessId)).valueOrNull ??
+            in ref.watch(waitingProvider(businessId)).asData?.value ??
                 const <StayRequest>[])
           r.id,
     };

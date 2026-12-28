@@ -36,7 +36,7 @@ class WaitingSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(waitingProvider(businessId));
     final look = SettingsLook.of(tone);
-    final all = read.valueOrNull;
+    final all = read.asData?.value;
     if (all == null) {
       final e = read.error;
       if (e == null || (e is ApiException && e.statusCode == 403)) {

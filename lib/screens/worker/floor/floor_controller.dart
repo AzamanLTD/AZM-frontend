@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/eat/service_place.dart';
@@ -71,9 +72,15 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
       final snap = await _service.floor(locationId: branch);
       if (mounted && revision == _revision) state = AsyncValue.data(snap);
     } catch (e, st) {
-      // Keep what is on screen when a refresh fails; say so only when there
-      // is nothing to show.
-      if (mounted && !state.hasValue) state = AsyncValue.error(e, st);
+      // An outage can keep the last floor. A refusal withdraws it even if
+      // a handoff completed while this read was in flight.
+      final refused =
+          e is ApiException &&
+          e is! SessionUnconfirmedException &&
+          const {401, 403, 404, 410}.contains(e.statusCode);
+      if (mounted && (refused || !state.hasValue)) {
+        state = AsyncValue.error(e, st);
+      }
     } finally {
       _loading = false;
       if (_again && mounted) {

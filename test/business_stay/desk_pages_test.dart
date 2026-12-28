@@ -9,6 +9,7 @@ import 'package:azaman/business_stay/walk_in_steps.dart';
 import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/business_page_harness.dart';
@@ -340,6 +341,75 @@ void main() {
         findsOneWidget,
       );
       expect(byKey('request-call'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a refused refresh removes guest details and actions until a successful read',
+      (tester) async {
+        final rights = ['reservations.manage'];
+        final desk = _Desk(owner: false, rights: rights, waiting: [_ask('q1')]);
+        await _openRequest(tester, desk);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(RequestScreen)),
+          listen: false,
+        );
+        expect(find.text('Ama K'), findsOneWidget);
+        rights.clear();
+        scope.invalidate(waitingProvider('b1'));
+        await settle(tester);
+        expect(find.text('Ama K'), findsNothing);
+        expect(byKey('request-accept'), findsNothing);
+        expect(byKey('request-call'), findsNothing);
+        rights.add('reservations.manage');
+        scope.invalidate(waitingProvider('b1'));
+        await settle(tester);
+        expect(find.text('Ama K'), findsOneWidget);
+        expect(byKey('request-accept'), findsOneWidget);
+        expect(desk.said, isEmpty);
+      },
+    );
+
+    for (final action in ['decline', 'offer']) {
+      testWidgets('an open $action step hides guest details after withdrawal', (
+        tester,
+      ) async {
+        final desk = _Desk(waiting: [_ask('q1')]);
+        await _openRequest(tester, desk);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(RequestScreen)),
+          listen: false,
+        );
+        await tapKey(tester, 'request-$action');
+        expect(
+          action == 'offer' ? byKey('offer-dates') : byKey('decline-words'),
+          findsOneWidget,
+        );
+        desk.waiting = [];
+        scope.invalidate(waitingProvider('b1'));
+        await settle(tester);
+        expect(find.textContaining('Go back to check'), findsOneWidget);
+        expect(find.textContaining('Ama K'), findsNothing);
+        expect(byKey('decline-words'), findsNothing);
+        expect(byKey('offer-dates'), findsNothing);
+        expect(desk.said, isEmpty);
+      });
+    }
+
+    testWidgets('a denied decline rechecks the request before another answer', (
+      tester,
+    ) async {
+      final rights = ['reservations.manage'];
+      final desk = _Desk(owner: false, rights: rights, waiting: [_ask('q1')]);
+      await _openRequest(tester, desk);
+      await tapKey(tester, 'request-decline');
+      await tapKey(tester, 'decline-why-We are full on those dates');
+      rights.clear();
+      desk.refuse = (403, 'FORBIDDEN', 'Not yours');
+      await tapKey(tester, 'decline-send');
+      expect(desk.said, hasLength(1));
+      expect(find.textContaining('Go back to check'), findsOneWidget);
+      expect(byKey('decline-send'), findsNothing);
+      expect(find.textContaining('Ama K'), findsNothing);
     });
 
     testWidgets('a settled one says so and leads to the desk', (tester) async {
