@@ -635,12 +635,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   List<ChatMessage> _parseRows(Map<String, dynamic> body) => [
     for (final row in (body['messages'] ?? body['data'] ?? []) as List)
-      // Without a status the server only says that it has the message.
-      ChatMessage.fromJson(
-        row as Map<String, dynamic>,
-        myUserId: _myUserId,
-        initialStatus: MessageStatus.sent,
-      ),
+      // An incomplete history row must never evict a pending outbox item.
+      if (row is Map<String, dynamic> &&
+          (row['id']?.toString().trim().isNotEmpty ?? false))
+        ChatMessage.fromJson(
+          row,
+          myUserId: _myUserId,
+          initialStatus: MessageStatus.sent,
+        ),
   ];
 
   /// [held] and the server's [rows] as one list, newest first, each message
@@ -1001,7 +1003,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     for (final unsent in _outbox.items) {
       final localId = unsent.localId;
       if (unsent.chat != _chatKey || _unsent.containsKey(localId)) continue;
-      if (state.messages.any((m) => m.localId == localId)) {
+      if (state.messages.any(
+        (m) => m.isMe && m.id.isNotEmpty && m.localId == localId,
+      )) {
         // The history says it arrived.
         unawaited(_outbox.remove(_myUserId, localId));
         continue;
@@ -1554,18 +1558,34 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// sender in the friend room without a localId, so an echo that got here
   /// first is dropped: one message, one bubble.
   void _confirmSent(String localId, String serverId, DateTime at) {
-    if (serverId.isEmpty) return;
+    if (serverId.trim().isEmpty) return;
     _cancelAckTimer(localId);
     _forget(localId);
-    if (!state.messages.any((m) => m.localId == localId)) return;
-    if (state.messages.any((m) => m.id == serverId && m.localId != localId)) {
-      state = state.copyWith(
-        messages: state.messages
-            .where((m) => m.id != serverId || m.localId == localId)
-            .toList(),
-      );
+    final pending = state.messages
+        .where((m) => m.isMe && m.localId == localId)
+        .firstOrNull;
+    if (pending == null) return;
+    var confirmed = pending.upgradeWithAck(serverId, at);
+    // A keyless echo may already have received delivery or read receipts.
+    // Reconcile in one update so observers never see the status go backwards.
+    for (final echo in state.messages) {
+      if (echo.isMe &&
+          echo.id == serverId &&
+          (echo.status == MessageStatus.read ||
+              echo.status == MessageStatus.delivered) &&
+          echo.status.index > confirmed.status.index) {
+        confirmed = confirmed.copyWith(status: echo.status);
+      }
     }
-    _updateMessage(localId, (m) => m.upgradeWithAck(serverId, at));
+    state = state.copyWith(
+      messages: [
+        for (final message in state.messages)
+          if (identical(message, pending))
+            confirmed
+          else if (!message.isMe || message.id != serverId)
+            message,
+      ],
+    );
     final preview = _previewsToStore.remove(localId);
     if (preview != null) unawaited(_persistLinkPreview(localId, preview));
   }
@@ -1728,7 +1748,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           myUserId: _myUserId,
           initialStatus: MessageStatus.sent,
         );
-        if (incoming.id.isNotEmpty &&
+        if (incoming.id.trim().isEmpty ||
             state.messages.any((m) => m.id == incoming.id)) {
           return;
         }
