@@ -13,16 +13,17 @@ import 'package:azaman/services/business_service.dart';
 // permission. Today that is the check-in / boarding scanner; staff without a
 // check-in right see no work tile.
 
-StaffAccess _access(Set<String> perms) => StaffAccess(
-  business: BusinessProfile.fromJson({
-    'id': 'bp-1',
-    'bizId': 'BIZ-1',
-    'userId': 20,
-    'businessName': 'Labadi Beach Hotel',
-    'category': 'HOSPITALITY',
-  }),
-  permissions: perms,
-);
+StaffAccess _access(Set<String> perms, {String category = 'HOSPITALITY'}) =>
+    StaffAccess(
+      business: BusinessProfile.fromJson({
+        'id': 'bp-1',
+        'bizId': 'BIZ-1',
+        'userId': 20,
+        'businessName': 'Labadi Beach Hotel',
+        'category': category,
+      }),
+      permissions: perms,
+    );
 
 Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
   tester.view.physicalSize = const Size(390, 1600);
@@ -71,6 +72,7 @@ void main() {
   ) async {
     await _pump(tester, _access({'reservations.manage', 'shifts.view'}));
     expect(find.text('Work at Labadi Beach Hotel'), findsOneWidget);
+    expect(find.text('Guest check-in'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('work-checkin')));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 60));
@@ -81,7 +83,11 @@ void main() {
   testWidgets('a driver with manifest rights boards from the same tile', (
     tester,
   ) async {
-    await _pump(tester, _access({'transit.manifests.manage'}));
+    await _pump(
+      tester,
+      _access({'transit.manifests.manage'}, category: 'LOGISTICS'),
+    );
+    expect(find.text('Board passengers'), findsOneWidget);
     expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
   });
 

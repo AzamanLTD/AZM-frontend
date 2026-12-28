@@ -12,6 +12,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/widgets/navigation/nav_tab_glyph.dart';
 
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/models/business_models.dart';
@@ -624,6 +627,34 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('Work uses Home navigation sizing and solid selection', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false);
+    final band = find.byKey(const ValueKey('work-tab-band'));
+    final back = find.byKey(const ValueKey('work-nav-back'));
+    Finder tab(String label) => find.byKey(ValueKey('work-tab-$label'));
+    Finder glyph(String label, IconData icon) =>
+        find.descendant(of: tab(label), matching: find.byIcon(icon));
+
+    expect(tester.getSize(back), const Size.square(NavBandMetrics.sideButton));
+    expect(tester.getSize(band).width, NavBandMetrics.maxBarWidth);
+    expect(
+      tester.getSize(band).height,
+      NavBandMetrics.itemHeight + NavBandMetrics.barExtra,
+    );
+    expect(glyph('Today', HugeIconsSolid.home01), findsOneWidget);
+    expect(glyph('Me', HugeIconsStroke.user), findsOneWidget);
+    final position = tester.getRect(band);
+    await tester.tap(tab('Me'));
+    await _settle(tester);
+    expect(glyph('Today', HugeIconsStroke.home01), findsOneWidget);
+    expect(glyph('Me', HugeIconsSolid.user), findsOneWidget);
+    expect(tester.getRect(band), position);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('staff land on Today with no My Business switch', (tester) async {
     await _pump(tester, gm: false);
     expect(find.byKey(const ValueKey('work-mode-business')), findsNothing);

@@ -38,6 +38,7 @@ import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/widgets/navigation/nav_bubble.dart';
+import 'package:azaman/widgets/navigation/nav_tab_glyph.dart';
 import 'package:azaman/theme/az_text.dart';
 
 /// Scroll-reactive compression of the nav pill.
@@ -84,7 +85,7 @@ class NavScrollCompression {
   /// 44px minimum tap target (the whole pill-height strip stays the
   /// button), instead of the 62px that icon+label needed. The icons keep
   /// their existing size — no enlargement to compensate.
-  static const double expandedHeight = 48;
+  static const double expandedHeight = NavBandMetrics.itemHeight;
 
   /// Height when fully compressed.
   ///
@@ -305,7 +306,7 @@ class PremiumBottomNav extends ConsumerWidget {
   static const double bandHeight = 56;
 
   /// Work, and the empty place that balances it at the right.
-  static const double workSize = 50;
+  static const double workSize = NavBandMetrics.sideButton;
 
   void _handleTap(int i) {
     if (i == selectedIndex) {
@@ -369,7 +370,7 @@ class PremiumBottomNav extends ConsumerWidget {
             // launcher on the screen's own centre line, with or without a job.
             final width = (box.maxWidth - 2 * (workSize + 18)).clamp(
               168.0,
-              214.0,
+              NavBandMetrics.maxBarWidth,
             );
             return SizedBox(
               height: bandHeight,
@@ -395,7 +396,7 @@ class PremiumBottomNav extends ConsumerWidget {
                   const SizedBox(width: 8),
                   NavBubble(
                     width: width,
-                    barHeight: h + 4,
+                    barHeight: h + NavBandMetrics.barExtra,
                     atHome: selectedIndex == 0,
                     onHome: () => _handleTap(0),
                     launcher: launcher,
@@ -544,8 +545,6 @@ class _NavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final still = !AzMotion.of(context).travel;
-    final time = still ? Duration.zero : MotionTokens.fast;
     return Semantics(
       button: true,
       selected: isSelected,
@@ -555,35 +554,16 @@ class _NavButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Center(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 1.0, end: isSelected ? 1.0 : 0.92),
-            duration: time,
-            curve: MotionTokens.spring,
-            builder: (context, scale, child) =>
-                Transform.scale(scale: scale, child: child),
-            child: _Waiting(
-              // Chat counts the unread messages; Marketplace has a dot.
-              count: index == 1 ? _unreadChats : unreadCountProvider,
-              showNumber: index == 1,
-              colors: colors,
-              child: AnimatedSwitcher(
-                duration: time,
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: ScaleTransition(
-                    scale: Tween(begin: 0.8, end: 1.0).animate(anim),
-                    child: child,
-                  ),
-                ),
-                child: Icon(
-                  isSelected ? activeIcon : icon,
-                  key: ValueKey(isSelected),
-                  color: isSelected ? colors.accent : colors.textTertiary,
-                  size: 26,
-                ),
-              ),
-            ),
+        child: NavTabGlyph(
+          icon: icon,
+          activeIcon: activeIcon,
+          selected: isSelected,
+          colors: colors,
+          decorate: (glyph) => _Waiting(
+            count: index == 1 ? _unreadChats : unreadCountProvider,
+            showNumber: index == 1,
+            colors: colors,
+            child: glyph,
           ),
         ),
       ),
@@ -695,9 +675,7 @@ class _SafeBandPad extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: bottom > 0 ? bottom + AzSpace.sm : AzSpace.lg,
-      ),
+      padding: EdgeInsets.only(bottom: NavBandMetrics.bottomInset(bottom)),
       child: child,
     );
   }

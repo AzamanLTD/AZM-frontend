@@ -548,8 +548,16 @@ List<WorkAction> workShortcuts(
         group: 'Shift tools',
         tileKey: const ValueKey('work-checkin'),
         icon: HugeIconsStroke.qrCodeScan,
-        title: 'Check in / Board',
-        body: 'Scan a guest or passenger code, or find them by AZM-ID',
+        title: stay
+            ? 'Guest check-in'
+            : ride
+            ? 'Board passengers'
+            : 'Check in / Board',
+        body: stay
+            ? 'Scan a guest code or find a guest by AZM-ID'
+            : ride
+            ? 'Scan a passenger code or find a passenger by AZM-ID'
+            : 'Scan a guest or passenger code, or find them by AZM-ID',
         onTap: () => context.push(
           '/marketplace/business/checkin?business=${Uri.encodeQueryComponent(access.business.id)}',
         ),
