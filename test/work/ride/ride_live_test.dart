@@ -58,6 +58,7 @@ class _Server {
   /// answer, 'dead' gives no answer and sells nothing, 'taken' refuses.
   String? sale;
   String? firstSeat = 'AVAILABLE';
+  String seatFare = '150.00';
   Object? counterCash = '300.00';
 
   late final api = ApiClient(client: MockClient(_answer));
@@ -134,7 +135,7 @@ class _Server {
         'row': 1,
         'col': col,
         'status': sold.containsKey(id) ? 'OCCUPIED' : status,
-        'fareGhs': '150.00',
+        'fareGhs': seatFare,
       };
       return _json(200, {
         'success': true,
@@ -523,7 +524,8 @@ void main() {
     Future<void> pump(
       WidgetTester tester,
       Set<String> rights, {
-      String workplace = 'biz-2',
+      String workplace = 'b1',
+      StateProvider<String?>? selection,
     }) async {
       tester.view.physicalSize = const Size(390, 2600);
       tester.view.devicePixelRatio = 1.0;
@@ -540,7 +542,10 @@ void main() {
           overrides: [
             themeProvider.overrideWith((ref) => ThemeProvider()),
             apiClientProvider.overrideWithValue(server.api),
-            rideWorkplaceProvider.overrideWithValue(workplace),
+            if (selection == null)
+              rideWorkplaceProvider.overrideWithValue(workplace)
+            else
+              rideWorkplaceProvider.overrideWith((ref) => ref.watch(selection)),
             rideCrewProvider.overrideWith((ref) => controller),
           ],
           child: MaterialApp(
@@ -573,7 +578,7 @@ void main() {
     testWidgets('a mismatched workplace never reads the passenger list', (
       tester,
     ) async {
-      await pump(tester, {'transit.manifests.view'});
+      await pump(tester, {'transit.manifests.view'}, workplace: 'biz-2');
       expect(find.byKey(const ValueKey('manifest-error')), findsOneWidget);
       expect(server.requests, isEmpty);
     });
@@ -637,6 +642,75 @@ void main() {
       expect(find.textContaining('Nobody was boarded'), findsOneWidget);
       expect(server.to('/board-ticket'), isEmpty);
     });
+
+    testWidgets('a clerk cannot open the counter of a different operator', (
+      tester,
+    ) async {
+      await pump(tester, _clerk, workplace: 'biz-2');
+      expect(
+        find.byKey(const ValueKey('live-workplace-error')),
+        findsOneWidget,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    for (final change in ['operator', 'held seat', 'fare']) {
+      testWidgets('cash confirmation is void after a change of $change', (
+        tester,
+      ) async {
+        final selection = StateProvider<String?>((ref) => 'b1');
+        await pump(tester, _clerk, selection: selection);
+        await tap(tester, 'live-seat-W1');
+        await tester.enterText(
+          find.byKey(const ValueKey('live-name')),
+          'Esi Owusu',
+        );
+        await tester.pump();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(RideLiveSection)),
+          listen: false,
+        );
+        await tap(tester, 'live-cash');
+        if (change == 'operator') {
+          container.read(selection.notifier).state = 'biz-2';
+        } else {
+          if (change == 'held seat') server.firstSeat = 'HELD';
+          if (change == 'fare') server.seatFare = '165.00';
+          container.invalidate(
+            counterSeatsProvider((
+              container.read(rideLiveServiceProvider),
+              'trip-1',
+            )),
+          );
+        }
+        await settle(tester);
+        await tap(tester, 'live-cash-yes');
+        expect(server.to('/counter/sales'), isEmpty);
+        expect(find.byKey(const ValueKey('live-sold')), findsNothing);
+        if (change == 'operator') {
+          expect(
+            find.byKey(const ValueKey('live-workplace-error')),
+            findsOneWidget,
+          );
+          expect(
+            server.requests.every(
+              (r) => r.headers['x-azaman-business'] == 'b1',
+            ),
+            isTrue,
+            reason: server.requests
+                .map(
+                  (r) => '${r.url.path} at ${r.headers["x-azaman-business"]}',
+                )
+                .join(', '),
+          );
+        } else {
+          expect(
+            find.byKey(const ValueKey('live-sale-problem')),
+            findsOneWidget,
+          );
+        }
+      });
+    }
 
     testWidgets('a cash sale: asks first, then shows the server’s ticket', (
       tester,
