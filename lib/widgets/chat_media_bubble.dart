@@ -1012,14 +1012,17 @@ class _DocumentBubble extends ConsumerStatefulWidget {
 }
 
 class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
-  bool opening = false;
+  Object? opening;
+  ChatDocumentTransfer? attached;
 
   Future<void> _open(ChatDocumentTransfer? transfer) async {
-    if (opening) return;
-    opening = true;
+    if (opening != null) return;
+    final token = opening = Object();
     final item = widget.payload;
     bool current() =>
         mounted &&
+        identical(opening, token) &&
+        identical(transfer, attached) &&
         widget.payload.messageId == item.messageId &&
         widget.payload.url == item.url &&
         widget.payload.file == item.file;
@@ -1045,7 +1048,14 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
     } catch (_) {
       if (current()) _notice('Could not open the file. Try again.');
     } finally {
-      opening = false;
+      if (identical(opening, token)) opening = null;
+    }
+  }
+
+  void _attach(ChatDocumentTransfer? next) {
+    if (!identical(attached, next)) {
+      attached = next;
+      opening = null;
     }
   }
 
@@ -1071,19 +1081,25 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
         (ext == null ? 'Document' : 'Document.$ext');
     final upload = item.uploadId;
     if (widget.sending != null && upload != null) {
+      _attach(null);
       return ValueListenableBuilder<double?>(
         valueListenable: ref.watch(chatFilesProvider).progressOf(upload),
         builder: (_, part, _) => _tile(name, uploadProgress: part),
       );
     }
-    if (raw.isEmpty) return _tile(name);
+    if (raw.isEmpty) {
+      _attach(null);
+      return _tile(name);
+    }
     final transfer = ref
         .watch(chatDocumentDownloadsProvider)
         .forDocument(
           url: _resolveMediaUrl(raw),
           filename: name,
           messageId: item.messageId,
+          expectedBytes: item.size,
         );
+    _attach(transfer);
     return ValueListenableBuilder<ChatDownloadState>(
       valueListenable: transfer,
       builder: (_, state, _) => _tile(name, transfer: transfer, state: state),
