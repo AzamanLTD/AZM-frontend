@@ -1195,9 +1195,13 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 padding: EdgeInsets.zero,
                 onPressed: tap,
-                icon: CircleAvatar(
-                  radius: 20,
-                  backgroundColor: fill,
+                icon: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: fill,
+                    shape: BoxShape.circle,
+                  ),
                   child: Icon(
                     downloading
                         ? HugeIconsStroke.cancel01
