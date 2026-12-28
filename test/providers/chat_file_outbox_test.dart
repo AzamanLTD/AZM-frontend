@@ -259,6 +259,27 @@ void main() {
     expect(files(), ['$id.jpg']);
   });
 
+  fileTest('a mismatched attachment cannot be sent on restart or retry', (
+    tester,
+  ) async {
+    uploads.faults.add(http.ClientException('gone'));
+    await send(tester, 'cat');
+    final id = mine().single.localId;
+    await closeApp(tester);
+    File('${folder.path}/other.jpg').writeAsStringSync('other');
+    final record = jsonDecode(kept[ChatOutbox.storageKey]!) as Map;
+    (record['messages'] as List).single['message']['file'] = 'other.jpg';
+    kept[ChatOutbox.storageKey] = jsonEncode(record);
+    await openApp(tester);
+    expect(mine().single.status, MessageStatus.failed);
+    expect(chat().failureReason(id), 'The file is not on this phone any more.');
+    chat().retryMessage(id);
+    await settle(tester);
+    expect(mine().single.status, MessageStatus.failed);
+    expect(emitted(), isEmpty);
+    expect(uploads.asked, ['image cat']);
+  });
+
   fileTest('it goes on when the chat is closed', (tester) async {
     final sender = container.listen(chatOutboxSenderProvider, (_, __) {});
     uploads.gate = Completer();

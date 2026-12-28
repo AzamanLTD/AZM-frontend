@@ -177,7 +177,10 @@ class ChatOutbox extends ChangeNotifier {
         final unsent = UnsentMessage.fromJson(json);
         if (unsent == null || unsent.message.senderId != userId) continue;
         final file = (json as Map)['message']['file'];
-        if (file is String) {
+        // A damaged row must never pick up a different message's attachment.
+        if (file is String &&
+            file == ChatFiles.nameOf(file) &&
+            file.split('.').first == unsent.localId) {
           files.add(file);
           unsent.message = unsent.message.copyWith(
             localFile: await _files.find(file),

@@ -88,8 +88,18 @@ class ChatMessage {
 
   bool get hasMedia => (mediaUrl ?? '').isNotEmpty || localFile != null;
 
-  /// Its file has not reached the server, so the message itself cannot have.
-  bool get needsUpload => localFile != null && (mediaUrl ?? '').isEmpty;
+  /// Missing local copies still need the upload path to report ChatFileGone.
+  /// Never send an empty attachment as if the file had already arrived.
+  bool get needsUpload =>
+      (mediaUrl ?? '').isEmpty &&
+      (localFile != null ||
+          (id.isEmpty &&
+              const {
+                MessageKind.image,
+                MessageKind.video,
+                MessageKind.audio,
+                MessageKind.document,
+              }.contains(kind)));
 
   final String? mediaType;
   final String? mediaMimeType;
