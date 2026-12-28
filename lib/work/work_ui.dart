@@ -10,7 +10,8 @@
 // =============================================================================
 
 import 'dart:async';
-import 'package:azaman/widgets/glass/az_glass_nav.dart';
+import 'package:azaman/widgets/glass/az_glass_surface.dart';
+import 'package:azaman/widgets/navigation/nav_tab_glyph.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'dart:math' as math;
 
@@ -444,10 +445,32 @@ class WorkTabItem {
   const WorkTabItem(this.label, this.icon);
   final String label;
   final IconData icon;
+
+  IconData get activeIcon => _selectedIcons[icon] ?? icon;
+
+  static final _selectedIcons = <IconData, IconData>{
+    HugeIconsStroke.store01: HugeIconsSolid.store01,
+    HugeIconsStroke.home01: HugeIconsSolid.home01,
+    HugeIconsStroke.chefHat: HugeIconsSolid.chefHat,
+    HugeIconsStroke.briefcase01: HugeIconsSolid.briefcase01,
+    HugeIconsStroke.diningTable: HugeIconsSolid.diningTable,
+    HugeIconsStroke.package: HugeIconsSolid.package,
+    HugeIconsStroke.shoppingBag01: HugeIconsSolid.shoppingBag01,
+    HugeIconsStroke.cashier: HugeIconsSolid.cashier,
+    HugeIconsStroke.bedSingle01: HugeIconsSolid.bedSingle01,
+    HugeIconsStroke.hotel01: HugeIconsSolid.hotel01,
+    HugeIconsStroke.bus01: HugeIconsSolid.bus01,
+    HugeIconsStroke.fuelStation: HugeIconsSolid.fuelStation,
+    HugeIconsStroke.userGroup: HugeIconsSolid.userGroup,
+    HugeIconsStroke.user: HugeIconsSolid.user,
+    HugeIconsStroke.ticket01: HugeIconsSolid.ticket01,
+    HugeIconsStroke.invoice01: HugeIconsSolid.invoice01,
+    HugeIconsStroke.key01: HugeIconsSolid.key01,
+    HugeIconsStroke.calendar03: HugeIconsSolid.calendar03,
+  };
 }
 
-/// The floating tab band: one soft contact shadow, a selected pill in the Work
-/// colour. Each target is at least 48 points.
+/// Work uses the Home glyph and bar, with a destination in every slot.
 class WorkTabBand extends ConsumerWidget {
   const WorkTabBand({
     super.key,
@@ -468,11 +491,9 @@ class WorkTabBand extends ConsumerWidget {
     final l10n = MaterialLocalizations.of(context);
     return SizedBox(
       key: const ValueKey('work-tab-band'),
-      height: 54,
-      child: AzGlassNav(
+      height: NavBandMetrics.itemHeight + NavBandMetrics.barExtra,
+      child: AzGlassSurface(
         tier: AzGlassTier.solid,
-        itemCount: items.length,
-        selectedIndex: index,
         child: Row(
           children: [
             for (var i = 0; i < items.length; i++)
@@ -493,14 +514,11 @@ class WorkTabBand extends ConsumerWidget {
                       key: ValueKey('work-tab-${items[i].label}'),
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onChanged(i),
-                      child: SizedBox.expand(
-                        child: Icon(
-                          items[i].icon,
-                          size: 26,
-                          color: i == index
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                        ),
+                      child: NavTabGlyph(
+                        icon: items[i].icon,
+                        activeIcon: items[i].activeIcon,
+                        selected: i == index,
+                        colors: colors,
                       ),
                     ),
                   ),

@@ -35,6 +35,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/business_service.dart' show StaffAccess;
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
+import 'package:azaman/widgets/navigation/nav_tab_glyph.dart';
 import 'package:azaman/work/work_clock_screen.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_sheets.dart';
@@ -606,10 +607,20 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
             ),
             Container(
               color: colors.background,
-              padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 12 + bottom),
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                6,
+                gutter,
+                NavBandMetrics.bottomInset(bottom),
+              ),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 316),
+                  constraints: const BoxConstraints(
+                    maxWidth:
+                        NavBandMetrics.sideButton +
+                        8 +
+                        NavBandMetrics.maxBarWidth,
+                  ),
                   child: Row(
                     children: [
                       Tooltip(
@@ -622,10 +633,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                               ? 'Back to team'
                               : 'Back to Azaman',
                           onTap: covering ? closeCover : _leaveWork,
-                          size: 54,
+                          size: NavBandMetrics.sideButton,
                           child: Icon(
                             HugeIconsStroke.arrowLeft01,
-                            size: 26,
+                            size: 24,
                             color: colors.textPrimary,
                           ),
                         ),
@@ -764,9 +775,8 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onShift = session.isOnShift;
-    final eyebrow = business
-        ? 'MY BUSINESS · ${workplace.businessName.toUpperCase()}'
-        : '${onShift ? 'AT WORK' : 'WORK MODE'} · ${workplace.businessName.toUpperCase()}';
+    // Keep the workplace visible. The shift pill and role already identify the mode.
+    final eyebrow = workplace.businessName.toUpperCase();
     final mode = business
         ? 'My Business'
         : onShift
