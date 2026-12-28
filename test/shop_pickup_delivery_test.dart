@@ -111,7 +111,11 @@ class _FakeApi extends ShopFulfilmentApi {
   Future<List<ShopOrderView>> staffOrders({bool done = false}) async => orders;
 
   @override
-  Future<ShopOrderView> moveStage(String orderId, String stage) async {
+  Future<ShopOrderView> moveStage(
+    String orderId,
+    String stage, {
+    ShopCourier? expectedCourier,
+  }) async {
     moves.add('$orderId:$stage');
     return orders.firstWhere((o) => o.id == orderId);
   }
@@ -331,6 +335,39 @@ void main() {
         ),
       ),
     ];
+
+    testWidgets(
+      'a packed delivery shows its selected service or asks for review',
+      (tester) async {
+        final api = await pumpStaff(
+          tester,
+          _FakeApi(
+            orders: [
+              _view(
+                _orderJson(
+                  id: 'a1',
+                  stage: 'PACKED',
+                  fulfilment: 'DELIVERY',
+                  nextStages: ['OUT_FOR_DELIVERY'],
+                ),
+              ),
+              _view({
+                ..._orderJson(
+                  id: 'b2',
+                  stage: 'PACKED',
+                  fulfilment: 'DELIVERY',
+                  nextStages: ['OUT_FOR_DELIVERY'],
+                ),
+                'courier': {'kind': 'COURIER', 'name': 'East Express'},
+              }),
+            ],
+          ),
+        );
+        expect(find.text('Review delivery'), findsOneWidget);
+        expect(find.textContaining('East Express'), findsOneWidget);
+        expect(api.moves, isEmpty);
+      },
+    );
 
     testWidgets('lanes, joins the orders room, moves one step', (tester) async {
       final api = await pumpStaff(tester, _FakeApi(orders: board()));

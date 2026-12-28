@@ -7,6 +7,18 @@
 
 import 'package:azaman/business_kit/business_api.dart';
 
+typedef ShopCourier = ({String kind, String? name});
+
+ShopCourier? readShopCourier(dynamic value) {
+  if (value is! Map) return null;
+  if (value['kind'] == 'IN_HOUSE') return (kind: 'IN_HOUSE', name: null);
+  final name = value['name'];
+  if (value['kind'] == 'COURIER' && name is String && name.trim().isNotEmpty) {
+    return (kind: 'COURIER', name: name);
+  }
+  return null;
+}
+
 class ShopBranch {
   const ShopBranch({
     required this.id,
@@ -33,7 +45,15 @@ class ShopBranch {
 
 /// One thing that happened to an order, as the shop reads it.
 class ShopOrderEvent {
-  const ShopOrderEvent({required this.step, this.backTo, this.at, this.by});
+  const ShopOrderEvent({
+    required this.step,
+    this.backTo,
+    this.at,
+    this.by,
+    this.courier,
+  });
+
+  final ShopCourier? courier;
 
   /// A step, or TAKEN_BACK, or CANCELLED.
   final String step;
@@ -43,6 +63,9 @@ class ShopOrderEvent {
 
   factory ShopOrderEvent.fromJson(Json j) => ShopOrderEvent(
     step: '${j['step']}',
+    courier: j['step'] == 'OUT_FOR_DELIVERY'
+        ? readShopCourier(j['courier'])
+        : null,
     backTo: readText(j['backTo']),
     at: readTime(j['at']),
     by: readText(readMap(j['by'])['name']),

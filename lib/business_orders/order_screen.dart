@@ -189,6 +189,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               ),
             ),
           if (canWork) ?_next(o, look),
+          if (canWork && o.needsCourier) ...[
+            _where(o, tone, look, canWork),
+            const SizedBox(height: 14),
+          ],
           _Items(order: o, tone: tone, look: look),
           if (o.customerNotes case final note?) ...[
             const SizedBox(height: 14),
@@ -205,8 +209,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               ],
             ),
           ],
-          const SizedBox(height: 14),
-          _where(o, tone, look, canWork),
+          if (!canWork || !o.needsCourier) ...[
+            const SizedBox(height: 14),
+            _where(o, tone, look, canWork),
+          ],
           for (final p in o.problems)
             if (!p.open) ...[
               const SizedBox(height: 14),
@@ -232,11 +238,19 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   Widget? _next(ShopOrderView o, SettingsLook look) {
     final (String, String, VoidCallback)? next = o.branchNeeded && _shop != null
         ? ('order-branch', 'Choose the branch', _branch)
+        : o.needsCourier
+        ? null
         : o.nextStage != null
         ? (
             'order-next',
             shopActionWord(o.nextStage!),
-            () => _do(() => _api.moveStage(o.id, o.nextStage!)),
+            () => _do(
+              () => _api.moveStage(
+                o.id,
+                o.nextStage!,
+                expectedCourier: o.courier,
+              ),
+            ),
           )
         : o.canHandOver
         ? ('order-handover', 'Hand over', () => _handOver(o))
@@ -275,7 +289,11 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             look: look,
             icon: HugeIconsStroke.deliveryTruck01,
             title: o.courier!.name ?? 'Store rider',
-            subtitle: 'Selected for delivery. Arrange collection separately.',
+            subtitle: o.needsCourier
+                ? 'This service is unavailable. Choose another before sending.'
+                : o.stage == 'OUT_FOR_DELIVERY' || o.handedOver
+                ? 'Delivery service'
+                : 'Selected for delivery. Arrange collection separately.',
           ),
         if (o.isDelivery && canWork && o.canHandOver && !o.handedOver)
           for (final choice in o.courierOptions.where((c) => c != o.courier))
@@ -393,7 +411,11 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             look: look,
             icon: eventIcon(e.step),
             title: eventWords(e),
-            subtitle: [?whenWords(e.at), ?e.by].join(' · ').ifSaid,
+            subtitle: [
+              ?whenWords(e.at),
+              ?e.by,
+              if (e.courier case final c?) c.name ?? 'Store rider',
+            ].join(' · ').ifSaid,
           ),
     ];
     return rows.isEmpty
