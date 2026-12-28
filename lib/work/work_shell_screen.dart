@@ -562,13 +562,19 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final all = ref.read(myWorkplacesProvider).valueOrNull ?? const [];
     if (all.length < 2) return;
     final session = ref.read(workSessionProvider);
+    final owner = ref.read(workSessionProvider.notifier);
     final choice = await showWorkplaceChooser(
       context,
       workplaces: all,
       preselectId: current.id,
       onShiftAtId: session.isOnShift ? session.workplace?.id : null,
     );
-    if (choice == null || !mounted) return;
+    if (choice == null ||
+        !mounted ||
+        !identical(owner, ref.read(workSessionProvider.notifier)) ||
+        !identical(session, ref.read(workSessionProvider))) {
+      return;
+    }
     _coverJob = null;
     if (session.isOnShift) return;
     ref.read(activeWorkplaceProvider.notifier).state = choice.workplace.id;
@@ -596,7 +602,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     await openWorkClock(context);
     // Back from the clock page: a refusal or a cancel leaves us off shift.
     if (!mounted) return;
-    if (ref.read(workSessionProvider).phase == WorkPhase.clockInRefused) {
+    if (identical(n, ref.read(workSessionProvider.notifier)) &&
+        ref.read(workSessionProvider).phase == WorkPhase.clockInRefused) {
       n.dismiss();
     }
   }
@@ -611,13 +618,18 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   }
 
   Future<void> _endShift() async {
-    final res = await showEndShiftSheet(context);
-    if (res == null || !mounted) return;
     final n = ref.read(workSessionProvider.notifier);
+    final res = await showEndShiftSheet(context);
+    if (res == null ||
+        !mounted ||
+        !identical(n, ref.read(workSessionProvider.notifier))) {
+      return;
+    }
     n.endShift(handOverTo: res.handOverTo);
     await openWorkClock(context, clockOut: true);
     if (!mounted) return;
-    if (ref.read(workSessionProvider).phase == WorkPhase.off) {
+    if (identical(n, ref.read(workSessionProvider.notifier)) &&
+        ref.read(workSessionProvider).phase == WorkPhase.off) {
       // Summary read and closed: leave Work mode.
       _leaveWork();
     }

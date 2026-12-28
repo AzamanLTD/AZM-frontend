@@ -3,11 +3,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:azaman/work/work_sheets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
@@ -121,7 +125,129 @@ ProviderContainer _container(_Employer e) {
   return c;
 }
 
+class _Member extends AuthProvider {
+  @override
+  User? user;
+
+  void select(String id) {
+    user = User.fromJson({
+      'id': id,
+      'username': id,
+      'email': '$id@example.com',
+      'role': 'USER',
+    });
+    notifyListeners();
+  }
+}
+
 void main() {
+  testWidgets(
+    'a workplace chooser closes on account change without popping a newer page',
+    (tester) async {
+      final member = _Member()..select('a');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authProvider.overrideWith((_) => member)],
+          child: const MaterialApp(home: Scaffold(body: Text('Home'))),
+        ),
+      );
+      final context = tester.element(find.text('Home'));
+      final nav = Navigator.of(context);
+      final result = showWorkplaceChooser(context, workplaces: [_scheduled()]);
+      await tester.pumpAndSettle();
+      expect(find.text("Chef Abby's"), findsWidgets);
+      member.select('a');
+      await tester.pumpAndSettle();
+      expect(find.text("Chef Abby's"), findsWidgets);
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('New page')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      member.select('b');
+      await tester.pumpAndSettle();
+      expect(find.text('New page'), findsOneWidget);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(await result, isNull);
+    },
+  );
+
+  for (final stage in ['clocking in', 'clocking out', 'queued']) {
+    testWidgets(
+      'switching members while $stage clears the shift and cancels retries',
+      (tester) async {
+        final member = _Member()..select('a');
+        final gate = Completer<http.Response>();
+        final e = _Employer([
+          if (stage != 'clocking in') () => _ok({'success': true}),
+          () => gate.future,
+          () => _ok({'success': true}),
+        ]);
+        final c = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith((_) => member),
+            apiClientProvider.overrideWithValue(e),
+          ],
+        );
+        final sub = c.listen(workSessionProvider, (_, _) {});
+        try {
+          final n = c.read(workSessionProvider.notifier);
+          var pending = n.clockIn(_scheduled());
+          if (stage != 'clocking in') {
+            await tester.pump(kWorkMinPending);
+            await pending;
+            pending = n.endShift();
+          }
+          if (stage == 'queued') {
+            gate.completeError(Exception('offline'));
+            await tester.pump(kWorkMinPending);
+            await pending;
+            expect(sub.read().phase, WorkPhase.clockOutQueued);
+          }
+          final calls = e.calls.length;
+          member.select('b');
+          await tester.pump();
+          if (!gate.isCompleted) gate.complete(_ok({'success': true}));
+          await tester.pump(kWorkMinPending);
+          await pending;
+          await tester.pump(kWorkRetryEvery);
+          expect(e.calls, hasLength(calls));
+          expect(sub.read().phase, WorkPhase.off);
+          expect(sub.read().workplace, isNull);
+        } finally {
+          c.dispose();
+        }
+      },
+    );
+  }
+
+  test('previous schedule is unavailable during a new member read', () async {
+    final member = _Member()..select('a');
+    final gate = Completer<http.Response>();
+    var reads = 0;
+    final e = _Employer(
+      [],
+      schedule: () => ++reads == 1 ? _shifts([_row('a-only')]) : gate.future,
+    );
+    final c = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith((_) => member),
+        apiClientProvider.overrideWithValue(e),
+      ],
+    );
+    addTearDown(c.dispose);
+    final sub = c.listen(workScheduleProvider, (_, _) {});
+    await c.read(workScheduleProvider.future);
+    expect(sub.read().requireValue.shifts.single.id, 'a-only');
+    member.select('b');
+    expect(sub.read().valueOrNull?.shifts ?? [], isEmpty);
+    gate.complete(_shifts([]));
+    expect((await c.read(workScheduleProvider.future)).shifts, isEmpty);
+  });
+
   test('a missing confirmation cannot start or end a shift', () async {
     final e = _Employer([
       () => _ok({}),

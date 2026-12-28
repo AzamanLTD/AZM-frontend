@@ -36,6 +36,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -252,6 +253,11 @@ Future<WorkSchedule> readWorkSchedule(ApiClient api) async {
 final workScheduleProvider = FutureProvider.autoDispose<WorkSchedule>((
   ref,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(WorkSchedule.unknown);
+    ref.state = const AsyncLoading();
+  }
   try {
     return await readWorkSchedule(ref.watch(apiClientProvider));
   } catch (_) {
@@ -284,6 +290,7 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
 
   @override
   void dispose() {
+    _attempt++;
     _retry?.cancel();
     super.dispose();
   }
@@ -470,6 +477,7 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
   String? _handOver;
 
   Future<void> _sendClockOut(String? handOverTo) async {
+    final attempt = ++_attempt;
     _handOver = handOverTo ?? _handOver;
     final shiftId = state.shiftId;
     final path = shiftId != null
@@ -489,9 +497,11 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
             idempotencyKey: _clockOutKey,
           );
       await _holdMinimum(started);
+      if (attempt != _attempt) return;
       final body = _shiftReply(res.statusCode, res.body);
       if (res.statusCode >= 400 || body['success'] == false) {
         await _openUnlessClosed(
+          attempt,
           body['message']?.toString() ?? 'The server did not end it.',
         );
         return;
@@ -499,9 +509,11 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
       _ended(body, _shiftOf(body));
     } on ApiException catch (e) {
       await _holdMinimum(started);
-      await _openUnlessClosed(e.message);
+      if (attempt != _attempt) return;
+      await _openUnlessClosed(attempt, e.message);
     } catch (_) {
       await _holdMinimum(started);
+      if (attempt != _attempt) return;
       state = state.copyWith(
         phase: WorkPhase.clockOutQueued,
         queuedAt: state.queuedAt ?? DateTime.now(),
@@ -533,8 +545,10 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
 
   /// A refused clock-out leaves the shift open, unless the server's record
   /// shows it closed: an earlier send landed and its answer was lost.
-  Future<void> _openUnlessClosed(String why) async {
-    final closed = (await _scheduleOrUnknown()).closed(state.shiftId);
+  Future<void> _openUnlessClosed(int attempt, String why) async {
+    final schedule = await _scheduleOrUnknown();
+    if (attempt != _attempt) return;
+    final closed = schedule.closed(state.shiftId);
     if (closed != null) {
       _ended(const {}, closed);
     } else {
@@ -629,9 +643,12 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
 }
 
 final workSessionProvider =
-    StateNotifierProvider<WorkSessionNotifier, WorkSession>(
-      (ref) => WorkSessionNotifier(ref),
-    );
+    StateNotifierProvider<WorkSessionNotifier, WorkSession>((ref) {
+      // A shift and its pending retries belong to one member, even if the
+      // next member happens to work at the same business.
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return WorkSessionNotifier(ref);
+    });
 
 // ── Open items, today's numbers ──────────────────────────────────────────────
 
@@ -665,6 +682,11 @@ class WorkHandOver {
 final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
   ref,
 ) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(WorkOpenItems.unknown);
+    ref.state = const AsyncLoading();
+  }
   final id = ref.watch(activeWorkplaceProvider);
   try {
     final res = await ref
@@ -731,6 +753,11 @@ class WorkTarget {
 
 /// GET /business-os/employees/work/today  (PROPOSED).
 final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (ref.state.hasValue) {
+    ref.state = const AsyncData(WorkToday.none);
+    ref.state = const AsyncLoading();
+  }
   final id = ref.watch(activeWorkplaceProvider);
   try {
     final res = await ref
