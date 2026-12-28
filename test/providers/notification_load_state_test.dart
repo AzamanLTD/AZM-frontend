@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/models/user_model.dart';
+import 'package:azaman/models/notification_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -19,6 +20,14 @@ class _Api extends ApiClient {
   _Api() : super();
 
   int gets = 0;
+  final deletion = Completer<http.Response>();
+
+  @override
+  Future<http.Response> delete(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) => deletion.future;
   Future<http.Response> Function() onGet = () async =>
       http.Response('{"notifications": []}', 200);
 
@@ -34,6 +43,10 @@ class _Api extends ApiClient {
 }
 
 class _Socket implements SocketService {
+  late void Function(Map<String, dynamic>) receive;
+  @override
+  void onNewNotification(void Function(Map<String, dynamic>) cb) =>
+      receive = cb;
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
@@ -43,7 +56,10 @@ class _Auth extends AuthProvider {
 
   String? _token;
 
-  void signIn(String token) {
+  String id = 'u1';
+  String memberRole = 'USER';
+  void signIn(String? token, {String account = 'u1'}) {
+    id = account;
     _token = token;
     notifyListeners();
   }
@@ -52,11 +68,11 @@ class _Auth extends AuthProvider {
   User? get user => _token == null
       ? null
       : User.fromJson({
-          'id': 'u1',
+          'id': id,
           'username': 'u',
           'email': 'u@example.com',
           'token': _token,
-          'role': 'USER',
+          'role': memberRole,
         });
 }
 
@@ -74,6 +90,82 @@ void main() {
     addTearDown(c.dispose);
     return c;
   }
+
+  test(
+    'switching users clears alerts and rejects stale fetch and dismissal rollback',
+    () async {
+      final pending = Completer<http.Response>();
+      final api = _Api()..onGet = () => pending.future;
+      final auth = _Auth('token');
+      final c = make(api, auth);
+      final notifier = c.read(notificationProvider.notifier);
+      notifier.addNotification(AppNotification.fromJson({'id': 'old'}));
+      final deletion = notifier.deleteNotification('old');
+      notifier.addNotification(AppNotification.fromJson({'id': 'owner'}));
+      api.onGet = () async =>
+          http.Response('{"notifications":[{"id":"new"}]}', 200);
+      auth.signIn('new-token', account: 'u2');
+      expect(c.read(notificationProvider), isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      pending.complete(
+        http.Response('{"notifications":[{"id":"owner"}]}', 200),
+      );
+      api.deletion.complete(http.Response('', 503));
+      expect(await deletion, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(notificationProvider).single.id, 'new');
+      auth.signIn(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(notificationProvider), isEmpty);
+      expect(c.read(notificationLoadProvider), NotificationLoadState.idle);
+    },
+  );
+
+  test(
+    'a newer load wins and keeps an alert arriving during refresh',
+    () async {
+      final pending = Completer<http.Response>();
+      final api = _Api()..onGet = () => pending.future;
+      final c = make(api, _Auth('token'));
+      final notifier = c.read(notificationProvider.notifier);
+      api.onGet = () async =>
+          http.Response('{"notifications":[{"id":"row"}]}', 200);
+      final fetch = notifier.refresh();
+      notifier.addNotification(AppNotification.fromJson({'id': 'live'}));
+      await fetch;
+      pending.complete(http.Response('', 503));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(notificationProvider).map((n) => n.id), ['live', 'row']);
+      expect(c.read(notificationLoadProvider), NotificationLoadState.loaded);
+    },
+  );
+
+  test(
+    'an owner alert only renders from the matching session or its server inbox',
+    () async {
+      final api = _Api();
+      final auth = _Auth('token')..memberRole = 'ADMIN';
+      final c = make(api, auth);
+      c.listen(notificationProvider, (_, _) {});
+      await Future<void>.delayed(Duration.zero);
+      final socket = c.read(socketServiceProvider) as _Socket;
+      const alert = {
+        'id': 'signup',
+        'actionPayload': {'type': 'OWNER_SIGNUP'},
+      };
+      socket.receive({...alert, 'userId': 'u2'});
+      expect(c.read(notificationProvider), isEmpty);
+      socket.receive(alert);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.gets, 2);
+      expect(c.read(notificationProvider), isEmpty);
+      socket.receive({...alert, 'userId': 'u1'});
+      expect(c.read(notificationProvider).single.id, 'signup');
+      auth.signIn(null);
+      socket.receive(alert);
+      expect(c.read(notificationProvider), isEmpty);
+    },
+  );
 
   test('a fetch that is in flight is loading, then loaded', () async {
     final api = _Api();
