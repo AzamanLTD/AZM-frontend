@@ -102,7 +102,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         final api = ref.read(stockApiProvider(_id));
         count = await api.startCount();
         // Nothing to count is closed again, so it does not stay open for ever.
-        if (count.lines.isEmpty) await api.putInPlace(count.id);
+        if (count.lines.isEmpty) await api.putInPlace(count);
       } catch (e) {
         if (mounted) say(context, plainError(e), problem: true);
         return;
