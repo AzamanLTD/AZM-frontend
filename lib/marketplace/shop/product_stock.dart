@@ -9,6 +9,70 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:azaman/models/product_options.dart' show parseProductOptions;
+
+/// Only the publicly disclosed limits for a counted variant. A missing count
+/// permits a selection but never claims there are zero units.
+@immutable
+class CountedChoices {
+  final String group;
+  final Map<String, int?> limits;
+  const CountedChoices._(this.group, this.limits);
+
+  static CountedChoices? read(Map<String, dynamic> json) {
+    final rows = json['stockBySize'];
+    if (rows is! List || rows.isEmpty) return null;
+    final limits = <String, int?>{};
+    for (final row in rows) {
+      if (row is! Map) return null;
+      final name = row['name'];
+      if (name is! String || name.isEmpty || limits.containsKey(name)) {
+        return null;
+      }
+      final count = int.tryParse('${row['left']}');
+      limits[name] = row['soldOut'] == true
+          ? 0
+          : (count != null && count > 0 ? count : null);
+    }
+    final group = json['countedGroup'];
+    if (group is String && group.isNotEmpty) {
+      return CountedChoices._(group, Map.unmodifiable(limits));
+    }
+    // Older listings omitted the group name. Never guess between two
+    // groups that happen to share the same choices.
+    final matches = parseProductOptions(json['variants'], null).where(
+      (g) =>
+          g.required &&
+          g.options.length == limits.length &&
+          g.options.every((o) => limits.containsKey(o.name)),
+    );
+    if (matches.length != 1) return null;
+    return CountedChoices._(matches.single.name, Map.unmodifiable(limits));
+  }
+
+  Map<String, dynamic> toJson() => {
+    'countedGroup': group,
+    'stockBySize': [
+      for (final entry in limits.entries)
+        {'name': entry.key, 'soldOut': entry.value == 0, 'left': entry.value},
+    ],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CountedChoices &&
+      other.group == group &&
+      mapEquals(other.limits, limits);
+
+  @override
+  int get hashCode => Object.hash(
+    group,
+    Object.hashAllUnordered(
+      limits.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
+}
 
 enum StockState { untracked, inStock, low, soldOut }
 
@@ -18,6 +82,7 @@ class ProductStock {
 
   /// Units left, only when [state] is [StockState.low].
   final int? left;
+  final CountedChoices? choices;
 
   /// Sold out with stock on the way (a purchase order the shop placed).
   /// Null when unknown.
@@ -29,6 +94,7 @@ class ProductStock {
   const ProductStock({
     this.state = StockState.untracked,
     this.left,
+    this.choices,
     this.restockExpected,
     this.restockEta,
   });
@@ -36,6 +102,9 @@ class ProductStock {
   static const untracked = ProductStock();
 
   bool get soldOut => state == StockState.soldOut;
+
+  bool soldOutFor(Map<String, String> variants) =>
+      choices?.limits[variants[choices?.group]] == 0;
 
   /// From a public product read. [soldOutFlag] is the server's `soldOut`
   /// (also set when the kitchen or shop marked it unavailable), which wins
@@ -55,6 +124,7 @@ class ProductStock {
     final eta = DateTime.tryParse('${json['restockEta'] ?? ''}');
     final restock = json['restockExpected'];
     return ProductStock(
+      choices: CountedChoices.read(json),
       state: soldOutFlag ? StockState.soldOut : state,
       left: state == StockState.low && left != null && left > 0 ? left : null,
       restockExpected: restock is bool ? restock : null,
@@ -85,7 +155,9 @@ class ProductStock {
         return left == null ? 'Few left' : 'Only $left left';
       case StockState.soldOut:
         final eta = restockEta;
-        if (eta != null) return 'Back ${eta.day} ${_months[eta.month - 1]}';
+        if (eta != null) {
+          return 'Back ${eta.day} ${_months[eta.month - 1]}';
+        }
         if (restockExpected == true) return 'Back soon';
         return 'Sold out';
       case StockState.inStock:
@@ -99,11 +171,13 @@ class ProductStock {
       other is ProductStock &&
       other.state == state &&
       other.left == left &&
+      other.choices == choices &&
       other.restockExpected == restockExpected &&
       other.restockEta == restockEta;
 
   @override
-  int get hashCode => Object.hash(state, left, restockExpected, restockEta);
+  int get hashCode =>
+      Object.hash(state, left, choices, restockExpected, restockEta);
 }
 
 /// The stock line under a product, readable on any card colour in light and

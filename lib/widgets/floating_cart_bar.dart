@@ -337,8 +337,7 @@ class _FanPreview extends StatelessWidget {
                     width: 40,
                     height: 40,
                     child:
-                        items[i].image_url == null ||
-                            items[i].image_url!.isEmpty
+                        items[i].imageUrl == null || items[i].imageUrl!.isEmpty
                         ? ColoredBox(
                             color: Colors.white.withValues(alpha: 0.12),
                             child: Icon(
@@ -348,7 +347,7 @@ class _FanPreview extends StatelessWidget {
                             ),
                           )
                         : AzamanNetworkImage(
-                            imageUrl: items[i].image_url!,
+                            imageUrl: items[i].imageUrl!,
                             width: 40,
                             height: 40,
                             fit: BoxFit.cover,

@@ -2504,6 +2504,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         StorefrontExperience.ride => 'Cart',
         StorefrontExperience.generic => 'Cart',
       },
+      floatingBag: experience == StorefrontExperience.retail,
       trayIcon: experience == StorefrontExperience.restaurant
           ? HugeIconsStroke.restaurant01
           : HugeIconsStroke.shoppingBag01,

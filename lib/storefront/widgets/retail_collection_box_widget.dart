@@ -122,7 +122,12 @@ class _RetailCollectionBoxWidgetState
     if (raw is! List) return const [];
     return raw
         .whereType<Map>()
-        .map((item) => RetailProduct.fromJson(Map<String, dynamic>.from(item)))
+        .map(
+          (item) => RetailProduct.fromJson({
+            ...Map<String, dynamic>.from(item),
+            'businessProfileId': widget.businessProfileId,
+          }),
+        )
         .where((product) => product.id.isNotEmpty)
         .toList(growable: false);
   }

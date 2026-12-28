@@ -832,7 +832,7 @@ class _ToteThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = item.image_url;
+    final url = item.imageUrl;
     return Padding(
       padding: const EdgeInsets.only(right: AzSpace.xs),
       child: ClipPath(

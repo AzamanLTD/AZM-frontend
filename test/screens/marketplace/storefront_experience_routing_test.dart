@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -779,6 +780,15 @@ void main() {
         findsOneWidget,
         reason: 'a shop tray is a bag, not a plate',
       );
+      final bag = find.byKey(const ValueKey('restaurant-tray-rail-collapsed'));
+      expect(
+        find.descendant(of: bag, matching: find.byType(EatOrderBag)),
+        findsOneWidget,
+      );
+      final before = tester.getTopLeft(bag);
+      await tester.drag(bag, const Offset(-200, -200));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(bag), isNot(before));
       container.read(cartProvider.notifier).clearCart();
     });
 

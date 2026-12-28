@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/theme/merchant_identity.dart';
@@ -94,7 +95,25 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
     );
     // A choice with no price in either currency is not added: the sheet says
     // so rather than pricing it at its options alone or 0.
+    final left = ref
+        .watch(cartProvider)
+        .remainingStock(
+          widget.product.businessProfileId,
+          widget.product.id,
+          widget.product.stock.left,
+          widget.product.stock.choices,
+          selectionAsVariants(_selection),
+        );
     final problem =
+        (left != null && _quantity > left
+            ? (left == 0
+                  ? widget.product.stock.soldOutFor(
+                          selectionAsVariants(_selection),
+                        )
+                        ? 'Sold out'
+                        : 'All available units in bag'
+                  : 'Only $left more available')
+            : null) ??
         optionSelectionProblem(_groups, _selection) ??
         (unit == null && unitGhs == null ? 'Price unavailable' : null);
     final baseGhs = AzMoney.ghsExact(widget.product.priceGhs);
@@ -154,7 +173,8 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                     IconButton(
                       tooltip: 'One more',
                       key: const ValueKey('option-qty-plus'),
-                      onPressed: _quantity < 99
+                      onPressed:
+                          _quantity < 99 && (left == null || _quantity < left)
                           ? () => setState(() => _quantity++)
                           : null,
                       icon: const Icon(Icons.add_rounded),
