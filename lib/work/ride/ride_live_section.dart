@@ -551,7 +551,11 @@ class _TripView extends ConsumerWidget {
         ),
         WorkButton(
           key: const ValueKey('live-open-trip'),
-          label: 'Board and update trip',
+          label: access.can('transit.manifests.manage')
+              ? 'Board and update trip'
+              : access.can('transit.trips.manage')
+              ? 'Update trip'
+              : 'View trip',
           tone: tone,
           icon: HugeIconsStroke.qrCode,
           onTap: () => Navigator.of(context).push(

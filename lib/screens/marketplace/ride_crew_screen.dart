@@ -17,6 +17,14 @@
 // providers/ride_crew_controller.dart for how the queue is sent.
 // =============================================================================
 
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/providers/worker_provider.dart'
+    show
+        staffAccessProvider,
+        workBusinessIdProvider,
+        scheduleBusinessIdProvider;
+import 'package:azaman/services/ride_crew_service.dart'
+    show rideWorkplaceProvider;
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -561,6 +569,31 @@ Future<String?> openCrewScanner(BuildContext context) => Navigator.of(
   context,
 ).push<String>(MaterialPageRoute(builder: (_) => const _CrewScannerPage()));
 
+// A dispatcher may move a trip through its stages without checking tickets.
+// A dashboard can open a different operator from the selected staff job.
+final _crewActions = Provider.autoDispose<({bool scan, bool update})>((ref) {
+  final id = ref.watch(rideWorkplaceProvider);
+  const none = (scan: false, update: false);
+  if (id == null || id.isEmpty) return none;
+  final bool Function(String) can;
+  if (id == ref.watch(workBusinessIdProvider)) {
+    final staff = ref.watch(staffAccessProvider).asData?.value;
+    if (staff == null ||
+        staff.business.id != id &&
+            staff.business.id != ref.watch(scheduleBusinessIdProvider)) {
+      return none;
+    }
+    can = staff.can;
+  } else {
+    final hands = ref.watch(handsProvider(id)).asData?.value;
+    if (hands == null) return none;
+    can = hands.can;
+  }
+  if (!can('transit.manifests.view')) return none;
+  final scan = can('transit.manifests.manage');
+  return (scan: scan, update: scan || can('transit.trips.manage'));
+}, dependencies: [rideWorkplaceProvider]);
+
 class RideCrewTripScreen extends ConsumerStatefulWidget {
   final String tripId;
   final CrewScannerOpener openScanner;
@@ -606,6 +639,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
     }
     AzamanHaptics.commit();
     if (!mounted || !identical(controller, _c)) return;
+    if (!ref.read(_crewActions).update) return;
     final problem = await controller.tap(widget.tripId, status);
     _reportStep(controller, problem);
   }
@@ -633,6 +667,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
     );
     if (picked == null || !mounted || !identical(controller, _c)) return;
     AzamanHaptics.commit();
+    if (!ref.read(_crewActions).update) return;
     final problem = await controller.tap(
       widget.tripId,
       'DELAYED',
@@ -643,10 +678,17 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   }
 
   Future<void> _scan() async {
-    if (_scanning) return;
+    if (_scanning || !ref.read(_crewActions).scan) return;
     final controller = _c;
     final raw = await widget.openScanner(context);
     if (raw == null || !mounted || !identical(controller, _c)) return;
+    final current = ref.read(rideCrewProvider).trip(widget.tripId);
+    if (!ref.read(_crewActions).scan ||
+        current == null ||
+        current.hasLeft ||
+        current.status == 'CANCELLED') {
+      return;
+    }
     setState(() {
       _scanning = true;
       _last = null;
@@ -684,14 +726,18 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
         body: _Empty(colors: lower, text: 'This trip is not on today\'s list.'),
       );
     }
-    final steps = crewNextSteps(trip.status);
+    final actions = ref.watch(_crewActions);
+    final steps = actions.update
+        ? crewNextSteps(trip.status)
+        : const <String>[];
+    final canDelay = actions.update && crewMayDelay(trip.status);
     final passengers = [...trip.passengers]
       ..sort((a, b) {
         final sa = a.seats.isEmpty ? '' : a.seats.first.$1;
         final sb = b.seats.isEmpty ? '' : b.seats.first.$1;
         return _seatCompare(sa, sb);
       });
-    final canScan = !trip.hasLeft && trip.status != 'CANCELLED';
+    final canScan = actions.scan && !trip.hasLeft && trip.status != 'CANCELLED';
 
     return Scaffold(
       backgroundColor: lowerFill,
@@ -767,7 +813,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
                                 ),
                               Row(
                                 children: [
-                                  if (crewMayDelay(trip.status))
+                                  if (canDelay)
                                     Expanded(
                                       child: _BigTap(
                                         key: const Key('crew-step-DELAYED'),
@@ -778,7 +824,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
                                         onTap: () => _delay(upper),
                                       ),
                                     ),
-                                  if (crewMayDelay(trip.status) && canScan)
+                                  if (canDelay && canScan)
                                     const SizedBox(width: 10),
                                   if (canScan)
                                     Expanded(
@@ -1223,7 +1269,8 @@ class _CrewScannerPage extends StatefulWidget {
   State<_CrewScannerPage> createState() => _CrewScannerPageState();
 }
 
-class _CrewScannerPageState extends State<_CrewScannerPage> with HideAssistant<_CrewScannerPage> {
+class _CrewScannerPageState extends State<_CrewScannerPage>
+    with HideAssistant<_CrewScannerPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
