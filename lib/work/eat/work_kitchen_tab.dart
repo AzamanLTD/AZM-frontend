@@ -82,7 +82,13 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
     final notifier = ref.read(kitchenBoardProvider.notifier);
     final now = _now();
 
-    final rules = ref.watch(kitchenRulesProvider).valueOrNull;
+    final rules = ref.watch(kitchenRulesProvider).asData?.value;
+    final canManageAtOpen = widget.canManage;
+    final canSetAtOpen = widget.canSet;
+    bool stillAllowed() =>
+        mounted &&
+        widget.canManage &&
+        identical(notifier, ref.read(kitchenBoardProvider.notifier));
     final places = {
       for (final t in board.tickets.valueOrNull ?? const <KitchenTicket>[])
         for (final i in t.items) t.stationOf(i),
@@ -158,6 +164,15 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                         context,
                         child: KitchenRulesSheet(
                           tone: widget.tone,
+                          service: ref.read(kitchenServiceProvider),
+                          stillAllowed: () =>
+                              mounted &&
+                              identical(
+                                notifier,
+                                ref.read(kitchenBoardProvider.notifier),
+                              ) &&
+                              (!canManageAtOpen || widget.canManage) &&
+                              (!canSetAtOpen || widget.canSet),
                           canManage: widget.canManage,
                           canSet: widget.canSet,
                         ),
@@ -291,8 +306,12 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                     ticket: t,
                     item: i,
                     tone: widget.tone,
-                    onReady: () => notifier.itemReady(t, i),
-                    onOut: () => notifier.ranOut(t, i),
+                    onReady: () {
+                      if (stillAllowed()) notifier.itemReady(t, i);
+                    },
+                    onOut: () {
+                      if (stillAllowed()) notifier.ranOut(t, i);
+                    },
                   ),
                 ),
               ),

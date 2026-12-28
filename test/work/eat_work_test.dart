@@ -1,5 +1,6 @@
 // Work mode, Eat: the kitchen queue and the waiter's floor, against the demo
 // restaurant (one set of tickets and tables, so the two phones agree).
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
+import 'package:azaman/work/eat/service_place.dart';
 import 'package:azaman/work/eat/work_floor_tab.dart';
 import 'package:azaman/work/eat/work_kitchen_tab.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -45,6 +47,42 @@ ApiClient _demoApi() => ApiClient(
     return res ?? http.Response('{"success":false}', 404);
   }),
 );
+
+class _Kitchen extends KitchenService {
+  _Kitchen() : super(_demoApi());
+
+  final preparing = Completer<void>();
+  final writes = <String>[];
+  int? readFailure;
+  Completer<List<KitchenTicket>>? pending;
+  static const ticket = KitchenTicket(
+    id: 't',
+    number: 7,
+    status: 'NEW',
+    items: [KitchenItem(id: 'i', name: 'Rice', quantity: 1, status: 'NEW')],
+  );
+
+  @override
+  Future<List<KitchenTicket>> board() async {
+    final failure = readFailure;
+    if (failure != null) {
+      throw ApiException(statusCode: failure, message: 'Read failed');
+    }
+    if (pending != null) return pending!.future;
+    return const [ticket];
+  }
+
+  @override
+  Future<void> setItem(String id, String itemId, String status) async {
+    writes.add(status);
+    if (status == 'PREPARING') await preparing.future;
+  }
+
+  @override
+  Future<void> setStatus(String id, String status) async {
+    writes.add(status);
+  }
+}
 
 ProviderContainer _container() {
   final c = ProviderContainer(
@@ -180,6 +218,64 @@ void main() {
         '#0411 · Takeaway · Yaw',
       );
     });
+  });
+
+  group('kitchen access', () {
+    for (final code in [401, 403]) {
+      test('a $code clears tickets and stops the next dish write', () async {
+        final service = _Kitchen();
+        final c = ProviderContainer(
+          overrides: [kitchenServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(c.dispose);
+        c.listen(kitchenBoardProvider, (_, __) {});
+        final board = c.read(kitchenBoardProvider.notifier);
+        await _until(() => c.read(kitchenBoardProvider).tickets.hasValue);
+        service.readFailure = 503;
+        await board.refresh();
+        expect(c.read(kitchenBoardProvider).tickets.value, [_Kitchen.ticket]);
+        final action = board.itemReady(
+          _Kitchen.ticket,
+          _Kitchen.ticket.items.single,
+        );
+        service.readFailure = code;
+        await board.refresh();
+        final denied = c.read(kitchenBoardProvider);
+        expect(denied.tickets.hasValue, isFalse);
+        expect(denied.tickets.hasError, isTrue);
+        expect(denied.readAt, isNull);
+        expect(denied.busy, isEmpty);
+        await board.start(_Kitchen.ticket);
+        service.readFailure = null;
+        await board.refresh();
+        service.preparing.complete();
+        await action;
+        expect(service.writes, ['PREPARING']);
+      });
+    }
+
+    test(
+      'a delayed poll cannot restore tickets after a denied reload',
+      () async {
+        final service = _Kitchen();
+        final c = ProviderContainer(
+          overrides: [kitchenServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(c.dispose);
+        c.listen(kitchenBoardProvider, (_, __) {});
+        final board = c.read(kitchenBoardProvider.notifier);
+        await _until(() => c.read(kitchenBoardProvider).tickets.hasValue);
+        final pending = Completer<List<KitchenTicket>>();
+        service.pending = pending;
+        final poll = board.refresh();
+        service.readFailure = 403;
+        await board.start(_Kitchen.ticket);
+        pending.complete(const [_Kitchen.ticket]);
+        await poll;
+        expect(c.read(kitchenBoardProvider).tickets.hasValue, isFalse);
+        expect(service.writes, ['PREPARING']);
+      },
+    );
   });
 
   group('the demo kitchen', () {
@@ -419,6 +515,26 @@ void main() {
         expect(find.byKey(const ValueKey('kitchen-ticket-k411')), findsNothing);
       },
     );
+
+    testWidgets('the old kitchen sheet cannot pause a new workplace', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        WorkKitchenTab(tone: WorkTone.of(null), canManage: true),
+      );
+      final c = ProviderScope.containerOf(
+        tester.element(find.byType(WorkKitchenTab)),
+        listen: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('kitchen-rules')));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('kitchen-pause')), findsOneWidget);
+      c.read(serviceOpenProvider.notifier).state = 'another-restaurant';
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('kitchen-pause')), findsNothing);
+      expect(find.text('Access changed. Reopen the kitchen.'), findsOneWidget);
+    });
 
     testWidgets('kitchen without the manage right is read-only', (
       tester,

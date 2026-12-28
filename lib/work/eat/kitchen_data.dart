@@ -23,6 +23,7 @@ import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/models/floor_models.dart' show FloorBranch;
 import 'package:azaman/services/workplace_headers.dart';
@@ -328,13 +329,15 @@ class KitchenService {
   }
 }
 
-final kitchenServiceProvider = Provider<KitchenService>(
-  (ref) => KitchenService(
+final kitchenServiceProvider = Provider<KitchenService>((ref) {
+  // Two staff accounts can work in the same restaurant and branch.
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  return KitchenService(
     ref.watch(apiClientProvider),
     workplaceId: ref.watch(serviceBusinessProvider),
     branch: ref.watch(serviceBranchProvider),
-  ),
-);
+  );
+});
 
 /// Read again after every change; an error on an older server.
 final kitchenRulesProvider = FutureProvider.autoDispose<KitchenRules>(
@@ -408,45 +411,56 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
   final KitchenService _service;
   Timer? _timer;
   bool _reading = false;
+  int _readId = 0;
+  int _access = 0;
 
   Future<void> refresh() async {
-    if (_reading) return;
+    if (!mounted || _reading) return;
+    final read = ++_readId;
     _reading = true;
     try {
       final list = await _service.board();
-      if (mounted) {
+      if (mounted && read == _readId) {
         state = state.copyWith(
           tickets: AsyncValue.data(list),
           readAt: DateTime.now(),
         );
       }
     } catch (e, st) {
-      // Keep the last good board; say so only when there is none.
-      if (mounted && !state.tickets.hasValue) {
+      if (!mounted || read != _readId) return;
+      // An outage can keep the last good board. A denied read cannot.
+      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+        _access++;
+        state = KitchenBoardState(tickets: AsyncValue.error(e, st));
+      } else if (!state.tickets.hasValue) {
         state = state.copyWith(tickets: AsyncValue.error(e, st));
       }
     } finally {
-      _reading = false;
+      if (read == _readId) _reading = false;
     }
   }
 
   Future<void> _act(String id, Future<void> Function() call) async {
-    if (state.busy.contains(id)) return;
+    if (!mounted || !state.tickets.hasValue || state.busy.contains(id)) return;
+    final access = _access;
     state = state.copyWith(
       busy: {...state.busy, id},
       problems: {...state.problems}..remove(id),
     );
     try {
       await call();
+      if (!mounted || access != _access) return;
       _reading = false;
       await refresh();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || access != _access) return;
       state = state.copyWith(
         problems: {...state.problems, id: kitchenErrorText(e)},
       );
     } finally {
-      if (mounted) state = state.copyWith(busy: {...state.busy}..remove(id));
+      if (mounted && access == _access) {
+        state = state.copyWith(busy: {...state.busy}..remove(id));
+      }
     }
   }
 
@@ -456,7 +470,9 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
   /// The whole ticket, or only what one part of the kitchen makes.
   Future<void> ready(KitchenTicket t, {String? place}) => _act(t.id, () async {
     if (place == null) return _service.setStatus(t.id, 'READY');
+    final access = _access;
     for (final i in t.at(place)) {
+      if (!mounted || access != _access) return;
       await _oneReady(t.id, i);
     }
   });
@@ -471,7 +487,11 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
   /// The server moves a dish one step at a time.
   Future<void> _oneReady(String id, KitchenItem i) async {
     if (i.isDone || i.isOut) return;
-    if (i.status == 'NEW') await _service.setItem(id, i.id, 'PREPARING');
+    if (i.status == 'NEW') {
+      final access = _access;
+      await _service.setItem(id, i.id, 'PREPARING');
+      if (!mounted || access != _access) return;
+    }
     await _service.setItem(id, i.id, 'READY');
   }
 
