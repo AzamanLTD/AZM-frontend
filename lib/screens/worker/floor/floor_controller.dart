@@ -52,6 +52,8 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   Timer? _debounce;
   bool _loading = false;
   bool _again = false;
+  // A read started before a confirmed change must not undo it on screen.
+  int _revision = 0;
 
   final _buzzes = StreamController<FloorBuzz>.broadcast();
 
@@ -64,9 +66,10 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
       return;
     }
     _loading = true;
+    final revision = _revision;
     try {
       final snap = await _service.floor(locationId: branch);
-      if (mounted) state = AsyncValue.data(snap);
+      if (mounted && revision == _revision) state = AsyncValue.data(snap);
     } catch (e, st) {
       // Keep what is on screen when a refresh fails; say so only when there
       // is nothing to show.
@@ -84,6 +87,7 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   void applyTable(FloorTable table) {
     final snap = state.valueOrNull;
     if (snap == null || !mounted) return;
+    _revision++;
     final tables = [
       for (final t in snap.tables) t.tabId == table.tabId ? table : t,
       if (snap.byTab(table.tabId) == null) table,
@@ -101,6 +105,7 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   void takeOffFloor(String tabId) {
     final snap = state.valueOrNull;
     if (snap == null || !mounted) return;
+    _revision++;
     state = AsyncValue.data(
       snap.withTables(
         snap.tables.where((t) => t.tabId != tabId).toList(),

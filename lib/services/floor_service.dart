@@ -164,10 +164,14 @@ class FloorService {
       _post('/dine-in/floor/tabs/$tabId/release');
 
   /// restaurant.floor.assign: give the table to [waiterUserId], or to nobody.
-  Future<FloorTable> assign(String tabId, int? waiterUserId) => _post(
-    '/dine-in/floor/tabs/$tabId/assign',
-    {'waiterUserId': waiterUserId},
-  );
+  Future<FloorTable> assign(
+    String tabId,
+    int? waiterUserId, {
+    required int? expectedWaiterUserId,
+  }) => _post('/dine-in/floor/tabs/$tabId/assign', {
+    'waiterUserId': waiterUserId,
+    'expectedWaiterUserId': expectedWaiterUserId,
+  });
 
   /// [selection] names what was chosen ({"size": "Large"}); [note] is for the
   /// kitchen.
@@ -260,6 +264,8 @@ final floorServiceProvider = Provider<FloorService>(
 String floorErrorText(Object error) {
   if (error is ApiException) {
     switch (error.code) {
+      case 'TABLE_ASSIGNMENT_CHANGED':
+        return 'The waiter changed. Check the table before assigning it again.';
       case 'TAB_HAS_WAITER':
         final w = error.body?['waiter'];
         final name = w is Map ? w['username']?.toString() : null;

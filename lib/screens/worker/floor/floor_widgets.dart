@@ -695,7 +695,7 @@ class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
               future: _menu,
               builder: (context, snap) {
                 if (snap.connectionState != ConnectionState.done) {
-                  return AzLoadingRows(rows: 3);
+                  return const AzLoadingRows(rows: 3);
                 }
                 if (snap.hasError) {
                   return Center(

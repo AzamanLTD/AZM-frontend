@@ -105,7 +105,11 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
     final svc = ref.read(floorServiceProvider);
     await _act(
       'assign',
-      () => svc.assign(t.tabId, chosen == -1 ? null : chosen),
+      () => svc.assign(
+        t.tabId,
+        chosen == -1 ? null : chosen,
+        expectedWaiterUserId: t.waiter?.id,
+      ),
     );
   }
 

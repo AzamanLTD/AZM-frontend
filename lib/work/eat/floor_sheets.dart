@@ -658,7 +658,16 @@ class _FloorTableSheetState extends ConsumerState<FloorTableSheet>
       current: t.waiter?.id,
     );
     if (to == null || !mounted) return;
-    await change((s) => s.assign(t.tabId, to == -1 ? null : to));
+    final saved = await change(
+      (s) => s.assign(
+        t.tabId,
+        to == -1 ? null : to,
+        expectedWaiterUserId: t.waiter?.id,
+      ),
+    );
+    if (!saved && mounted) {
+      await ref.read(floorControllerProvider.notifier).refresh();
+    }
   }
 
   Future<void> _addDishes(FloorTable t) async {
