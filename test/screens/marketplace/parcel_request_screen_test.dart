@@ -24,18 +24,20 @@ class _Account extends AuthProvider {
 }
 
 final _departure = DateTime.utc(2099, 12, 5, 12);
-RideDeparture _trip({bool open = true}) => RideDeparture.fromJson({
-  'id': 'trip-1',
-  'businessProfileId': 'operator',
-  'operator': {'name': 'Cape Transport'},
-  'origin': 'Accra Circle',
-  'destination': 'Kumasi Asafo',
-  'routeName': 'Express',
-  'status': 'SCHEDULED',
-  'departureAt': _departure.toIso8601String(),
-  'parcelRequestsOpen': open,
-  'bookable': false,
-});
+RideDeparture _trip({bool open = true, Json? limits}) =>
+    RideDeparture.fromJson({
+      'id': 'trip-1',
+      'businessProfileId': 'operator',
+      'operator': {'name': 'Cape Transport'},
+      'origin': 'Accra Circle',
+      'destination': 'Kumasi Asafo',
+      'routeName': 'Express',
+      'status': 'SCHEDULED',
+      'departureAt': _departure.toIso8601String(),
+      'parcelRequestsOpen': open,
+      'parcelLimits': limits,
+      'bookable': false,
+    });
 
 class _Counter extends BusinessServer {
   @override
@@ -159,6 +161,48 @@ void main() {
       expect(canRequestParcel(_trip(), _departure), isFalse);
     },
   );
+
+  testWidgets('operator limits block unsuitable parcels before review', (
+    t,
+  ) async {
+    final api = _Counter();
+    final trip = _trip(
+      limits: {'maxWeightKg': 2, 'maxSize': 'SMALL', 'allowFragile': false},
+    );
+    await showPage(
+      t,
+      api,
+      ParcelRequestScreen(trip: trip),
+      size: const Size(320, 680),
+      more: [authProvider.overrideWith((_) => _Account())],
+    );
+    expect(find.textContaining('Up to 2 kg'), findsOneWidget);
+    expect(
+      t.widget<TextButton>(find.widgetWithText(TextButton, 'Medium')).onPressed,
+      isNull,
+    );
+    expect(
+      t
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Fragile'),
+          )
+          .onChanged,
+      isNull,
+    );
+    await typeIn(t, 'Contents', 'Books');
+    await typeIn(t, 'Weight in kg', '2.5');
+    await typeIn(t, 'Collector name', 'Kofi');
+    await typeIn(t, 'Collector phone', '0244000002');
+    await _tap(t, 'Review request');
+    expect(find.textContaining('weight limit'), findsOneWidget);
+    expect(api.row, isNull);
+    await typeIn(t, 'Weight in kg', '2');
+    await _tap(t, 'Review request');
+    api.refuse = (409, 'PARCEL_WEIGHT_LIMIT', 'Too heavy.');
+    await _tap(t, 'Send request');
+    expect(find.textContaining('Parcel limits changed'), findsOneWidget);
+    expect(api.row, isNull);
+  });
 
   testWidgets(
     'review, lost response, retry and cancellation on a narrow phone',

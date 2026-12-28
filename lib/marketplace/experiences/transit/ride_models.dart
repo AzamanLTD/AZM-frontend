@@ -48,6 +48,40 @@ class RideSeats {
   }
 }
 
+class RideParcelLimits {
+  const RideParcelLimits({
+    this.maxWeightKg,
+    this.maxSize,
+    this.allowFragile = true,
+  });
+  final double? maxWeightKg;
+  final String? maxSize;
+  final bool allowFragile;
+
+  static const sizes = ['SMALL', 'MEDIUM', 'LARGE'];
+  factory RideParcelLimits.fromJson(Object? raw) {
+    if (raw is! Map) return const RideParcelLimits();
+    final weight = raw['maxWeightKg'];
+    final size = raw['maxSize'];
+    return RideParcelLimits(
+      maxWeightKg: weight is num && weight > 0 && weight <= 5000
+          ? weight.toDouble()
+          : null,
+      maxSize: size is String && sizes.contains(size) ? size : null,
+      allowFragile: raw['allowFragile'] != false,
+    );
+  }
+
+  bool acceptsSize(String size) =>
+      maxSize == null || sizes.indexOf(size) <= sizes.indexOf(maxSize!);
+  String get summary => [
+    if (maxWeightKg != null)
+      'Up to ${maxWeightKg!.toString().replaceFirst(RegExp(r'\.0$'), '')} kg',
+    if (maxSize != null) 'Maximum size: ${maxSize!.toLowerCase()}',
+    if (!allowFragile) 'No fragile parcels',
+  ].join(' \u00b7 ');
+}
+
 /// One departure on the board.
 class RideDeparture {
   final String id;
@@ -86,6 +120,7 @@ class RideDeparture {
   final List<(String, String)> tierFaresGhs;
   final bool bookable;
   final bool parcelRequestsOpen;
+  final RideParcelLimits parcelLimits;
   final String? notBookableReason;
 
   /// The operator is one of Azaman's own testing businesses (shown with its tag).
@@ -102,6 +137,7 @@ class RideDeparture {
     required this.seats,
     required this.bookable,
     this.parcelRequestsOpen = false,
+    this.parcelLimits = const RideParcelLimits(),
     this.operatorName,
     this.operatorLogoUrl,
     this.operatorAccentHex,
@@ -174,6 +210,7 @@ class RideDeparture {
             ]
           : const [],
       parcelRequestsOpen: json['parcelRequestsOpen'] == true,
+      parcelLimits: RideParcelLimits.fromJson(json['parcelLimits']),
       bookable: json['bookable'] != false,
       notBookableReason: json['notBookableReason']?.toString(),
     );

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
@@ -118,6 +119,7 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
   @override
   Widget build(BuildContext context) {
     final queueOnly = widget.requestTripId != null;
+    final account = ref.watch(authProvider.select((s) => s.user?.id));
     final read = queueOnly ? null : ref.watch(parcelsProvider(_key));
     final access = ref.watch(handsProvider(widget.businessId));
     final works =
@@ -183,6 +185,13 @@ class _ParcelsScreenState extends ConsumerState<ParcelsScreen> {
               ),
             rideGap,
           ],
+          if (works && !queueOnly && trip == null)
+            _LimitsEditor(
+              key: ValueKey((widget.businessId, account)),
+              businessId: widget.businessId,
+              look: look,
+              tone: tone,
+            ),
           if (!queueOnly && trip == null) ...[
             Row(
               children: [
@@ -642,4 +651,159 @@ class ParcelHistory extends StatelessWidget {
               ),
           ],
         );
+}
+
+class _LimitsEditor extends ConsumerStatefulWidget {
+  const _LimitsEditor({
+    super.key,
+    required this.businessId,
+    required this.look,
+    required this.tone,
+  });
+  final String businessId;
+  final SettingsLook look;
+  final AzTwoTone tone;
+  @override
+  ConsumerState<_LimitsEditor> createState() => _LimitsEditorState();
+}
+
+class _LimitsEditorState extends ConsumerState<_LimitsEditor> {
+  final kg = TextEditingController();
+  String? size, error;
+  bool open = false, busy = false, fragile = false;
+
+  @override
+  void dispose() {
+    kg.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit({required bool save}) async {
+    if (busy) return;
+    final value = kg.text.trim();
+    final weight = double.tryParse(value);
+    if (save &&
+        value.isNotEmpty &&
+        (weight == null || !weight.isFinite || weight <= 0 || weight > 5000)) {
+      setState(
+        () => error =
+            'Enter a weight above zero and up to 5000 kg, or leave it blank.',
+      );
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await ref
+          .read(parcelApiProvider(widget.businessId))
+          .limits(
+            save
+                ? {
+                    'maxWeightKg': weight,
+                    'maxSize': size,
+                    'allowFragile': fragile,
+                  }
+                : null,
+          );
+      if (!mounted) return;
+      setState(() {
+        kg.text = result['maxWeightKg']?.toString() ?? '';
+        size = result['maxSize'] as String?;
+        fragile = result['allowFragile'] as bool;
+        open = !save;
+      });
+      if (save) say(context, 'Parcel limits saved.');
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = save
+              ? 'Save not confirmed. Reopen parcel limits to check.'
+              : 'Could not load parcel limits. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = widget.look;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsButton(
+          key: const ValueKey('parcel-limits'),
+          look: look,
+          label: open ? 'Close parcel limits' : 'Parcel limits',
+          busy: busy && !open,
+          onTap: busy
+              ? null
+              : () {
+                  if (open) {
+                    setState(() {
+                      open = false;
+                      error = null;
+                    });
+                  } else {
+                    submit(save: false);
+                  }
+                },
+        ),
+        if (open)
+          AbsorbPointer(
+            absorbing: busy,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SettingsNote(
+                  'For all departures, including requests awaiting inspection. Leave the weight blank for no extra limit.',
+                  look: look,
+                ),
+                StepField(
+                  key: const ValueKey('parcel-limit-kg'),
+                  tone: widget.tone,
+                  look: look,
+                  controller: kg,
+                  label: 'Maximum kg per parcel',
+                  keyboard: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: () => setState(() => error = null),
+                ),
+                SettingsGroupTitle('Maximum size', look: look),
+                StepChips(
+                  tone: widget.tone,
+                  keyName: 'limit-size',
+                  all: const ['Any', 'Small', 'Medium', 'Large'],
+                  chosen: (s) => (size ?? 'ANY') == s.toUpperCase(),
+                  onTap: (s) => setState(
+                    () => size = s == 'Any' ? null : s.toUpperCase(),
+                  ),
+                ),
+                SwitchListTile(
+                  title: Text(
+                    'Accept fragile parcels',
+                    style: TextStyle(color: look.ink),
+                  ),
+                  value: fragile,
+                  onChanged: (v) => setState(() => fragile = v),
+                ),
+                SettingsButton(
+                  key: const ValueKey('parcel-limits-save'),
+                  look: look,
+                  label: 'Save parcel limits',
+                  busy: busy,
+                  onTap: busy ? null : () => submit(save: true),
+                ),
+              ],
+            ),
+          ),
+        if (error case final message?) SettingsNote(message, look: look),
+        rideGap,
+      ],
+    );
+  }
 }

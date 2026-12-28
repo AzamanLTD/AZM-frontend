@@ -79,7 +79,51 @@ class _DeclineDesk extends RideServer {
   }
 }
 
+class _LimitsDesk extends RideServer {
+  Json values = {'maxWeightKg': null, 'maxSize': null, 'allowFragile': true};
+  bool mismatch = true;
+  @override
+  Answer read(String path, Map<String, String> query) =>
+      path == '/transit/parcel-limits'
+      ? RideServer.yes({'parcelLimits': values})
+      : super.read(path, query);
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path != '/transit/parcel-limits') return super.act(method, path, body);
+    if (!mismatch) values = body;
+    return RideServer.yes({'parcelLimits': values});
+  }
+}
+
 void main() {
+  testWidgets('only confirmed parcel limits close the editor', (tester) async {
+    final server = _LimitsDesk();
+    await showRide(tester, server, _page);
+    await tapKey(tester, 'parcel-limits');
+    await typeIn(tester, 'parcel-limit-kg', '5.5');
+    await tapKey(tester, 'limit-size-Medium');
+    await tapKey(tester, 'parcel-limits-save');
+    expect(find.textContaining('Save not confirmed'), findsOneWidget);
+    server.mismatch = false;
+    await tapKey(tester, 'parcel-limits-save');
+    expect(server.last.body, {
+      'maxWeightKg': 5.5,
+      'maxSize': 'MEDIUM',
+      'allowFragile': true,
+    });
+    expect(byKey('parcel-limits-save'), findsNothing);
+  });
+
+  testWidgets('read-only staff never see operator settings', (tester) async {
+    await showRide(
+      tester,
+      RideServer(owner: false, rights: const ['transit.cargo.view']),
+      _page,
+    );
+    expect(byKey('parcel-limits'), findsNothing);
+  });
+
   testWidgets(
     'decline needs a reason and confirmation and refreshes the queue',
     (tester) async {
@@ -281,6 +325,7 @@ void main() {
     await tapKey(tester, 'parcel-add');
     await tapKey(tester, 'onto-t1');
     await typeIn(tester, 'parcel-what', 'A box of plates');
+    await tapKey(tester, 'parcel-Medium');
     await tapKey(tester, 'parcel-It breaks easily');
     await tapKey(tester, 'parcel-next');
     await typeIn(tester, 'parcel-kilos', '4.5');
@@ -307,6 +352,7 @@ void main() {
     expect(server.last.body, {
       'transitTripId': 't1',
       'description': 'A box of plates',
+      'size': 'MEDIUM',
       'weightKg': 4.5,
       'fragile': true,
       'senderName': 'Esi',
