@@ -16,6 +16,11 @@ import '../support/ride_business_server.dart';
 
 const _page = ParcelsScreen(businessId: 'b1');
 
+const _reviewedTrip = {
+  'expectedTripId': 't1',
+  'expectedUpdatedAt': '2027-01-04T07:00:00.000Z',
+};
+
 const _request = <String, dynamic>{
   'id': 'pr1',
   'transitTripId': 't1',
@@ -583,7 +588,16 @@ void main() {
     expect(server.last.body, {
       'parcelIds': ['1', '3'],
       'tripId': 't5',
+      'expectedParcels': [
+        {'id': '1', ..._reviewedTrip},
+        {'id': '3', ..._reviewedTrip},
+      ],
+      'expectedDepartureAt': '2027-01-04T15:00:00.000Z',
+      'origin': 'Accra',
+      'destination': 'Ho',
     });
+    expect(byKey('parcels-stranded'), findsNothing);
+    expect(byKey('parcels-move'), findsNothing);
   });
 
   testWidgets('found by its number, then put on the coach', (tester) async {
@@ -599,7 +613,7 @@ void main() {
     expect(find.textContaining('ama'), findsOneWidget);
     await tapKey(tester, 'parcel-load');
     expect(server.last.path, '/transit/cargo/1/status');
-    expect(server.last.body, {'status': 'LOADED'});
+    expect(server.last.body, {..._reviewedTrip, 'status': 'LOADED'});
   });
 
   testWidgets('handed over by the code; a wrong one is said', (tester) async {
@@ -624,7 +638,7 @@ void main() {
     await typeIn(tester, 'hand-code', '482915');
     await tapKey(tester, 'hand-over');
     expect(server.last.path, '/transit/cargo/1/handover');
-    expect(server.last.body, {'code': '482915'});
+    expect(server.last.body, {..._reviewedTrip, 'code': '482915'});
     expect(find.text('Handed over to Kwame.'), findsOneWidget);
   });
 
@@ -642,10 +656,10 @@ void main() {
     await tapKey(tester, 'hand-without');
     expect(server.said, isEmpty);
     await tapKey(tester, 'without-yes');
-    expect(server.last.body, {'status': 'DELIVERED'});
+    expect(server.last.body, {..._reviewedTrip, 'status': 'DELIVERED'});
   });
 
-  testWidgets('returned needs a reason; a price and a code can be new', (
+  testWidgets('returned needs a reason and closes further changes', (
     tester,
   ) async {
     final server = RideServer()..parcels = [rideParcel('1')];
@@ -660,9 +674,21 @@ void main() {
     await tapKey(tester, 'reason-Nobody collected it');
     await tapKey(tester, 'reason-save');
     expect(server.last.body, {
+      ..._reviewedTrip,
       'status': 'RETURNED',
       'reason': 'Nobody collected it',
     });
+    expect(byKey('parcel-new-code'), findsNothing);
+    expect(byKey('parcel-return'), findsNothing);
+  });
+
+  testWidgets('an open parcel can have a new price and code', (tester) async {
+    final server = RideServer()..parcels = [rideParcel('1')];
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
     await tapKey(tester, 'parcel-price-row');
     await typeIn(tester, 'new-price', '30');
     await tapKey(tester, 'price-save');
@@ -670,6 +696,7 @@ void main() {
     expect(server.last.body, {'priceGhs': '30.00'});
     await tapKey(tester, 'parcel-new-code');
     expect(server.last.path, '/transit/cargo/1/code');
+    expect(server.last.body, _reviewedTrip);
     expect(find.text('777111'), findsOneWidget);
   });
 
@@ -710,6 +737,44 @@ void main() {
     await tapKey(tester, 'parcel-lost');
     expect(tester.takeException(), isNull);
   });
+
+  for (final code in [false, true]) {
+    testWidgets(
+      'sign out retires an open ${code ? 'handover' : 'return'} form',
+      (tester) async {
+        final account = _Member();
+        final server = RideServer()
+          ..parcels = [
+            rideParcel(
+              '1',
+              status: 'IN_TRANSIT',
+              next: const ['DELIVERED', 'RETURNED'],
+            ),
+          ];
+        await showPage(
+          tester,
+          server,
+          const ParcelScreen(businessId: 'b1', parcelId: '1'),
+          more: [authProvider.overrideWith((_) => account)],
+        );
+        await tapKey(tester, code ? 'parcel-hand' : 'parcel-return');
+        final field = code ? 'hand-code' : 'reason-own';
+        final submit = code ? 'hand-over' : 'reason-save';
+        final draft = code ? '482915' : 'No collection';
+        await typeIn(tester, field, draft);
+        expect(byKey(submit), findsOneWidget);
+        account.signOut();
+        await settle(tester);
+        expect(byKey(submit), findsNothing);
+        expect(byKey(field), findsNothing);
+        expect(byKey('hand-without'), findsNothing);
+        expect(find.text(draft), findsNothing);
+        expect(find.textContaining('Access changed.'), findsOneWidget);
+        expect(server.said, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('the receiver sees where it is and the code to say', (
     tester,

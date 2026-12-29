@@ -15,6 +15,7 @@ import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
 import 'package:azaman/business_ride/trip_data.dart';
@@ -692,9 +693,32 @@ class HandOverSteps extends ConsumerStatefulWidget {
   ConsumerState<HandOverSteps> createState() => _HandOverStepsState();
 }
 
-class _HandOverStepsState extends ConsumerState<HandOverSteps> with SavesOnce {
-  late final bool _byCode = widget.parcel.hasCode && !widget.parcel.blocked;
+class _HandOverStepsState extends ConsumerState<HandOverSteps> {
   final _code = TextEditingController();
+  late final String? _openedBy;
+  late final String _business;
+  late Parcel _parcel;
+  bool _busy = false;
+  bool _retryRead = false;
+  String? _error;
+  String? _stop;
+  int? _tries;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+    _business = widget.businessId;
+    _parcel = widget.parcel;
+  }
+
+  bool get _byCode => _parcel.hasCode && !_parcel.blocked;
+  bool get _allowed =>
+      widget.businessId == _business &&
+      _parcel.businessId == _business &&
+      widget.parcel.id == _parcel.id &&
+      ref.read(authProvider).user?.id == _openedBy &&
+      stillMayRide(ref, _business, workParcels);
 
   @override
   void dispose() {
@@ -702,92 +726,226 @@ class _HandOverStepsState extends ConsumerState<HandOverSteps> with SavesOnce {
     super.dispose();
   }
 
+  // A grant can be revoked or reloaded while a write is in flight. Do not
+  // show success, keep a code around, or unlock the old form on a later grant.
+  bool _stillReviewing() {
+    if (_allowed) return true;
+    _code.clear();
+    setState(() {
+      _busy = false;
+      _stop = 'Access changed. Reopen your workplace.';
+    });
+    return false;
+  }
+
   void _give() {
-    if (_code.text.length != 6) return;
-    save(
-      () => ref
-          .read(parcelApiProvider(widget.businessId))
-          .handOver(widget.parcel.id, _code.text),
-      done: 'Handed over to ${widget.parcel.receiver}.',
-    );
+    if (_byCode && _code.text.length == 6) _submit(_code.text);
   }
 
   Future<void> _without() async {
-    if (busy) return;
+    if (_busy || !_allowed || _stop != null) return;
     final sure = await AzamanConfirmSheet.show(
       context,
       title: 'Hand it over without the code?',
       message:
-          'Be sure it is ${widget.parcel.receiver}. The parcel keeps a note '
+          'Be sure it is ${_parcel.receiver}. The parcel keeps a note '
           'that no code was given.',
       confirmLabel: 'Hand it over',
       cancelLabel: 'Not now',
       confirmKey: const ValueKey('without-yes'),
     );
-    if (sure != true || !mounted) return;
-    await save(
-      () => ref
-          .read(parcelApiProvider(widget.businessId))
-          .step(widget.parcel.id, ParcelState.handed),
-      done: 'Handed over to ${widget.parcel.receiver}.',
-    );
+    if (mounted && sure == true) await _submit(null);
+  }
+
+  Future<void> _submit(String? code) async {
+    if (_busy || _stop != null || !_allowed || !_parcel.canHandOver) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final changed = await ref
+          .read(parcelApiProvider(_business))
+          .handOver(_parcel, code: code);
+      if (!mounted || !_stillReviewing()) return;
+      AzamanHaptics.confirm();
+      say(
+        context,
+        changed
+            ? 'Handed over to ${_parcel.receiver}.'
+            : 'This handover was already recorded.',
+      );
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted || !_stillReviewing()) return;
+      _code.clear();
+      AzamanHaptics.warn();
+      if (error is ApiException &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        setState(() {
+          _stop = 'Access changed. Reopen your workplace.';
+          _busy = false;
+        });
+        ref.invalidate(handsProvider(_business));
+        return;
+      }
+      await _check(error);
+    }
+  }
+
+  // A connection failure can follow a committed handover. Never resubmit a
+  // collection code or switch methods while the answer is in doubt. A wrong
+  // code consumes a try and changes the revision, so read that back too.
+  Future<void> _check([Object? error]) async {
+    if (!_allowed || (_busy && error == null)) return;
+    setState(() {
+      _busy = true;
+      _retryRead = false;
+      _stop = 'Checking the waybill…';
+    });
+    try {
+      final now =
+          (await ref.read(parcelApiProvider(_business)).open(_parcel.id))
+              .parcel;
+      if (!mounted || !_stillReviewing()) return;
+      final sameLeg =
+          now.tripId == _parcel.tripId &&
+          now.number == _parcel.number &&
+          now.receiver == _parcel.receiver &&
+          now.receiverPhone == _parcel.receiverPhone;
+      if (!sameLeg) {
+        _stop =
+            'The trip or receiver changed. Review the new waybill before handing anything over.';
+      } else if (now.state == ParcelState.handed) {
+        final review = now.review;
+        final who = review == null
+            ? 'Handover already recorded.'
+            : review.independent
+            ? 'Another team member recorded this handover.'
+            : 'Your handover is already recorded.';
+        _stop = [
+          who,
+          if (review != null) review.words,
+          'Do not hand the parcel over again.',
+        ].join(' ');
+      } else if (error is ApiException &&
+          error.code == 'CODE_WRONG' &&
+          now.state == _parcel.state &&
+          now.canHandOver &&
+          now.hasCode &&
+          !now.blocked &&
+          error.body?['triesLeft'] != 0) {
+        final left = error.body?['triesLeft'];
+        _tries = left is int && left > 0 && left < 5 ? left : null;
+        _parcel = now;
+        _error = 'That code is not right.';
+        _stop = null;
+      } else if (now.blocked) {
+        _stop =
+            'Too many wrong codes. Go back to the parcel and make a new code.';
+      } else if (error is ApiException && error.statusCode < 500) {
+        _stop =
+            'The handover was refused. Check the parcel again. ${plainError(error)}';
+      } else {
+        _stop =
+            'Handover not confirmed. Check the parcel with your team before you try again.';
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _retryRead = true;
+      _stop = 'Result unknown. Keep the parcel until you can check its status.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AskPage(
-    title: widget.parcel.number ?? 'Parcel',
-    step: 0,
-    busy: busy,
-    children: (tone, look) => [
-      StepQuestion(
-        _byCode
-            ? 'What code does ${widget.parcel.receiver} say?'
-            : 'Hand it over to ${widget.parcel.receiver}?',
-        look: look,
-        under: _byCode
-            ? 'Six digits. After five wrong ones a new code is needed.'
-            : widget.parcel.blocked
-            ? 'There were too many wrong codes. Go back and make a new one, or '
-                  'hand it over without.'
-            : 'This parcel has no code. Go back and make one, or hand it over '
-                  'without.',
-        error: error,
-        errorKey: const ValueKey('hand-error'),
-      ),
-      if (_byCode) ...[
-        StepField(
-          key: const ValueKey('hand-code'),
-          tone: tone,
-          look: look,
-          controller: _code,
-          label: 'Code',
-          keyboard: TextInputType.number,
-          only: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(6),
+  Widget build(BuildContext context) {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    ref.watch(handsProvider(_business));
+    final allowed = _allowed;
+    final stop = !allowed
+        ? 'Access changed. Reopen your workplace.'
+        : !_parcel.canHandOver
+        ? 'Open the parcel again to check this trip.'
+        : _stop;
+    return AskPage(
+      title: allowed ? _parcel.number ?? 'Parcel' : 'Parcel',
+      step: 0,
+      busy: allowed && _busy,
+      children: (tone, look) => [
+        if (stop != null) ...[
+          StepQuestion('Check the parcel', look: look, under: stop),
+          if (allowed && _retryRead)
+            SettingsButton(
+              key: const ValueKey('hand-check'),
+              look: look,
+              label: 'Check status',
+              onTap: _busy ? null : () => _check(),
+            ),
+          if (!_busy || !allowed)
+            SettingsButton(
+              key: const ValueKey('hand-back'),
+              look: look,
+              label: 'Go back',
+              onTap: () => Navigator.of(context).pop(),
+            ),
+        ] else ...[
+          StepQuestion(
+            _byCode
+                ? 'What code does ${_parcel.receiver} say?'
+                : 'Hand it over to ${_parcel.receiver}?',
+            look: look,
+            under: _byCode
+                ? _tries == null
+                      ? 'Six digits. After five wrong ones a new code is needed.'
+                      : _tries == 1
+                      ? 'One try left.'
+                      : '$_tries tries left.'
+                : _parcel.blocked
+                ? 'There were too many wrong codes. Go back and make a new one, or hand it over without.'
+                : 'This parcel has no code. Go back and make one, or hand it over without.',
+            error: _error,
+            errorKey: const ValueKey('hand-error'),
+          ),
+          if (_byCode) ...[
+            StepField(
+              key: const ValueKey('hand-code'),
+              tone: tone,
+              look: look,
+              controller: _code,
+              label: 'Code',
+              keyboard: TextInputType.number,
+              only: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              autofocus: true,
+              size: 28,
+              onChanged: () => setState(() => _error = null),
+              onDone: _give,
+            ),
+            StepButtons(
+              nextKey: const ValueKey('hand-over'),
+              look: look,
+              label: 'Hand it over',
+              busy: _busy,
+              onNext: _code.text.length == 6 ? _give : null,
+            ),
           ],
-          autofocus: true,
-          size: 28,
-          onChanged: () => setState(() => error = null),
-          onDone: _give,
-        ),
-        StepButtons(
-          nextKey: const ValueKey('hand-over'),
-          look: look,
-          label: 'Hand it over',
-          busy: busy,
-          onNext: _code.text.length == 6 ? _give : null,
-        ),
+          SettingsButton(
+            key: const ValueKey('hand-without'),
+            look: look,
+            label: _byCode
+                ? 'They do not have the code'
+                : 'Hand it over without',
+            onTap: _busy ? null : _without,
+          ),
+        ],
+        const SizedBox(height: 12),
       ],
-      SettingsButton(
-        key: const ValueKey('hand-without'),
-        look: look,
-        label: _byCode ? 'They do not have the code' : 'Hand it over without',
-        onTap: busy ? null : _without,
-      ),
-      const SizedBox(height: 12),
-    ],
-  );
+    );
+  }
 }
 
 /// Returned to the sender, or not found: always with what happened.
@@ -811,6 +969,23 @@ class _ParcelReasonStepsState extends ConsumerState<ParcelReasonSteps>
     with SavesOnce {
   final _why = TextEditingController();
 
+  late final String? _openedBy;
+  late final String _business;
+  bool _checkAgain = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+    _business = widget.businessId;
+  }
+
+  bool get _allowed =>
+      ref.read(authProvider).user?.id == _openedBy &&
+      widget.businessId == _business &&
+      widget.parcel.businessId == _business &&
+      stillMayRide(ref, _business, workParcels);
+
   bool get _returned => widget.to == ParcelState.returned;
 
   @override
@@ -819,17 +994,46 @@ class _ParcelReasonStepsState extends ConsumerState<ParcelReasonSteps>
     super.dispose();
   }
 
-  void _save() => save(
-    () => ref
-        .read(parcelApiProvider(widget.businessId))
-        .step(widget.parcel.id, widget.to, reason: _why.text.trim()),
-    done: _returned
-        ? 'Noted: it goes back to ${widget.parcel.sender}.'
-        : 'Noted: it is not found.',
-  );
+  Future<void> _save() async {
+    if (!_allowed || _checkAgain || busy) return;
+    await save(
+      () async {
+        try {
+          await ref
+              .read(parcelApiProvider(_business))
+              .step(widget.parcel, widget.to, reason: _why.text.trim());
+        } catch (_) {
+          _checkAgain = true;
+          rethrow;
+        }
+        if (!mounted || !_allowed) {
+          _checkAgain = true;
+          throw const FormatException(
+            'Access changed. Check the parcel again.',
+          );
+        }
+      },
+      done: _returned
+          ? 'Noted: it goes back to ${widget.parcel.sender}.'
+          : 'Noted: it is not found.',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    ref.watch(handsProvider(_business));
+    if (!_allowed || _checkAgain) {
+      return SettingsPage(
+        title: 'Parcel',
+        lower: (context, tone, look) => SettingsNote(
+          !_allowed
+              ? 'Access changed. Reopen your workplace.'
+              : 'Go back to check the parcel before trying again. ${error ?? ''}',
+          look: look,
+        ),
+      );
+    }
     final ready = _why.text.trim().length >= 3;
     return AskPage(
       title: widget.parcel.number ?? 'Parcel',
@@ -970,10 +1174,46 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
     with SavesOnce {
   late DateTime _day = dayOf(ref.read(rideNowProvider)());
   Trip? _to;
+  late final String? _openedBy;
+  late final String _business;
+  bool _recheck = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+    _business = widget.businessId;
+  }
+
+  bool get _allowed =>
+      ref.read(authProvider).user?.id == _openedBy &&
+      _business == widget.businessId &&
+      stillMayRide(ref, _business, workParcels);
+
+  Future<void> _record(
+    Future<void> Function(ParcelApi) operation,
+    String done,
+  ) async {
+    if (busy || !_allowed || _recheck) return;
+    await save(() async {
+      try {
+        await operation(ref.read(parcelApiProvider(_business)));
+        if (!mounted || !_allowed) {
+          throw const FormatException(
+            'Reopen your workplace to check the move.',
+          );
+        }
+      } catch (_) {
+        // Do not reuse a stale departure or the waybill list after a lost reply.
+        _recheck = true;
+        rethrow;
+      }
+    }, done: done);
+  }
 
   Future<void> _receive() async {
     final next = _to;
-    if (busy || next == null) return;
+    if (busy || next == null || !_allowed || _recheck) return;
     final parcel = widget.parcels.single;
     final sure = await AzamanConfirmSheet.show(
       context,
@@ -987,24 +1227,42 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
       confirmKey: const ValueKey('parcel-received'),
     );
     if (sure != true || !mounted) return;
-    await save(
-      () =>
-          ref.read(parcelApiProvider(widget.businessId)).transfer(parcel, next),
-      done: 'Received at ${parcel.arrivalStation}. Load it on the next coach.',
+    await _record(
+      (api) => api.transfer(parcel, next),
+      'Received at ${parcel.arrivalStation}. Load it on the next coach.',
     );
   }
 
-  void _save() => save(
-    () => ref.read(parcelApiProvider(widget.businessId)).move([
-      for (final p in widget.parcels) p.id,
-    ], _to!.id),
-    done:
-        '${many(widget.parcels.length, 'parcel goes', 'parcels go')} with '
-        'the ${clock(_to!.leaves)} trip.',
-  );
+  Future<void> _save() async {
+    final next = _to;
+    if (next == null) return;
+    await _record(
+      (api) => api.move(widget.parcels, next),
+      '${many(widget.parcels.length, 'parcel goes', 'parcels go')} with '
+      'the ${clock(next.leaves)} trip.',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    ref.watch(handsProvider(_business));
+    if (!_allowed || _recheck) {
+      return AskPage(
+        title: 'Parcels',
+        step: 0,
+        children: (tone, look) => [
+          StepQuestion(
+            'Check the parcels again',
+            look: look,
+            under:
+                'Go back to see where each parcel is before choosing a trip.',
+            error: _allowed ? error : 'Access changed. Reopen your workplace.',
+            errorKey: const ValueKey('move-error'),
+          ),
+        ],
+      );
+    }
     final one = widget.parcels.length == 1;
     final transfer = one && widget.parcels.single.canTransfer;
     final station = transfer ? widget.parcels.single.arrivalStation : null;
@@ -1026,22 +1284,25 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
           error: error,
           errorKey: const ValueKey('move-error'),
         ),
-        TripChoices(
-          businessId: widget.businessId,
-          tone: tone,
-          look: look,
-          day: _day,
-          except: one ? widget.parcels.first.tripId : null,
-          station: station,
-          onDay: (d) => setState(() {
-            _day = d;
-            _to = null;
-          }),
-          chosen: _to?.id,
-          onChosen: (t) => setState(() {
-            _to = t;
-            error = null;
-          }),
+        IgnorePointer(
+          ignoring: busy,
+          child: TripChoices(
+            businessId: widget.businessId,
+            tone: tone,
+            look: look,
+            day: _day,
+            except: one ? widget.parcels.first.tripId : null,
+            station: station,
+            onDay: (d) => setState(() {
+              _day = d;
+              _to = null;
+            }),
+            chosen: _to?.id,
+            onChosen: (t) => setState(() {
+              _to = t;
+              error = null;
+            }),
+          ),
         ),
         StepButtons(
           nextKey: const ValueKey('parcels-move'),
