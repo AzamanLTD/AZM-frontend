@@ -162,6 +162,82 @@ void main() {
     }
   });
 
+  test(
+    'missing or contradictory incoming details never imply on-time delivery',
+    () {
+      StockOverviewItem item(Map<String, dynamic> fields) =>
+          StockOverviewItem.fromJson({..._item, ...fields});
+      for (final details in <Map<String, dynamic>>[
+        {},
+        {
+          'draftIncomingQty': 0,
+          'overdueIncomingQty': 0,
+          'undatedIncomingQty': 0,
+        },
+        {
+          'draftIncomingQty': null,
+          'overdueIncomingQty': null,
+          'undatedIncomingQty': null,
+        },
+        {
+          'draftIncomingQty': -1,
+          'overdueIncomingQty': 2.5,
+          'undatedIncomingQty': '4',
+        },
+        {'draftIncomingQty': 9},
+        {
+          'draftIncomingQty': 4,
+          'overdueIncomingQty': 3,
+          'undatedIncomingQty': 2,
+        },
+        {'incomingQty': null, 'overdueIncomingQty': 2},
+      ]) {
+        final stock = item(details);
+        expect(stock.incomingExceptions, isNull);
+        expect(stock.onShelf, 5);
+      }
+      final partial = item({
+        'overdueIncomingQty': 3,
+        'draftIncomingQty': 0,
+        'undatedIncomingQty': null,
+      });
+      expect(partial.incomingExceptions, '3 overdue');
+      expect(partial.incoming, 8);
+      expect(partial.draftIncoming, 0);
+      expect(partial.undatedIncoming, isNull);
+    },
+  );
+
+  testWidgets(
+    'incoming exceptions are subsets and disappear on a legacy result',
+    (tester) async {
+      final api = _Api()
+        ..reply = (_) async => _page(
+          items: [
+            {
+              ..._item,
+              'draftIncomingQty': 2,
+              'overdueIncomingQty': 3,
+              'undatedIncomingQty': 1,
+            },
+          ],
+        );
+      await _pump(tester, api);
+      await _tap(tester, 'All stock');
+      expect(find.text('Incoming 8'), findsOneWidget);
+      expect(find.text('On shelf 5'), findsOneWidget);
+      expect(
+        find.text('2 in draft · 3 overdue · 1 without a delivery date'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      api.reply = (_) async => _page();
+      await _submit(tester, 'Rice');
+      expect(find.text('Incoming 8'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stock-incoming-rice')), findsNothing);
+    },
+  );
+
   testWidgets(
     'opens on demand and pages a scoped search at 320 with large text',
     (tester) async {

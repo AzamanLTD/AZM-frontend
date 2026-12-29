@@ -167,7 +167,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     List<LowGood>? low,
     List<GoodsOrder>? orders,
   ) {
-    final coming = orders?.where((o) => o.open).length;
+    final coming = orders?.where((o) => o.state == OrderState.onTheWay).length;
     return Column(
       children: [
         FittedBox(
@@ -267,7 +267,12 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             ),
         ],
         if (coming.isNotEmpty) ...[
-          SettingsGroupTitle('On the way', look: look),
+          SettingsGroupTitle(
+            coming.any((o) => o.state == OrderState.draft)
+                ? 'Open orders'
+                : 'On the way',
+            look: look,
+          ),
           SettingsCard(
             tone: tone,
             children: [
@@ -275,11 +280,16 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                 SettingsRow(
                   key: ValueKey('order-${o.id}'),
                   look: look,
-                  icon: HugeIconsStroke.deliveryTruck01,
+                  icon: o.state == OrderState.draft
+                      ? HugeIconsStroke.taskDaily01
+                      : HugeIconsStroke.deliveryTruck01,
                   title: o.from,
                   subtitle: [
                     manyOf(o.lines.length, 'product'),
-                    ?expectedWords(o, now),
+                    if (o.state == OrderState.draft)
+                      'Draft'
+                    else
+                      ?expectedWords(o, now),
                   ].join(' · '),
                   value: cedis(o.total),
                   onTap: () =>

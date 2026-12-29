@@ -58,11 +58,15 @@ class _Fake extends HotelStaffService {
   Completer<void>? hold;
   Completer<void>? holdTake;
   Completer<void>? holdUpload;
+  int uploads = 0;
+  Map<String, dynamic>? takeResponse;
+  Map<String, dynamic>? finishResponse;
   Completer<void>? holdFinish;
   ApiException? refusal;
 
   @override
   Future<String> uploadPhoto(File file) async {
+    uploads++;
     await holdUpload?.future;
     return 'https://example.test/room.jpg';
   }
@@ -89,9 +93,11 @@ class _Fake extends HotelStaffService {
   Future<HousekeepingTask> take(String taskId) async {
     taken.add(taskId);
     await holdTake?.future;
-    return HousekeepingTask.fromJson(
-      tasks.firstWhere((t) => t['id'] == taskId),
-    );
+    if (takeResponse != null) return HousekeepingTask.fromJson(takeResponse!);
+    final task = tasks.firstWhere((t) => t['id'] == taskId);
+    task['status'] = 'IN_PROGRESS';
+    task['mine'] = true;
+    return HousekeepingTask.fromJson(task);
   }
 
   @override
@@ -103,6 +109,9 @@ class _Fake extends HotelStaffService {
     finished.add(taskId);
     await holdFinish?.future;
     if (refusal != null) throw refusal!;
+    if (finishResponse != null) {
+      return HousekeepingTask.fromJson(finishResponse!);
+    }
     final t = tasks.firstWhere((t) => t['id'] == taskId);
     t['status'] = 'COMPLETED';
     return HousekeepingTask.fromJson(t);
@@ -379,6 +388,98 @@ void main() {
     expect(find.text('Done. Room 204 is off your list.'), findsOneWidget);
   });
 
+  for (final (what, changed) in [
+    ('reassigned', _task('t1', '204', mine: false)),
+    ('different room', _task('t1', '305')),
+    ('different work', _task('t1', '204', type: 'GUEST_TOWELS')),
+  ]) {
+    testWidgets('photo upload cannot finish a changed assignment: $what', (
+      tester,
+    ) async {
+      final fake = _Fake([_task('t1', '204')]);
+      await _pump(tester, fake, standalone: true);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      await _tapKey(tester, const Key('done-photo'));
+      final held = fake.holdUpload = Completer<void>();
+      await _tapKey(tester, const Key('done-send'));
+      fake.tasks = [changed];
+      held.complete();
+      await _settle(tester);
+      expect(fake.finished, isEmpty);
+      expect(find.textContaining('This task changed.'), findsOneWidget);
+      await _tapKey(tester, const Key('done-send'));
+      expect(find.byKey(_note), findsNothing);
+      expect(fake.finished, isEmpty);
+      expect(find.textContaining('is off your list'), findsNothing);
+    });
+  }
+
+  testWidgets(
+    'retrying an assignment read reuses the proof without sending it twice',
+    (tester) async {
+      final fake = _Fake([_task('t1', '204')]);
+      await _pump(tester, fake);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      await _tapKey(tester, const Key('done-photo'));
+      fake.offline = true;
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, isEmpty);
+      expect(fake.uploads, 1);
+      fake.offline = false;
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.uploads, 1);
+      expect(fake.finished, ['t1']);
+    },
+  );
+
+  testWidgets(
+    'rework keeps the reason visible and refuses a changed inspection',
+    (tester) async {
+      final task = _task('t1', '204')
+        ..addAll({'needsRework': true, 'inspectionReason': 'Clean shower'});
+      final fake = _Fake([task]);
+      await _pump(tester, fake);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      expect(find.text('Rework: Clean shower'), findsOneWidget);
+      task['inspectionReason'] = 'Replace towels';
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, isEmpty);
+      expect(find.text('Back to rooms'), findsOneWidget);
+    },
+  );
+
+  testWidgets('an unconfirmed start never announces room ownership', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204', status: 'PENDING')])
+      ..takeResponse = _task('t1', '204', mine: false);
+    await _pump(tester, fake, standalone: true);
+    await _tapKey(tester, const ValueKey('task-start-t1'));
+    expect(
+      find.textContaining('Assignment could not be confirmed'),
+      findsOneWidget,
+    );
+    expect(find.text('Room 204 is yours.'), findsNothing);
+  });
+
+  testWidgets(
+    'a completion for another room does not report success or allow another submit',
+    (tester) async {
+      final fake = _Fake([_task('t1', '204')])
+        ..finishResponse = _task('t1', '305', status: 'COMPLETED');
+      await _pump(tester, fake);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      await _tapKey(tester, const Key('done-send'));
+      expect(
+        find.textContaining('Completion could not be confirmed'),
+        findsOneWidget,
+      );
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, ['t1']);
+      expect(find.textContaining('is off your list'), findsNothing);
+    },
+  );
+
   testWidgets('changing workplace during the photo upload finishes nothing', (
     tester,
   ) async {
@@ -466,6 +567,29 @@ void main() {
     expect(find.byType(MyRoomsScreen), findsOneWidget);
     expect(find.byKey(_note), findsNothing);
   });
+
+  testWidgets(
+    'a lost response requires checking the room before another finish',
+    (tester) async {
+      final fake = _Fake([_task('t1', '204')])
+        ..refusal = ApiException(
+          message: 'Connection interrupted',
+          statusCode: 503,
+        );
+      await _pump(tester, fake);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      final before = fake.reads;
+      await _tapKey(tester, const Key('done-send'));
+      expect(
+        find.textContaining('Completion could not be confirmed'),
+        findsOneWidget,
+      );
+      expect(fake.reads, greaterThan(before));
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, ['t1']);
+      expect(find.textContaining('is off your list'), findsNothing);
+    },
+  );
 
   testWidgets('a refused finish reads the list again', (tester) async {
     final fake = _Fake([_task('t1', '204')]);

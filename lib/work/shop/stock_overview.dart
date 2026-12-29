@@ -21,11 +21,29 @@ class StockOverviewItem {
     this.available,
     this.reserved,
     this.incoming,
+    this.draftIncoming,
+    this.overdueIncoming,
+    this.undatedIncoming,
   );
 
   final String id, name;
   final String? sku;
   final int? available, reserved, incoming;
+  final int? draftIncoming, overdueIncoming, undatedIncoming;
+
+  /// Drafts are already included in incoming. The delivery dates apply to
+  /// submitted orders only. Missing details say nothing about timeliness.
+  String? get incomingExceptions {
+    final parts = [
+      if (draftIncoming != null && draftIncoming! > 0)
+        '$draftIncoming in draft',
+      if (overdueIncoming != null && overdueIncoming! > 0)
+        '$overdueIncoming overdue',
+      if (undatedIncoming != null && undatedIncoming! > 0)
+        '$undatedIncoming without a delivery date',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   // A purchase still on its way is not on the shelf.
   int? get onShelf =>
@@ -48,13 +66,33 @@ class StockOverviewItem {
         (sku != null && sku is! String)) {
       throw const FormatException('Invalid stock item.');
     }
+    final incoming = units(json['incomingQty']);
+    // Do not discard shelf counts for a missing or inconsistent optional
+    // breakdown. Compare against the remaining quantity without summing
+    // untrusted numbers, which can overflow.
+    int? detail(String key) {
+      final value = json[key];
+      return value is int && value >= 0 ? value : null;
+    }
+
+    final draft = detail('draftIncomingQty');
+    final overdue = detail('overdueIncomingQty');
+    final undated = detail('undatedIncomingQty');
+    final consistent =
+        incoming != null &&
+        (draft ?? 0) <= incoming &&
+        (overdue ?? 0) <= incoming - (draft ?? 0) &&
+        (undated ?? 0) <= incoming - (draft ?? 0) - (overdue ?? 0);
     return StockOverviewItem._(
       id,
       name.trim(),
       (sku as String?)?.trim(),
       units(json['stockQty']),
       units(json['reservedQty']),
-      units(json['incomingQty']),
+      incoming,
+      consistent ? draft : null,
+      consistent ? overdue : null,
+      consistent ? undated : null,
     );
   }
 }
@@ -326,6 +364,19 @@ class _StockLine extends ConsumerWidget {
             Text('Incoming ${item.incoming ?? '—'}'),
           ],
         ),
+        if (item.incomingExceptions case final String details)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              details,
+              key: ValueKey('stock-incoming-${item.id}'),
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+          ),
         Divider(height: 24, color: colors.border),
       ],
     );

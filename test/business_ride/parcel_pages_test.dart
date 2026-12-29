@@ -57,6 +57,82 @@ class _PagedDesk extends RideServer {
   }
 }
 
+class _ReviewDesk extends RideServer {
+  _ReviewDesk({bool independent = true, this.mismatch = false}) {
+    parcels = [
+      {
+        ...rideParcel('1', status: 'DELIVERED', next: const []),
+        'handoverReview': {
+          'method': 'WITHOUT_CODE',
+          'deliveryId': 'd1',
+          'version': 'd1',
+          'state': 'PENDING',
+          'independent': independent,
+        },
+      },
+    ];
+  }
+  final bool mismatch;
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (method != 'POST' || path != '/transit/cargo/1/review') {
+      return super.act(method, path, body);
+    }
+    final review = {
+      'method': 'WITHOUT_CODE',
+      'deliveryId': mismatch ? 'other' : 'd1',
+      'version': body['decision'] == 'CHECKED' ? 'final' : 'flag',
+      'state': body['decision'],
+      'independent': true,
+    };
+    if (!mismatch) parcels.single['handoverReview'] = review;
+    return RideServer.yes({'changed': true, 'review': review});
+  }
+}
+
+class _ConnectionDesk extends RideServer {
+  _ConnectionDesk({this.mismatch = false, bool canManage = true})
+    : super(owner: canManage, rights: const ['transit.cargo.view']) {
+    parcels = [
+      {
+        ...rideParcel('1', status: 'IN_TRANSIT', next: const ['DELIVERED']),
+        'transferArrivalId': 'arrival-1',
+      },
+    ];
+    trips = [
+      rideTrip('wrong'),
+      {
+        ...rideTrip('late', at: '2027-01-04T07:00:00.000Z'),
+        'origin': 'Ho',
+        'destination': 'Accra',
+      },
+      {
+        ...rideTrip('closed', status: 'CANCELLED'),
+        'origin': 'Ho',
+        'destination': 'Accra',
+      },
+      {...rideTrip('next'), 'origin': 'Ho', 'destination': 'Accra'},
+    ];
+  }
+
+  final bool mismatch;
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (method != 'POST' || path != '/transit/cargo/1/transfer') {
+      return super.act(method, path, body);
+    }
+    final parcel = {
+      ...rideParcel('1'),
+      'transitTripId': mismatch ? 'other' : 'next',
+      'transitTrip': trips.last,
+    };
+    if (!mismatch) parcels = [parcel];
+    return RideServer.yes({'parcel': parcel, 'changed': true});
+  }
+}
+
 class _DeclineDesk extends RideServer {
   _DeclineDesk({this.mismatch = false}) {
     parcelRequests = [_request];
@@ -363,6 +439,125 @@ void main() {
     expect(find.text('482915'), findsOneWidget);
     expect(find.text('W-7KQ2M9'), findsOneWidget);
     expect(find.textContaining('You see this code only now'), findsOneWidget);
+  });
+
+  testWidgets('an independent manager can flag and resolve a delivery record', (
+    tester,
+  ) async {
+    final server = _ReviewDesk();
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-follow-up');
+    expect(server.said, isEmpty);
+    await tapKey(tester, 'parcel-review-confirm');
+    expect(server.last.body, {
+      'deliveryId': 'd1',
+      'version': 'd1',
+      'decision': 'FOLLOW_UP',
+    });
+    expect(find.text('Needs follow-up'), findsOneWidget);
+    expect(byKey('parcel-follow-up'), findsNothing);
+    await tapKey(tester, 'parcel-review');
+    await tapKey(tester, 'parcel-review-confirm');
+    expect(server.last.body, {
+      'deliveryId': 'd1',
+      'version': 'flag',
+      'decision': 'CHECKED',
+    });
+    expect(find.text('Reviewed'), findsOneWidget);
+    expect(byKey('parcel-review'), findsNothing);
+  });
+
+  testWidgets('the original operator cannot review their own delivery', (
+    tester,
+  ) async {
+    await showRide(
+      tester,
+      _ReviewDesk(independent: false),
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    expect(find.text('Handover recorded without a code'), findsOneWidget);
+    expect(byKey('parcel-review'), findsNothing);
+    expect(byKey('parcel-follow-up'), findsNothing);
+  });
+
+  testWidgets('a mismatched review is never announced as recorded', (
+    tester,
+  ) async {
+    await showRide(
+      tester,
+      _ReviewDesk(mismatch: true),
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-review');
+    await tapKey(tester, 'parcel-review-confirm');
+    expect(find.text('Review recorded.'), findsNothing);
+    expect(byKey('parcel-review'), findsOneWidget);
+  });
+
+  testWidgets(
+    'receive a connection only after checking the matching onward trip',
+    (tester) async {
+      final server = _ConnectionDesk();
+      await showRide(
+        tester,
+        server,
+        const ParcelScreen(businessId: 'b1', parcelId: '1'),
+      );
+      await tapKey(tester, 'parcel-transfer');
+      for (final id in ['wrong', 'late', 'closed']) {
+        expect(byKey('onto-$id'), findsNothing);
+      }
+      await tapKey(tester, 'onto-next');
+      await tapKey(tester, 'parcels-move');
+      expect(find.text('Parcel received at Ho?'), findsOneWidget);
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'parcel-received');
+      expect(server.last.path, '/transit/cargo/1/transfer');
+      expect(server.last.body, {
+        'fromTripId': 't1',
+        'tripId': 'next',
+        'arrivalId': 'arrival-1',
+        'origin': 'Ho',
+        'destination': 'Accra',
+        'receivedAtStation': true,
+        'departureAt': '2027-01-04T10:00:00.000Z',
+      });
+      expect(
+        find.text('Received at Ho. Load it on the next coach.'),
+        findsOneWidget,
+      );
+      expect(byKey('parcel-transfer'), findsNothing);
+    },
+  );
+
+  testWidgets('a different departure in the answer never confirms receipt', (
+    tester,
+  ) async {
+    final server = _ConnectionDesk(mismatch: true);
+    await showRide(
+      tester,
+      server,
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    await tapKey(tester, 'parcel-transfer');
+    await tapKey(tester, 'onto-next');
+    await tapKey(tester, 'parcels-move');
+    await tapKey(tester, 'parcel-received');
+    expect(byKey('move-error'), findsOneWidget);
+    expect(find.textContaining('Load it on the next coach'), findsNothing);
+  });
+
+  testWidgets('a read-only desk has no station receipt action', (tester) async {
+    await showRide(
+      tester,
+      _ConnectionDesk(canManage: false),
+      const ParcelScreen(businessId: 'b1', parcelId: '1'),
+    );
+    expect(byKey('parcel-transfer'), findsNothing);
   });
 
   testWidgets('those without a trip stand first and move together', (

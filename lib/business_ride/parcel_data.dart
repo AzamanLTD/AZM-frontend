@@ -23,7 +23,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart' hide readTime;
 import 'package:azaman/business_ride/parcel_request.dart';
-import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, readTime;
+import 'package:azaman/business_ride/trip_data.dart'
+    show Trip, dayAndClock, readTime;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -49,6 +50,50 @@ enum ParcelState {
   );
 }
 
+/// An operator's review of a delivery record, not proof of identity.
+@immutable
+class HandoverReview {
+  const HandoverReview._(
+    this.deliveryId,
+    this.version,
+    this.method,
+    this.state,
+    this.independent,
+  );
+
+  final String deliveryId, version, method, state;
+  final bool independent;
+
+  static HandoverReview? read(Json raw) {
+    final delivery = readText(raw['deliveryId']);
+    final version = readText(raw['version']);
+    final method = readText(raw['method']);
+    final state = readText(raw['state']);
+    if (delivery == null ||
+        version == null ||
+        method == null ||
+        state == null ||
+        !const {'CODE', 'WITHOUT_CODE', 'PROOF_LINK'}.contains(method) ||
+        !const {'PENDING', 'FOLLOW_UP', 'CHECKED'}.contains(state) ||
+        raw['independent'] is! bool) {
+      return null;
+    }
+    return HandoverReview._(
+      delivery,
+      version,
+      method,
+      state,
+      raw['independent'] as bool,
+    );
+  }
+
+  String get words => switch (method) {
+    'CODE' => 'Collection code accepted',
+    'WITHOUT_CODE' => 'Handover recorded without a code',
+    _ => 'A proof link was recorded. Its contents are not verified.',
+  };
+}
+
 @immutable
 class Parcel {
   const Parcel({
@@ -68,6 +113,9 @@ class Parcel {
     this.blocked = false,
     this.needsTrip = false,
     this.tripId,
+    this.transferArrivalId,
+    this.arrivalStation,
+    this.review,
     this.route = '—',
     this.leaves,
   });
@@ -96,6 +144,16 @@ class Parcel {
   /// Its trip was cancelled, or left without it.
   final bool needsTrip;
   final String? tripId;
+  final String? transferArrivalId;
+  final String? arrivalStation;
+  final HandoverReview? review;
+
+  /// An actual arrival event on this leg, never an estimated arrival time.
+  bool get canTransfer =>
+      state == ParcelState.way &&
+      transferArrivalId != null &&
+      tripId != null &&
+      arrivalStation != null;
   final String route;
   final DateTime? leaves;
 
@@ -123,6 +181,11 @@ class Parcel {
       blocked: j['codeBlocked'] == true,
       needsTrip: j['needsTrip'] == true,
       tripId: readText(j['transitTripId']),
+      transferArrivalId: readText(j['transferArrivalId']),
+      review: j['status'] == 'DELIVERED'
+          ? HandoverReview.read(readMap(j['handoverReview']))
+          : null,
+      arrivalStation: readText(trip['destination']),
       route: trip.isEmpty
           ? '—'
           : '${readText(trip['origin']) ?? '—'} to '
@@ -162,6 +225,9 @@ class ParcelStep {
     'RETURNED' => 'Returned',
     'LOST' => 'Not found',
     'MOVED' => 'Moved to another trip',
+    'TRANSFER' => 'Received at a connecting station',
+    'HANDOVER_CHECKED' => 'Handover record reviewed',
+    'HANDOVER_FLAGGED' => 'Handover needs follow-up',
     'NEW_CODE' => 'New code made',
     _ => 'Changed',
   };
@@ -318,6 +384,60 @@ class ParcelApi {
 
   Future<void> move(List<String> ids, String tripId) =>
       _api.post('$_root/move', {'parcelIds': ids, 'tripId': tripId});
+
+  Future<void> review(
+    String id,
+    HandoverReview record, {
+    required bool followUp,
+  }) async {
+    final decision = followUp ? 'FOLLOW_UP' : 'CHECKED';
+    final answer = await _api.post('$_root/${inPath(id)}/review', {
+      'deliveryId': record.deliveryId,
+      'version': record.version,
+      'decision': decision,
+    });
+    final checked = HandoverReview.read(readMap(answer['review']));
+    if (answer['success'] != true ||
+        answer['changed'] is! bool ||
+        checked == null ||
+        checked.deliveryId != record.deliveryId ||
+        !checked.independent ||
+        checked.method != record.method ||
+        checked.state != decision ||
+        checked.version == record.version) {
+      throw const FormatException(
+        'Handover review not confirmed. Refresh the record.',
+      );
+    }
+  }
+
+  Future<void> transfer(Parcel parcel, Trip nextTrip) async {
+    if (!parcel.canTransfer || nextTrip.leaves == null) {
+      throw const FormatException(
+        'Refresh the parcel and choose another departure.',
+      );
+    }
+    final result = await _api.post('$_root/${inPath(parcel.id)}/transfer', {
+      'fromTripId': parcel.tripId,
+      'arrivalId': parcel.transferArrivalId,
+      'tripId': nextTrip.id,
+      'origin': nextTrip.from,
+      'destination': nextTrip.to,
+      'departureAt': nextTrip.leaves!.toUtc().toIso8601String(),
+      'receivedAtStation': true,
+    });
+    final saved = _one(result);
+    if (result['success'] != true ||
+        result['changed'] is! bool ||
+        saved.id != parcel.id ||
+        saved.tripId != nextTrip.id ||
+        saved.state != ParcelState.station ||
+        saved.number != parcel.number) {
+      throw const FormatException(
+        'Transfer not confirmed. Refresh the parcel before trying again.',
+      );
+    }
+  }
 }
 
 final parcelApiProvider = Provider.autoDispose.family<ParcelApi, String>(

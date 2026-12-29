@@ -13,6 +13,7 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/security/step_slider.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -22,7 +23,7 @@ IconData _icon(SupplierEntryKind kind) => kind == SupplierEntryKind.invoice
     ? HugeIconsStroke.invoice01
     : HugeIconsStroke.money01;
 
-class SupplierStatementCard extends StatefulWidget {
+class SupplierStatementCard extends ConsumerStatefulWidget {
   const SupplierStatementCard({
     super.key,
     required this.businessId,
@@ -39,15 +40,109 @@ class SupplierStatementCard extends StatefulWidget {
   final SettingsLook look;
 
   @override
-  State<SupplierStatementCard> createState() => _SupplierStatementCardState();
+  ConsumerState<SupplierStatementCard> createState() =>
+      _SupplierStatementCardState();
 }
 
-class _SupplierStatementCardState extends State<SupplierStatementCard> {
+class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
+  SupplierStatement? _history;
+  bool _loading = false;
+  bool _failed = false;
+  int _request = 0;
   bool _expanded = false;
+  bool _comparing = false;
+  final _balance = TextEditingController();
+
+  @override
+  void dispose() {
+    _balance.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(SupplierStatementCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.businessId != widget.businessId ||
+        oldWidget.supplier.id != widget.supplier.id ||
+        oldWidget.statement != widget.statement) {
+      _balance.clear();
+      _comparing = false;
+      _expanded = false;
+      _request++;
+      _history = null;
+      _loading = false;
+      _failed = false;
+    }
+  }
+
+  bool get _allowed {
+    final access = ref.read(handsProvider(widget.businessId));
+    return !access.isLoading &&
+        access.asData?.value.can('retail.manage') == true;
+  }
+
+  Future<void> _loadOlder() async {
+    final previous = _history ?? widget.statement;
+    if (_loading || previous.nextCursor == null || !_allowed) return;
+    final request = ++_request;
+    final id = widget.businessId;
+    final supplier = widget.supplier.id;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final result = await ref
+          .read(stockApiProvider(id))
+          .statement(supplier, previous: previous);
+      if (!mounted || request != _request || !_allowed) return;
+      setState(() {
+        _history = result;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || request != _request || !_allowed) return;
+      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+        ref.invalidate(handsProvider(id));
+        return;
+      }
+      if (e is SupplierStatementChanged ||
+          (e is ApiException && e.code == 'INVALID_STATEMENT_CURSOR')) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          azMessage(
+            'The statement changed. Refreshing from the latest entries.',
+          ),
+        );
+        ref.invalidate(supplierStatementProvider((id, supplier)));
+        return;
+      }
+      // A failed page leaves the previous, verified pages and comparison intact.
+      setState(() {
+        _failed = true;
+        _loading = false;
+      });
+    }
+  }
+
+  String _comparison(SupplierStatement statement) {
+    if (_balance.text.trim().isEmpty) {
+      return 'Use the same date for both balances. Nothing is saved or paid.';
+    }
+    final difference = statement.differenceFromSupplier(_balance.text);
+    if (difference == null) {
+      return 'Enter zero or a positive amount with up to two decimal places.';
+    }
+    if (difference == 0) {
+      return 'Balances match. Check the individual invoices and payments too.';
+    }
+    final direction = difference > 0 ? 'more' : 'less';
+    return 'The supplier shows ${_amount(difference.abs())} $direction due. '
+        'Check for missing invoices or payments.';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.statement;
+    final s = _history ?? widget.statement;
     final look = widget.look;
     final date = DateFormat('d MMM yyyy');
     return Column(
@@ -66,6 +161,45 @@ class _SupplierStatementCardState extends State<SupplierStatementCard> {
                   ? 'No entries yet'
                   : 'Billed ${_amount(s.billed)}\nPaid ${_amount(s.paid)}',
             ),
+            SettingsRow(
+              key: const ValueKey('statement-compare'),
+              look: look,
+              icon: HugeIconsStroke.taskDaily01,
+              title: _comparing ? 'Close comparison' : 'Compare balances',
+              onTap: () => setState(() {
+                _balance.clear();
+                _comparing = !_comparing;
+              }),
+            ),
+            if (_comparing)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    StepField(
+                      key: const ValueKey('statement-supplier-balance'),
+                      tone: widget.tone,
+                      look: look,
+                      controller: _balance,
+                      label: 'Supplier balance in cedis',
+                      keyboard: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: () => setState(() {}),
+                      onDone: () => FocusScope.of(context).unfocus(),
+                    ),
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        _comparison(s),
+                        style: TextStyle(color: look.ink, height: 1.4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             for (final kind in SupplierEntryKind.values)
               if (kind == SupplierEntryKind.invoice || s.outstanding > 0)
                 SettingsRow(
@@ -105,6 +239,21 @@ class _SupplierStatementCardState extends State<SupplierStatementCard> {
                       '${entry.kind.label} · ${date.format(entry.createdAt)}',
                   value: _amount(entry.pesewas),
                 ),
+            if (_expanded && s.nextCursor != null)
+              SettingsRow(
+                key: const ValueKey('statement-older'),
+                look: look,
+                icon: HugeIconsStroke.note01,
+                title: _loading
+                    ? 'Loading older entries…'
+                    : _failed
+                    ? 'Try again'
+                    : 'Load older entries',
+                subtitle: _failed
+                    ? 'Older entries could not be verified.'
+                    : null,
+                onTap: _loading ? null : _loadOlder,
+              ),
           ],
         ),
         SettingsNote(

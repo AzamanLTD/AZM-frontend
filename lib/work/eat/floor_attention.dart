@@ -3,7 +3,7 @@
 // TABLE ALERTS (Work mode, Eat): one compact line above the tab band saying
 // which table wants someone, whatever tab the waiter is on.
 //
-//   GET /dine-in/floor/attention, every 15 seconds
+//   GET /dine-in/floor/attention on assigned ticket changes and every 15 seconds
 //
 // It reads only while the shell is the page on screen, the app is in front and
 // the shift is confirmed. A failed read, the end of duty, a change of job or
@@ -26,6 +26,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
 
@@ -166,6 +167,10 @@ typedef _AlertKey = (String, FloorAlertKind, String?, DateTime?);
 class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
     with WidgetsBindingObserver {
   Timer? _timer;
+  Timer? _liveTimer;
+  late final SocketService _socket;
+  bool _reading = false;
+  bool _changed = false;
   String? _job;
 
   /// Raised whenever reading stops, so a late answer is dropped.
@@ -182,6 +187,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
   @override
   void initState() {
     super.initState();
+    _socket = ref.read(socketServiceProvider)..onFloorEvent(_onEvent);
     final app = WidgetsBinding.instance;
     app.addObserver(this);
     _foreground =
@@ -213,6 +219,8 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _socket.removeFloorEventListener(_onEvent);
+    _liveTimer?.cancel();
     _timer?.cancel();
     super.dispose();
   }
@@ -234,7 +242,31 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
     }
   }
 
+  // The personal socket only invalidates. Shift, table, outlet and the
+  // current estimate always come from a fresh authorized floor response.
+  void _onEvent(String event, Map<String, dynamic> payload) {
+    if (_timer == null || payload['businessProfileId'] != _job) return;
+    if (event != 'waiter_estimate_changed' &&
+        event != 'waiter_pass_ready' &&
+        event != 'waiter_confirm_needed') {
+      return;
+    }
+    _changed = true;
+    if (!_reading) _scheduleRead();
+  }
+
+  void _scheduleRead() {
+    _liveTimer ??= Timer(const Duration(milliseconds: 200), () {
+      _liveTimer = null;
+      unawaited(_read());
+    });
+  }
+
   void _stop() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    _changed = false;
+    _reading = false;
     _timer?.cancel();
     _timer = null;
     _run++;
@@ -242,6 +274,9 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
   }
 
   Future<void> _read() async {
+    if (_reading || _timer == null || _liveTimer != null) return;
+    _reading = true;
+    _changed = false;
     final run = _run;
     FloorAttention? answer;
     try {
@@ -253,6 +288,8 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       answer = null;
     }
     if (!mounted || run != _run) return;
+    _reading = false;
+    if (_changed) _scheduleRead();
     if (answer == null || !answer.onDuty) {
       if (answer != null) {
         _dismissed.clear();
@@ -261,6 +298,9 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       setState(() => _alerts = const []);
       return;
     }
+    // The pending read predates a kitchen change. Avoid ringing for the
+    // old ETA or bringing back a dismissed alert before rereading.
+    if (_changed) return;
     final alerts = answer.alerts;
     final keys = alerts.map(_keyOf).toSet();
     final isNew = keys.any((k) => !_heard.contains(k));

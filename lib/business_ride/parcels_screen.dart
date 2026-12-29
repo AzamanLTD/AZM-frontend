@@ -24,6 +24,7 @@ import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -408,6 +409,29 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
     if (mounted) await _again();
   }
 
+  Future<void> _review(
+    Parcel parcel,
+    HandoverReview review, {
+    required bool followUp,
+  }) async {
+    if (_busy) return;
+    final confirmed = await AzamanConfirmSheet.show(
+      context,
+      title: followUp ? 'Flag this handover?' : 'Finish reviewing the record?',
+      message:
+          '${parcel.number ?? parcel.what} · ${review.words}\n'
+          'This records your review for the team. It does not verify the collector’s identity or change delivery.',
+      confirmLabel: followUp ? 'Flag for follow-up' : 'I checked the record',
+      cancelLabel: 'Not now',
+      confirmKey: const ValueKey('parcel-review-confirm'),
+    );
+    if (!mounted || confirmed != true) return;
+    await _do(
+      () => _api.review(parcel.id, review, followUp: followUp),
+      followUp ? 'Flagged for follow-up.' : 'Review recorded.',
+    );
+  }
+
   Future<void> _do(Future<void> Function() act, String? done) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -473,7 +497,11 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
         p.what,
         look: look,
         under: [
-          p.needsTrip ? 'It needs another trip' : p.state.words,
+          p.needsTrip
+              ? 'It needs another trip'
+              : p.canTransfer
+              ? 'Arrived at ${p.arrivalStation}'
+              : p.state.words,
           if (p.state == ParcelState.way &&
               steps.lastOrNull?.words == 'Arrived')
             'arrived',
@@ -555,6 +583,16 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
         SettingsCard(
           tone: tone,
           children: [
+            if (p.canTransfer)
+              SettingsRow(
+                key: const ValueKey('parcel-transfer'),
+                look: look,
+                icon: HugeIconsStroke.bus01,
+                title: 'Transfer to another coach',
+                subtitle:
+                    'Receive at ${p.arrivalStation} and choose the next trip',
+                onTap: _busy ? null : move,
+              ),
             if (p.state == ParcelState.coach)
               SettingsRow(
                 key: const ValueKey('parcel-unload'),
@@ -612,6 +650,45 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
                   ),
                 ),
               ),
+          ],
+        ),
+      ],
+      if (p.review case final review?) ...[
+        SettingsGroupTitle('Handover record', look: look),
+        SettingsCard(
+          tone: tone,
+          children: [
+            SettingsRow(
+              look: look,
+              icon: HugeIconsStroke.package,
+              title: review.words,
+              subtitle: switch (review.state) {
+                'CHECKED' => 'Reviewed',
+                'FOLLOW_UP' => 'Needs follow-up',
+                _ => 'Waiting for another team member to review',
+              },
+            ),
+            if (works && review.independent && review.state != 'CHECKED') ...[
+              SettingsRow(
+                key: const ValueKey('parcel-review'),
+                look: look,
+                icon: HugeIconsStroke.checkmarkCircle02,
+                title: review.state == 'FOLLOW_UP'
+                    ? 'Resolve follow-up'
+                    : 'Mark record reviewed',
+                onTap: _busy ? null : () => _review(p, review, followUp: false),
+              ),
+              if (review.state == 'PENDING')
+                SettingsRow(
+                  key: const ValueKey('parcel-follow-up'),
+                  look: look,
+                  icon: HugeIconsStroke.alert02,
+                  title: 'Flag for follow-up',
+                  onTap: _busy
+                      ? null
+                      : () => _review(p, review, followUp: true),
+                ),
+            ],
           ],
         ),
       ],

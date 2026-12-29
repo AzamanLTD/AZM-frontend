@@ -38,6 +38,7 @@ class TripChoices extends ConsumerWidget {
     required this.chosen,
     required this.onChosen,
     this.except,
+    this.station,
   });
 
   final String businessId;
@@ -48,10 +49,23 @@ class TripChoices extends ConsumerWidget {
   final String? chosen;
   final ValueChanged<Trip> onChosen;
   final String? except;
+  final String? station;
+
+  bool _connects(Trip trip, DateTime now) {
+    if (station == null) return true;
+    String terminal(String text) =>
+        text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    return const {'SCHEDULED', 'BOARDING', 'DELAYED'}.contains(trip.status) &&
+        trip.leaves?.isAfter(now) == true &&
+        terminal(trip.from) == terminal(station!) &&
+        terminal(trip.to) != terminal(trip.from) &&
+        trip.to != '—';
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final key = (businessId, dayKey(day));
+    final now = ref.watch(rideNowProvider)();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -64,7 +78,7 @@ class TripChoices extends ConsumerWidget {
           rows: (all) {
             final open = [
               for (final t in all)
-                if (t.waits && t.id != except) t,
+                if (t.waits && t.id != except && _connects(t, now)) t,
             ];
             return [
               for (final t in open)
@@ -77,7 +91,12 @@ class TripChoices extends ConsumerWidget {
                   onTap: () => onChosen(t),
                 ),
               if (open.isEmpty)
-                SettingsNote('No trip leaves on this day.', look: look),
+                SettingsNote(
+                  station == null
+                      ? 'No trip leaves on this day.'
+                      : 'No onward departure from $station on this day.',
+                  look: look,
+                ),
             ];
           },
         ),
@@ -952,6 +971,29 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
   late DateTime _day = dayOf(ref.read(rideNowProvider)());
   Trip? _to;
 
+  Future<void> _receive() async {
+    final next = _to;
+    if (busy || next == null) return;
+    final parcel = widget.parcels.single;
+    final sure = await AzamanConfirmSheet.show(
+      context,
+      title: 'Parcel received at ${parcel.arrivalStation}?',
+      message:
+          'Check ${parcel.number ?? parcel.what} against the parcel in hand. '
+          'It will wait here for the ${dayAndClock(next.leaves)} trip to ${next.to}. '
+          'The receiver still needs to collect it.',
+      confirmLabel: 'I received the parcel',
+      cancelLabel: 'Not yet',
+      confirmKey: const ValueKey('parcel-received'),
+    );
+    if (sure != true || !mounted) return;
+    await save(
+      () =>
+          ref.read(parcelApiProvider(widget.businessId)).transfer(parcel, next),
+      done: 'Received at ${parcel.arrivalStation}. Load it on the next coach.',
+    );
+  }
+
   void _save() => save(
     () => ref.read(parcelApiProvider(widget.businessId)).move([
       for (final p in widget.parcels) p.id,
@@ -964,6 +1006,8 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
   @override
   Widget build(BuildContext context) {
     final one = widget.parcels.length == 1;
+    final transfer = one && widget.parcels.single.canTransfer;
+    final station = transfer ? widget.parcels.single.arrivalStation : null;
     return AskPage(
       title: one
           ? widget.parcels.first.number ?? 'Parcel'
@@ -972,9 +1016,13 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
       busy: busy,
       children: (tone, look) => [
         StepQuestion(
-          'Which trip ${one ? 'does it' : 'do they'} go with?',
+          transfer
+              ? 'Which trip leaves $station next?'
+              : 'Which trip ${one ? 'does it' : 'do they'} go with?',
           look: look,
-          under: 'Senders and receivers are told. Load them on the new coach.',
+          under: transfer
+              ? 'Choose the agreed connection. Confirm only when you have the parcel.'
+              : 'Senders and receivers are told. Load them on the new coach.',
           error: error,
           errorKey: const ValueKey('move-error'),
         ),
@@ -984,6 +1032,7 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
           look: look,
           day: _day,
           except: one ? widget.parcels.first.tripId : null,
+          station: station,
           onDay: (d) => setState(() {
             _day = d;
             _to = null;
@@ -997,9 +1046,17 @@ class _MoveParcelsStepsState extends ConsumerState<MoveParcelsSteps>
         StepButtons(
           nextKey: const ValueKey('parcels-move'),
           look: look,
-          label: one ? 'Move it' : 'Move them',
+          label: transfer
+              ? 'Review transfer'
+              : one
+              ? 'Move it'
+              : 'Move them',
           busy: busy,
-          onNext: _to == null ? null : _save,
+          onNext: _to == null
+              ? null
+              : transfer
+              ? _receive
+              : _save,
         ),
       ],
     );

@@ -481,6 +481,118 @@ void main() {
         await t.pumpWidget(const SizedBox.shrink());
       },
     );
+    void leave(WidgetTester tester) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    }
+
+    void resume(WidgetTester tester) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    testWidgets(
+      'a pending poll from the previous visit cannot restore a different station',
+      (t) async {
+        wire.answer = () async => _reply(order());
+        await open(t);
+        expect(find.text('AR234K'), findsOneWidget);
+        final old = Completer<http.Response>();
+        wire.answer = () => old.future;
+        await t.pump(const Duration(seconds: 6));
+        expect(wire.paths, hasLength(2));
+        leave(t);
+        await t.pump();
+        expect(find.text('AR234K'), findsNothing);
+        expect(find.text('Cancel request'), findsNothing);
+        final latest = Completer<http.Response>();
+        wire.answer = () => latest.future;
+        resume(t);
+        await t.pump();
+        expect(wire.paths, hasLength(3));
+        expect(find.text('AR234K'), findsNothing);
+        latest.complete(
+          _reply(
+            order({
+              'id': 'r2',
+              'station': 'West branch',
+              'locationId': 'west',
+              'reference': 'WR2439',
+            }),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('West branch'), findsOneWidget);
+        expect(find.text('WR2439'), findsOneWidget);
+        old.complete(_reply(order()));
+        await t.pumpAndSettle();
+        expect(find.text('WR2439'), findsOneWidget);
+        expect(find.text('AR234K'), findsNothing);
+        expect(wire.bodies, isEmpty);
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'a delayed send across resume waits for one current read and never resends',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t);
+        await enter(t);
+        final sending = Completer<http.Response>();
+        wire.answer = () => sending.future;
+        await tap(t, send);
+        expect(wire.bodies, hasLength(1));
+        leave(t);
+        final current = Completer<http.Response>();
+        wire.answer = () => current.future;
+        resume(t);
+        await t.pump();
+        expect(wire.paths, hasLength(2));
+        expect(send, findsNothing);
+        sending.complete(_reply(order()));
+        await t.pumpAndSettle();
+        expect(wire.paths, hasLength(3));
+        expect(wire.paths.last, '/business/fuel-requests/current');
+        expect(find.text('AR234K'), findsNothing);
+        expect(find.text('Cancel request'), findsNothing);
+        current.complete(
+          _reply(
+            order({
+              'status': 'ACKNOWLEDGED',
+              'acknowledgedAt': created
+                  .add(const Duration(minutes: 1))
+                  .toIso8601String(),
+            }),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Attendant acknowledged'), findsOneWidget);
+        expect(find.textContaining('No money moved'), findsOneWidget);
+        expect(wire.bodies, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'offline resume hides the previous reference until the server replies',
+      (t) async {
+        wire.answer = () async => _reply(order());
+        await open(t);
+        leave(t);
+        wire.answer = () async => throw TimeoutException('offline');
+        resume(t);
+        await t.pumpAndSettle();
+        expect(find.text('AR234K'), findsNothing);
+        expect(find.text('Cancel request'), findsNothing);
+        expect(send, findsNothing);
+        expect(find.text('Check status'), findsOneWidget);
+        wire.answer = () async => _reply(null);
+        await tap(t, find.text('Check status'));
+        expect(find.text('AR234K'), findsNothing);
+        expect(find.textContaining('no longer open'), findsOneWidget);
+        expect(send, findsOneWidget);
+        expect(wire.bodies, isEmpty);
+      },
+    );
+
     testWidgets('the keypad still works on a small phone with large type', (
       t,
     ) async {

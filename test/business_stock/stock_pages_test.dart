@@ -93,9 +93,16 @@ class _Shop extends BusinessServer {
   final statementReads = <String>[];
   Json statement = {};
   Json entryReply = {};
+  final cursors = <String>[];
+  Json older = {};
+  Answer? olderFailure;
 
-  Answer _statement(String supplierId) {
+  Answer _statement(String supplierId, String? cursor) {
     statementReads.add(supplierId);
+    if (cursor != null) {
+      cursors.add(cursor);
+      if (olderFailure != null) return olderFailure!;
+    }
     return (
       200,
       {
@@ -107,7 +114,7 @@ class _Shop extends BusinessServer {
           'outstandingGhs': '0.00',
           'entries': [],
           'hasMore': false,
-          ...statement,
+          ...(cursor == null ? statement : older),
         },
       },
     );
@@ -138,7 +145,7 @@ class _Shop extends BusinessServer {
     _
         when path.startsWith('/retail/suppliers/') &&
             path.endsWith('/statement') =>
-      _statement(path.split('/')[3]),
+      _statement(path.split('/')[3], query['cursor']),
     '/retail/stock-counts' => (200, {'success': true, 'stockCounts': counts}),
     '/business/products/manage' => (
       200,
@@ -487,6 +494,21 @@ void main() {
       },
     );
 
+    testWidgets('draft packs stay visible without promising a delivery', (
+      tester,
+    ) async {
+      final server = _Shop();
+      server.low[0]['lowStockThreshold'] = 121;
+      server.orders.single['status'] = 'DRAFT';
+      await _show(tester, server, const StockScreen(businessId: 'biz'));
+      expect(find.textContaining('Draft'), findsOneWidget);
+      expect(find.text('Open orders'), findsOneWidget);
+      expect(find.text('120 units to clear low stock'), findsOneWidget);
+      await tapKey(tester, 'low-g-rice');
+      expect(find.text('Use 120 units'), findsOneWidget);
+      expect(server.said, isEmpty);
+    });
+
     testWidgets(
       'incoming stock covers a reorder but leaves manual quantities available',
       (tester) async {
@@ -554,6 +576,55 @@ void main() {
         expect(server.said, isEmpty);
       },
     );
+
+    test('draft stock is visible but cannot cancel a reorder suggestion', () {
+      final draft = GoodsOrder.read(
+        _order(
+          'draft',
+          [_line('x', 'g-rice', 'Rice', 7)],
+          more: {'status': 'DRAFT'},
+        ),
+      )!;
+      final sent = GoodsOrder.read(
+        _order('sent', [_line('s', 'g-rice', 'Rice', 3)]),
+      )!;
+      expect(draft.state, OrderState.draft);
+      expect(GoodsOrders([draft, sent], null).incomingUnits, {'g-rice': 3});
+      final page = [
+        draft,
+        sent,
+        for (int i = 0; i < 98; i++)
+          GoodsOrder.read(_order('p$i', [], more: {'status': 'RECEIVED'}))!,
+      ];
+      const all = {'g-rice': 14};
+      expect(GoodsOrders(page, all).incomingUnits, isNull);
+      expect(
+        GoodsOrders(
+          page,
+          all,
+          submitted: {'g-rice': 6},
+          hasSubmitted: true,
+        ).incomingUnits,
+        {'g-rice': 6},
+      );
+      for (final invalid in [
+        null,
+        {'g-rice': 2},
+        {'g-rice': 8},
+        {'g-rice': 14},
+        {'g-other': 5},
+      ]) {
+        expect(
+          GoodsOrders(
+            page,
+            all,
+            submitted: invalid,
+            hasSubmitted: true,
+          ).incomingUnits,
+          isNull,
+        );
+      }
+    });
 
     test(
       'a malformed or incomplete total cannot make a reorder suggestion',
@@ -962,12 +1033,216 @@ void main() {
       'reference': 'PAY-1',
       'createdAt': '2026-12-26T12:00:00.000Z',
     };
-    const balance = {
+    const totals = {
       'billedGhs': '12.00',
       'paidGhs': '5.00',
       'outstandingGhs': '7.00',
+    };
+    const balance = {
+      ...totals,
       'entries': [payment, invoice],
     };
+
+    const partial = {
+      ...totals,
+      'entries': [payment],
+      'hasMore': true,
+      'nextCursor': 'paid1',
+    };
+    const previous = {
+      ...totals,
+      'entries': [invoice],
+      'hasMore': false,
+      'nextCursor': null,
+    };
+
+    testWidgets(
+      'older entries retry without discarding the current page or comparison',
+      (tester) async {
+        final server = _Shop()
+          ..statement = partial
+          ..older = previous
+          ..olderFailure = (503, {'success': false, 'message': 'Try later'});
+        await _show(tester, server, supplier);
+        await tapKey(tester, 'statement-compare');
+        await typeIn(tester, 'statement-supplier-balance', '7');
+        await tapKey(tester, 'statement-history');
+        expect(server.cursors, isEmpty);
+        await tapKey(tester, 'statement-older');
+        expect(
+          find.text('Older entries could not be verified.'),
+          findsOneWidget,
+        );
+        expect(find.text('PAY-1'), findsOneWidget);
+        expect(find.text('INV-3'), findsNothing);
+        expect(find.textContaining('Balances match'), findsOneWidget);
+        server.olderFailure = null;
+        await tapKey(tester, 'statement-older');
+        expect(server.cursors, isNotEmpty);
+        expect(server.cursors.every((id) => id == 'paid1'), isTrue);
+        expect(find.text('INV-3'), findsOneWidget);
+        expect(find.text('PAY-1'), findsOneWidget);
+        expect(find.textContaining('Balances match'), findsOneWidget);
+        expect(byKey('statement-older'), findsNothing);
+        await tapKey(tester, 'statement-history');
+        await tapKey(tester, 'statement-history');
+        expect(find.text('INV-3'), findsOneWidget);
+        expect(server.said, isEmpty);
+      },
+    );
+
+    for (final invalidCursor in [false, true]) {
+      testWidgets(
+        'pagination restarts on ${invalidCursor ? "invalid cursor" : "changed totals"}',
+        (tester) async {
+          final server = _Shop()..statement = partial;
+          await _show(tester, server, supplier);
+          await tapKey(tester, 'statement-history');
+          server.statement = balance;
+          if (invalidCursor) {
+            server.olderFailure = (
+              400,
+              {
+                'success': false,
+                'code': 'INVALID_STATEMENT_CURSOR',
+                'message': 'Invalid cursor',
+              },
+            );
+          } else {
+            server.older = {
+              ...previous,
+              'billedGhs': '13.00',
+              'outstandingGhs': '8.00',
+            };
+          }
+          await tapKey(tester, 'statement-older');
+          expect(server.statementReads, ['s1', 's1', 's1']);
+          expect(byKey('statement-entry-paid1'), findsNothing);
+          expect(byKey('statement-older'), findsNothing);
+          await tapKey(tester, 'statement-history');
+          expect(find.text('PAY-1'), findsOneWidget);
+          expect(find.text('INV-3'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      'losing management access hides existing entries during pagination',
+      (tester) async {
+        final server = _Shop(owner: false, rights: ['retail.manage'])
+          ..statement = partial;
+        await _show(tester, server, supplier);
+        await tapKey(tester, 'statement-history');
+        server.rights.clear();
+        server.olderFailure = (
+          403,
+          {
+            'success': false,
+            'code': 'FORBIDDEN',
+            'message': 'No longer allowed',
+          },
+        );
+        await tapKey(tester, 'statement-older');
+        expect(byKey('statement-outstanding'), findsNothing);
+        expect(find.text('PAY-1'), findsNothing);
+        expect(byKey('statement-older'), findsNothing);
+      },
+    );
+
+    test(
+      'pagination rejects overlap, a future entry, invalid totals and a misplaced cursor',
+      () {
+        final page = SupplierStatement.read({
+          'supplierId': 's1',
+          ...partial,
+        }, 's1');
+        for (final bad in <Json>[
+          {
+            'entries': [
+              {...invoice, 'id': 'paid1'},
+            ],
+          },
+          {
+            'entries': [
+              {...invoice, 'createdAt': '2027-01-01T00:00:00.000Z'},
+            ],
+          },
+          {
+            'entries': [
+              {...invoice, 'createdAt': payment['createdAt'], 'id': 'zz'},
+            ],
+          },
+          {
+            'entries': [
+              {...invoice, 'amountGhs': '11.00'},
+            ],
+          },
+          {'entries': []},
+          {'hasMore': true, 'nextCursor': 'incorrect'},
+          {'hasMore': false, 'nextCursor': 'bill1'},
+        ]) {
+          expect(
+            () => SupplierStatement.read(
+              {'supplierId': 's1', ...previous, ...bad},
+              's1',
+              previous: page,
+            ),
+            throwsFormatException,
+          );
+        }
+        expect(page.entries.single.id, 'paid1');
+        final sameTime = SupplierStatement.read(
+          {
+            'supplierId': 's1',
+            ...previous,
+            'entries': [
+              {...invoice, 'createdAt': payment['createdAt']},
+            ],
+          },
+          's1',
+          previous: page,
+        );
+        expect(sameTime.entries.map((entry) => entry.id), ['paid1', 'bill1']);
+        expect(sameTime.outstanding, 700);
+      },
+    );
+
+    test(
+      'the last page reconciles the full ledger across a fifty-entry boundary',
+      () {
+        Json row(int number) => {
+          ...invoice,
+          'id': 'entry$number',
+          'amountGhs': '1.00',
+        };
+        final totals = {
+          'supplierId': 's1',
+          'billedGhs': '51.00',
+          'paidGhs': '0.00',
+          'outstandingGhs': '51.00',
+        };
+        final first = SupplierStatement.read({
+          ...totals,
+          'entries': [for (var n = 99; n >= 50; n--) row(n)],
+          'hasMore': true,
+          'nextCursor': 'entry50',
+        }, 's1');
+        final all = SupplierStatement.read(
+          {
+            ...totals,
+            'entries': [row(49)],
+            'hasMore': false,
+            'nextCursor': null,
+          },
+          's1',
+          previous: first,
+        );
+        expect(first.entries.length, 50);
+        expect(all.entries.length, 51);
+        expect(all.outstanding, 5100);
+        expect(all.nextCursor, isNull);
+      },
+    );
 
     testWidgets('viewers never request the supplier statement', (tester) async {
       final server = _Shop(owner: false, rights: ['retail.view']);
@@ -975,6 +1250,72 @@ void main() {
       expect(server.statementReads, isEmpty);
       expect(find.text('Supplier statement'), findsNothing);
       expect(byKey('statement-invoice'), findsNothing);
+      expect(byKey('statement-compare'), findsNothing);
+    });
+
+    testWidgets(
+      'the supplier balance compares full totals without changing the ledger',
+      (tester) async {
+        final server = _Shop()
+          ..statement = {
+            ...balance,
+            'hasMore': true,
+            'entries': [payment],
+          };
+        await _show(tester, server, supplier);
+        await tapKey(tester, 'statement-compare');
+        const field = 'statement-supplier-balance';
+        expect(find.textContaining('Nothing is saved or paid'), findsOneWidget);
+        await typeIn(tester, field, '7.01');
+        expect(
+          find.textContaining('${cedis('0.01')} more due'),
+          findsOneWidget,
+        );
+        await typeIn(tester, field, '6.99');
+        expect(
+          find.textContaining('${cedis('0.01')} less due'),
+          findsOneWidget,
+        );
+        await typeIn(tester, field, '0');
+        expect(
+          find.textContaining('${cedis('7.00')} less due'),
+          findsOneWidget,
+        );
+        await typeIn(tester, field, '7.0');
+        expect(find.textContaining('Balances match'), findsOneWidget);
+        for (final bad in ['-7', '7.005', '7e0', '70000000000000000']) {
+          await typeIn(tester, field, bad);
+          expect(find.textContaining('Balances match'), findsNothing);
+          expect(find.textContaining('Enter zero'), findsOneWidget);
+        }
+        await tapKey(tester, 'statement-compare');
+        expect(byKey(field), findsNothing);
+        await tapKey(tester, 'statement-compare');
+        expect(find.textContaining('Nothing is saved or paid'), findsOneWidget);
+        expect(server.statementReads, ['s1']);
+        expect(server.said, isEmpty);
+      },
+    );
+
+    testWidgets('a refreshed statement clears the previous comparison', (
+      tester,
+    ) async {
+      final server = _Shop()..statement = balance;
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'statement-compare');
+      await typeIn(tester, 'statement-supplier-balance', '7');
+      expect(find.textContaining('Balances match'), findsOneWidget);
+      server.statement = {};
+      final refresh = find.byTooltip('Refresh statement');
+      await tester.ensureVisible(refresh);
+      await tester.pump();
+      await tester.tap(refresh);
+      await settle(tester);
+      expect(server.statementReads, ['s1', 's1']);
+      expect(byKey('statement-supplier-balance'), findsNothing);
+      expect(find.textContaining('Balances match'), findsNothing);
+      expect(find.text('No entries yet'), findsOneWidget);
+      expect(server.said, isEmpty);
     });
 
     testWidgets('revoked access closes the review and hides the statement', (
@@ -1164,6 +1505,7 @@ void main() {
         ..statement = {...balance, 'outstandingGhs': null};
       await _show(tester, server, supplier);
       expect(byKey('statement-invoice'), findsNothing);
+      expect(byKey('statement-compare'), findsNothing);
       expect(byKey('supplier-remove'), findsNothing);
       expect(byKey('supplier-hide'), findsOneWidget);
       expect(find.text(cedis('0.00')), findsNothing);
