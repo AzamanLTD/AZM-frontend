@@ -16,6 +16,8 @@ const _endpoint = '/dine-in/floor/handovers';
 const _peer = {'id': 44, 'username': 'Efua'};
 
 class _Api extends ApiClient {
+  bool manager = false;
+  int? unresolved;
   int reads = 0;
   int floorReads = 0;
   int code = 200;
@@ -38,7 +40,10 @@ class _Api extends ApiClient {
         !endpoint.startsWith(_endpoint)) {
       floorReads++;
       return http.Response(
-        jsonEncode({'success': true, 'floor': floorFixture()}),
+        jsonEncode({
+          'success': true,
+          'floor': {...floorFixture(), 'canAssign': manager},
+        }),
         200,
       );
     }
@@ -50,6 +55,10 @@ class _Api extends ApiClient {
     return http.Response(
       jsonEncode({
         'success': true,
+        'review': [
+          if (unresolved != null)
+            {'tabId': 'theirs', 'waiterUserId': unresolved},
+        ],
         'offers': [
           if (!closed && direction != null)
             {
@@ -130,6 +139,27 @@ Future<ProviderContainer> _open(WidgetTester tester, _Api api) async {
 }
 
 void main() {
+  for (final scenario in [
+    (true, 44, true),
+    (false, 44, false),
+    (true, 39, false),
+  ]) {
+    testWidgets(
+      'unresolved cover checks manager rights and current waiter $scenario',
+      (tester) async {
+        final api = _Api()
+          ..manager = scenario.$1
+          ..unresolved = scenario.$2;
+        await _open(tester, api);
+        expect(
+          find.textContaining('Check table cover for T9'),
+          scenario.$3 ? findsOneWidget : findsNothing,
+        );
+        expect(api.changes, isEmpty);
+      },
+    );
+  }
+
   for (final code in [404, 503]) {
     testWidgets('an unavailable $code server hides the feature and backs off', (
       tester,

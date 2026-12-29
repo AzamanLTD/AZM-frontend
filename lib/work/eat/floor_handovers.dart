@@ -17,6 +17,7 @@ typedef TableOffer = ({
 });
 typedef TableTransfers = ({
   List<TableOffer> offers,
+  Map<String, int> review,
   Map<String, List<HandoffPeer>> eligible,
 });
 
@@ -76,6 +77,11 @@ class FloorHandoverService {
       }
       return (
         offers: offers,
+        review: {
+          for (final row in ((body['review'] as List?) ?? const []).cast<Map>())
+            if (row['waiterUserId'] is int && (row['waiterUserId'] as int) > 0)
+              _id(row['tabId']): row['waiterUserId'] as int,
+        },
         eligible: {
           for (final row in (body['eligible'] as List).cast<Map>())
             _id(row['tabId']): (row['peers'] as List)
@@ -224,7 +230,19 @@ class _HandoverState extends ConsumerState<_HandoverActions> {
             data?.eligible[t.tabId]?.any((p) => p.id != floor.myUserId) == true)
           t,
     ];
-    if (offers.isEmpty && mine.isEmpty && notice == null && !busy) {
+    final review = [
+      if (floor.canAssign && data != null)
+        for (final row in data.review.entries)
+          if (floor.byTab(row.key) case final t?)
+            if (t.waiter?.id == row.value &&
+                const {'OPEN', 'FINALIZED'}.contains(t.status))
+              t.title,
+    ];
+    if (offers.isEmpty &&
+        mine.isEmpty &&
+        review.isEmpty &&
+        notice == null &&
+        !busy) {
       return const SizedBox.shrink();
     }
     Widget button(String label, VoidCallback tap, String key) => TextButton(
@@ -237,6 +255,11 @@ class _HandoverState extends ConsumerState<_HandoverActions> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (busy) const LinearProgressIndicator(),
+        if (review.isNotEmpty)
+          Text(
+            'Check table cover for ${review.join(', ')}. Open the table to review its waiter.',
+          ),
+
         if (notice != null) Semantics(liveRegion: true, child: Text(notice!)),
         if (data != null) ...[
           for (final offer in offers) ...[
