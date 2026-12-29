@@ -75,7 +75,7 @@ class StationPage extends ConsumerStatefulWidget {
 }
 
 class _StationPageState extends ConsumerState<StationPage> {
-  late String? _at = widget.stationId;
+  String? _at;
   bool _week = false;
 
   List<StationDetails> get _all => [
@@ -83,17 +83,42 @@ class _StationPageState extends ConsumerState<StationPage> {
       if (s.place.isActive &&
           s.place.id.trim().isNotEmpty &&
           s.place.id != 'null' &&
+          (s.place.bizId == null || s.place.bizId == widget.business.bizId) &&
           (s.place.businessProfileId.isEmpty ||
               s.place.businessProfileId == widget.business.id))
         s,
   ];
 
-  StationDetails? get _station {
+  void _selectInitial() {
     final all = _all;
-    return all.where((s) => s.place.id == _at).firstOrNull ??
-        all.where((s) => s.place.isPrimary).firstOrNull ??
-        all.firstOrNull;
+    _at =
+        widget.stationId ??
+        (all.where((s) => s.place.isPrimary).firstOrNull ?? all.firstOrNull)
+            ?.place
+            .id;
   }
+
+  @override
+  void initState() {
+    super.initState();
+    _selectInitial();
+  }
+
+  @override
+  void didUpdateWidget(StationPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_at == null ||
+        widget.business.id != oldWidget.business.id ||
+        widget.stationId != oldWidget.stationId) {
+      _week = false;
+      _selectInitial();
+    }
+  }
+
+  // A refresh that removes a branch must never send its driver to another
+  // outlet silently. A new branch requires an explicit choice.
+  StationDetails? get _station =>
+      _all.where((s) => s.place.id == _at).firstOrNull;
 
   String _name(StationDetails s) {
     final label = s.place.label.trim();
@@ -155,9 +180,12 @@ class _StationPageState extends ConsumerState<StationPage> {
                             onRetry: widget.onRetry,
                           )
                         : SettingsNote(
-                            'They have not said where they are yet.',
+                            _at == null
+                                ? 'They have not said where they are yet.'
+                                : 'This station is no longer available.',
                             look: look,
                           ),
+                    if (!widget.failed) ..._otherStations(tone, look, _all),
                     const SizedBox(height: 12),
                     SettingsCard(tone: tone, children: [_reviews(look)]),
                   ]
@@ -309,6 +337,16 @@ class _StationPageState extends ConsumerState<StationPage> {
           ],
         ),
       ],
+      ..._otherStations(tone, look, others),
+    ];
+  }
+
+  List<Widget> _otherStations(
+    AzTwoTone tone,
+    SettingsLook look,
+    List<StationDetails> others,
+  ) {
+    return [
       if (others.isNotEmpty) ...[
         SettingsGroupTitle('Their other stations', look: look),
         SettingsCard(

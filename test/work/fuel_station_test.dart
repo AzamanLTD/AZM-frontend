@@ -635,6 +635,69 @@ void main() {
       },
     );
 
+    testWidgets('a fresh matching board is required after a sold-out refusal', (
+      tester,
+    ) async {
+      final incoming = _Incoming();
+      var stationId = 's2';
+      var stamp = _tuesday;
+      var attempts = 0;
+      final server = _Server((r) {
+        if (r.method == 'POST' && r.url.path.endsWith('/acknowledge')) {
+          attempts++;
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'code': 'GRADE_FINISHED',
+              'message': 'Sold out.',
+            }),
+            409,
+          );
+        }
+        if (r.url.path.endsWith('/fuel/stations')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'everyStation': false,
+              'grades': [],
+              'stations': [
+                {
+                  'id': stationId,
+                  'label': 'Tema Road',
+                  'board': [
+                    {
+                      'grade': 'DIESEL',
+                      'label': 'Diesel',
+                      'isAvailable': true,
+                      'state': 'AVAILABLE',
+                      'saidAt': stamp.toIso8601String(),
+                    },
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return incoming.answer(r);
+      });
+      await show(tester, server, station({'fuel.board.manage'}));
+      await tap(tester, 'fuel-check-request1');
+      await tap(tester, 'fuel-ack-confirm');
+      final check = find.byKey(const Key('fuel-check-request1'));
+      expect(find.textContaining('Sold out at this station'), findsOneWidget);
+      expect(tester.widget<FilledButton>(check).onPressed, isNull);
+      stationId = 's1';
+      stamp = _tuesday.subtract(const Duration(days: 3));
+      await tap(tester, 'fuel-requests-refresh');
+      expect(tester.widget<FilledButton>(check).onPressed, isNull);
+      stamp = _tuesday;
+      await tap(tester, 'fuel-requests-refresh');
+      expect(tester.widget<FilledButton>(check).onPressed, isNotNull);
+      expect(find.textContaining('Sold out at this station'), findsNothing);
+      expect(attempts, 1);
+    });
+
     testWidgets('a request changed during review is never acknowledged', (
       tester,
     ) async {

@@ -28,6 +28,7 @@ class DriverFuelPage extends ConsumerStatefulWidget {
   const DriverFuelPage({
     super.key,
     required this.businessId,
+    this.bizId,
     required BusinessLocation this.station,
     required this.title,
     required this.isTesting,
@@ -43,12 +44,14 @@ class DriverFuelPage extends ConsumerStatefulWidget {
   }) : initialRequest = request,
        businessId = request.businessProfileId,
        station = null,
+       bizId = null,
        title = 'Current request',
        isTesting = false;
 
   final FuelRequest? initialRequest;
   final VoidCallback? onClosed;
   final String businessId, title;
+  final String? bizId;
   final BusinessLocation? station;
   final bool isTesting;
 
@@ -73,12 +76,99 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
 
   bool get _live => !AppConfig.demoMode && _api.userId != null;
   bool get _active => mounted && !_expiredSession;
-  bool _available(String id) =>
-      !(widget.station?.fuel ?? const <FuelLine>[]).any(
+  final _latestBoard = <String, FuelLine>{};
+  final _refusedGrades = <String>{};
+  bool _closed = false;
+  bool _retryBoard = false;
+
+  String? get _publicId => widget.bizId ?? widget.station?.bizId;
+  bool get _sameBranch {
+    final station = widget.station;
+    return station != null &&
+        station.isActive &&
+        (station.businessProfileId.isEmpty ||
+            station.businessProfileId == widget.businessId) &&
+        (station.bizId == null || station.bizId == _publicId);
+  }
+
+  Iterable<FuelLine> get _board => {
+    for (final line in widget.station?.fuel ?? const <FuelLine>[])
+      line.grade: line,
+    ..._latestBoard,
+  }.values;
+  bool _soldOut(String id) =>
+      _refusedGrades.contains(id) ||
+      _board.any(
         (line) =>
             line.grade == id &&
             line.stateAt(DateTime.now()) == FuelState.finished,
       );
+  bool _available(String id) => _sameBranch && !_closed && !_soldOut(id);
+
+  @override
+  void didUpdateWidget(DriverFuelPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.businessId == oldWidget.businessId &&
+        widget.station?.id == oldWidget.station?.id &&
+        widget.bizId == oldWidget.bizId) {
+      return;
+    }
+    _timer?.cancel();
+    _visit++;
+    _request = null;
+    _grade = _problem = null;
+    _raw = '';
+    _refusedGrades.clear();
+    _latestBoard.clear();
+    _closed = _retryBoard = _checking = false;
+    _resumeCheck = _verify = _live;
+    if (_live && !_away && !_busy) unawaited(_sync());
+  }
+
+  Future<void> _refreshBoard(int visit) async {
+    final bizId = _publicId;
+    if (bizId == null || bizId.isEmpty || !_sameBranch || _closed) return;
+    try {
+      final fresh = await _api.stationBoard(
+        bizId: bizId,
+        businessProfileId: widget.businessId,
+        locationId: widget.station!.id,
+      );
+      if (!_current(visit)) return;
+      final now = DateTime.now();
+      _retryBoard = false;
+      // Neither a missing line nor a cached older report can undo a sale
+      // refusal or a sold-out line. An explicit refusal requires a newer
+      // availability report than the one used when the request was sent.
+      final known = {for (final line in _board) line.grade: line};
+      for (final line in fresh) {
+        final old = known[line.grade];
+        if (old != null &&
+            (line.saidAt.isBefore(old.saidAt) ||
+                (line.saidAt.isAtSameMomentAs(old.saidAt) &&
+                    line.stateAt(now) == FuelState.available))) {
+          continue;
+        }
+        _latestBoard[line.grade] = line;
+        if (line.stateAt(now) == FuelState.available) {
+          _refusedGrades.remove(line.grade);
+        }
+      }
+      if (_grade != null && !_available(_grade!)) {
+        _grade = null;
+        _problem = 'The station just reported this fuel is sold out.';
+      }
+    } catch (error) {
+      if (!_current(visit)) return;
+      if (error is FuelRequestError && error.code == 'STATION_UNAVAILABLE') {
+        _closed = true;
+        _grade = null;
+      } else {
+        _retryBoard = true;
+        _problem = 'Could not refresh this station. Check again.';
+      }
+    }
+  }
 
   String? get _amount {
     final text = AmountInput.wireAmount(_raw);
@@ -154,16 +244,27 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
     });
   }
 
-  Future<void> _sync() async {
+  Future<void> _sync({bool refreshBoard = false}) async {
     if (!_active || _away || _busy || _checking || !_live) return;
     final visit = _visit;
     _timer?.cancel();
-    _checking = true;
     final old = _request;
-    if (old == null) setState(() => _verify = true);
+    final checkStock = refreshBoard || _resumeCheck || _retryBoard;
+    if (refreshBoard) _retryBoard = true;
+    setState(() {
+      _checking = true;
+      if (old == null) {
+        _verify = true;
+        _problem = null;
+      }
+    });
     try {
       final result = await _api.current();
       if (!_current(visit)) return;
+      if (checkStock && result?.isActive != true) {
+        await _refreshBoard(visit);
+        if (!_current(visit)) return;
+      }
       setState(() {
         if (old != null &&
             result != null &&
@@ -176,9 +277,12 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
         _resumeCheck = false;
         _request = result?.isActive == true ? result : null;
         _verify = false;
-        _problem = result == null && old?.isPending == true
-            ? 'This request is no longer open. Check with the attendant before sending another.'
-            : null;
+        if (result == null && old?.isPending == true) {
+          _problem =
+              'This request is no longer open. Check with the attendant before sending another.';
+        } else if (result?.isActive == true || !checkStock) {
+          _problem = null;
+        }
       });
       if (_request == null) widget.onClosed?.call();
     } catch (_) {
@@ -246,6 +350,14 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
             before != null ||
             error.uncertain ||
             error.code == 'REQUEST_PENDING';
+        if (before == null && error.code == 'GRADE_FINISHED' && grade != null) {
+          _refusedGrades.add(grade);
+          _grade = null;
+        }
+        if (before == null && error.code == 'STATION_UNAVAILABLE') {
+          _closed = true;
+          _grade = null;
+        }
         _problem = switch (error.code) {
           'NO_ATTENDANT' =>
             'This station has no one available to receive requests.',
@@ -437,6 +549,17 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
   );
 
   List<Widget> _compose(AzStageSkin skin, double height) {
+    if (_closed || !_sameBranch) {
+      return [
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'This station is unavailable. Go back and choose another station.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ];
+    }
     final enabled =
         _live &&
         !_verify &&
@@ -457,9 +580,16 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
                 selected: _grade == grade.key,
                 child: TextButton(
                   key: ValueKey('fuel-grade-${grade.key}'),
-                  onPressed: _busy || !_available(grade.key)
+                  onPressed: _busy || _checking || !_available(grade.key)
                       ? null
-                      : () => setState(() => _grade = grade.key),
+                      : () => setState(() {
+                          _grade = grade.key;
+                          if (!_retryBoard &&
+                              !_verify &&
+                              _grades.keys.any(_soldOut)) {
+                            _problem = null;
+                          }
+                        }),
                   style: TextButton.styleFrom(
                     minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -525,6 +655,20 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
                 textAlign: TextAlign.center,
               ),
               ..._feedback(),
+              if (_live &&
+                  !_verify &&
+                  _publicId?.isNotEmpty == true &&
+                  (_retryBoard || _grades.keys.any(_soldOut)))
+                Builder(
+                  builder: (ctx) => TextButton(
+                    key: const ValueKey('fuel-refresh-grades'),
+                    style: _link(ctx),
+                    onPressed: _busy || _checking
+                        ? null
+                        : () => _sync(refreshBoard: true),
+                    child: const Text('Refresh fuel availability'),
+                  ),
+                ),
             ],
           ),
         ),
@@ -625,7 +769,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
                 if (pending)
                   TextButton(
                     style: _link(ctx),
-                    onPressed: _busy || _verify ? null : _submit,
+                    onPressed: _busy || _checking || _verify ? null : _submit,
                     child: Text(_busy ? 'Cancelling…' : 'Cancel request'),
                   )
                 else ...[

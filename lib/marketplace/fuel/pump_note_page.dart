@@ -15,6 +15,7 @@ class PumpNotePage extends ConsumerWidget {
   const PumpNotePage({
     super.key,
     required this.businessId,
+    this.bizId,
     required this.station,
     required this.title,
     this.isTesting = false,
@@ -24,6 +25,7 @@ class PumpNotePage extends ConsumerWidget {
   });
 
   final String businessId;
+  final String? bizId;
   final BusinessLocation station;
   final String title;
   final bool asPreview;
@@ -38,6 +40,7 @@ class PumpNotePage extends ConsumerWidget {
     if (!asPreview) {
       return DriverFuelPage(
         businessId: businessId,
+        bizId: bizId,
         station: station,
         title: title,
         isTesting: isTesting,
