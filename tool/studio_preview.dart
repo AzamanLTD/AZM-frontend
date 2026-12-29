@@ -38,6 +38,7 @@ void main() {
         'session': session,
         'canvas': 'azaman-studio-preview-v1',
         'revision': revision,
+        if (action == 'ready') 'branchLabel': true,
       }),
       uri.origin,
     );
