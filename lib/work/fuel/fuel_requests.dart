@@ -7,6 +7,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/marketplace/fuel/fuel_request_api.dart' show FuelRequest;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -28,6 +29,8 @@ extension on FuelRequest {
 
 final fuelRequestsProvider = FutureProvider.autoDispose
     .family<List<FuelRequest>, String>((ref, business) async {
+      // Two attendants can share a phone and employer but have different outlets.
+      ref.watch(authProvider.select((auth) => auth.user?.id));
       final api = BusinessApi(ref.watch(apiClientProvider), business);
       final body = await api.read('/business-os/fuel/requests');
       final items = body['requests'];
@@ -92,7 +95,11 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   String get _business => widget._boardId ?? widget.stationKey!.businessId;
   late final Timer _poll;
   bool _busy = false;
+  bool _posting = false;
   bool _away = false;
+  int _visit = 0;
+  bool _awaitFresh = false;
+  GlobalKey? _review;
   String? _problem;
   FuelRequest? _ack;
 
@@ -119,8 +126,39 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    setState(() => _away = state != AppLifecycleState.resumed);
-    if (!_away) _refresh();
+    final away = state != AppLifecycleState.resumed;
+    if (_away == away) return;
+    setState(() => _away = away);
+    if (away) {
+      _interrupt();
+    } else {
+      // A read started before the interruption might still be in flight.
+      // Even then, only a fresh queue can grant the next review.
+      ref.invalidate(fuelRequestsProvider(_business));
+      ref.invalidate(fuelBoardProvider(_business));
+    }
+  }
+
+  void _interrupt() {
+    _visit++;
+    _awaitFresh = true;
+    _ack = null;
+    _problem = null;
+    final key = _review;
+    _review = null;
+    // A pending GET can be abandoned. A write may already have reached the
+    // station, so keep review controls locked until that call returns.
+    if (!_posting) _busy = false;
+    if (key == null) return;
+    // Dismiss only this queue's review, never another page above it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final button = key.currentContext;
+      if (button == null) return;
+      final sheet = ModalRoute.of(button);
+      if (sheet is ModalBottomSheetRoute<bool> && sheet.isCurrent) {
+        sheet.navigator?.pop(false);
+      }
+    });
   }
 
   void _refresh() {
@@ -129,11 +167,20 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   }
 
   Future<void> _check(FuelRequest request) async {
-    if (_busy || _away) return;
+    if (_busy || _away || _awaitFresh) return;
     final business = _business;
+    final visit = _visit;
+    final client = ref.read(apiClientProvider);
+    bool current() =>
+        mounted &&
+        !_away &&
+        _visit == visit &&
+        _business == business &&
+        ref.read(apiClientProvider) == client;
     setState(() {
       _busy = true;
       _problem = null;
+      _review = GlobalKey();
     });
     final ok = await AzamanConfirmSheet.show(
       context,
@@ -144,15 +191,18 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
           'Check the reference and amount with the driver. Not paid. Take payment separately at the station.',
       confirmLabel: 'Acknowledge request',
       confirmKey: const Key('fuel-ack-confirm'),
+      cancelKey: _review,
     );
-    if (!mounted) return;
+    if (!mounted || visit != _visit) return;
+    _review = null;
     final provider = fuelRequestsProvider(business);
+    var sent = false;
     try {
-      if (ok != true || _away || _business != business) return;
+      if (ok != true || !current()) return;
       // Check the outlet-scoped queue again in case access or the request
       // changed while the attendant was talking to the driver.
       final latest = await ref.refresh(provider.future);
-      if (!mounted || _away || _business != business) return;
+      if (!current()) return;
       if (!latest.any(request.matches) ||
           !request.expiresAt.isAfter(widget.clock())) {
         setState(
@@ -161,15 +211,13 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
         );
         return;
       }
-      final saved = await _acknowledge(
-        BusinessApi(ref.read(apiClientProvider), business),
-        request,
-      );
-      if (mounted && business == _business) {
+      sent = _posting = true;
+      final saved = await _acknowledge(BusinessApi(client, business), request);
+      if (current()) {
         setState(() => _ack = saved);
       }
     } catch (e) {
-      if (mounted && business == _business) {
+      if (current()) {
         setState(
           () => _problem = e is ApiException && e.statusCode == 409
               ? plainError(e)
@@ -177,8 +225,11 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
         );
       }
     } finally {
-      if (mounted && business == _business) {
-        setState(() => _busy = false);
+      if (mounted && (visit == _visit || sent)) {
+        setState(() {
+          _busy = false;
+          _posting = false;
+        });
         if (ok == true) ref.invalidate(provider);
       }
     }
@@ -187,8 +238,16 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   @override
   Widget build(BuildContext context) {
     if (_away) return const SizedBox.shrink();
+    ref.listen(
+      authProvider.select((auth) => auth.user?.id),
+      (_, _) => _interrupt(),
+    );
     final colors = ref.watch(themeProvider).colors;
-    final list = ref.watch(fuelRequestsProvider(_business));
+    final provider = fuelRequestsProvider(_business);
+    final list = ref.watch(provider);
+    ref.listen(provider, (_, next) {
+      if (next.asData != null && !next.isLoading) _awaitFresh = false;
+    });
     final stops = ref
         .watch(visibleFuelBoardProvider(_business))
         .asData
@@ -260,7 +319,7 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
               borderRadius: BorderRadius.circular(28),
             ),
             child: list.when(
-              skipLoadingOnRefresh: true,
+              skipLoadingOnRefresh: !_awaitFresh,
               loading: () => const AzLoadingRows(rows: 1),
               error: (e, _) => WorkNote(
                 kind: WorkNoteKind.warning,

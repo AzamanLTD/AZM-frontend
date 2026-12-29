@@ -677,6 +677,97 @@ void main() {
       expect(incoming.writes, hasLength(1));
     });
 
+    void resume(WidgetTester tester) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    testWidgets(
+      'leaving the app ends a review and requires a fresh station check',
+      (tester) async {
+        final incoming = _Incoming();
+        final read = Completer<http.Response>();
+        final server = _Server((r) {
+          if (r.url.path.endsWith('/fuel/requests') && incoming.reads > 0) {
+            return read.future;
+          }
+          return incoming.answer(r);
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        await tap(tester, 'fuel-check-request1');
+        expect(find.byKey(const Key('fuel-ack-confirm')), findsOneWidget);
+        resume(tester);
+        await settle(tester);
+        await settle(tester);
+        expect(find.byKey(const Key('fuel-ack-confirm')), findsNothing);
+        expect(find.text('K7M 4RT'), findsNothing);
+        read.complete(_no(403, 'Station access removed.'));
+        await settle(tester);
+        expect(find.text('Station access removed.'), findsOneWidget);
+        expect(incoming.writes, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'a delayed review read cannot acknowledge after a quick resume',
+      (tester) async {
+        final incoming = _Incoming();
+        final pending = Completer<http.Response>();
+        late http.Response before;
+        final server = _Server((r) {
+          final response = incoming.answer(r);
+          if (r.url.path.endsWith('/fuel/requests') && incoming.reads == 2) {
+            before = response;
+            return pending.future;
+          }
+          return response;
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        await tap(tester, 'fuel-check-request1');
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.reads, 2);
+        resume(tester);
+        await settle(tester);
+        expect(incoming.reads, greaterThan(2));
+        pending.complete(before);
+        await settle(tester);
+        expect(incoming.writes, isEmpty);
+        expect(find.byKey(const Key('fuel-last-ack')), findsNothing);
+        // The same reference is still waiting. Only another review can send it.
+        await tap(tester, 'fuel-check-request1');
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.writes, hasLength(1));
+        expect(find.byKey(const Key('fuel-last-ack')), findsOneWidget);
+      },
+    );
+
+    testWidgets('a late station acknowledgement cannot reappear after resume', (
+      tester,
+    ) async {
+      final incoming = _Incoming();
+      final pending = Completer<http.Response>();
+      late http.Response before;
+      final server = _Server((r) {
+        final response = incoming.answer(r);
+        if (r.method == 'POST') {
+          before = response;
+          return pending.future;
+        }
+        return response;
+      });
+      await show(tester, server, station({'fuel.board.manage'}));
+      await tap(tester, 'fuel-check-request1');
+      await tap(tester, 'fuel-ack-confirm');
+      expect(incoming.writes, hasLength(1));
+      resume(tester);
+      await settle(tester);
+      pending.complete(before);
+      await settle(tester);
+      expect(find.byKey(const Key('fuel-last-ack')), findsNothing);
+      expect(find.text('Ready for requests'), findsOneWidget);
+      expect(incoming.writes, hasLength(1));
+    });
+
     testWidgets(
       'polling and resuming hide expired and newly forbidden requests',
       (tester) async {

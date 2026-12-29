@@ -24,6 +24,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/stock_overview.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
@@ -36,7 +37,7 @@ final lowStockProvider = FutureProvider.autoDispose
           ref.watch(tillServiceProvider(workplaceId)).lowStock(),
     );
 
-enum _StockView { low, count, history }
+enum _StockView { low, all, count, history }
 
 class WorkStockTab extends ConsumerStatefulWidget {
   const WorkStockTab({
@@ -164,7 +165,9 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     final canCountHere = widget.canLookup && (widget.canCount || widget.demo);
     // The demo store keeps no history, so it offers none.
     final canSeeHistory = !widget.demo;
+    final canSeeAll = !widget.demo && widget.workplaceId != null;
     final view = switch (_view) {
+      _StockView.all when !canSeeAll => _StockView.low,
       _StockView.count when !canCountHere => _StockView.low,
       _StockView.history when !canSeeHistory => _StockView.low,
       _ => _view,
@@ -180,7 +183,8 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _view = v),
             child: Container(
-              height: 44,
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: on ? widget.tone.seed : Colors.transparent,
@@ -188,6 +192,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
               ),
               child: Text(
                 label,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: on ? Colors.white : colors.textSecondary,
                   fontWeight: FontWeight.w700,
@@ -210,16 +215,32 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: colors.border),
           ),
-          child: Row(
-            children: [
-              seg('Low ${lowCount ?? '—'}', _StockView.low),
-              if (canCountHere) seg('Count', _StockView.count),
-              if (canSeeHistory) seg('History', _StockView.history),
-            ],
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final choices = [
+                seg('Low ${lowCount ?? '—'}', _StockView.low),
+                if (canSeeAll) seg('All stock', _StockView.all),
+                if (canCountHere) seg('Count', _StockView.count),
+                if (canSeeHistory) seg('History', _StockView.history),
+              ];
+              final width = MediaQuery.textScalerOf(context).scale(14) * 5.5;
+              if (bounds.maxWidth >= choices.length * width ||
+                  choices.length <= 2) {
+                return Row(children: choices);
+              }
+              return Column(
+                children: [
+                  Row(children: choices.take(2).toList()),
+                  Row(children: choices.skip(2).toList()),
+                ],
+              );
+            },
           ),
         ),
         const SizedBox(height: 12),
-        if (view == _StockView.history)
+        if (view == _StockView.all)
+          WorkStockOverview(store: widget.workplaceId!)
+        else if (view == _StockView.history)
           WorkStockHistory(tone: widget.tone, workplaceId: widget.workplaceId)
         else if (view == _StockView.low) ...[
           if (low.isLoading && !low.hasValue)

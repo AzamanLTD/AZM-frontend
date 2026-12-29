@@ -45,6 +45,11 @@ class _DeskBillSheet extends ConsumerStatefulWidget {
 
 class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
   final _cash = TextEditingController();
+  final _item = TextEditingController();
+  final _price = TextEditingController();
+  final _quantity = TextEditingController(text: '1');
+  bool _editingExtra = false;
+  bool _reviewingExtra = false;
   String get _hotel => widget.service.workplaceId!;
   DeskBill? _shown;
   String? _error;
@@ -59,6 +64,9 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
   @override
   void dispose() {
     _cash.dispose();
+    _item.dispose();
+    _price.dispose();
+    _quantity.dispose();
     super.dispose();
   }
 
@@ -70,7 +78,7 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
         (!settlement || access.can('hotel.folio.settle'));
   }
 
-  bool get _canOpen =>
+  bool get _canPost =>
       ref.read(handsProvider(_hotel)).asData?.value.can('hotel.folio.post') ==
       true;
 
@@ -91,13 +99,14 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
   Future<void> _load({bool open = false}) async {
     if (_busy ||
         !_allowed() ||
-        (open && (!_canOpen || _shown?.mayOpen != true))) {
+        (open && (!_canPost || _shown?.mayOpen != true))) {
       return;
     }
     setState(() {
       _busy = true;
       _error = null;
       _shown = null;
+      _resetExtra();
       _cash.clear();
     });
     try {
@@ -114,6 +123,71 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _resetExtra() {
+    _editingExtra = false;
+    _item.clear();
+    _price.clear();
+    _quantity.text = '1';
+  }
+
+  Future<void> _reviewExtra(DeskBill review, DeskExtra extra) async {
+    bool current() =>
+        mounted &&
+        _allowed() &&
+        _canPost &&
+        identical(_shown, review) &&
+        ModalRoute.of(context)?.isCurrent == true;
+    if (_busy || _reviewingExtra || !current()) return;
+    FocusScope.of(context).unfocus();
+    _reviewingExtra = true;
+    try {
+      final ok = await AzamanConfirmSheet.show(
+        context,
+        title: 'Charge ${widget.stay.roomLabel}?',
+        message:
+            '${widget.stay.guest} · ${extra.name}\n'
+            '${extra.quantity} × ${cedis(extra.unitGhs)} each\n'
+            'Add ${cedis(extra.totalGhs)} before tax.\n\n'
+            'This adds a charge to the guest’s bill. No payment is recorded.',
+        confirmLabel: 'Add charge',
+        confirmKey: const Key('desk-extra-confirm'),
+      );
+      if (ok != true || !current()) return;
+      setState(() => _busy = true);
+      try {
+        final saved = await ref
+            .read(deskApiProvider(_hotel))
+            .postExtra(
+              widget.stay,
+              review,
+              extra,
+              key: const Uuid().v4(),
+              stillAllowed: current,
+            );
+        if (mounted) {
+          setState(() {
+            _resetExtra();
+            _shown = saved;
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _shown = null;
+            _resetExtra();
+            _error =
+                '${staffSaid(e, 'Charge not confirmed.')} '
+                'Refresh the bill and check for ${extra.name} before adding it again.';
+          });
+        }
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    } finally {
+      _reviewingExtra = false;
     }
   }
 
@@ -171,6 +245,7 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
     final review = _shown;
     final bill = review?.bill;
     final receipt = review?.payment;
+    final extra = DeskExtra.parse(_item.text, _price.text, _quantity.text);
     final cash = deskCashPesewas(_cash.text);
     final enough =
         cash != null &&
@@ -211,7 +286,7 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
               'PAID' => 'Bill settled.',
               _ => bill.lines.isEmpty ? 'No charges yet.' : 'Open bill',
             }, style: AzText.bodyL),
-            if (review.mayOpen && _canOpen)
+            if (review.mayOpen && _canPost)
               FilledButton(
                 key: const Key('desk-open-bill'),
                 style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
@@ -247,7 +322,86 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
                 Text('Receipt ${receipt.id}', style: AzText.bodyS),
             ] else if (bill.status == 'PAID')
               const Text('No verified cash record is available.'),
-            if (review.mayTakeCash && _allowed(settlement: true)) ...[
+            if (review.mayPostExtra && _canPost)
+              if (!_editingExtra)
+                OutlinedButton(
+                  key: const Key('desk-add-extra'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 52),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _cash.clear();
+                          _editingExtra = true;
+                        }),
+                  child: const Text('Add room charge'),
+                )
+              else ...[
+                const Divider(),
+                TextField(
+                  key: const Key('desk-extra-name'),
+                  controller: _item,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Charge for',
+                    hintText: 'Laundry, minibar…',
+                    errorText: _item.text.trim().length > 200
+                        ? 'Keep the description within 200 characters.'
+                        : null,
+                  ),
+                ),
+                TextField(
+                  key: const Key('desk-extra-price'),
+                  controller: _price,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Price each (GHS)',
+                    errorText:
+                        _price.text.isNotEmpty &&
+                            (deskCashPesewas(_price.text) ?? 0) <= 0
+                        ? 'Enter a positive price, like 12.50.'
+                        : null,
+                  ),
+                ),
+                TextField(
+                  key: const Key('desk-extra-count'),
+                  controller: _quantity,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Quantity (1–99)',
+                  ),
+                ),
+                _line('Before tax', cedis(extra?.totalGhs)),
+                FilledButton(
+                  key: const Key('desk-extra-review'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 52),
+                  ),
+                  onPressed: _busy || extra == null
+                      ? null
+                      : () => _reviewExtra(review, extra),
+                  child: const Text('Review charge'),
+                ),
+                TextButton(
+                  key: const Key('desk-extra-cancel'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 52)),
+                  onPressed: _busy ? null : () => setState(_resetExtra),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            if (!_editingExtra &&
+                review.mayTakeCash &&
+                _allowed(settlement: true)) ...[
               const SizedBox(height: 16),
               TextField(
                 key: const Key('desk-cash'),

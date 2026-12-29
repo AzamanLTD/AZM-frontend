@@ -261,16 +261,21 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
               title: Text('Waiting to start (${waiting.length})'),
               children: [
                 for (final t in waiting)
-                  ListTile(
-                    title: Text(t.title),
-                    subtitle: Text(
-                      '${t.items.map((i) => '${i.quantity}× ${i.name}').join(', ')}\n'
-                      '${t.courseHeld
-                          ? 'Held for a later course'
-                          : t.status == 'HELD'
-                          ? 'The kitchen is paused'
-                          : 'A waiter checks it first'}',
-                    ),
+                  _WaitingTicket(
+                    ticket: t,
+                    busy: board.busy.contains(t.id),
+                    problem: board.problems[t.id],
+                    release: widget.canManage && notifier.canRelease(t)
+                        ? () async {
+                            if (!stillAllowed() || !notifier.canRelease(t)) {
+                              return;
+                            }
+                            await notifier.releaseQueued(t);
+                            if (stillAllowed()) {
+                              ref.invalidate(kitchenRulesProvider);
+                            }
+                          }
+                        : null,
                   ),
               ],
             ),
@@ -378,6 +383,56 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
               ),
             ),
       ],
+    );
+  }
+}
+
+class _WaitingTicket extends StatelessWidget {
+  const _WaitingTicket({
+    required this.ticket,
+    required this.busy,
+    required this.problem,
+    required this.release,
+  });
+
+  final KitchenTicket ticket;
+  final bool busy;
+  final String? problem;
+  final VoidCallback? release;
+
+  @override
+  Widget build(BuildContext context) {
+    final reason = ticket.courseHeld
+        ? 'Held for a later course'
+        : ticket.status == 'HELD'
+        ? 'Waiting in the kitchen queue'
+        : 'A waiter checks it first';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(ticket.title, style: Theme.of(context).textTheme.titleMedium),
+          Text(ticket.items.map((i) => '${i.quantity}× ${i.name}').join(', ')),
+          if (ticket.allergies.isNotEmpty)
+            Text(
+              'Allergens: ${ticket.allergies.join(', ')}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          if (ticket.note != null) Text(ticket.note!),
+          Text(reason, style: Theme.of(context).textTheme.bodySmall),
+          if (problem != null) Text(problem!),
+          if (release != null) ...[
+            const SizedBox(height: 8),
+            WorkButton(
+              key: ValueKey('kitchen-release-${ticket.id}'),
+              kind: WorkButtonKind.quiet,
+              label: busy ? 'Confirming…' : 'Let this ticket in',
+              onTap: busy ? null : release,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

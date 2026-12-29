@@ -1,0 +1,333 @@
+import 'dart:convert';
+
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/work/shop/till_branch.dart';
+import 'package:azaman/work/work_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+class StockOverviewItem {
+  const StockOverviewItem._(
+    this.id,
+    this.name,
+    this.sku,
+    this.available,
+    this.reserved,
+    this.incoming,
+  );
+
+  final String id, name;
+  final String? sku;
+  final int? available, reserved, incoming;
+
+  // A purchase still on its way is not on the shelf.
+  int? get onShelf =>
+      available == null || reserved == null ? null : available! + reserved!;
+
+  factory StockOverviewItem.fromJson(Map<String, dynamic> json) {
+    int? units(Object? v) {
+      if (v == null) return null;
+      if (v is int && v >= 0) return v;
+      throw const FormatException('Invalid stock quantity.');
+    }
+
+    final id = json['id'];
+    final name = json['name'];
+    final sku = json['sku'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        name is! String ||
+        name.trim().isEmpty ||
+        (sku != null && sku is! String)) {
+      throw const FormatException('Invalid stock item.');
+    }
+    return StockOverviewItem._(
+      id,
+      name.trim(),
+      (sku as String?)?.trim(),
+      units(json['stockQty']),
+      units(json['reservedQty']),
+      units(json['incomingQty']),
+    );
+  }
+}
+
+typedef StockOverviewPage = ({List<StockOverviewItem> items, String? next});
+typedef _Search = ({String q, List<String> trail});
+
+// Stock belongs to the whole shop. A branch change still clears the search
+// and its cursor so an old response cannot appear in a new shift.
+final _scope = Provider.autoDispose
+    .family<({String user, String profile, String? branch})?, String>((
+      ref,
+      store,
+    ) {
+      final session = ref.watch(
+        authProvider.select(
+          (a) => (
+            a.user?.id,
+            a.user?.token.isNotEmpty == true && !a.sessionUnconfirmed,
+          ),
+        ),
+      );
+      final rights = ref.watch(staffAccessProvider);
+      final branch = ref.watch(tillBranchProvider(store));
+      final workplace = ref.watch(workBusinessIdProvider);
+      final access = rights.asData?.value;
+      if (session.$1 == null ||
+          !session.$2 ||
+          workplace != store ||
+          rights.isLoading ||
+          rights.hasError ||
+          branch.isLoading ||
+          branch.hasError ||
+          access == null ||
+          !access.canViewStock ||
+          access.business.id != store) {
+        return null;
+      }
+      return (
+        user: session.$1!,
+        profile: access.business.bizId,
+        branch: branch.asData?.value,
+      );
+    });
+
+final _search = StateProvider.autoDispose.family<_Search, String>((ref, store) {
+  ref.watch(_scope(store));
+  return (q: '', trail: const <String>[]);
+});
+
+final stockOverviewProvider = FutureProvider.autoDispose
+    .family<StockOverviewPage, String>((ref, store) async {
+      if (ref.watch(_scope(store)) == null) {
+        throw StateError('Check workplace access.');
+      }
+      final search = ref.watch(_search(store));
+      final path = Uri(
+        path: '/business-os/retail/stock-overview',
+        queryParameters: {
+          if (search.q.isNotEmpty) 'q': search.q,
+          if (search.trail.isNotEmpty) 'cursor': search.trail.last,
+          'limit': '25',
+        },
+      );
+      final response = await ref
+          .watch(apiClientProvider)
+          .get(path.toString(), headers: workplaceHeaders(store));
+      if (response.statusCode != 200) throw StateError('Stock unavailable.');
+      final body = jsonDecode(utf8.decode(response.bodyBytes));
+      if (body is! Map<String, dynamic> ||
+          body['success'] != true ||
+          body['businessProfileId'] != store ||
+          !body.containsKey('nextCursor')) {
+        throw const FormatException('Invalid stock response.');
+      }
+      final rows = body['items'];
+      final next = body['nextCursor'];
+      if (rows is! List ||
+          rows.length > 25 ||
+          (next != null &&
+              (next is! String ||
+                  next.trim().isEmpty ||
+                  rows.isEmpty ||
+                  search.trail.contains(next)))) {
+        throw const FormatException('Invalid stock page.');
+      }
+      final ids = <String>{};
+      final items = <StockOverviewItem>[];
+      for (final row in rows) {
+        if (row is! Map<String, dynamic>) {
+          throw const FormatException('Invalid row.');
+        }
+        final item = StockOverviewItem.fromJson(row);
+        if (!ids.add(item.id)) {
+          throw const FormatException('Duplicate stock item.');
+        }
+        items.add(item);
+      }
+      return (items: items, next: next as String?);
+    });
+
+class WorkStockOverview extends ConsumerWidget {
+  const WorkStockOverview({super.key, required this.store});
+  final String store;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scope = ref.watch(_scope(store));
+    if (scope == null) {
+      if (ref.watch(staffAccessProvider).isLoading ||
+          ref.watch(tillBranchProvider(store)).isLoading) {
+        return const AzLoadingRows(rows: 3);
+      }
+      return const WorkNote(
+        kind: WorkNoteKind.warning,
+        icon: HugeIconsStroke.wifiDisconnected01,
+        text: 'Check your workplace and stock access, then refresh.',
+      );
+    }
+    return _Results(key: ValueKey((store, scope)), store: store);
+  }
+}
+
+class _Results extends ConsumerStatefulWidget {
+  const _Results({super.key, required this.store});
+  final String store;
+
+  @override
+  ConsumerState<_Results> createState() => _ResultsState();
+}
+
+class _ResultsState extends ConsumerState<_Results> {
+  late final _controller = TextEditingController(
+    text: ref.read(_search(widget.store)).q,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final request = stockOverviewProvider(widget.store);
+    final result = ref.watch(request);
+    final search = _search(widget.store);
+    final page = ref.watch(search);
+    final changed = _controller.text.trim() != page.q;
+
+    void submit() {
+      FocusScope.of(context).unfocus();
+      final q = _controller.text.trim();
+      if (q == page.q && page.trail.isEmpty) {
+        ref.invalidate(request);
+      } else {
+        ref.read(search.notifier).state = (q: q, trail: const <String>[]);
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Across this store · Search by name, SKU or barcode'),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('stock-overview-search'),
+          controller: _controller,
+          inputFormatters: [LengthLimitingTextInputFormatter(100)],
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => submit(),
+          decoration: InputDecoration(
+            labelText: 'Find stock',
+            suffixIcon: IconButton(
+              tooltip: 'Search stock',
+              onPressed: submit,
+              icon: const Icon(HugeIconsStroke.search01),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (changed)
+          TextButton(
+            onPressed: submit,
+            child: Text(
+              _controller.text.trim().isEmpty
+                  ? 'Show all stock'
+                  : 'Search stock',
+            ),
+          )
+        else if (result.isLoading)
+          const AzLoadingRows(rows: 3)
+        else ...[
+          if (result.hasError) ...[
+            const WorkNote(
+              kind: WorkNoteKind.warning,
+              icon: HugeIconsStroke.wifiDisconnected01,
+              text: 'Could not load stock for this store.',
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(request),
+              child: const Text('Retry'),
+            ),
+          ] else if (result.requireValue.items.isEmpty)
+            Text(
+              page.q.isEmpty ? 'No stock items here.' : 'No matching products.',
+            )
+          else
+            for (final item in result.requireValue.items) _StockLine(item),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              if (page.trail.isNotEmpty)
+                TextButton(
+                  onPressed: () => ref.read(search.notifier).state = (
+                    q: page.q,
+                    trail: page.trail.sublist(0, page.trail.length - 1),
+                  ),
+                  child: const Text('Previous'),
+                ),
+              if (result.asData?.value.next case final String cursor)
+                TextButton(
+                  onPressed: () => ref.read(search.notifier).state = (
+                    q: page.q,
+                    trail: [...page.trail, cursor],
+                  ),
+                  child: const Text('Next'),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StockLine extends ConsumerWidget {
+  const _StockLine(this.item);
+  final StockOverviewItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return Column(
+      key: ValueKey('stock-overview-${item.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.name,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (item.sku?.isNotEmpty == true)
+          Text(
+            'SKU ${item.sku}',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 14,
+          runSpacing: 4,
+          children: [
+            Text('Available ${item.available ?? '—'}'),
+            Text('Set aside ${item.reserved ?? '—'}'),
+            Text('On shelf ${item.onShelf ?? '—'}'),
+            Text('Incoming ${item.incoming ?? '—'}'),
+          ],
+        ),
+        Divider(height: 24, color: colors.border),
+      ],
+    );
+  }
+}

@@ -11,6 +11,41 @@ int? deskCashPesewas(String? text) {
   return pesewasOf(readCedis(text));
 }
 
+/// A manual room charge, priced per unit. No rounding or silent truncation
+/// between what the desk reviews and what the server receives.
+class DeskExtra {
+  const DeskExtra._(this.name, this.unit, this.quantity);
+  final String name;
+  final int unit;
+  final int quantity;
+  String get unitGhs => fromPesewas(unit);
+  String get totalGhs => fromPesewas(unit * quantity);
+
+  static DeskExtra? parse(String label, String price, String count) {
+    final name = label.trim();
+    final unit = deskCashPesewas(price);
+    if (name.isEmpty ||
+        name.length > 200 ||
+        name.contains(RegExp(r'[\x00-\x1f]')) ||
+        unit == null ||
+        unit <= 0 ||
+        !RegExp(r'^[1-9]\d?$').hasMatch(count.trim())) {
+      return null;
+    }
+    return DeskExtra._(name, unit, int.parse(count.trim()));
+  }
+
+  Json get body => {'name': name, 'priceGhs': unitGhs, 'quantity': quantity};
+
+  bool matches(Json line) =>
+      line['postedByHotel'] == true &&
+      line['orderedBy'] == null &&
+      line['name'] == name &&
+      line['quantity'] == quantity &&
+      line['unitPriceGhs'] == unitGhs &&
+      line['lineTotalGhs'] == totalGhs;
+}
+
 /// The desk can see a closed bill without a corresponding cash entry.
 /// Keep the payment and reconciliation separate from the item totals.
 class DeskCashRecord {
@@ -61,13 +96,21 @@ class DeskCashRecord {
 }
 
 class DeskBill {
-  DeskBill._(this.bill, this.tip, this.payment, this.mayTakeCash, this.mayOpen);
+  DeskBill._(
+    this.bill,
+    this.tip,
+    this.payment,
+    this.mayTakeCash,
+    this.mayOpen,
+    this.mayPostExtra,
+  );
 
   final RoomBill bill;
   final String? tip;
   final DeskCashRecord? payment;
   final bool mayTakeCash;
   final bool mayOpen;
+  final bool mayPostExtra;
 
   factory DeskBill.read(Json body, String hotel, FrontDeskStay stay) {
     final row = readMap(body['data']);
@@ -75,7 +118,9 @@ class DeskBill {
         row['reservationId'] != stay.id ||
         row['reservationStatus'] != 'CHECKED_IN' ||
         readMap(row['room'])['id'] != stay.room?.id ||
-        (row['reviewedCash'] == true && row['businessProfileId'] != hotel) ||
+        ((row['reviewedCash'] == true ||
+                row.containsKey('businessProfileId')) &&
+            row['businessProfileId'] != hotel) ||
         row['items'] is! List ||
         !const {
           'NONE',
@@ -126,12 +171,22 @@ class DeskBill {
         bill.status == 'NONE' &&
         stay.room != null &&
         row['canOpenBill'] == true;
+    final mayPost =
+        row['reviewedCash'] == true &&
+        row['reviewedCharges'] == true &&
+        stay.status == 'CHECKED_IN' &&
+        readText(stay.room?.id) != null &&
+        bill.enabled &&
+        bill.status == 'OPEN' &&
+        (bill.lines.isEmpty || canSettle) &&
+        bill.lines.map((line) => line.id).toSet().length == bill.lines.length;
     return DeskBill._(
       bill,
       readCedis(totals['tipGhs']),
       cash,
       canSettle,
       mayOpen,
+      mayPost,
     );
   }
 }
@@ -148,6 +203,62 @@ extension DeskBilling on DeskApi {
     final opened = DeskBill.read(body, businessId!, stay);
     if (!opened.bill.exists) throw const FormatException('Bill not confirmed.');
     return opened;
+  }
+
+  /// Use one key for this confirmation. The server checks the reviewed bill
+  /// under lock, and every answer still needs a fresh read of the exact line.
+  Future<DeskBill> postExtra(
+    FrontDeskStay stay,
+    DeskBill review,
+    DeskExtra extra, {
+    required String key,
+    required bool Function() stillAllowed,
+  }) async {
+    if (!review.mayPostExtra || !stillAllowed()) {
+      throw const FormatException('This bill cannot take charges.');
+    }
+    final current = await roomBill(stay);
+    final previous = {for (final line in review.bill.lines) line.id};
+    if (!current.mayPostExtra ||
+        current.bill.tabId != review.bill.tabId ||
+        current.bill.total?.ghs != review.bill.total?.ghs ||
+        current.bill.lines.length != previous.length ||
+        current.bill.lines.any((line) => !previous.contains(line.id)) ||
+        !stillAllowed()) {
+      throw const FormatException('The room bill or your access changed.');
+    }
+    final body = await post('${_path(stay)}/charges/reviewed', {
+      ...extra.body,
+      'expectedRoomId': stay.room!.id,
+      'expectedTabId': review.bill.tabId,
+      'expectedItemIds': previous.toList()..sort(),
+      'expectedTotalGhs': review.bill.total?.ghs,
+    }, key);
+    final receipt = readMap(body['charge']);
+    final itemId = receipt['itemId'];
+    if (body['success'] != true ||
+        receipt['reservationId'] != stay.id ||
+        receipt['roomId'] != stay.room!.id ||
+        receipt['tabId'] != review.bill.tabId ||
+        itemId is! String ||
+        itemId.isEmpty ||
+        previous.contains(itemId) ||
+        !stillAllowed()) {
+      throw const FormatException('The charge was not confirmed.');
+    }
+
+    // Unlike the write response, the desk read includes the business id,
+    // reviewed totals and cash record required for subsequent settlement.
+    final fresh = await read('${_path(stay)}/bill');
+    final checked = DeskBill.read(fresh, businessId!, stay);
+    final rows = readList(readMap(fresh['data'])['items'], (row) => row);
+    if (checked.bill.tabId != review.bill.tabId ||
+        !checked.mayPostExtra ||
+        !rows.any((line) => line['id'] == itemId && extra.matches(line)) ||
+        !stillAllowed()) {
+      throw const FormatException('The refreshed room bill did not match.');
+    }
+    return checked;
   }
 
   Future<DeskBill> recordCash(

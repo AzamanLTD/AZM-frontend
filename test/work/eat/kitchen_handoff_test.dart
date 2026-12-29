@@ -47,6 +47,59 @@ final _tableTicket = {
   'dineInTab': {'id': 'tab', 'status': 'OPEN'},
 };
 
+final _queued = <String, dynamic>{
+  ..._tableTicket,
+  'businessProfileId': 'eat',
+  'status': 'HELD',
+  'courseHeldAt': null,
+  'ticketNumber': 9,
+  'specialInstructions': 'No garnish',
+  'allergyAlerts': ['Sesame'],
+};
+
+class _Queue extends KitchenService {
+  _Queue() : super(ApiClient(), workplaceId: 'eat', branch: 'north');
+  var writes = 0;
+  var offline = false;
+  var conflict = false;
+  var heldByWaiter = false;
+  final release = Completer<void>();
+
+  @override
+  Future<List<KitchenTicket>> board() async {
+    if (offline) throw ApiException(message: 'Offline', statusCode: 503);
+    return [
+      KitchenTicket.fromJson({
+        ..._queued,
+        if (heldByWaiter) 'courseHeldAt': _sent.toIso8601String(),
+        if (release.isCompleted) 'status': 'NEW',
+      }, reviewedRelease: true),
+      KitchenTicket.fromJson({
+        ..._queued,
+        'id': 'second',
+        'ticketNumber': 10,
+        'courseHeldAt': _sent.toIso8601String(),
+      }),
+      KitchenTicket.fromJson({
+        ..._queued,
+        'id': 'pending',
+        'ticketNumber': 11,
+        'status': 'PENDING',
+      }),
+    ];
+  }
+
+  @override
+  Future<void> releaseQueued(KitchenTicket ticket) async {
+    writes++;
+    if (conflict) {
+      heldByWaiter = true;
+      throw ApiException(message: 'Ticket changed.', statusCode: 409);
+    }
+    await release.future;
+  }
+}
+
 class _Kitchen extends KitchenService {
   _Kitchen() : super(ApiClient());
   Completer<List<KitchenTicket>>? pending;
@@ -336,7 +389,11 @@ void main() {
     },
   );
 
-  Future<void> pumpKitchen(WidgetTester tester, KitchenService service) async {
+  Future<void> pumpKitchen(
+    WidgetTester tester,
+    KitchenService service, {
+    bool manage = true,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -351,7 +408,7 @@ void main() {
             body: SingleChildScrollView(
               child: WorkKitchenTab(
                 tone: WorkTone.of(null),
-                canManage: true,
+                canManage: manage,
                 clock: () => _sent.add(const Duration(minutes: 33)),
               ),
             ),
@@ -448,4 +505,183 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test(
+    'only a board supporting version checks allows individual release',
+    () async {
+      bool reviewed = false;
+      final service = KitchenService(
+        ApiClient(
+          client: MockClient((request) async {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'board': {
+                  if (reviewed) 'reviewedRelease': true,
+                  'allOrders': [_queued],
+                  'counts': {'READY': 0},
+                },
+              }),
+              200,
+            );
+          }),
+        ),
+        workplaceId: 'eat',
+      );
+      expect(service.canRelease((await service.board()).single), isFalse);
+      reviewed = true;
+      expect(service.canRelease((await service.board()).single), isTrue);
+    },
+  );
+
+  test(
+    'a queue release names exactly one version at the selected outlet',
+    () async {
+      final receipt = {..._queued, 'status': 'NEW'};
+      final reply = <String, dynamic>{
+        'success': true,
+        'released': [receipt],
+        'skipped': 0,
+      };
+      var calls = 0;
+      final service = KitchenService(
+        ApiClient(
+          client: MockClient((request) async {
+            calls++;
+            expect(request.method, 'POST');
+            expect(request.url.path, endsWith('/restaurant/kitchen/release'));
+            expect(request.headers['x-azaman-business'], 'eat');
+            expect(jsonDecode(request.body), {
+              'orderIds': ['a'],
+              'locationId': 'north',
+              'expectedUpdatedAt': _sent.toIso8601String(),
+            });
+            return http.Response(jsonEncode(reply), 200);
+          }),
+        ),
+        workplaceId: 'eat',
+        branch: 'north',
+      );
+      final ticket = KitchenTicket.fromJson(_queued, reviewedRelease: true);
+      await service.releaseQueued(ticket);
+      for (final row in [
+        {..._queued, 'locationId': 'south'},
+        {..._queued, 'locationId': null},
+        {..._queued, 'businessProfileId': 'other'},
+        {..._queued, 'id': ''},
+        {..._queued, 'courseHeldAt': _sent.toIso8601String()},
+        {..._queued, 'status': 'PENDING'},
+        {..._queued, 'updatedAt': null},
+        {
+          ..._queued,
+          'dineInTab': {'id': 'tab', 'status': 'CLOSED'},
+        },
+        {..._queued}..remove('courseHeldAt'),
+        {..._queued}..remove('locationId'),
+      ]) {
+        await expectLater(
+          service.releaseQueued(
+            KitchenTicket.fromJson(row, reviewedRelease: true),
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(calls, 1);
+      for (final rows in [
+        [],
+        [receipt, receipt],
+        [
+          {...receipt, 'id': 'b'},
+        ],
+        [
+          {...receipt, 'locationId': 'south'},
+        ],
+        [
+          {...receipt, 'businessProfileId': 'other'},
+        ],
+        [
+          {...receipt, 'courseHeldAt': _sent.toIso8601String()},
+        ],
+        [_queued],
+      ]) {
+        reply['released'] = rows;
+        await expectLater(service.releaseQueued(ticket), throwsFormatException);
+      }
+      reply['released'] = [receipt];
+      reply['skipped'] = 1;
+      await expectLater(service.releaseQueued(ticket), throwsFormatException);
+    },
+  );
+
+  test(
+    'a stale release rechecks a waiter hold and never replays on retry',
+    () async {
+      final service = _Queue()..conflict = true;
+      final c = ProviderContainer(
+        overrides: [kitchenServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(c.dispose);
+      c.listen(kitchenBoardProvider, (_, __) {});
+      final board = c.read(kitchenBoardProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      final first = c.read(kitchenBoardProvider).tickets.requireValue.first;
+      service.offline = true;
+      await board.refresh();
+      await board.releaseQueued(first);
+      expect(service.writes, 0);
+      service.offline = false;
+      await board.refresh();
+      await board.releaseQueued(first);
+      expect(service.writes, 0);
+      await board.releaseQueued(
+        c.read(kitchenBoardProvider).tickets.requireValue.first,
+      );
+      final state = c.read(kitchenBoardProvider);
+      expect(state.problems['a'], 'Ticket changed.');
+      expect(state.tickets.requireValue.first.courseHeld, isTrue);
+      await board.releaseQueued(state.tickets.requireValue.first);
+      expect(service.writes, 1);
+    },
+  );
+
+  testWidgets(
+    'a single chef release leaves courses and pending checks waiting',
+    (tester) async {
+      final queue = _Queue();
+      await pumpKitchen(tester, queue);
+      await tester.tap(find.text('Waiting to start (3)'));
+      await tester.pumpAndSettle();
+      final release = find.byKey(const ValueKey('kitchen-release-a'));
+      expect(release, findsOneWidget);
+      expect(find.text('Let this ticket in'), findsOneWidget);
+      expect(find.textContaining('Sesame'), findsWidgets);
+      expect(find.text('No garnish'), findsWidgets);
+      await tester.ensureVisible(release);
+      await tester.tap(release);
+      await tester.pump();
+      expect(queue.writes, 1);
+      expect(find.text('Confirming…'), findsOneWidget);
+      expect(find.text('Waiting to start (3)'), findsOneWidget);
+      expect(tester.widget<WorkButton>(release).onTap, isNull);
+      queue.release.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting to start (2)'), findsOneWidget);
+      expect(find.text('Held for a later course'), findsOneWidget);
+      expect(find.text('A waiter checks it first'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kitchen-ticket-a')), findsOneWidget);
+      expect(release, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('a read-only cook sees the queue without a release control', (
+    tester,
+  ) async {
+    await pumpKitchen(tester, _Queue(), manage: false);
+    await tester.tap(find.text('Waiting to start (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting in the kitchen queue'), findsOneWidget);
+    expect(find.text('Let this ticket in'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -29,6 +29,7 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/ride/my_journeys.dart' show driverJourneysProvider;
 
 class TripScreen extends ConsumerStatefulWidget {
   const TripScreen({
@@ -86,7 +87,12 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       cancelLabel: 'Keep',
       confirmKey: const ValueKey('crew-off-yes'),
     );
-    if (yes != true || !mounted) return;
+    if (yes != true ||
+        !mounted ||
+        _sending ||
+        !stillMayRide(ref, _biz, crewTrips)) {
+      return;
+    }
     setState(() => _sending = true);
     try {
       await ref.read(tripApiProvider(_biz)).removeCrew(c.id);
@@ -103,6 +109,69 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     if (!mounted) return;
     setState(() => _sending = false);
     readTripsAgain(ref);
+    ref.invalidate(driverJourneysProvider);
+  }
+
+  Future<void> _changeDuty(Trip trip, Crew crew, DutyStep step) async {
+    if (_sending) return;
+    final business = _biz;
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: '${step.forPerson(crew.name)}?',
+      message:
+          '${crew.job} · ${trip.route} · ${dayAndClock(trip.leaves)}. '
+          'This changes only this person’s duty on this trip.',
+      confirmLabel: step.action,
+      cancelLabel: 'Cancel',
+      confirmKey: const ValueKey('crew-duty-yes'),
+      cancelKey: const ValueKey('crew-duty-no'),
+    );
+    bool canUpdate() =>
+        business == _biz &&
+        trip.id == _id &&
+        stillMayRide(ref, business, crewTrips);
+    if (!mounted || yes != true || _sending || !canUpdate()) return;
+    setState(() => _sending = true);
+    try {
+      // The crew may have checked in themselves while the sheet was open.
+      final api = ref.read(tripApiProvider(business));
+      final trips = await api.day(trip.leaves!);
+      if (!mounted ||
+          !canUpdate() ||
+          api != ref.read(tripApiProvider(business))) {
+        return;
+      }
+      final fresh = trips.where((t) => t.id == trip.id).firstOrNull;
+      final person = fresh?.crew.where((c) => c.id == crew.id).firstOrNull;
+      if (fresh == null ||
+          fresh.leaves != trip.leaves ||
+          fresh.route != trip.route ||
+          person == null ||
+          person.name != crew.name ||
+          person.role != crew.role ||
+          person.nextDuty(fresh, ref.read(rideNowProvider)()) != step) {
+        say(
+          context,
+          'The trip or crew changed. Check the latest details.',
+          problem: true,
+        );
+        return;
+      }
+      await api.changeDuty(trip.id, crew.id, step);
+      if (!mounted || !canUpdate()) return;
+      AzamanHaptics.confirm();
+      say(context, '${crew.name} is now ${step.result}.');
+    } catch (e) {
+      if (!mounted || !canUpdate()) return;
+      AzamanHaptics.warn();
+      say(context, plainError(e), problem: true);
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        readTripsAgain(ref);
+        ref.invalidate(driverJourneysProvider);
+      }
+    }
   }
 
   Widget _wait(Object? error, VoidCallback again) => SettingsPage(
@@ -155,7 +224,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     final today = trip.leaves != null && dayOf(trip.leaves!) == dayOf(now);
     final plans = mayRide(ref, _biz, planTrips) && trip.waits;
     final prices = plans;
-    final crews = mayRide(ref, _biz, crewTrips) && trip.waits;
+    final mayManageCrew = mayRide(ref, _biz, crewTrips);
+    final crews = mayManageCrew && trip.waits;
     final riders = mayRide(ref, _biz, seeRiders);
     final boards =
         riders && today && !trip.over && mayRide(ref, _biz, runBoarding);
@@ -263,18 +333,31 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 SettingsRow(
                   look: look,
                   icon: HugeIconsStroke.user,
-                  title: 'Nobody works on it yet',
+                  title: trip.over
+                      ? 'No active crew'
+                      : 'Nobody works on it yet',
                 ),
-              for (final c in trip.crew)
+              for (final c in trip.crew) ...[
                 SettingsRow(
                   key: ValueKey('crew-${c.id}'),
                   look: look,
                   icon: HugeIconsStroke.user,
                   title: c.name,
-                  subtitle: c.isHere ? '${c.job} · is here' : c.job,
+                  subtitle: c.description,
                   value: crews ? 'Take off' : null,
-                  onTap: crews ? () => _takeOff(c) : null,
+                  onTap: crews && !_sending ? () => _takeOff(c) : null,
                 ),
+                if (mayManageCrew)
+                  if (c.nextDuty(trip, now) case final step?)
+                    SettingsRow(
+                      key: ValueKey('crew-duty-${c.id}'),
+                      look: look,
+                      icon: HugeIconsStroke.clock01,
+                      title: step.forPerson(c.name),
+                      onTap: _sending ? null : () => _changeDuty(trip, c, step),
+                    ),
+              ],
+              if (_sending) const LinearProgressIndicator(minHeight: 2),
               if (crews && !trip.crew.any((c) => c.drives))
                 SettingsRow(
                   key: const ValueKey('crew-add-driver'),
@@ -290,7 +373,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   key: const ValueKey('crew-add-conductor'),
                   look: look,
                   icon: HugeIconsStroke.userAdd01,
-                  title: trip.crew.any((c) => !c.drives)
+                  title: trip.crew.any((c) => c.role == 'CONDUCTOR')
                       ? 'Add another conductor'
                       : 'Add a conductor',
                   onTap: () => _go<void>(

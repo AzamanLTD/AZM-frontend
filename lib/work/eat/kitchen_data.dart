@@ -99,6 +99,7 @@ class KitchenTicket {
     this.note,
     this.station,
     this.courseHeld = false,
+    this.queuedFor,
   });
 
   final String id;
@@ -124,7 +125,14 @@ class KitchenTicket {
   /// Kept back by a waiter, not by a paused kitchen.
   final bool courseHeld;
 
-  factory KitchenTicket.fromJson(Map<String, dynamic> j) {
+  /// Present only when the kitchen (not a waiter) held this ticket and the
+  /// server supplied the workplace, explicit outlet and exact revision.
+  final String? queuedFor;
+
+  factory KitchenTicket.fromJson(
+    Map<String, dynamic> j, {
+    bool reviewedRelease = false,
+  }) {
     final order = j['businessOrder'] is Map
         ? Map<String, dynamic>.from(j['businessOrder'] as Map)
         : null;
@@ -137,6 +145,25 @@ class KitchenTicket {
     final tab = j['dineInTab'];
     final sent = _d(j['sentAt']);
     final prep = j['prepTimeMinutes'];
+    final updated = _d(j['updatedAt']);
+    // Older servers ignore the reviewed revision and can release a course
+    // just held by the waiter. Keep those queues read-only on this phone.
+    final queued =
+        reviewedRelease &&
+        j['status'] == 'HELD' &&
+        _scopeId(j['id']) &&
+        _scopeId(j['businessProfileId']) &&
+        j.containsKey('locationId') &&
+        (j['locationId'] == null || _scopeId(j['locationId'])) &&
+        j.containsKey('courseHeldAt') &&
+        j['courseHeldAt'] == null &&
+        updated != null &&
+        updated.toUtc().toIso8601String() == j['updatedAt'] &&
+        (j['dineInTabId'] == null && tab == null ||
+            tab is Map &&
+                tab['status'] == 'OPEN' &&
+                _scopeId(tab['id']) &&
+                (j['dineInTabId'] == null || j['dineInTabId'] == tab['id']));
     return KitchenTicket(
       id: _s(j['id']) ?? '',
       number: (j['ticketNumber'] is num)
@@ -147,7 +174,8 @@ class KitchenTicket {
       customer: _s(PersonName.of(cust)) ?? _s(cust?['firstName']),
       sentAt: sent,
       readyAt: _d(j['readyAt']),
-      updatedAt: _d(j['updatedAt']),
+      updatedAt: updated,
+      queuedFor: queued ? j['businessProfileId'] as String : null,
       locationId: _s(j['locationId']),
       openTab: tab is Map && tab['status'] == 'OPEN' && _s(tab['id']) != null,
       estimatedReadyAt: prep is int && prep > 0
@@ -227,6 +255,9 @@ class KitchenTicket {
       ? items
       : items.where((i) => stationOf(i) == place).toList();
 }
+
+bool _scopeId(Object? value) =>
+    value is String && RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(value);
 
 String? _s(Object? v) {
   final t = v?.toString().trim();
@@ -315,7 +346,10 @@ class KitchenService {
     return (
       tickets: [
         for (final row in all)
-          KitchenTicket.fromJson(Map<String, dynamic>.from(row as Map)),
+          KitchenTicket.fromJson(
+            Map<String, dynamic>.from(row as Map),
+            reviewedRelease: board is Map && board['reviewedRelease'] == true,
+          ),
       ],
       includesReady: counts is Map && counts['READY'] is int,
     );
@@ -384,6 +418,48 @@ class KitchenService {
   }
 
   static const _kitchen = '/business-os/restaurant/kitchen';
+
+  bool canRelease(KitchenTicket ticket) {
+    final workplace = _headers?['x-azaman-business'];
+    return ticket.status == 'HELD' &&
+        !ticket.courseHeld &&
+        _scopeId(ticket.id) &&
+        _scopeId(ticket.queuedFor) &&
+        ticket.updatedAt != null &&
+        (ticket.locationId == null || _scopeId(ticket.locationId)) &&
+        (workplace == null || ticket.queuedFor == workplace) &&
+        (branch == null || ticket.locationId == branch);
+  }
+
+  /// Older servers may release the whole queue for an empty list. Always
+  /// name one ticket and require the server to identify that same ticket.
+  Future<void> releaseQueued(KitchenTicket ticket) async {
+    if (!canRelease(ticket)) {
+      throw const FormatException('Review the queued ticket again.');
+    }
+    final response = await _api.post('$_kitchen/release', {
+      'orderIds': [ticket.id],
+      'locationId': ticket.locationId,
+      'expectedUpdatedAt': ticket.updatedAt!.toUtc().toIso8601String(),
+    }, headers: workplaceHeaders(ticket.queuedFor));
+    final body = jsonDecode(response.body);
+    final rows = body is Map ? body['released'] : null;
+    final row = rows is List && rows.length == 1 ? rows.single : null;
+    if (response.statusCode != 200 ||
+        body is! Map ||
+        body['success'] != true ||
+        body['skipped'] != 0 ||
+        row is! Map ||
+        row['id'] != ticket.id ||
+        row['businessProfileId'] != ticket.queuedFor ||
+        !row.containsKey('locationId') ||
+        row['locationId'] != ticket.locationId ||
+        row['status'] != 'NEW' ||
+        !row.containsKey('courseHeldAt') ||
+        row['courseHeldAt'] != null) {
+      throw const FormatException('The kitchen did not confirm release.');
+    }
+  }
 
   Future<KitchenRules> rules() async {
     final res = await _api.get(
@@ -562,7 +638,11 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
     state = KitchenBoardState(tickets: AsyncValue.error(e, st));
   }
 
-  Future<void> _act(String id, Future<void> Function() call) async {
+  Future<void> _act(
+    String id,
+    Future<void> Function() call, {
+    bool rereadOnError = false,
+  }) async {
     if (!mounted || !state.tickets.hasValue || state.busy.contains(id)) return;
     final access = _access;
     state = state.copyWith(
@@ -583,11 +663,30 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
       state = state.copyWith(
         problems: {...state.problems, id: kitchenErrorText(e)},
       );
+      if (rereadOnError) {
+        _reading = false;
+        await refresh();
+      }
     } finally {
       if (mounted && access == _access) {
         state = state.copyWith(busy: {...state.busy}..remove(id));
       }
     }
+  }
+
+  bool canRelease(KitchenTicket ticket) =>
+      mounted &&
+      !state.stale &&
+      _service.canRelease(ticket) &&
+      state.tickets.valueOrNull?.contains(ticket) == true;
+
+  Future<void> releaseQueued(KitchenTicket ticket) async {
+    if (!canRelease(ticket)) return;
+    await _act(
+      ticket.id,
+      () => _service.releaseQueued(ticket),
+      rereadOnError: true,
+    );
   }
 
   Future<void> start(KitchenTicket t) =>
