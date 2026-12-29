@@ -563,7 +563,7 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
   ),
   _p(
     'fuel-pump-note',
-    'A note for the pump attendant',
+    'Request fuel from the attendant',
     DemoGroups.fuel,
     'pump_note_page.dart',
     (_) => PumpNotePage(

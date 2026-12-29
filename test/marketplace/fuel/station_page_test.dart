@@ -1,6 +1,6 @@
 // A fuel station for somebody on the road: open or not, the way there, who to
 // call, what they do and what people say. Nothing about stock or a price that
-// nobody gave, and the note for the attendant is not the main button.
+// nobody gave. A request goes to the selected branch.
 
 import 'package:azaman/marketplace/fuel/station_page.dart';
 import 'package:azaman/models/business_models.dart';
@@ -191,7 +191,7 @@ void main() {
     expect(find.text('Car wash'), findsNothing);
   });
 
-  testWidgets('the reviews and the note for the attendant are rows', (
+  testWidgets('reviews and requests open for the selected station', (
     tester,
   ) async {
     final taps = await _show(
@@ -201,10 +201,21 @@ void main() {
       business: const {'averageRating': '4.4', 'reviewCount': 7},
     );
     expect(find.text('4.4 of 5, from 7 reviews'), findsOneWidget);
+    expect(find.text('Request fuel'), findsOneWidget);
     await tapKey(tester, 'station-reviews');
     await tapKey(tester, 'station-pump');
     expect(taps.reviews, 1);
     expect(taps.pumps, ['b']);
+  });
+
+  testWidgets('a mismatched station cannot receive a request', (tester) async {
+    final taps = await _show(tester, [
+      _station('foreign', more: {'businessProfileId': 'elsewhere'}),
+      _station('a'),
+    ], at: 'foreign');
+    expect(find.text('Station foreign'), findsNothing);
+    await tapKey(tester, 'station-pump');
+    expect(taps.pumps, ['a']);
   });
 
   testWidgets('nobody reviewed it yet', (tester) async {

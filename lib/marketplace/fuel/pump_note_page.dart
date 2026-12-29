@@ -1,6 +1,5 @@
-// lib/marketplace/fuel/pump_note_page.dart
-// The note a driver shows the attendant: which pump, which fuel, how much. It
-// stays on the phone; nothing is sent and nothing is paid.
+// Station requests go to the attendant. Studio examples never send a request.
+import 'driver_fuel_page.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +35,14 @@ class PumpNotePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!asPreview) {
+      return DriverFuelPage(
+        businessId: businessId,
+        station: station,
+        title: title,
+        isTesting: isTesting,
+      );
+    }
     final provider = storefrontExperienceProvider(businessId);
     final trying = design;
     Widget note(StorePresentation? look) => FuelPumpJourney(

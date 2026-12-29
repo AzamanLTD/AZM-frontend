@@ -100,7 +100,7 @@ void main() {
   );
 
   testWidgets(
-    'directory verifies the business and opens active pumps even without map coordinates',
+    'directory verifies the business and opens active stations even without map coordinates',
     (tester) async {
       final stations = _Stations();
       await tester.pumpWidget(
@@ -123,7 +123,7 @@ void main() {
       await tester.tap(find.text('North'));
       await tester.pumpAndSettle();
       expect(stations.requests.last, 'BIZ-North');
-      expect(find.text('Choose pump'), findsNWidgets(2));
+      expect(find.text('Request fuel'), findsNWidgets(2));
       expect(find.byTooltip('Directions to East'), findsNothing);
       expect(find.text('West'), findsOneWidget);
       expect(find.byTooltip('Directions to West'), findsNothing);
@@ -142,14 +142,14 @@ void main() {
     await tester.tap(find.text('All stations'));
     await tester.pumpAndSettle();
     expect(find.text('North'), findsOneWidget);
-    expect(find.text('Choose pump'), findsNothing);
+    expect(find.text('Request fuel'), findsNothing);
     for (final label in ['View branches', 'Hide branches', 'View branches']) {
       await tester.ensureVisible(find.text(label));
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(
-        find.text('Choose pump'),
+        find.text('Request fuel'),
         label == 'View branches' ? findsNWidgets(2) : findsNothing,
       );
     }

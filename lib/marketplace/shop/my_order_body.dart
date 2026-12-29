@@ -5,6 +5,9 @@
 // owed; "Something is wrong" and cancelling stand last.
 // =============================================================================
 
+import 'dart:async';
+
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,6 +43,34 @@ class MyOrderBody extends ConsumerStatefulWidget {
 
 class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
   bool _busy = false;
+  Timer? _deadline;
+
+  void _scheduleExpiry() {
+    _deadline?.cancel();
+    final fee = _o.deliveryFee;
+    if (fee == null || !fee.pending) return;
+    _deadline = Timer(fee.expires.difference(DateTime.now()), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(MyOrderBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order != widget.order) _scheduleExpiry();
+  }
+
+  @override
+  void dispose() {
+    _deadline?.cancel();
+    super.dispose();
+  }
 
   ShopOrderView get _o => widget.order;
 
@@ -70,7 +101,9 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
   Future<void> _answerFee(DeliveryFee fee, bool accept) async {
     final orderId = _o.id;
     final detail = accept
-        ? 'Pay the rider separately on delivery. Accepting does not send money.'
+        ? fee.amount == '0.00'
+              ? 'There is no rider fee to pay.'
+              : 'Pay the rider separately on delivery. Accepting does not send money.'
         : 'The shop must agree a new fee with you before dispatch. This does not cancel your order.';
     final yes = await AzamanConfirmSheet.show(
       context,
@@ -84,6 +117,21 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         !mounted ||
         _o.id != orderId ||
         _o.deliveryFee?.version != fee.version) {
+      return;
+    }
+    final current = _o.deliveryFee!;
+    if (!current.pending ||
+        !fee.pending ||
+        current.amount != fee.amount ||
+        current.courier != fee.courier ||
+        _o.isCancelled ||
+        _o.handedOver) {
+      say(
+        context,
+        'This offer changed or expired. Check the latest fee.',
+        problem: true,
+      );
+      _readAgain();
       return;
     }
     await _do(
@@ -103,14 +151,20 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         look: look,
         icon: HugeIconsStroke.deliveryTruck01,
         title: 'Delivery · ${cedis(fee.amount)}',
-        subtitle:
-            '${fee.service} · ${fee.label}\nSeparate from the shop receipt.',
+        subtitle: [
+          '${fee.service} · ${fee.label}',
+          if (fee.pending)
+            "Review by ${DateFormat('d MMM, HH:mm', 'en_US').format(fee.expires.toUtc())} GMT",
+          'Separate from the shop receipt.',
+        ].join('\n'),
       ),
       if (fee.pending && _o.status == 'AWAITING_PAYMENT' && !_o.handedOver)
         for (final accept in [true, false])
           SettingsRow(
             look: look,
-            icon: HugeIconsStroke.deliveryTruck01,
+            icon: accept
+                ? HugeIconsStroke.checkmarkCircle02
+                : HugeIconsStroke.cancelCircle,
             key: ValueKey(
               accept ? 'delivery-fee-accept' : 'delivery-fee-decline',
             ),

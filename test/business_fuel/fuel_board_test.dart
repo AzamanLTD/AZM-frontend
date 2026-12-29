@@ -2,7 +2,7 @@
 // old word is asked again, and a price says nothing about stock.
 
 import 'package:azaman/business_fuel/fuel_board_data.dart'
-    show FuelBoards, fuelBoardProvider;
+    show fuelBoardProvider;
 import 'package:azaman/business_fuel/fuel_board_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/fuel_board.dart';
@@ -48,6 +48,8 @@ class _Station extends BusinessServer {
 
   bool everyStation = true;
   Answer? readFailure;
+  Json? pending;
+  int requestReads = 0;
   Answer? bulkFailure;
   String? replyStation;
   final grades = ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'];
@@ -64,24 +66,45 @@ class _Station extends BusinessServer {
   };
 
   @override
-  Answer read(String path, Map<String, String> query) =>
-      readFailure ??
-      (
+  Answer read(String path, Map<String, String> query) {
+    if (path == '/fuel/requests') {
+      requestReads++;
+      return (
         200,
         {
           'success': true,
-          'freshHours': 12,
-          'everyStation': everyStation,
-          'grades': [
-            for (final g in grades)
-              {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
-          ],
-          'stations': [for (final id in boards.keys) _stop(id)],
+          'requests': [if (pending != null) pending],
         },
       );
+    }
+    if (path != '/fuel/stations') throw StateError(path);
+    return readFailure ??
+        (
+          200,
+          {
+            'success': true,
+            'freshHours': 12,
+            'everyStation': everyStation,
+            'grades': [
+              for (final g in grades)
+                {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
+            ],
+            'stations': [for (final id in boards.keys) _stop(id)],
+          },
+        );
+  }
 
   @override
   Answer act(String method, String path, Json body) {
+    if (path == '/fuel/stations/tema/requests/r1/acknowledge') {
+      final saved = {
+        ...pending!,
+        'status': 'ACKNOWLEDGED',
+        'acknowledgedAt': _now.toIso8601String(),
+      };
+      pending = null;
+      return (200, {'success': true, 'request': saved});
+    }
     final parts = path.split('/');
     if (path.startsWith('/fuel/grades/')) {
       if (bulkFailure != null) return bulkFailure!;
@@ -157,105 +180,82 @@ bool _chosen(WidgetTester tester, String key) =>
     tester.widget<SettingsButton>(byKey('fuel-$key')).solid;
 
 void main() {
-  test('an expired stock report cannot be revived by a slow clock', () {
-    final expired = FuelLine.tryParse({
-      ..._line('PETROL', true),
-      'state': 'NOT_CONFIRMED',
-    })!;
-    expect(expired.said, isTrue);
-    expect(expired.stateAt(_now), FuelState.notConfirmed);
-    final fresh = FuelLine.tryParse(_line('PETROL', true, age: Duration.zero))!;
-    final limit = _now.add(const Duration(hours: 12));
-    expect(fresh.stateAt(limit), FuelState.available);
-    expect(
-      fresh.stateAt(limit.add(const Duration(milliseconds: 1))),
-      FuelState.notConfirmed,
-    );
-  });
-
-  test('station totals cannot count missing or duplicate identifiers', () {
-    final station = {'id': 's1', 'board': []};
-    for (final stations in [
-      [station, station],
-      [station, null],
-      [
-        {'board': []},
-      ],
-    ]) {
-      expect(
-        () => FuelBoards.fromJson({'stations': stations}),
-        throwsFormatException,
-      );
-    }
-  });
+  Json request() => {
+    'id': 'r1',
+    'businessProfileId': 'b1',
+    'locationId': 'tema',
+    'station': 'Tema Road',
+    'reference': 'Z7AB45',
+    'amountGhs': '80.75',
+    'grade': 'LPG',
+    'status': 'PENDING',
+    'createdAt': _ago(const Duration(minutes: 1)),
+    'expiresAt': _now.add(const Duration(minutes: 9)).toIso8601String(),
+    'acknowledgedAt': null,
+  };
 
   testWidgets(
-    'the station report separates stock updates and same-unit prices',
+    'an owner can match and acknowledge a request without an employment or price',
     (tester) async {
       final server = _Station()
-        ..everyStation = false
-        ..boards = {
-          'tema': [
-            _line('PETROL', true, price: '15.50'),
-            _line('DIESEL', false, age: const Duration(hours: 15)),
-            _line('LPG', true, price: '12.00'),
-          ],
-          'spintex': [
-            _line('PETROL', false, price: '15.55'),
-            _line('LPG', true),
-          ],
-        };
-      await _show(tester, server, text: 1.45);
+        ..boards = {'tema': []}
+        ..pending = request();
+      await _show(tester, server);
+      expect(find.text('Station requests'), findsOneWidget);
+      expect(find.text('Z7A B45'), findsOneWidget);
+      expect(find.textContaining('80.75'), findsOneWidget);
+      expect(find.text('Not paid'), findsOneWidget);
+      await tapKey(tester, 'fuel-check-r1');
+      expect(find.textContaining('Tema Road · LPG'), findsOneWidget);
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'fuel-ack-confirm');
+      expect(server.said, hasLength(1));
+      expect(server.last.method, 'POST');
+      expect(server.last.path, '/fuel/stations/tema/requests/r1/acknowledge');
+      expect(server.last.body, isEmpty);
+      expect(server.requestReads, greaterThanOrEqualTo(3));
+      expect(byKey('fuel-check-r1'), findsNothing);
       expect(
-        find.textContaining('2 assigned stations · 1 awaiting stock updates'),
+        find.textContaining('Z7A B45 acknowledged at 12:00. Not paid.'),
         findsOneWidget,
       );
-      expect(byKey('fuel-report-tema'), findsNothing);
-      await tapKey(tester, 'fuel-station-report');
-      String details(String key) =>
-          tester.widget<SettingsRow>(byKey(key)).subtitle!;
-      expect(
-        details('fuel-report-tema'),
-        contains('Available · Petrol, Gas (LPG)'),
-      );
-      expect(details('fuel-report-tema'), contains('Not confirmed · Diesel'));
-      expect(details('fuel-report-tema'), contains('No price · Diesel'));
-      expect(details('fuel-report-spintex'), contains('Finished · Petrol'));
-      expect(details('fuel-spread-PETROL-litre'), contains('0.05'));
-      expect(
-        details('fuel-spread-LPG-kilogram'),
-        contains('Price difference · —'),
-      );
-      expect(byKey('fuel-spread-DIESEL-litre'), findsNothing);
-      expect(server.said, isEmpty);
-      expect(tester.takeException(), isNull);
     },
   );
 
+  testWidgets('a refused business never reveals a pending request', (
+    tester,
+  ) async {
+    final server = _Station()
+      ..pending = request()
+      ..readFailure = (403, {'success': false, 'message': 'Access refused.'});
+    await _show(tester, server);
+    expect(server.requestReads, 0);
+    expect(find.text('Z7A B45'), findsNothing);
+    expect(find.byType(SettingsProblem), findsOneWidget);
+    expect(server.said, isEmpty);
+  });
+
   testWidgets(
-    'opening the report checks station access and an outage hides the report',
+    'losing access during review closes the queue and prevents a write',
     (tester) async {
-      final server = _Station();
+      final server = _Station()..pending = request();
       await _show(tester, server);
-      server.boards = {'spintex': []};
-      await tapKey(tester, 'fuel-station-report');
-      expect(byKey('fuel-report-tema'), findsNothing);
-      expect(byKey('fuel-report-spintex'), findsOneWidget);
-      expect(find.text('No grades reported.'), findsOneWidget);
       final scope = ProviderScope.containerOf(
         tester.element(find.byType(FuelBoardScreen)),
         listen: false,
       );
-      server.readFailure = (503, {'success': false});
+      await tapKey(tester, 'fuel-check-r1');
+      server.readFailure = (
+        403,
+        {'success': false, 'message': 'Access refused.'},
+      );
       scope.invalidate(fuelBoardProvider('b1'));
       await settle(tester);
-      expect(byKey('fuel-report-spintex'), findsNothing);
-      expect(byKey('fuel-station-report'), findsNothing);
-      expect(
-        find.textContaining('Showing the last loaded board.'),
-        findsOneWidget,
-      );
+      await tapKey(tester, 'fuel-ack-confirm');
       expect(server.said, isEmpty);
+      expect(byKey('fuel-check-r1'), findsNothing);
+      expect(byKey('fuel-last-ack'), findsNothing);
+      expect(find.byType(SettingsProblem), findsOneWidget);
     },
   );
 

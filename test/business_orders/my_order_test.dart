@@ -3,6 +3,9 @@
 
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show myShopOrderProvider;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/business_page_harness.dart';
@@ -129,6 +132,10 @@ void main() {
           tester,
           _mine({'fulfilment': 'DELIVERY', 'deliveryFee': fee}),
         );
+        expect(
+          find.textContaining('Review by 30 Dec, 10:00 GMT'),
+          findsOneWidget,
+        );
         await tapKey(
           tester,
           accept ? 'delivery-fee-accept' : 'delivery-fee-decline',
@@ -151,6 +158,39 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a changed quote while the confirmation is open blocks the old approval',
+    (t) async {
+      Json offer(String status) => _mine({
+        'fulfilment': 'DELIVERY',
+        'deliveryFee': {
+          'amountGhs': '0.00',
+          'version': 1,
+          'courier': {'kind': 'IN_HOUSE'},
+          'status': status,
+          'expiresAt': '2040-12-30T10:00:00Z',
+        },
+      });
+      final server = await _show(t, offer('PENDING'));
+      final scope = ProviderScope.containerOf(
+        t.element(find.byType(ShopOrderScreen)),
+        listen: false,
+      );
+      await tapKey(t, 'delivery-fee-accept');
+      expect(
+        find.textContaining('There is no rider fee to pay.'),
+        findsOneWidget,
+      );
+      server.orders = [offer('REPLACED')];
+      scope.invalidate(myShopOrderProvider('a'));
+      await settle(t);
+      await tapKey(t, 'delivery-fee-confirm');
+      expect(server.said, isEmpty);
+      expect(find.textContaining('Service changed'), findsOneWidget);
+      expect(byKey('delivery-fee-accept'), findsNothing);
+    },
+  );
 
   testWidgets('an expired delivery offer cannot be accepted', (tester) async {
     await _show(

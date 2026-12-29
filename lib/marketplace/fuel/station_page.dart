@@ -1,8 +1,8 @@
 // lib/marketplace/fuel/station_page.dart
 // =============================================================================
 // ONE FUEL STATION, for somebody on the road: is it open, until when, how to
-// get there, how to call, what else they do, and what people say. The note for
-// the pump attendant is a row of its own, further down.
+// get there, how to call, what else they do, and what people say. The request
+// for the attendant is a row of its own, further down.
 //
 // What it has and what a litre costs are the station's own words, always with
 // their age. Where the station said nothing, that is what the page says.
@@ -80,7 +80,12 @@ class _StationPageState extends ConsumerState<StationPage> {
 
   List<StationDetails> get _all => [
     for (final s in widget.stations)
-      if (s.place.isActive) s,
+      if (s.place.isActive &&
+          s.place.id.trim().isNotEmpty &&
+          s.place.id != 'null' &&
+          (s.place.businessProfileId.isEmpty ||
+              s.place.businessProfileId == widget.business.id))
+        s,
   ];
 
   StationDetails? get _station {
@@ -276,8 +281,9 @@ class _StationPageState extends ConsumerState<StationPage> {
             key: const ValueKey('station-pump'),
             look: look,
             icon: HugeIconsStroke.fuelStation,
-            title: 'A note for the attendant',
-            subtitle: 'The pump, the fuel and how much, to show at the pump',
+            title: 'Request fuel',
+            subtitle:
+                'Tell the attendant which fuel and how much. Pay at the station.',
             onTap: () {
               AzamanHaptics.nav();
               widget.onPump(s);

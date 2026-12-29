@@ -1,0 +1,496 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:azaman/config.dart';
+import 'package:azaman/marketplace/fuel/driver_fuel_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:azaman/marketplace/fuel/fuel_request_api.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+Map<String, dynamic> _request([Map<String, dynamic> extra = const {}]) => {
+  'id': 'r1',
+  'businessProfileId': 'b1',
+  'locationId': 'loc1',
+  'station': 'East',
+  'reference': 'AR234K',
+  'grade': 'PETROL',
+  'amountGhs': '50.01',
+  'status': 'PENDING',
+  'createdAt': '2026-12-29T09:00:00.000Z',
+  'expiresAt': '2026-12-29T09:10:00.000Z',
+  'acknowledgedAt': null,
+  ...extra,
+};
+
+http.Response _reply(Object? row) =>
+    http.Response(jsonEncode({'success': true, 'request': row}), 200);
+
+class _Wire extends ApiClient {
+  final paths = <String>[];
+  final bodies = <Map<String, dynamic>>[];
+  Future<http.Response> Function() answer = () async => _reply(_request());
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) {
+    expect(requireAuth, isTrue);
+    paths.add(endpoint);
+    return answer();
+  }
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) {
+    expect(requireAuth, isTrue);
+    paths.add(endpoint);
+    bodies.add(body);
+    return answer();
+  }
+}
+
+class _Member extends AuthProvider {
+  String? id = '7';
+  @override
+  User? get user => id == null ? null : User.fromJson({'id': id});
+
+  void change(String? next) {
+    id = next;
+    notifyListeners();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _Wire wire;
+  late FuelRequestApi api;
+  setUp(() {
+    wire = _Wire();
+    api = FuelRequestApi(wire, userId: '7');
+  });
+  Future<FuelRequest> send({
+    String amount = '50.01',
+    String grade = 'PETROL',
+    String location = 'loc1',
+  }) => api.create(
+    businessProfileId: 'b1',
+    locationId: location,
+    grade: grade,
+    amountGhs: amount,
+  );
+  final unknown = throwsA(
+    isA<FuelRequestError>().having((e) => e.uncertain, 'uncertain', isTrue),
+  );
+  final rejected = throwsA(
+    isA<FuelRequestError>().having((e) => e.uncertain, 'uncertain', isFalse),
+  );
+
+  test(
+    'a read requires an explicit answer and never creates a request',
+    () async {
+      wire.answer = () async => _reply(null);
+      expect(await api.current(), isNull);
+      expect(wire.paths.single, '/business/fuel-requests/current');
+      for (final broken in [
+        '{}',
+        '{"success":true}',
+        '{"success":false,"request":null}',
+        '[]',
+        'offline',
+      ]) {
+        wire.answer = () async => http.Response(broken, 200);
+        await expectLater(api.current(), rejected);
+      }
+      expect(wire.bodies, isEmpty);
+    },
+  );
+
+  test('preview cannot read or submit driver requests', () async {
+    addTearDown(AppConfig.clearDemoModeOverrideForTest);
+    AppConfig.enableDemoMode();
+    await expectLater(send(), rejected);
+    await expectLater(api.current(), rejected);
+    expect(wire.paths, isEmpty);
+  });
+
+  test(
+    'send carries exact cedis and the station identity, with a fresh UUID per confirmed action',
+    () async {
+      final request = await send();
+      expect(request.isPending, isTrue);
+      expect(request.station, 'East');
+      expect(wire.paths.single, '/business/fuel-requests');
+      expect(wire.bodies.single, {
+        'businessProfileId': 'b1',
+        'locationId': 'loc1',
+        'amountGhs': '50.01',
+        'grade': 'PETROL',
+        'requestId': matches(
+          RegExp(
+            r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
+          ),
+        ),
+      });
+      await send();
+      expect(
+        wire.bodies.last['requestId'],
+        isNot(wire.bodies.first['requestId']),
+      );
+    },
+  );
+
+  test('invalid station, grade or amount never reaches transport', () async {
+    for (final amount in [
+      '',
+      '0.00',
+      '00.02',
+      '-1.00',
+      '1',
+      '0.9',
+      '1.009',
+      '1000000.00',
+      ' 1.00',
+      '1e2',
+    ]) {
+      await expectLater(send(amount: amount), rejected);
+    }
+    for (final location in ['', 'null', '../a', 'b?x']) {
+      await expectLater(send(location: location), rejected);
+    }
+    await expectLater(send(grade: 'FUEL'), rejected);
+    expect(wire.paths, isEmpty);
+    for (final grade in ['PREMIUM', 'DIESEL', 'LPG', 'PETROL']) {
+      final amount = grade == 'LPG' ? '0.01' : '999999.99';
+      wire.answer = () async =>
+          _reply(_request({'grade': grade, 'amountGhs': amount}));
+      expect((await send(grade: grade, amount: amount)).amountGhs, amount);
+    }
+  });
+
+  test(
+    'lost, invalid and mismatched answers reuse only the exact attempt',
+    () async {
+      wire.answer = () async => throw TimeoutException('offline');
+      await expectLater(send(), unknown);
+      await expectLater(send(amount: '20.00'), unknown);
+      final original = wire.bodies.first['requestId'];
+      expect(wire.bodies.last['requestId'], isNot(original));
+      for (final wrong in [
+        null,
+        _request({'businessProfileId': 'elsewhere'}),
+        _request({'locationId': 'loc2'}),
+        _request({'grade': 'DIESEL'}),
+        _request({'amountGhs': '50.00'}),
+      ]) {
+        wire.answer = () async => _reply(wrong);
+        await expectLater(send(), unknown);
+        expect(wire.bodies.last['requestId'], original);
+      }
+      wire.answer = () async => _reply(_request({'status': 'EXPIRED'}));
+      expect((await send()).status, 'EXPIRED');
+      expect(wire.bodies.last['requestId'], original);
+    },
+  );
+
+  test('a definite station refusal is distinct from a server outage', () async {
+    wire.answer = () async => throw ApiException(
+      statusCode: 409,
+      code: 'GRADE_FINISHED',
+      message: 'Internal detail',
+    );
+    await expectLater(
+      send(),
+      throwsA(
+        isA<FuelRequestError>()
+            .having((e) => e.code, 'code', 'GRADE_FINISHED')
+            .having((e) => e.uncertain, 'uncertain', isFalse)
+            .having(
+              (e) => e.message,
+              'message',
+              isNot(contains('Internal detail')),
+            ),
+      ),
+    );
+    wire.answer = () async =>
+        throw ApiException(statusCode: 503, message: 'Unavailable');
+    await expectLater(send(), unknown);
+    final retry = wire.bodies.last['requestId'];
+    expect(retry, isNot(wire.bodies.first['requestId']));
+    wire.answer = () async => _reply(null);
+    expect(await api.current(), isNull);
+    wire.answer = () async => _reply(_request());
+    await send();
+    expect(wire.bodies.last['requestId'], retry);
+  });
+
+  test(
+    'every request field is required and timestamps agree with acknowledgement',
+    () {
+      for (final field in _request().keys) {
+        expect(
+          () => FuelRequest.fromStation(_request()..remove(field)),
+          throwsFormatException,
+        );
+      }
+      for (final bad in [
+        {'id': '../x'},
+        {'station': ' '},
+        {'reference': 'aBc123'},
+        {'reference': '12345'},
+        {'grade': 'OTHER'},
+        {'amountGhs': 50},
+        {'status': 'PAID'},
+        {'createdAt': '2026-02-30T09:00:00Z'},
+        {'expiresAt': '2026-12-29T09:00:00Z'},
+        {'acknowledgedAt': '2026-12-29T09:02:00Z'},
+        {'status': 'ACKNOWLEDGED'},
+        {'status': 'ACKNOWLEDGED', 'acknowledgedAt': '2026-12-29T09:11:00Z'},
+      ]) {
+        expect(
+          () => FuelRequest.fromStation(_request(bad)),
+          throwsFormatException,
+        );
+      }
+      final ack = FuelRequest.fromStation(
+        _request({
+          'status': 'ACKNOWLEDGED',
+          'acknowledgedAt': '2026-12-29T09:02:00Z',
+        }),
+      );
+      expect(ack.acknowledgedAt, DateTime.utc(2026, 12, 29, 9, 2));
+      expect(ack.isPending, isFalse);
+    },
+  );
+
+  test(
+    'cancellation requires a matching, confirmed cancelled record',
+    () async {
+      final request = (await api.current())!;
+      await expectLater(
+        api.cancel(FuelRequest.fromStation(_request())),
+        rejected,
+      );
+      expect(wire.bodies, isEmpty);
+      for (final wrong in [
+        {'status': 'PENDING'},
+        {'id': 'r2'},
+        {'station': 'West'},
+        {'reference': 'NEW123'},
+        {'amountGhs': '99.00'},
+        {'expiresAt': '2026-12-29T09:11:00Z'},
+      ]) {
+        wire.answer = () async =>
+            _reply(_request({'status': 'CANCELLED', ...wrong}));
+        await expectLater(api.cancel(request), unknown);
+      }
+      wire.answer = () async => _reply(_request({'status': 'CANCELLED'}));
+      final cancelled = await api.cancel(request);
+      expect(cancelled.isActive, isFalse);
+      expect(wire.paths.last, '/business/fuel-requests/r1/cancel');
+      expect(wire.bodies.last, isEmpty);
+      await expectLater(api.cancel(cancelled), rejected);
+    },
+  );
+
+  test(
+    'a session change rejects late answers, old requests and old retry identities',
+    () async {
+      final member = _Member();
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith((ref) => member),
+          apiClientProvider.overrideWithValue(wire),
+        ],
+      );
+      addTearDown(container.dispose);
+      api = container.read(fuelRequestApiProvider);
+      final old = (await api.current())!;
+      final waiting = Completer<http.Response>();
+      wire.answer = () => waiting.future;
+      final pending = send();
+      member.change('8');
+      api = container.read(fuelRequestApiProvider);
+      waiting.complete(_reply(_request()));
+      await expectLater(pending, rejected);
+      await expectLater(api.cancel(old), rejected);
+      wire.answer = () async => _reply(_request());
+      await send();
+      expect(wire.bodies, hasLength(2));
+      expect(
+        wire.bodies.last['requestId'],
+        isNot(wire.bodies.first['requestId']),
+      );
+      member.change(null);
+      await expectLater(
+        container.read(fuelRequestApiProvider).current(),
+        rejected,
+      );
+      expect(wire.paths, hasLength(3));
+    },
+  );
+  group('Driver at a station', () {
+    final created = DateTime.now().toUtc();
+    Map<String, dynamic> order([Map<String, dynamic> changes = const {}]) =>
+        _request({
+          'createdAt': created.toIso8601String(),
+          'expiresAt': created
+              .add(const Duration(minutes: 10))
+              .toIso8601String(),
+          ...changes,
+        });
+    Future<void> open(WidgetTester t, {bool small = false}) async {
+      SharedPreferences.setMockInitialValues({});
+      t.view.physicalSize = small ? const Size(320, 568) : const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [fuelRequestApiProvider.overrideWithValue(api)],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(small ? 2 : 1)),
+                child: DriverFuelPage(
+                  businessId: 'b1',
+                  title: 'Station',
+                  isTesting: false,
+                  station: BusinessLocation.fromJson({
+                    'id': 'loc1',
+                    'label': 'East',
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tap(WidgetTester t, Finder target) async {
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    final send = find.byKey(const ValueKey('fuel-driver-send'));
+    Future<void> enter(WidgetTester t) async {
+      await tap(t, find.byKey(const ValueKey('fuel-grade-PETROL')));
+      for (final key in '50.01'.split('')) {
+        await tap(
+          t,
+          find.descendant(
+            of: find.byType(AmountKeypad),
+            matching: find.text(key),
+          ),
+        );
+      }
+    }
+
+    testWidgets('no price or pump needed, send once and wait for the station', (
+      t,
+    ) async {
+      wire.answer = () async => _reply(null);
+      await open(t);
+      await enter(t);
+      expect(wire.bodies, isEmpty);
+      final gate = Completer<http.Response>();
+      wire.answer = () => gate.future;
+      await t.ensureVisible(send);
+      await t.pumpAndSettle();
+      await t.tap(send);
+      await t.tap(send);
+      await t.pump();
+      expect(wire.bodies, hasLength(1));
+      expect(wire.bodies.single['amountGhs'], '50.01');
+      expect(wire.bodies.single['grade'], 'PETROL');
+      expect(wire.bodies.single.containsKey('pump'), isFalse);
+      expect(find.text('AR234K'), findsNothing);
+      gate.complete(_reply(order()));
+      await t.pumpAndSettle();
+      expect(find.text('AR234K'), findsOneWidget);
+      expect(find.text('Waiting for attendant'), findsOneWidget);
+      wire.answer = () async => _reply(
+        order({
+          'status': 'ACKNOWLEDGED',
+          'acknowledgedAt': created
+              .add(const Duration(seconds: 3))
+              .toIso8601String(),
+        }),
+      );
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text('Attendant acknowledged'), findsOneWidget);
+      expect(find.textContaining('No money moved'), findsOneWidget);
+      expect(find.text('Cancel request'), findsNothing);
+      await tap(t, find.text('New request'));
+      expect(send, findsOneWidget);
+      expect(wire.bodies, hasLength(1));
+    });
+    testWidgets(
+      'a lost response needs a status check and never resends the amount',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t);
+        await enter(t);
+        wire.answer = () async => throw TimeoutException('lost reply');
+        await tap(t, send);
+        expect(find.text('AR234K'), findsNothing);
+        expect(wire.bodies, hasLength(1));
+        wire.answer = () async => _reply(order());
+        await tap(t, find.text('Check status'));
+        expect(find.text('Waiting for attendant'), findsOneWidget);
+        expect(wire.bodies, hasLength(1));
+        wire.answer = () async => _reply(order({'status': 'CANCELLED'}));
+        await tap(t, find.text('Cancel request'));
+        expect(wire.paths.last, endsWith('/r1/cancel'));
+        expect(find.text('Request cancelled.'), findsOneWidget);
+        expect(find.text('AR234K'), findsNothing);
+      },
+    );
+    testWidgets(
+      'another open station is clearly identified on a small screen',
+      (t) async {
+        wire.answer = () async =>
+            _reply(order({'station': 'West branch', 'locationId': 'other'}));
+        await open(t, small: true);
+        expect(find.text('West branch'), findsOneWidget);
+        expect(find.text('East'), findsNothing);
+        expect(find.text('Current request'), findsOneWidget);
+        expect(send, findsNothing);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
+    testWidgets('the keypad still works on a small phone with large type', (
+      t,
+    ) async {
+      wire.answer = () async => _reply(null);
+      await open(t, small: true);
+      await enter(t);
+      await t.ensureVisible(send);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(wire.bodies, isEmpty);
+    });
+  });
+}

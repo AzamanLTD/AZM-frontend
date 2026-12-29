@@ -58,8 +58,6 @@ class FuelStop {
     for (final (index, line) in board.indexed) {
       final row = raw[index] as Map;
       if (row['isAvailable'] is! bool ||
-          (line.price != null &&
-              (line.price!.length > 9 || pesewasOf(line.price)! <= 0)) ||
           (line.price == null &&
               (row['priceGhs'] != null || row['pricedAt'] != null))) {
         throw const FormatException('Check the latest fuel board.');
@@ -126,28 +124,18 @@ class FuelBoards {
     stops: [for (final s in stops) s.id == now.id ? now : s],
   );
 
-  factory FuelBoards.fromJson(Json j) {
-    final raw = j['stations'];
-    final stops = readList(raw, FuelStop.fromJson);
-    if (raw is! List ||
-        stops.length != raw.length ||
-        stops.any((s) => s.id.isEmpty) ||
-        stops.map((s) => s.id).toSet().length != stops.length) {
-      throw const FormatException('Check the latest station list.');
-    }
-    return FuelBoards(
-      grades: [
-        for (final g in readList(j['grades'], (g) => g))
-          (
-            id: readText(g['id']) ?? '',
-            label: readText(g['label']) ?? '',
-            unit: readText(g['unit']) ?? 'litre',
-          ),
-      ],
-      stops: stops,
-      everyStation: j['everyStation'] == true,
-    );
-  }
+  factory FuelBoards.fromJson(Json j) => FuelBoards(
+    grades: [
+      for (final g in readList(j['grades'], (g) => g))
+        (
+          id: readText(g['id']) ?? '',
+          label: readText(g['label']) ?? '',
+          unit: readText(g['unit']) ?? 'litre',
+        ),
+    ],
+    stops: readList(j['stations'], FuelStop.fromJson),
+    everyStation: j['everyStation'] == true,
+  );
 }
 
 class FuelBoardNotifier
