@@ -388,12 +388,52 @@ class FriendDevice {
     session['lastLocalId'] = pending['localId'];
     session.remove('pending');
     await _save(state);
+    _sentProof = (
+      id: id,
+      scope: _sentScope(
+        friendship,
+        session['peer'],
+        id,
+        pending['localId'],
+        pending['e2ee'],
+      ),
+    );
     return id;
+  }
+
+  // Ephemeral proof for the sending instance. It contains no message text.
+  // A relay acknowledgment alone does not prove retention is permitted.
+  ({String id, String scope})? _sentProof;
+
+  String _sentScope(
+    String friendship,
+    int peer,
+    String id,
+    String localId,
+    Packet envelope,
+  ) {
+    // jsonb need not preserve object key order.
+    Object? ordered(Object? value) {
+      if (value is! Packet) return value;
+      return {
+        for (final key in value.keys.toList()..sort()) key: ordered(value[key]),
+      };
+    }
+
+    return jsonEncode([
+      'sent-v1',
+      account,
+      friendship,
+      peer,
+      id,
+      localId,
+      ordered(envelope),
+    ]);
   }
 
   // Reopening an already authenticated message must not consume its receive
   // key twice. Bound this pilot cache across all contacts, outside the ratchet.
-  // Only retain incoming text when the server explicitly reports no expiry.
+  // Only retain text when the server explicitly reports no expiry.
   Future<SecretKey> _historyKey({required bool create}) async {
     final storageKey = '$_key.inbox';
     final encoded = await vault.read(storageKey);
@@ -416,20 +456,24 @@ class FriendDevice {
     String friendship,
     int peer,
     String id,
-    String text,
-  ) async {
+    String text, {
+    String? sentScope,
+  }) async {
     final entries = (state['inbox'] ??= <dynamic>[]) as List;
     final key = await _historyKey(create: entries.isEmpty);
     final box = await AesGcm.with256bits().encrypt(
       utf8.encode(text),
       secretKey: key,
-      aad: _scope(friendship, peer, id),
+      aad: sentScope == null
+          ? _scope(friendship, peer, id)
+          : utf8.encode(sentScope),
     );
     entries.removeWhere((e) => e['id'] == id);
     entries.add({
       'id': id,
       'friendship': friendship,
       'peer': peer,
+      if (sentScope != null) 'sent': true,
       'box': b64(box.concatenation()),
     });
     while (entries.length > 48 || jsonEncode(entries).length > 128 * 1024) {
@@ -446,9 +490,68 @@ class FriendDevice {
   }) => _run(() async {
     _validate(friendship, peer);
     final state = await _read();
+    return _cached(state, friendship, peer, id);
+  });
+
+  // As for received text, the caller verifies current access once per page.
+  // Sent and received copies share a size limit and one erasure path.
+  Future<String?> sentText({
+    required String friendship,
+    required int peer,
+    required Packet message,
+    String? confirmedText,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    final id = message['id'];
+    final localId = message['localId'];
+    final metadata = message['metadata'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 128 ||
+        localId is! String ||
+        localId.isEmpty ||
+        localId.length > 100 ||
+        message['friendshipId'] != friendship ||
+        message['senderId'] != account ||
+        message['receiverId'] != peer ||
+        message['content'] != '' ||
+        message['messageType'] != 'TEXT' ||
+        message['deletedAt'] != null ||
+        !message.containsKey('expiresAt') ||
+        message['expiresAt'] != null ||
+        metadata is! Packet ||
+        metadata['e2ee'] is! Packet) {
+      return null;
+    }
+    final scope = _sentScope(friendship, peer, id, localId, metadata['e2ee']);
+    final state = await _read();
+    if (confirmedText != null && _sentProof == (id: id, scope: scope)) {
+      _sentProof = null;
+      await _remember(
+        state,
+        friendship,
+        peer,
+        id,
+        confirmedText,
+        sentScope: scope,
+      );
+      await _save(state);
+      return confirmedText;
+    }
+    return _cached(state, friendship, peer, id, sentScope: scope);
+  });
+
+  Future<String?> _cached(
+    Packet state,
+    String friendship,
+    int peer,
+    String id, {
+    String? sentScope,
+  }) async {
     final entries = state['inbox'] as List? ?? const [];
     for (final entry in entries) {
-      if (entry['id'] != id ||
+      if ((entry['sent'] == true) != (sentScope != null) ||
+          entry['id'] != id ||
           entry['peer'] != peer ||
           entry['friendship'] != friendship) {
         continue;
@@ -461,13 +564,15 @@ class FriendDevice {
           macLength: 16,
         ),
         secretKey: key,
-        aad: _scope(friendship, peer, id),
+        aad: sentScope == null
+            ? _scope(friendship, peer, id)
+            : utf8.encode(sentScope),
       );
       _guard();
       return utf8.decode(bytes);
     }
     return null;
-  });
+  }
 
   /// Forget a withdrawn item or clear this chat without losing session keys
   /// or a pending encrypted delivery.

@@ -192,6 +192,61 @@ void main() {
         device(bob).cachedIncoming(friendship: chat, peer: 1, id: id);
 
     test(
+      'sent history needs its own confirmed row and shares local erasure',
+      () async {
+        final writer = device(alice);
+        const text = 'Keep this on my phone';
+        final id = await writer.send(
+          friendship: 'f1',
+          peer: 2,
+          localId: 'sent',
+          text: text,
+        );
+        final original = {...messages.single, 'messageType': 'TEXT'};
+        Future<String?> record(Packet row) => writer.sentText(
+          friendship: 'f1',
+          peer: 2,
+          message: row,
+          confirmedText: text,
+        );
+        for (final row in [
+          {...original}..remove('expiresAt'),
+          {
+            ...original,
+            'expiresAt': DateTime.now()
+                .add(const Duration(hours: 2))
+                .toIso8601String(),
+          },
+          {...original, 'deletedAt': '2026-12-29T00:00:00Z'},
+          {...original, 'friendshipId': 'f2'},
+          {...original, 'receiverId': 3},
+          {...original, 'senderId': 2},
+          {...original, 'localId': 'other'},
+          {...original, 'id': 'other'},
+        ]) {
+          expect(await record(row), isNull);
+        }
+        Future<String?> reopen() => device(
+          alice,
+        ).sentText(friendship: 'f1', peer: 2, message: original);
+        expect(await reopen(), isNull);
+        expect(await record(original), text);
+        expect(await reopen(), text);
+        expect(
+          await device(alice).cachedIncoming(friendship: 'f1', peer: 2, id: id),
+          isNull,
+        );
+        expect(jsonEncode(av.data), isNot(contains(text)));
+        await device(alice).forgetIncoming(friendship: 'f1', peer: 2);
+        expect(await reopen(), isNull);
+        expect(await record(original), isNull);
+        await send(alice, 'later', 'Still works');
+        expect(await receive(bob, messages.first), text);
+        expect(await receive(bob, messages.last), 'Still works');
+      },
+    );
+
+    test(
       'received text reopens after restart and clearing preserves the session',
       () async {
         await send(alice, 'first', 'Local copy only');

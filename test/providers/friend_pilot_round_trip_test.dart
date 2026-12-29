@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:azaman/providers/auth_provider.dart';
@@ -11,7 +12,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../support/chat_server_fake.dart';
+
+// Observe every write, including temporary data removed before a reopen.
+class _ObservedStorage extends MapBase<String, String> {
+  final _values = <String, String>{};
+  bool leaked = false;
+
+  @override
+  String? operator [](Object? key) => _values[key];
+
+  @override
+  void operator []=(String key, String value) {
+    leaked |= key.contains('private text') || value.contains('private text');
+    _values[key] = value;
+  }
+
+  @override
+  Iterable<String> get keys => _values.keys;
+
+  @override
+  String? remove(Object? key) => _values.remove(key);
+
+  @override
+  void clear() => _values.clear();
+}
 
 class _Member extends SignedInMember {
   @override
@@ -90,7 +116,7 @@ void main() {
     'native friend conversation uses only reviewed phones and confirmed rows',
     () async {
       final socket = prepareChat();
-      final stored = <String, String>{};
+      final stored = _ObservedStorage();
       useSecureStorage(stored);
       final peer = _Peer();
       final requests = <String>[];
@@ -98,7 +124,9 @@ void main() {
         () => apiClient,
         () => MockClient((request) async {
           final path = request.url.path;
-          requests.add('${request.method} $path ${request.body}');
+          requests.add(
+            '${request.method} ${request.url} ${request.headers} ${request.body}',
+          );
           final body = request.body.isEmpty
               ? <String, dynamic>{}
               : jsonDecode(request.body) as Packet;
@@ -145,7 +173,7 @@ void main() {
           );
         }),
       );
-      final container = ProviderContainer(
+      ProviderContainer start() => ProviderContainer(
         overrides: [
           authProvider.overrideWith((ref) => _Member()),
           friendProvider.overrideWith(
@@ -160,6 +188,7 @@ void main() {
           ),
         ],
       );
+      var container = start();
       addTearDown(() {
         container.dispose();
         SocketService.instance.rawSocketForTesting = null;
@@ -224,7 +253,93 @@ void main() {
             .messages
             .any((m) => m.decryptedText == 'second private text'),
       );
+      final original = peer.messages.first;
+      final received = peer.messages.last;
+      expect(
+        DateTime.parse(
+          received['createdAt'],
+        ).isAfter(DateTime.parse(original['createdAt'])),
+        isTrue,
+      );
+
+      Future<void> reopen(Packet serverRow, String? expected) async {
+        // Nothing held by the old notifier or its recent-chat provider can
+        // help the new container. Keep only the device vault and server.
+        container.dispose();
+        peer.messages[0] = serverRow;
+        container = start();
+        container.read(friendProvider);
+        container.listen(provider, (_, __) {});
+        expect(container.read(provider.notifier), isNot(same(chat)));
+        // The page opens oldest first. A later readable reply proves that
+        // the sender row has been considered, even on the rejection paths.
+        await until(
+          () => container
+              .read(provider)
+              .messages
+              .any(
+                (m) =>
+                    m.id == received['id'] &&
+                    m.decryptedText == 'second private text',
+              ),
+        );
+        final sent = container
+            .read(provider)
+            .messages
+            .singleWhere((m) => m.id == original['id']);
+        expect(sent.isEncrypted, isTrue);
+        expect(sent.text, 'Encrypted message');
+        expect(sent.decryptedText, expected);
+      }
+
+      await reopen(original, 'first private text');
+      final changed = jsonDecode(jsonEncode(original)) as Packet;
+      // A different nonce with the original ciphertext must still fail.
+      // The server ID, local ID and the rest of the message are unchanged.
+      final envelope = changed['metadata']['e2ee'] as Packet;
+      final nonce = envelope['nonce'] as String;
+      envelope['nonce'] =
+          (nonce.startsWith('A') ? 'B' : 'A') + nonce.substring(1);
+      await reopen(changed, null);
+      await reopen({...original, 'localId': 'another-send'}, null);
+      await reopen({...original}..remove('expiresAt'), null);
+      await reopen({
+        ...original,
+        'expiresAt': DateTime.now()
+            .toUtc()
+            .add(const Duration(hours: 1))
+            .toIso8601String(),
+      }, null);
+      await reopen(original, 'first private text');
+
+      socket.receive('message_deleted', {
+        'context': 'friend',
+        'contextId': 'f1',
+        'friendshipId': 'f1',
+        'messageId': original['id'],
+      });
+      final deleted = container
+          .read(provider)
+          .messages
+          .singleWhere((m) => m.id == original['id']);
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.decryptedText, isNull);
+      // Join the device's serialized write queue before disposing the
+      // provider. Replaying the original row must not restore erased text.
+      final local = FriendDevice(
+        account: me,
+        isCurrent: () => true,
+        transport: peer,
+      );
+      expect(await local.hasPending(friendship: 'f1', peer: friend), isFalse);
+      await reopen(original, null);
+      expect(peer.messages, hasLength(2));
+      expect(stored.leaked, isFalse);
+      final preferences = await SharedPreferences.getInstance();
       for (final visible in [
+        jsonEncode({
+          for (final k in preferences.getKeys()) k: preferences.get(k),
+        }),
         jsonEncode(requests),
         jsonEncode(stored),
         jsonEncode(peer.messages),

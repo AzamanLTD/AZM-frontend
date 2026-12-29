@@ -439,15 +439,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _privatePending = false;
       // Only server rows become messages. Never enqueue, unfurl or quote
       // plaintext via the ordinary outbox, even on a timeout.
-      await loadMessages();
-      if (device.isCurrent() && value != null) {
-        _updateMessageById(
-          id,
-          (m) => m.isMe && m.isEncrypted && !m.isDeleted
-              ? m.copyWith(decryptedText: value)
-              : m,
-        );
-      }
+      await _loadMessages(
+        sent: value == null ? null : (device: device, id: id, text: value),
+      );
       return true;
     } catch (_) {
       await _checkPending();
@@ -459,20 +453,23 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   Future<void> _openPrivateRows(
     List<ChatMessage> rows,
-    Iterable<dynamic> source,
-  ) async {
+    Iterable<dynamic> source, {
+    ({FriendDevice device, String id, String text})? sent,
+  }) async {
     if (!encryptionRequired || !canReviewEncryption) return;
-    final device = _privateDevice();
+    final device = sent?.device ?? _privateDevice();
     final peer = int.parse(_verifiedPeer!);
     final friendship = _params.contextId;
-    final incoming =
+    final privateRows =
         rows
             .where(
-              (m) => m.isEncrypted && !m.isMe && m.senderId == peer.toString(),
+              (m) =>
+                  m.isEncrypted &&
+                  m.senderId == (m.isMe ? device.account : peer).toString(),
             )
             .toList()
           ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    if (incoming.isEmpty) return;
+    if (privateRows.isEmpty) return;
     final originals = <String, Packet>{
       for (final raw in source)
         if (raw is Packet && raw['id'] is String) raw['id'] as String: raw,
@@ -484,12 +481,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     } catch (_) {
       return;
     }
-    for (final row in incoming) {
+    for (final row in privateRows) {
       if (!device.isCurrent()) return;
       final original = originals[row.id];
       if (original == null ||
-          original['receiverId'] != device.account ||
-          original['senderId'] != peer ||
+          original['receiverId'] != (row.isMe ? peer : device.account) ||
+          original['senderId'] != (row.isMe ? device.account : peer) ||
           original['friendshipId'] != friendship ||
           original['content'] != '' ||
           original['deletedAt'] != null ||
@@ -501,24 +498,36 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       if (row.isDeleted || row.isExpired || row.id.isEmpty) continue;
       try {
-        final cached = await device.cachedIncoming(
-          friendship: friendship,
-          peer: peer,
-          id: row.id,
-        );
-        final clear =
-            cached ??
-            await device.receive(
-              friendship: friendship,
-              peer: peer,
-              message: original,
-            );
+        final String? clear;
+        if (row.isMe) {
+          clear = await device.sentText(
+            friendship: friendship,
+            peer: peer,
+            message: original,
+            confirmedText: sent?.id == row.id ? sent?.text : null,
+          );
+        } else {
+          clear =
+              await device.cachedIncoming(
+                friendship: friendship,
+                peer: peer,
+                id: row.id,
+              ) ??
+              await device.receive(
+                friendship: friendship,
+                peer: peer,
+                message: original,
+              );
+        }
+        if (clear == null) continue;
         if (!device.isCurrent()) return;
         _updateMessageById(
           row.id,
           (m) =>
               m.isEncrypted &&
                   m.senderId == row.senderId &&
+                  m.expiresAt == null &&
+                  m.isMe == row.isMe &&
                   !m.isDeleted &&
                   !m.isExpired &&
                   m.metadata?['e2ee']?['ct'] == row.metadata?['e2ee']?['ct']
@@ -850,7 +859,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   // ── LOAD MESSAGES (paginated, newest first) ─────────────────────────────
-  Future<void> loadMessages({bool loadMore = false}) async {
+  Future<void> loadMessages({bool loadMore = false}) =>
+      _loadMessages(loadMore: loadMore);
+
+  Future<void> _loadMessages({
+    bool loadMore = false,
+    ({FriendDevice device, String id, String text})? sent,
+  }) async {
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true, clearError: true);
@@ -905,12 +920,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         peer: ChatPeer.parse(body['friend']),
       );
       unawaited(_checkPending());
-      unawaited(
-        _openPrivateRows(
-          loaded,
-          (body['messages'] ?? body['data'] ?? const []) as List,
-        ),
+      final opened = _openPrivateRows(
+        loaded,
+        (body['messages'] ?? body['data'] ?? const []) as List,
+        sent: sent,
       );
+      if (sent == null) {
+        unawaited(opened);
+      } else {
+        await opened;
+        if (!mounted) return;
+      }
       unawaited(_sendNext());
     } catch (e) {
       if (!mounted) return;
