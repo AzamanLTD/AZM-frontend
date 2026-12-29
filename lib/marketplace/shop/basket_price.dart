@@ -13,8 +13,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:azaman/business_kit/business_api.dart'
-    show Json, readCedis, readInt, readList, readMap, readText, readTime;
+    show
+        Json,
+        pesewasOf,
+        readCedis,
+        readInt,
+        readList,
+        readMap,
+        readText,
+        readTime;
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,6 +91,63 @@ typedef BasketOffer = ({String name, String? off, DateTime? endsAt});
 /// A word the customer typed: used, or why not.
 typedef BasketCode = ({String code, bool applied, String? message});
 
+typedef CartOffer = ({
+  String id,
+  String total,
+  DateTime expiresAt,
+  bool accepted,
+});
+typedef QuantityDeal = ({int minQuantity, num percent});
+
+CartOffer? _offer(Json basket) {
+  final offer = readMap(basket['cartOffer']);
+  final id = offer['id'];
+  final value = offer['offeredTotalGhs'];
+  final expiresAt = readTime(offer['expiresAt']);
+  if (id is! String ||
+      id.trim().isEmpty ||
+      value is! String ||
+      !RegExp(r'^\d{1,12}\.\d{2}$').hasMatch(value) ||
+      pesewasOf(value)! <= 0 ||
+      expiresAt == null ||
+      !expiresAt.isAfter(DateTime.now())) {
+    return null;
+  }
+  return (
+    id: id,
+    total: value,
+    expiresAt: expiresAt,
+    accepted: offer['accepted'] == true,
+  );
+}
+
+QuantityDeal? _deal(Json j) {
+  final q = readMap(j['quantityDeal']);
+  final n = q['minQuantity'];
+  final percent = q['percent'];
+  if (n is! int ||
+      n < 2 ||
+      n > 1000 ||
+      percent is! num ||
+      !percent.isFinite ||
+      percent < 1 ||
+      percent > 99) {
+    return null;
+  }
+  return (minQuantity: n, percent: percent);
+}
+
+/// The exact lines both endpoints price. Personal notes and directions are
+/// deliberately absent from a conversation about a cart.
+String basketLines(CartState cart) => jsonEncode([
+  for (final i in cart.items)
+    {
+      'productId': i.productId,
+      'quantity': i.quantity,
+      if (i.variants.isNotEmpty) 'variants': i.variants,
+    },
+]);
+
 @immutable
 class BasketPrice {
   const BasketPrice({
@@ -92,6 +158,8 @@ class BasketPrice {
     this.offers = const [],
     this.code,
     this.canOrder = false,
+    this.cartOffer,
+    this.quantityDeal,
   });
 
   /// In the order they were sent.
@@ -104,8 +172,10 @@ class BasketPrice {
   final List<BasketOffer> offers;
   final BasketCode? code;
   final bool canOrder;
+  final CartOffer? cartOffer;
+  final QuantityDeal? quantityDeal;
 
-  bool get hasOffer => offers.isNotEmpty;
+  bool get hasOffer => offers.isNotEmpty || cartOffer?.accepted == true;
 
   factory BasketPrice.fromJson(Json j) {
     final code = readMap(j['code']);
@@ -130,13 +200,21 @@ class BasketPrice {
               message: readText(code['message']),
             ),
       canOrder: j['canOrder'] == true,
+      cartOffer: _offer(j),
+      quantityDeal: _deal(j),
     );
   }
 }
 
 /// One question to the server. [items] is the basket as it would be ordered,
 /// written out, so the same basket is asked about once.
-typedef BasketAsk = ({String shop, String items, String? code});
+typedef BasketAsk = ({
+  String shop,
+  String? owner,
+  String items,
+  String? code,
+  CartOffer? selected,
+});
 
 /// Whether somebody is signed in: only then is there a basket to ask about.
 final basketOwnerProvider = Provider<bool>(
@@ -153,13 +231,41 @@ final basketPriceProvider = FutureProvider.autoDispose
       final timer = Timer(basketRest, rest.complete);
       ref.onDispose(timer.cancel);
       await rest.future;
-      final res = await ref.read(apiClientProvider).post(
-        '/storefront/${Uri.encodeComponent(ask.shop)}/basket',
-        {'items': jsonDecode(ask.items), 'promotionCode': ?ask.code},
-      );
+      final res = await ref
+          .read(apiClientProvider)
+          .post('/storefront/${Uri.encodeComponent(ask.shop)}/basket', {
+            'items': jsonDecode(ask.items),
+            'promotionCode': ?ask.code,
+            'cartOfferId': ?ask.selected?.id,
+          });
       final body = readMap(jsonDecode(res.body));
       if (body['success'] != true || body['basket'] is! Map) {
         throw const FormatException('The basket was not counted.');
       }
-      return BasketPrice.fromJson(readMap(body['basket']));
+      final basket = readMap(body['basket']);
+      final price = BasketPrice.fromJson(basket);
+      final selected = ask.selected;
+      final offer = price.cartOffer;
+      if (selected != null) {
+        if (ask.code != null ||
+            price.code != null ||
+            offer == null ||
+            offer.id != selected.id ||
+            !offer.accepted ||
+            offer.total != selected.total ||
+            price.total != selected.total ||
+            !price.canOrder ||
+            !selected.expiresAt.isAfter(DateTime.now())) {
+          throw const FormatException('This offer is no longer available.');
+        }
+      } else if (readMap(basket['cartOffer'])['accepted'] == true) {
+        throw const FormatException('Review the offered price first.');
+      }
+      if (offer != null) {
+        final duration = offer.expiresAt.difference(DateTime.now());
+        // Expiry must not silently switch checkout to the ordinary price.
+        final expiry = Timer(duration, () => ref.invalidateSelf());
+        ref.onDispose(expiry.cancel);
+      }
+      return price;
     });

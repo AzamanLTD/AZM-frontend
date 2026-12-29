@@ -21,6 +21,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:azaman/business_chats/customer_chats_data.dart';
+import 'package:azaman/business_chats/cart_questions.dart';
 import 'package:azaman/business_people/people_bits.dart' show PersonPicture;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -80,6 +81,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
 
   CustomerChatsApi get _api =>
       ref.read(customerChatsApiProvider(widget.businessId));
+  CartThread get _cartThread =>
+      (store: widget.businessId, customer: widget.customerId);
 
   @override
   void initState() {
@@ -102,7 +105,10 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) {
+      reloadCartQuestions(ref, _cartThread);
+      _load();
+    }
   }
 
   @override
@@ -144,6 +150,9 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         part.lines.map((l) => (id: l.id, mine: l.ours, at: l.at)),
         live: live && _lines != null && _problem == null,
       );
+      if (_lines?.lastOrNull?.id != part.lines.lastOrNull?.id) {
+        reloadCartQuestions(ref, _cartThread);
+      }
       setState(() {
         final known = _lines;
         // After a long time away there may be a hole between what is known and
@@ -338,6 +347,12 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
               text: line.text,
               under: DateFormat('HH:mm').format(line.at),
             ),
+            if (!line.ours)
+              CartQuestionLink(
+                thread: _cartThread,
+                message: line.id,
+                tone: tone,
+              ),
           ],
         );
       },

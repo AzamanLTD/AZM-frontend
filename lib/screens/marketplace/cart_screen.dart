@@ -24,7 +24,8 @@
 
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'dart:async';
-import 'dart:convert';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,6 +44,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
+import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/core/checkout_failure_message.dart';
@@ -136,6 +138,10 @@ class _OrderProgress {
   /// Counts the times a payment was put to the buyer (its price can move).
   final int round;
 }
+
+final _storeReplies = StreamProvider.autoDispose<void>(
+  (ref) => ref.watch(shopReplyEventsProvider),
+);
 
 class CartScreen extends ConsumerStatefulWidget {
   /// Called after a successful checkout. Typically navigates back to the marketplace.
@@ -248,6 +254,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// The code somebody typed, used or refused.
   String? _code;
 
+  // Never carry a negotiated price to another person, store or set of
+  // lines. An ordinary checkout is always a separate, explicit choice.
+  ({BasketAsk ask, CartOffer offer})? _selection;
+  bool _reviewingCart = false;
+
   /// The last answer, and the shop it is of: what is on the page while a
   /// changed basket is asked about again.
   (String, BasketPrice)? _counted;
@@ -262,18 +273,56 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (shop == null || !cart.paysInCedi || !ref.read(basketOwnerProvider)) {
       return null;
     }
+    final owner = ref.read(authProvider).user?.id;
+    final items = basketLines(cart);
+    final selected = _selection;
     return (
       shop: shop,
-      items: jsonEncode([
-        for (final i in cart.items)
-          {
-            'productId': i.productId,
-            'quantity': i.quantity,
-            if (i.variants.isNotEmpty) 'variants': i.variants,
-          },
-      ]),
+      owner: owner,
+      items: items,
       code: _code,
+      selected:
+          selected != null &&
+              selected.ask.shop == shop &&
+              selected.ask.owner == owner &&
+              selected.ask.items == items &&
+              _code == null
+          ? selected.offer
+          : null,
     );
+  }
+
+  Future<void> _askStore(CartState cart, BasketAsk ask, String total) async {
+    if (_reviewingCart ||
+        cart.isCheckingOut ||
+        _isPlacingOrder ||
+        _askFor(ref.read(cartProvider)) != ask ||
+        _priceOf(cart)?.total != total) {
+      return;
+    }
+    _reviewingCart = true;
+    setState(() => _directReviewStore = null);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ProductQuestionScreen.cart(
+            name: cart.businessName ?? 'Store',
+            cart: (
+              ask: ask,
+              total: total,
+              summary: cart.items
+                  .map((i) => '${i.quantity} × ${i.name}')
+                  .join(', '),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _reviewingCart = false;
+      if (mounted && _askFor(ref.read(cartProvider)) == ask) {
+        ref.invalidate(basketPriceProvider(ask));
+      }
+    }
   }
 
   /// The server's answer for the basket as it is now, or null.
@@ -309,6 +358,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
     if (!mounted) return;
     setState(() => _waitsForCount = false);
+    if (ask != _askFor(ref.read(cartProvider)) || _reviewingCart) return;
     final now = AzMoney.ghsExact(price?.total);
     if (price == null || !price.canOrder) return;
     if (now == shown) {
@@ -383,13 +433,20 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     };
   }
 
-  String? _displayTotal(CartState cart) =>
-      widget.external && cart.checkoutCurrency != 'GHS'
-      ? null
-      : switch (_priceOf(cart)) {
-          null => _countingOffer(cart) ? null : cart.totalLabel,
-          final price => AzMoney.ghsExact(price.total),
-        };
+  String? _displayTotal(CartState cart) {
+    if (_askFor(cart)?.selected case final offer?) {
+      if (!offer.expiresAt.isAfter(DateTime.now()) ||
+          _priceOf(cart)?.cartOffer?.accepted != true) {
+        return null;
+      }
+    }
+    return widget.external && cart.checkoutCurrency != 'GHS'
+        ? null
+        : switch (_priceOf(cart)) {
+            null => _countingOffer(cart) ? null : cart.totalLabel,
+            final price => AzMoney.ghsExact(price.total),
+          };
+  }
 
   /// The payment the server set up, shown on this page; completes with what
   /// the buyer decides.
@@ -473,7 +530,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       _checkoutOnceCounted(ask, receipt);
       return;
     }
-    if (!widget.external && !ref.read(cartProvider).isTesting) {
+    if (!widget.external &&
+        !ref.read(cartProvider).isTesting &&
+        ask?.selected == null) {
       _placeOrder(receipt);
       return;
     }
@@ -536,6 +595,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     // by the server, with the new total.
     final price = _priceOf(cart);
     if (price != null && !price.canOrder) return;
+    if (ask?.selected != null &&
+        (_displayTotal(cart) == null || !(direct || widget.external))) {
+      return;
+    }
     final branch = _asksBranch(cart) ? _branchFor(cart) : null;
     final snapshot = notifier.beginCheckout();
     if (snapshot == null) return;
@@ -580,6 +643,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         final agreed = {
           if (currency == 'GHS') ...{
             'expectedTotalGhs': ?price?.total,
+            'cartOfferId': ?ask?.selected?.id,
             if (price?.code case (:final code, applied: true, message: _))
               'promotionCode': code,
           },
@@ -636,7 +700,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         try {
           return await checkoutIn(mode);
         } catch (e) {
-          if (currency != 'GHS' ||
+          if (ask?.selected != null ||
+              currency != 'GHS' ||
               !_cediPaymentOff(e) ||
               cart.subtotalUsdc == null) {
             rethrow;
@@ -1203,8 +1268,31 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final forms = _design(cart)?.forms;
     ref.watch(basketOwnerProvider);
+    ref.listen(authProvider.select((a) => a.user?.id), (_, _) {
+      _selection = null;
+      _counted = null;
+      _directReviewStore = null;
+      _code = null;
+    });
     final ask = _progress == null && !cart.isEmpty ? _askFor(cart) : null;
+    if (_progress == null && _selection != null && ask?.selected == null) {
+      _selection = null;
+      _directReviewStore = null;
+    }
     if (ask != null) {
+      if (ask.owner != null) {
+        ref.listen(_storeReplies, (previous, next) {
+          if (next is AsyncData<void> &&
+              !_reviewingCart &&
+              !_isPlacingOrder &&
+              _askFor(ref.read(cartProvider)) == ask) {
+            ref.invalidate(basketPriceProvider(ask));
+            if (_directReviewStore != null) {
+              setState(() => _directReviewStore = null);
+            }
+          }
+        });
+      }
       ref.watch(basketPriceProvider(ask));
       if (_priceOf(cart) case final price?) _counted = (ask.shop, price);
     }
@@ -1506,6 +1594,107 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
+  List<Widget> _cartActions(
+    AzamanColors colors,
+    CartState cart,
+    BasketAsk ask,
+  ) {
+    final price = _priceOf(cart);
+    final current = price?.total;
+    final selected = ask.selected;
+    final offered = price?.cartOffer;
+    final busy = _isPlacingOrder || cart.isCheckingOut || _waitsForCount;
+    final style = TextButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      foregroundColor: colors.textPrimary,
+      textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+    );
+    if (selected != null) {
+      final checking = ref.read(basketPriceProvider(ask)).isLoading;
+      return [
+        Text(
+          checking
+              ? 'Checking the store’s price…'
+              : _displayTotal(cart) == null
+              ? 'This offer could not be confirmed. Check again or return to regular pricing.'
+              : 'Store offer applied · ${_displayTotal(cart)}. Pay the store directly.',
+          style: TextStyle(color: colors.textPrimary),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const ValueKey('cart-offer-clear'),
+            style: style,
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    _selection = null;
+                    _directReviewStore = null;
+                  }),
+            child: const Text('Use regular pricing'),
+          ),
+        ),
+      ];
+    }
+    return [
+      if (price?.quantityDeal case final deal?)
+        Text(
+          'Buy ${deal.minQuantity} or more for ${deal.percent}% off.',
+          style: TextStyle(color: colors.textSecondary),
+        ),
+      if (ask.code != null)
+        Text(
+          'Remove the promotion code to ask for a different cart price.',
+          style: TextStyle(color: colors.textSecondary),
+        ),
+      if (current != null && price?.canOrder == true && ask.code == null) ...[
+        if (offered != null &&
+            !offered.accepted &&
+            (cediPesewas(offered.total) ?? 0) <
+                (cediPesewas(current) ?? 0)) ...[
+          Text(
+            'The store offered ${AzMoney.ghsExact(offered.total)} for this cart. '
+            'Valid until ${MaterialLocalizations.of(context).formatShortDate(offered.expiresAt)}, ${TimeOfDay.fromDateTime(offered.expiresAt).format(context)}. '
+            'Pay the store directly. Other offers won’t apply.',
+            style: TextStyle(color: colors.textPrimary),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('cart-offer-accept'),
+              style: style,
+              onPressed: busy
+                  ? null
+                  : () {
+                      if (_askFor(ref.read(cartProvider)) != ask ||
+                          _priceOf(cart)?.cartOffer != offered ||
+                          !offered.expiresAt.isAfter(DateTime.now())) {
+                        ref.invalidate(basketPriceProvider(ask));
+                        return;
+                      }
+                      setState(() {
+                        _selection = (ask: ask, offer: offered);
+                        _directReviewStore = null;
+                      });
+                    },
+              child: const Text('Use this offer'),
+            ),
+          ),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('cart-question'),
+            style: style,
+            onPressed: busy ? null : () => _askStore(cart, ask, current),
+            icon: const Icon(HugeIconsStroke.message01, size: 18),
+            label: const Text('Chat about this cart'),
+          ),
+        ),
+      ],
+    ];
+  }
+
   Widget _buildCartList(
     AzamanColors colors,
     CartState cart,
@@ -1543,6 +1732,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               },
               onRemove: () => _removeWithUndo(cart, item),
             ),
+          if (_askFor(cart) case final ask?) ..._cartActions(colors, cart, ask),
           const SizedBox(height: 16),
           _SectionHeader(title: presentation.detailsTitle, colors: colors),
           const SizedBox(height: 8),
@@ -1677,6 +1867,20 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       '${cart.itemCount} ${cart.itemCount == 1 ? "item" : "items"}',
                   colors: colors,
                 ),
+                if (_priceOf(cart) case final counted?
+                    when counted.cartOffer?.accepted == true &&
+                        counted.offers.isEmpty) ...[
+                  const SizedBox(height: 8),
+                  _SummaryRow(
+                    key: const ValueKey('cart-private-discount'),
+                    label: 'Store offer',
+                    value: switch (AzMoney.ghsExact(counted.off)) {
+                      null => '—',
+                      final off => '− $off',
+                    },
+                    colors: colors,
+                  ),
+                ],
                 for (final offer
                     in _priceOf(cart)?.offers ?? const <BasketOffer>[]) ...[
                   const SizedBox(height: 8),
@@ -1690,7 +1894,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     colors: colors,
                   ),
                 ],
-                if (_askFor(cart) case final ask?) ...[
+                if (_askFor(cart) case final ask?
+                    when ask.selected == null) ...[
                   const SizedBox(height: 4),
                   BasketCodeField(
                     key: ValueKey('basket-code-of-${ask.shop}'),
@@ -1698,7 +1903,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     code: _code,
                     answer: _priceOf(cart)?.code,
                     asking: ref.read(basketPriceProvider(ask)).isLoading,
-                    onCode: (code) => setState(() => _code = code),
+                    onCode: (code) => setState(() {
+                      _code = code;
+                      _directReviewStore = null;
+                    }),
                   ),
                 ],
                 const SizedBox(height: 10),

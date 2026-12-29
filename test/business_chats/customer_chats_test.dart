@@ -44,6 +44,10 @@ Json _line(
 };
 
 class _Server extends BusinessServer {
+  bool mayOffer = true;
+  int? purchases = 4;
+  bool wrongReceipt = false;
+  Json? cart;
   final chats = <Json>[
     {
       'id': 'k1',
@@ -87,6 +91,19 @@ class _Server extends BusinessServer {
       return (status, {'success': false, 'message': 'Not for you.'});
     }
     switch (path) {
+      case '/direct-messages/cart-questions':
+        if (query['businessId'] != 'b1' || query['userId'] != 'c1') {
+          return (403, {'success': false});
+        }
+        return (
+          200,
+          {
+            'success': true,
+            'canOffer': mayOffer,
+            'completedPurchases': purchases,
+            'carts': [if (cart != null) cart],
+          },
+        );
       case '/direct-messages/business-inbox':
         return (200, {'success': true, 'conversations': chats});
       case '/direct-messages/thread':
@@ -112,6 +129,21 @@ class _Server extends BusinessServer {
 
   @override
   Answer act(String method, String path, Json body) {
+    if (path == '/direct-messages/cart-offer') {
+      final saved = {
+        ...cart!,
+        'status': 'OFFERED',
+        'offeredTotalGhs': body['offeredTotalGhs'],
+      };
+      if (!wrongReceipt) cart = saved;
+      return (
+        200,
+        {
+          'success': true,
+          'cart': {...saved, if (wrongReceipt) 'id': 'other'},
+        },
+      );
+    }
     final line = _line('s${said.length}', '${body['text']}', _now, ours: true);
     lines = [...lines, line];
     return (200, {'success': true, 'message': line});
@@ -190,6 +222,76 @@ void main() {
       expect(cues, [ChatCue.incoming]);
     },
   );
+
+  Future<_Server> openCart(
+    WidgetTester tester, {
+    bool grant = true,
+    bool wrong = false,
+  }) async {
+    final server = _Server()
+      ..mayOffer = grant
+      ..wrongReceipt = wrong
+      ..cart = {
+        'id': 'cart1',
+        'messageId': 'm3',
+        'totalGhs': '490.00',
+        'status': 'OPEN',
+        'expiresAt': _now.add(const Duration(hours: 2)).toIso8601String(),
+        'items': [
+          {
+            'name': 'Cotton shirt',
+            'variants': {'Size': 'XL'},
+            'quantity': 2,
+            'unitGhs': '250.00',
+          },
+        ],
+      };
+    await _open(tester, server, _chat);
+    await tapKey(tester, 'review-cart-m3');
+    expect(find.textContaining('2 × Cotton shirt · XL'), findsOneWidget);
+    expect(find.textContaining('Delivery is separate'), findsOneWidget);
+    return server;
+  }
+
+  testWidgets(
+    'a reviewed cart can receive one lower price with the same customer and store',
+    (tester) async {
+      final server = await openCart(tester);
+      expect(find.text('Completed purchases here · 4'), findsOneWidget);
+      for (final value in ['0', '490', '500', '4e2', '450.001']) {
+        await typeIn(tester, 'cart-offer-total', value);
+        await tapKey(tester, 'send-cart-offer');
+        expect(server.said, isEmpty);
+      }
+      await typeIn(tester, 'cart-offer-total', '450');
+      await tapKey(tester, 'send-cart-offer');
+      expect(server.said.single.body, {
+        'businessId': 'b1',
+        'userId': 'c1',
+        'cartId': 'cart1',
+        'offeredTotalGhs': '450.00',
+      });
+      expect(find.textContaining('Offer sent'), findsOneWidget);
+      expect(byKey('send-cart-offer'), findsNothing);
+    },
+  );
+  testWidgets(
+    'a cart reader sees the items without history or a price control',
+    (tester) async {
+      await openCart(tester, grant: false);
+      expect(find.textContaining('Completed purchases here'), findsNothing);
+      expect(byKey('cart-offer-total'), findsNothing);
+    },
+  );
+  testWidgets('a receipt for another cart cannot confirm this one', (
+    tester,
+  ) async {
+    await openCart(tester, wrong: true);
+    await typeIn(tester, 'cart-offer-total', '450.30');
+    await tapKey(tester, 'send-cart-offer');
+    expect(find.textContaining('could not be confirmed'), findsOneWidget);
+    expect(find.textContaining('Offer sent'), findsNothing);
+  });
 
   testWidgets('who waits stands first, and one answer settles it', (
     tester,
