@@ -210,6 +210,7 @@ class StoreSections {
   final String frame;
   final Map<String, String> forms;
   static const choices = {
+    "corners": ["classic", "soft", "square", "round"],
     "masthead": ["classic", "poster", "rule"],
     "hero": ["classic", "stories", "pair"],
     "detail": ["classic", "editorial", "poster"],

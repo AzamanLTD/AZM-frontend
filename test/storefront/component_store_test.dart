@@ -121,6 +121,50 @@ Future<void> board(
 }
 
 void main() {
+  for (final eat in [false, true]) {
+    testWidgets(
+      'product corners change only the shape, preserving layout and action for eat=$eat',
+      (t) async {
+        t.view
+          ..physicalSize = const Size(390, 2000)
+          ..devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final taps = <String>[];
+        Rect? original;
+        for (final entry in <String, double>{
+          'classic': eat ? 48 : 12,
+          'soft': 12,
+          'square': 4,
+          'round': 48,
+        }.entries) {
+          await board(
+            t,
+            [...presets[0].take(8), eat ? 0 : 2],
+            taps,
+            eat: eat,
+            sections: {
+              'version': 1,
+              'flow': 'rail',
+              'price': 'below',
+              'paper': null,
+              'accent': null,
+              'forms': {'corners': entry.key},
+              'blocks': StoreSections.base,
+            },
+          );
+          final chip = find.byKey(const ValueKey('product-action-p0')).first;
+          final box = t.widget<Container>(chip).decoration! as BoxDecoration;
+          expect(box.borderRadius, BorderRadius.circular(entry.value));
+          original ??= t.getRect(chip);
+          expect(t.getRect(chip), original);
+          await t.ensureVisible(chip);
+          await t.tap(chip);
+          await t.pumpAndSettle();
+          expect(taps.last, 'p0');
+        }
+      },
+    );
+  }
   for (final form in ['swipeStack', 'swipeMosaic']) {
     testWidgets('Swipe and open the selected product in $form', (t) async {
       t.view
