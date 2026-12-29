@@ -2,6 +2,7 @@ import Flutter
 import GoogleMaps
 import LocalAuthentication
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -35,6 +36,8 @@ import UIKit
     )
     phone.setMethodCallHandler { call, result in
       switch call.method {
+      case "clearDeliveredChatAlerts":
+        DeliveredChat.clear(call.arguments, result: result)
       case "timeZone":
         result(TimeZone.current.identifier)
       case "privateScreen":
@@ -53,6 +56,48 @@ import UIKit
       }
     }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+private struct DeliveredChat: Hashable {
+  let owner: String
+  let thread: String
+  let message: String
+
+  static func clear(_ arguments: Any?, result: @escaping FlutterResult) {
+    let rows = arguments as? [[String: String]] ?? []
+    let seen = Set(rows.compactMap { row -> DeliveredChat? in
+      guard let owner = row["ownerId"], !owner.isEmpty,
+            let thread = row["threadKey"], !thread.isEmpty,
+            let message = row["messageId"], !message.isEmpty else { return nil }
+      return DeliveredChat(owner: owner, thread: thread, message: message)
+    })
+    guard !seen.isEmpty else { result(nil); return }
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { notifications in
+      let ids = notifications.compactMap { notification -> String? in
+        let request = notification.request
+        let data = request.content.userInfo
+        guard request.trigger is UNPushNotificationTrigger,
+              let owner = data["recipientId"] as? String,
+              let message = data["messageId"] as? String,
+              let type = data["type"] as? String else { return nil }
+        let thread: String
+        switch type {
+        case "FRIEND_CHAT":
+          guard let id = data["friendshipId"] as? String else { return nil }
+          thread = "friend:\(id)"
+        case "GROUP_CHAT":
+          guard let id = data["groupId"] as? String else { return nil }
+          thread = "group:\(id)"
+        default: return nil
+        }
+        let key = DeliveredChat(owner: owner, thread: thread, message: message)
+        return seen.contains(key) ? request.identifier : nil
+      }
+      if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+      DispatchQueue.main.async { result(nil) }
+    }
   }
 }
 

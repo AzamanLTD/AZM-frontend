@@ -4,6 +4,9 @@
 // "nothing happened". It also asks again when the member's token appears,
 // because a cold start builds the list before sign-in has finished.
 import 'dart:async';
+import 'package:azaman/screens/notifications/notification_swipe_plan.dart';
+import 'package:azaman/services/chat_notice_store.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +24,19 @@ class _Api extends ApiClient {
   _Api() : super();
 
   int gets = 0;
+  final writes = <String>[];
+
+  @override
+  Future<http.Response> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    writes.add('PATCH $endpoint');
+    return http.Response('{"updated":1}', 200);
+  }
+
   final deletion = Completer<http.Response>();
 
   @override
@@ -28,7 +44,11 @@ class _Api extends ApiClient {
     String endpoint, {
     Map<String, String>? headers,
     bool requireAuth = true,
-  }) => deletion.future;
+  }) {
+    writes.add('DELETE $endpoint');
+    return deletion.future;
+  }
+
   Future<http.Response> Function() onGet = () async =>
       http.Response('{"notifications": []}', 200);
 
@@ -262,4 +282,152 @@ void main() {
       expect(c.read(notificationLoadProvider), NotificationLoadState.loaded);
     },
   );
+
+  group('device chat notices', () {
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+    Future<void> send(
+      NotificationNotifier notifier,
+      String message, {
+      String thread = 'friend:7',
+      String owner = 'u1',
+    }) => notifier.noteChatPreview(
+      ownerId: owner,
+      threadKey: thread,
+      messageId: message,
+      title: 'Private sender',
+      body: 'Private words $message',
+    );
+
+    test(
+      'one row per thread survives refresh and older taps cannot change a newer notice',
+      () async {
+        final api = _Api();
+        final c = make(api, _Auth('yes'));
+        final notifier = c.read(notificationProvider.notifier);
+        await send(notifier, 'm1');
+        final first = c.read(notificationProvider).single;
+        await send(notifier, 'm2');
+        await send(notifier, 'm2');
+        await send(notifier, 'm3', thread: 'group:7');
+        await notifier.refresh();
+        notifier.markAsRead(first.id);
+        expect(await notifier.deleteNotification(first.id), isTrue);
+        await notifier.clearChatPreview(
+          ownerId: 'u1',
+          threadKey: 'friend:7',
+          messageId: 'm1',
+        );
+        final rows = c.read(chatNotificationsProvider);
+        expect(rows, hasLength(2));
+        expect(c.read(unreadCountProvider), 2);
+        expect(rows.last.body, 'Private words m2');
+        expect(
+          NotificationSwipePlanner.resolveOpen(rows.last).actionName,
+          'OPEN_FRIEND_CHAT',
+        );
+        expect(
+          NotificationSwipePlanner.resolveOpen(rows.first).actionName,
+          'OPEN_GROUP',
+        );
+        notifier.markAsRead(rows.first.id);
+        expect(c.read(unreadCountProvider), 1);
+        expect(await notifier.markAllAsRead(), 1);
+        expect(c.read(unreadCountProvider), 0);
+        expect(await notifier.deleteNotification(rows.first.id), isTrue);
+        expect(api.writes, isEmpty);
+        await notifier.clearChatPreview(
+          ownerId: 'u1',
+          threadKey: 'friend:7',
+          messageId: 'm2',
+        );
+        expect(c.read(notificationProvider), isEmpty);
+        expect(await ChatNoticeStore.load('u1'), isEmpty);
+      },
+    );
+
+    test(
+      'cold offline inbox restores only generic routing, never sender or text',
+      () async {
+        final c = make(_Api(), _Auth('yes'));
+        final notifier = c.read(notificationProvider.notifier);
+        await send(notifier, 'm1');
+        const storage = FlutterSecureStorage();
+        final stored = await storage.readAll();
+        expect(stored.values.join(), isNot(contains('Private')));
+        final offline = _Api()..onGet = () async => http.Response('', 503);
+        final cold = make(offline, _Auth('new-token'));
+        cold.read(notificationProvider);
+        await Future<void>.delayed(Duration.zero);
+        final item = cold.read(notificationProvider).single;
+        expect(
+          cold.read(notificationLoadProvider),
+          NotificationLoadState.failed,
+        );
+        expect(item.title, 'New message');
+        expect(item.body, 'Open the chat to read it.');
+        expect(item.actionPayload?['friendshipId'], '7');
+        await cold
+            .read(notificationProvider.notifier)
+            .clearChatPreview(ownerId: 'u1', threadKey: 'friend:7');
+        expect(await ChatNoticeStore.load('u1'), isEmpty);
+        expect(offline.writes, isEmpty);
+      },
+    );
+
+    test('account changes reject stale writes, restores and clears', () async {
+      final auth = _Auth('yes');
+      final c = make(_Api(), auth);
+      final notifier = c.read(notificationProvider.notifier);
+      await send(notifier, 'm1');
+      auth.signIn('other', account: 'u2');
+      await send(notifier, 'old');
+      expect(c.read(notificationProvider), isEmpty);
+      await send(notifier, 'm2', owner: 'u2');
+      await notifier.clearChatPreview(ownerId: 'u1', threadKey: 'friend:7');
+      expect(c.read(notificationProvider).single.body, 'Private words m2');
+      auth.signIn(null);
+      expect(c.read(notificationProvider), isEmpty);
+      expect(
+        (await ChatNoticeStore.load('u1')).single.actionPayload?['messageId'],
+        'm1',
+      );
+      expect(
+        (await ChatNoticeStore.load('u2')).single.actionPayload?['messageId'],
+        'm2',
+      );
+    });
+
+    test(
+      'mark all counts local and server notices without sending any local ID',
+      () async {
+        final api = _Api()
+          ..onGet = () async =>
+              http.Response('{"notifications":[{"id":"remote"}]}', 200);
+        final c = make(api, _Auth('yes'));
+        final notifier = c.read(notificationProvider.notifier);
+        await send(notifier, 'm1');
+        await notifier.refresh();
+        expect(await notifier.markAllAsRead(), 2);
+        expect(api.writes, ['PATCH /notifications/read-all']);
+        expect((await ChatNoticeStore.load('u1')).single.isRead, isTrue);
+      },
+    );
+
+    test(
+      'opening a chat before the center clears only a visible message',
+      () async {
+        final c = make(_Api(), _Auth('yes'));
+        final notifier = c.read(notificationProvider.notifier);
+        await send(notifier, 'new');
+        await send(notifier, 'group', thread: 'group:7');
+        await ChatNoticeStore.clearStored('u1', 'friend:7', {'old'});
+        expect(await ChatNoticeStore.load('u1'), hasLength(2));
+        await ChatNoticeStore.clearStored('u1', 'friend:7', {'old', 'new'});
+        expect(
+          ChatNoticeStore.threadOf((await ChatNoticeStore.load('u1')).single),
+          'group:7',
+        );
+      },
+    );
+  });
 }

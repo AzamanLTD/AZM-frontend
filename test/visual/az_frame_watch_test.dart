@@ -1,5 +1,3 @@
-import 'dart:ui' show FrameTiming;
-
 import 'package:azaman/visual/az_frame_watch.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/scheduler.dart';
@@ -101,6 +99,7 @@ void main() {
     });
 
     test('one slow launch is Lite until the app is opened again', () async {
+      SharedPreferences.setMockInitialValues({AzTierStore.overrideKey: 'auto'});
       expect((await launch(AzFrameVerdict.slow)).benchmark, AzTier.lite);
       expect((await launch(AzFrameVerdict.smooth)).benchmark, AzTier.full);
       // The smooth launch started the count again.
@@ -109,10 +108,48 @@ void main() {
     });
 
     test('two slow launches in a row are Lite for good', () async {
+      SharedPreferences.setMockInitialValues({AzTierStore.overrideKey: 'auto'});
       await launch(AzFrameVerdict.slow);
       await launch(AzFrameVerdict.slow);
-      expect((await launch(null)).benchmark, AzTier.lite);
+      final state = await launch(null);
+      expect(state.benchmark, AzTier.lite);
+      expect(state.override, AzTierOverride.auto);
+      expect(
+        resolveAzTier(
+          override: state.override,
+          benchmark: state.benchmark,
+          reducedMotion: false,
+          lowPower: false,
+        ),
+        AzTier.lite,
+      );
     });
+
+    test(
+      'slow frame history never switches the default away from Full',
+      () async {
+        for (final verdict in [
+          AzFrameVerdict.slow,
+          AzFrameVerdict.slow,
+          null,
+        ]) {
+          final state = await launch(verdict);
+          expect(state.benchmark, AzTier.lite);
+          expect(state.override, AzTierOverride.full);
+          expect(
+            resolveAzTier(
+              override: state.override,
+              benchmark: state.benchmark,
+              reducedMotion: false,
+              lowPower: false,
+            ),
+            AzTier.full,
+          );
+        }
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.containsKey(AzTierStore.overrideKey), isFalse);
+      },
+    );
 
     test('a look picked by hand stays', () async {
       SharedPreferences.setMockInitialValues({

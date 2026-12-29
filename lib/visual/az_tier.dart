@@ -7,12 +7,10 @@
 //
 // The tier is a pure function of four inputs, see [resolveAzTier]:
 //   1. the user's override (Appearance), stored in SharedPreferences
-//   2. what the phone's own frames said. Every install starts at Full, so the
-//      first pages and the sign-in are seen as they were designed (owner,
-//      26 Dec 2026). Once Home stands still each launch watches its frames,
-//      and a phone that draws them late on two launches is Lite from then on
+//   2. the phone's frames. Full is the default from the first frame onward.
+//      Only Auto uses the verdict from previous launches.
 //   3. reduced motion (OS setting or the Settings override) -> always Still
-//   4. low power / battery saver -> Full becomes Lite
+//   4. low power / battery saver -> Auto can step down to Lite
 // =============================================================================
 
 import 'dart:async';
@@ -34,7 +32,8 @@ enum AzTierOverride {
   lite,
   still;
 
-  /// Unknown or missing values fall back to [auto].
+  /// Unknown wire values fall back to [auto]. The store handles an unset
+  /// install separately so a missing preference is distinct from saved Auto.
   static AzTierOverride parse(String? raw) {
     for (final v in AzTierOverride.values) {
       if (v.name == raw) return v;
@@ -86,24 +85,38 @@ class AzTierStore {
   static const benchmarkKey = 'azaman_visual_tier_frames';
   static const slowLaunchesKey = 'azaman_visual_tier_late_launches';
 
-  Future<AzTierOverride> readOverride() async {
-    final p = await SharedPreferences.getInstance();
-    return AzTierOverride.parse(p.getString(overrideKey));
+  // AzOpening already awaits this store before runApp. Read the same cache
+  // synchronously when a new provider scope starts, including after sign-out.
+  static SharedPreferences? _prepared;
+
+  static void prepare(SharedPreferences prefs) {
+    _prepared = prefs;
   }
+
+  static AzTierState _read(SharedPreferences prefs) {
+    final raw = prefs.get(overrideKey);
+    final benchmark = prefs.get(benchmarkKey);
+    return AzTierState(
+      override: raw is String ? AzTierOverride.parse(raw) : AzTierOverride.full,
+      benchmark: AzTier.values.firstWhere(
+        (tier) => tier.name == benchmark,
+        orElse: () => AzTier.full,
+      ),
+      loaded: true,
+    );
+  }
+
+  static AzTierState get initial {
+    final prefs = _prepared;
+    return prefs == null ? const AzTierState() : _read(prefs);
+  }
+
+  Future<AzTierState> read() async =>
+      _read(await SharedPreferences.getInstance());
 
   Future<void> writeOverride(AzTierOverride value) async {
     final p = await SharedPreferences.getInstance();
     await p.setString(overrideKey, value.name);
-  }
-
-  /// null = the frames have not taken Full away on this install.
-  Future<AzTier?> readBenchmark() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(benchmarkKey);
-    for (final t in AzTier.values) {
-      if (t.name == raw) return t;
-    }
-    return null;
   }
 
   Future<void> writeBenchmark(AzTier tier) async {
@@ -128,7 +141,7 @@ class AzTierStore {
 @immutable
 class AzTierState {
   const AzTierState({
-    this.override = AzTierOverride.auto,
+    this.override = AzTierOverride.full,
     this.benchmark,
     this.loaded = false,
   });
@@ -177,27 +190,33 @@ final azLowPowerProvider = Provider<bool>((ref) => false);
 
 class AzTierController extends Notifier<AzTierState> {
   static const _store = AzTierStore();
+  bool _chosen = false;
+  bool _disposed = false;
 
   @override
   AzTierState build() {
+    ref.onDispose(() => _disposed = true);
+    final first = AzTierStore.initial;
+    if (first.loaded) {
+      AzSensory.stillChosen = first.override == AzTierOverride.still;
+    }
     Future<void>.microtask(_init);
-    return const AzTierState();
+    return first;
   }
 
   Future<void> _init() async {
-    final override = await _store.readOverride();
-    final bench = await _store.readBenchmark();
-    AzSensory.stillChosen = override == AzTierOverride.still;
-    state = state.copyWith(
-      override: override,
-      benchmark: bench ?? AzTier.full,
-      loaded: true,
-    );
+    if (_disposed) return;
+    if (!state.loaded) {
+      final saved = await _store.read();
+      if (_disposed) return;
+      final selected = _chosen ? state.override : saved.override;
+      AzSensory.stillChosen = selected == AzTierOverride.still;
+      state = saved.copyWith(override: selected);
+    }
     _watchFrames();
   }
 
-  /// The frames decide whether Full stays, but never while the opening plays.
-  /// A look picked by hand is never changed.
+  /// Measure once for Auto, after the opening. Never change the selection.
   void _watchFrames() {
     if (state.benchmark != AzTier.full) return;
     if (!AzSensory.opening.value) return _startWatching();
@@ -228,6 +247,7 @@ class AzTierController extends Notifier<AzTierState> {
   }
 
   Future<void> setOverride(AzTierOverride value) async {
+    _chosen = true;
     AzSensory.stillChosen = value == AzTierOverride.still;
     state = state.copyWith(override: value);
     await _store.writeOverride(value);

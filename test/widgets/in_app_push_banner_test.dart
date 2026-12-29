@@ -1,4 +1,5 @@
 import 'package:azaman/widgets/in_app_push_banner.dart';
+import 'package:azaman/theme/media_shadow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,6 +29,20 @@ void main() {
       );
 
       await tester.pump();
+      final frame =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(
+                          of: find.byType(InAppPushBanner),
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(frame.border, isNull);
+      expect(frame.boxShadow, mediaShadow);
       expect(find.text('View'), findsOneWidget);
       expect(find.byTooltip('Dismiss notification'), findsOneWidget);
 

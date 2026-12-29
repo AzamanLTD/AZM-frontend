@@ -23,6 +23,7 @@ import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -473,31 +474,11 @@ class _State extends ConsumerState<PremiumChatInput> {
                                       maxLines: null,
                                       textInputAction: TextInputAction.newline,
                                       keyboardType: TextInputType.multiline,
-                                      style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 15,
-                                        height: 1.35,
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: 'Message',
-                                        hintMaxLines: 1,
-                                        hintStyle: TextStyle(
-                                          color: c.textTertiary,
-                                          fontSize: 15,
-                                        ),
-                                        isDense: true,
-                                        filled: false,
-                                        // The sticker button's own margin takes
-                                        // the place of the right inset.
-                                        contentPadding: EdgeInsets.fromLTRB(
-                                          18,
-                                          12,
-                                          widget.onSendSticker == null ? 18 : 2,
-                                          12,
-                                        ),
-                                        border: InputBorder.none,
-                                        enabledBorder: InputBorder.none,
-                                        focusedBorder: InputBorder.none,
+                                      style: messageInputStyle(c.textPrimary),
+                                      decoration: messageInputDecoration(
+                                        hintColor: c.textTertiary,
+                                        hasStickerButton:
+                                            widget.onSendSticker != null,
                                       ),
                                     ),
                                   ),
@@ -531,6 +512,7 @@ class _State extends ConsumerState<PremiumChatInput> {
                         child: _hasText
                             ? AzamanSendButton(
                                 key: const ValueKey('chat_composer_send'),
+                                animate: tier == AzTier.full,
                                 accentColor: c.accent,
                                 outlineColor: c.onAccent,
                                 fillColor: c.onAccent,

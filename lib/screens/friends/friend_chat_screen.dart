@@ -16,6 +16,7 @@ import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/services/socket_service.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -107,6 +108,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   ChatMessage? _replyTo;
   final FocusNode _composerFocus = FocusNode();
   String? _editingId;
+  late final String? _ownerId;
   final ScrollController _scrollController = ScrollController();
   final ChatFinder _finder = ChatFinder();
   final FriendService _service = FriendService();
@@ -148,6 +150,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ownerId = ref.read(authProvider).user?.id;
     _listed = ref.read(friendProvider).peerOf(widget.friendId);
     _setupSocketListeners();
     _finder.addListener(() {
@@ -386,6 +389,31 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
   /// The newest message from the friend that was reported as read.
   String? _readUpTo;
+
+  bool _onIncomingSeen(List<String> ids) {
+    final ownerId = _ownerId;
+    final auth = ref.read(authProvider);
+    final threadKey = OpenConversations.friend(widget.friendshipId);
+    if (ownerId == null ||
+        ownerId.isEmpty ||
+        !auth.isAuthenticated ||
+        auth.sessionUnconfirmed ||
+        auth.user?.id != ownerId ||
+        !OpenConversations.isInFront(threadKey)) {
+      return false;
+    }
+    final chat = ref.read(premiumChatProvider(_chat));
+    if (chat.isLoading || chat.errorMessage != null) return false;
+    unawaited(
+      clearSeenChatPreviews(
+        ref,
+        ownerId: ownerId,
+        threadKey: threadKey,
+        messageIds: ids,
+      ),
+    );
+    return true;
+  }
 
   /// The newest message is on screen. Tell the server once for each new
   /// message from the friend: only what was really seen counts as read.
@@ -850,6 +878,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 hasMore: chatState.hasMore,
                                 tone: tone,
                                 onNewestSeen: _onNewestSeen,
+                                onIncomingSeen: _onIncomingSeen,
                                 finder: _finder,
                                 // The top gap clears the floating Recap pill, so the oldest card
                                 // is never drawn under it.

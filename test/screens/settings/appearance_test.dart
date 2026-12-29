@@ -58,7 +58,6 @@ void main() {
             disableAnimations: phoneStill,
           ),
           child: MaterialApp(
-            useInheritedMediaQuery: true,
             builder: (context, child) => AzTextSizeScope(
               child: MediaQuery(
                 data: MediaQuery.of(context).copyWith(
@@ -172,7 +171,7 @@ void main() {
 
     testWidgets('each choice sets all three stores', (tester) async {
       final container = await open(tester);
-      expect(find.text('Follows your phone. Right now: Full.'), findsOneWidget);
+      expect(find.text('All movement and effects.'), findsOneWidget);
 
       (AzTierOverride, bool?, bool) stored() => (
         container.read(azTierControllerProvider).override,
@@ -180,6 +179,7 @@ void main() {
         container.read(reduceEffectsProvider),
       );
 
+      expect(stored(), (AzTierOverride.full, null, false));
       await tap(tester, find.text('Lite'));
       expect(stored(), (AzTierOverride.lite, null, true));
       await tap(tester, find.text('Still'));
@@ -189,11 +189,23 @@ void main() {
       expect(stored(), (AzTierOverride.full, false, false));
       await tap(tester, find.text('Auto'));
       expect(stored(), (AzTierOverride.auto, null, false));
+      expect(find.text('Follows your phone. Right now: Full.'), findsOneWidget);
+    });
+
+    testWidgets('default Full leaves reduced motion to the phone', (
+      tester,
+    ) async {
+      await open(tester, phoneStill: true);
+      expect(
+        find.textContaining('Full is selected. Nothing moves'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Auto and Lite say it when the phone asks for less', (
       tester,
     ) async {
+      SharedPreferences.setMockInitialValues({AzTierStore.overrideKey: 'auto'});
       await open(tester, phoneStill: true);
       expect(
         find.text('Follows your phone. Right now: Still.'),

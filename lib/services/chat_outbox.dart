@@ -262,6 +262,27 @@ class ChatOutbox extends ChangeNotifier {
     return _write();
   }
 
+  /// A reply from a notification has no visible chat where the member can
+  /// watch or retry a memory-only send. Publish it to the sender only after
+  /// storage accepts it, so retrying a rejected reply cannot send it twice.
+  Future<bool> enqueueDurably(
+    String userId,
+    UnsentMessage pending, {
+    required bool Function() stillValid,
+  }) async {
+    if (userId != _userId ||
+        pending.message.senderId != userId ||
+        pending.localId.isEmpty ||
+        pending.tried ||
+        pending.failed) {
+      return false;
+    }
+    final generation = _generation;
+    await _write(pending: pending, stillValid: stillValid);
+    return generation == _generation &&
+        identical(_items[pending.localId], pending);
+  }
+
   /// The message was confirmed, or the member deleted it.
   Future<void> remove(String userId, String localId) {
     if (userId != _userId || _items.remove(localId) == null) {
@@ -290,7 +311,11 @@ class ChatOutbox extends ChangeNotifier {
     });
   }
 
-  Future<void> _write({bool recoverOnly = false}) {
+  Future<void> _write({
+    bool recoverOnly = false,
+    UnsentMessage? pending,
+    bool Function()? stillValid,
+  }) {
     final generation = _generation;
     final loaded = _loading;
     return _writes = _writes.then((_) async {
@@ -303,17 +328,38 @@ class ChatOutbox extends ChangeNotifier {
         await _load(_userId!, generation, Future<void>.value());
         if (_readFailed || generation != _generation) return;
       }
-      try {
-        if (_items.isEmpty) {
+      Future<void> persist(UnsentMessage? extra) async {
+        if (_items.isEmpty && extra == null) {
           await _storage.delete(key: storageKey);
         } else {
           await _storage.write(
             key: storageKey,
             value: jsonEncode({
               'user': _userId,
-              'messages': [for (final unsent in items) unsent.toJson()],
+              'messages': [
+                for (final unsent in items) unsent.toJson(),
+                if (extra != null) extra.toJson(),
+              ],
             }),
           );
+        }
+      }
+
+      try {
+        if (pending != null &&
+            (_items.containsKey(pending.localId) || !stillValid!())) {
+          return;
+        }
+        await persist(pending);
+        if (generation != _generation) return;
+        if (pending != null) {
+          if (!stillValid!()) {
+            // The chat closed to this account or its timer changed mid-write.
+            await persist(null);
+            return;
+          }
+          _items[pending.localId] = pending;
+          notifyListeners();
         }
         if (generation == _generation) _writeFailed = false;
       } catch (e) {

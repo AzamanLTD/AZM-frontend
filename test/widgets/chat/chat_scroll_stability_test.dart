@@ -22,13 +22,18 @@ void main() {
   late ValueNotifier<List<ChatMessage>> rows;
   final newest = find.byKey(const ValueKey('chat_to_newest'));
 
-  Future<void> open(WidgetTester tester, double gap) async {
+  Future<void> open(
+    WidgetTester tester,
+    double gap, {
+    List<ChatMessage>? initial,
+    bool Function(List<String>)? onIncomingSeen,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final theme = ThemeProvider();
     addTearDown(theme.dispose);
     controller = ScrollController();
     addTearDown(controller.dispose);
-    rows = ValueNotifier([for (int n = 30; n > 0; n--) _message(n)]);
+    rows = ValueNotifier(initial ?? [for (int n = 30; n > 0; n--) _message(n)]);
     addTearDown(rows.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -37,6 +42,7 @@ void main() {
             valueListenable: rows,
             builder: (context, messages, _) => ChatMessageList(
               controller: controller,
+              onIncomingSeen: onIncomingSeen,
               messages: messages,
               hasMore: false,
               padding: EdgeInsets.only(bottom: gap),
@@ -52,6 +58,79 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('own replies below an alert do not mean it has been seen', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final frames = <List<String>>[];
+    await open(
+      tester,
+      8,
+      initial: [
+        for (var n = 48; n > 30; n--) _message(n).copyWith(isMe: true),
+        _message(30),
+      ],
+      onIncomingSeen: (ids) {
+        frames.add(ids);
+        return true;
+      },
+    );
+    expect(frames, isEmpty);
+    // The extent is only an estimate until the tall reply has been laid
+    // out. Follow the same drag a member uses to reach the original.
+    Future<void> revealOriginal() async {
+      final target = find.text('Message 30');
+      for (
+        var step = 0;
+        step < 6 && target.hitTestable().evaluate().isEmpty;
+        step++
+      ) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 190));
+        await tester.pumpAndSettle();
+      }
+      expect(target.hitTestable(), findsOneWidget);
+    }
+
+    await revealOriginal();
+    expect(frames.single, ['m30']);
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Message 30').hitTestable(), findsNothing);
+    await revealOriginal();
+    expect(frames, hasLength(1));
+  });
+
+  testWidgets(
+    'only confirmed incoming rows are batched once loading finishes',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final frames = <List<String>>[];
+      var ready = false;
+      await open(
+        tester,
+        8,
+        initial: [
+          _message(6).copyWith(status: MessageStatus.waiting),
+          _message(5).copyWith(status: MessageStatus.failed),
+          _message(4).copyWith(status: MessageStatus.sending),
+          _message(3).copyWith(isDeleted: true),
+          _message(2),
+          _message(1),
+        ],
+        onIncomingSeen: (ids) {
+          if (!ready) return false;
+          frames.add(ids);
+          return true;
+        },
+      );
+      expect(frames, isEmpty);
+      ready = true;
+      rows.value = [...rows.value];
+      await tester.pumpAndSettle();
+      expect(frames.single, unorderedEquals(['m1', 'm2']));
+    },
+  );
 
   for (final gap in [8.0, 32.0]) {
     testWidgets('arrival during a short history drag keeps the row under '

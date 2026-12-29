@@ -20,6 +20,7 @@
 // Reference: WhatsApp (P2P media + relay signaling), Telegram (E2E calls)
 // =============================================================================
 
+import 'package:azaman/services/chat_sounds.dart';
 import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -189,6 +190,7 @@ class WebRTCService {
     if (currentCall != null) return; // Already in a call
 
     final callId = 'call_${DateTime.now().millisecondsSinceEpoch}';
+    ChatSounds.setBusy(this, true);
     currentCall = ActiveCall(
       callId: callId,
       callerId: _socket?.userIdInt ?? 0,
@@ -231,6 +233,7 @@ class WebRTCService {
       return;
     }
 
+    ChatSounds.setBusy(this, true);
     currentCall = ActiveCall(
       callId: data['callId'] ?? '',
       callerId: data['callerId'] ?? 0,
@@ -572,6 +575,7 @@ class WebRTCService {
 
   /// ── CLEANUP ───────────────────────────────────────────────────────────
   void _cleanup() {
+    ChatSounds.setBusy(this, false);
     _durationTimer?.cancel();
     _ringingTimeout?.cancel();
 

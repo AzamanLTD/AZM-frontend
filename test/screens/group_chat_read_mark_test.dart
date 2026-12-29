@@ -14,7 +14,10 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/services/chat_notice_store.dart';
 import 'package:azaman/services/socket_service.dart';
+
+import '../support/chat_server_fake.dart' show useSecureStorage;
 
 const _params = ChatContextParams(context: ChatContext.group, contextId: 'g1');
 
@@ -51,6 +54,12 @@ class _FakeSocket extends Fake implements io.Socket {
 }
 
 class _FixedAuth extends AuthProvider {
+  _FixedAuth({this.signedIn = false});
+  final bool signedIn;
+
+  @override
+  bool get isAuthenticated => signedIn;
+
   @override
   User? get user => User(
     id: '7',
@@ -143,12 +152,13 @@ void main() {
     WidgetTester tester, {
     int count = 40,
     bool foreground = true,
+    bool signedIn = false,
   }) async {
     if (foreground) lifecycle(tester, [AppLifecycleState.resumed]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          authProvider.overrideWith((ref) => _FixedAuth()),
+          authProvider.overrideWith((ref) => _FixedAuth(signedIn: signedIn)),
           premiumChatProvider.overrideWith(
             (ref, p) => _SeededChat(ref, p, count),
           ),
@@ -198,6 +208,28 @@ void main() {
   chatTest('an empty group marks nothing', (tester) async {
     await open(tester, count: 0);
     expect(socket.marks, isEmpty);
+  });
+
+  chatTest('the visible group message clears only its own stored alert', (
+    tester,
+  ) async {
+    useSecureStorage({});
+    expect(
+      await ChatNoticeStore.save('7', [
+        for (final key in ['group:g1', 'friend:g1'])
+          ChatNoticeStore.entry(
+            owner: '7',
+            thread: key,
+            message: 'm40',
+            created: DateTime.utc(2026, 12, 7),
+          )!,
+      ]),
+      isTrue,
+    );
+    await open(tester, signedIn: true);
+    expect(socket.marks, ['m40']);
+    final other = (await ChatNoticeStore.load('7')).single;
+    expect(ChatNoticeStore.threadOf(other), 'friend:g1');
   });
 
   chatTest('a new message on screen is marked', (tester) async {

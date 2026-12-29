@@ -21,6 +21,7 @@ class AzamanSendButton extends StatefulWidget {
   final Color fillColor;
   final VoidCallback onSend;
   final bool isDark;
+  final bool animate;
 
   /// The circle's diameter and outer margin. Defaults keep every existing
   /// caller unchanged.
@@ -34,6 +35,7 @@ class AzamanSendButton extends StatefulWidget {
     required this.fillColor,
     required this.onSend,
     required this.isDark,
+    this.animate = true,
     this.size = 38,
     this.margin = const EdgeInsets.only(right: 4),
   });
@@ -82,6 +84,11 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
 
   void _handleTap() {
     if (_isAnimating) return;
+    if (!widget.animate ||
+        MediaQuery.maybeDisableAnimationsOf(context) == true) {
+      widget.onSend();
+      return;
+    }
     setState(() => _isAnimating = true);
     _c.forward(from: 0).whenComplete(() {
       // All 3 parts filled — send the message

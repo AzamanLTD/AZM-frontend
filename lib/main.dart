@@ -75,6 +75,8 @@ import 'package:azaman/services/account_end.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/services/push_notification_service.dart';
+import 'package:azaman/widgets/chat/chat_preview.dart';
+import 'package:azaman/services/chat_sounds.dart';
 
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
@@ -664,6 +666,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // State — deregistering there could drop listeners that are never reregistered.
   late final SocketService _shellSocketService;
   StreamSubscription<void>? _workAccess;
+  StreamSubscription<Map<String, dynamic>>? _previews;
 
   /// Checks a session that start-up opened without the server.
   late final SessionReconfirm _sessionReconfirm = SessionReconfirm(
@@ -938,6 +941,8 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // ref.read here (riverpod asserts once the element is disposed), and no
     // deactivate() deregistration (deactivation can be temporary).
     _workAccess?.cancel();
+    _previews?.cancel();
+    ChatPreviews.clear();
     _shellSocketService.removeNewTradeRequestListener();
     _shellSocketService.removeBizNotificationListener();
     _shellSocketService.removeBizNotificationsUpdatedListener();
@@ -957,7 +962,22 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       onForegroundMessage: (message) {
         final notification = message.notification;
         final ctx = rootNavigatorKey.currentContext;
-        if (notification == null || ctx == null) return;
+        if (notification == null ||
+            ctx == null ||
+            OpenBusinessChat.isAbout(message.data)) {
+          return;
+        }
+        if (ChatPreviews.isChat(message.data)) {
+          ChatPreviews.show(
+            ctx,
+            intendedFor: message.data['recipientId'],
+            data: message.data,
+            title: notification.title ?? '',
+            body: notification.body ?? '',
+          );
+          return;
+        }
+        if (ChatPreviews.replying) return;
         InAppPushBanner.show(
           ctx,
           title: notification.title ?? '',
@@ -991,7 +1011,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   }) {
     if (!mounted) return;
     final ctx = rootNavigatorKey.currentContext ?? context;
-    if (!ctx.mounted) return;
+    if (!ctx.mounted || ChatPreviews.replying) return;
 
     // The socket sends the notification itself: what it opens is inside its
     // actionPayload.
@@ -1019,8 +1039,32 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       ref.read(trade_pkg.tradeProvider).syncRoleFromAuth(auth.user!.role);
     }
 
+    _previews ??= socketService.chatPreviews.listen((notice) {
+      if (!mounted) return;
+      final ctx = rootNavigatorKey.currentContext;
+      final data = notice['data'];
+      if (ctx == null || !ctx.mounted || data is! Map) return;
+      ChatPreviews.show(
+        ctx,
+        intendedFor: notice['userId'],
+        data: data,
+        title: notice['title']?.toString() ?? '',
+        body: notice['body']?.toString() ?? '',
+      );
+    });
+
     socketService.onNewNotification((data) {
       if (!mounted || OpenBusinessChat.isAbout(data['actionPayload'])) return;
+      final payload = data['actionPayload'];
+      if (payload is Map &&
+          (payload['type'] == 'STORE_MESSAGE' ||
+              payload['opens'] == 'CUSTOMER_CHAT')) {
+        final business = payload['businessId'];
+        ChatSounds.incoming(
+          messageId: payload['messageId']?.toString(),
+          threadKey: business == null ? null : 'business:$business',
+        );
+      }
       HapticFeedback.lightImpact();
       ref.read(trade_pkg.tradeProvider).incrementNotificationCount();
       _showSocketNotificationBanner(

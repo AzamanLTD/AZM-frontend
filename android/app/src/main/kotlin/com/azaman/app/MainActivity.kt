@@ -1,6 +1,8 @@
 package com.azaman.app
 
+import android.app.NotificationManager
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -13,6 +15,7 @@ import java.util.TimeZone
 class MainActivity : FlutterFragmentActivity() {
     private var photoStudio: PhotoStudioChannel? = null
     private var readText: ReadTextChannel? = null
+    private val incoming = IncomingAlert(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A phone starts upright. A tablet (and an open foldable) turns freely.
@@ -30,6 +33,19 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
+                    "clearDeliveredChatAlerts" -> {
+                        try {
+                            clearDeliveredChats(call.arguments)
+                            result.success(null)
+                        } catch (_: RuntimeException) {
+                            result.error("notification_tray", "Cannot check delivered alerts.", null)
+                        }
+                    }
+                    "playIncoming" -> {
+                        incoming.play()
+                        result.success(null)
+                    }
                     "timeZone" -> result.success(TimeZone.getDefault().id)
                     // No screenshots while a private page is open: lib/widgets/private_screen.dart.
                     "privateScreen" -> {
@@ -52,6 +68,21 @@ class MainActivity : FlutterFragmentActivity() {
         readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
+    private fun clearDeliveredChats(arguments: Any?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val rows = arguments as? List<*> ?: return
+        val tags = rows.mapNotNull { (it as? Map<*, *>)?.get("tag") as? String }
+            .filter { CHAT_TAG.matches(it) }.toSet()
+        if (tags.isEmpty()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        // FCM assigns the numeric id. Only dismiss the exact (tag, id) pair
+        // found on this app's own tray. A new message has a different tag.
+        for (entry in manager.activeNotifications) {
+            val tag = entry.tag ?: continue
+            if (tag in tags) manager.cancel(tag, entry.id)
+        }
+    }
+
     private fun answer(result: MethodChannel.Result, ask: () -> Any?) {
         try {
             result.success(ask())
@@ -60,7 +91,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onPause() {
+        incoming.stop()
+        super.onPause()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        incoming.stop()
         photoStudio?.dispose()
         photoStudio = null
         readText?.dispose()
@@ -71,5 +108,6 @@ class MainActivity : FlutterFragmentActivity() {
     private companion object {
         const val TABLET_WIDTH_DP = 600
         const val PHONE_CHANNEL = "azaman/phone"
+        val CHAT_TAG = Regex("azm-chat-v1-[a-f0-9]{64}")
     }
 }

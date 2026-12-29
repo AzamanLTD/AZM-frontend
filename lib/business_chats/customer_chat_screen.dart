@@ -30,6 +30,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
@@ -60,7 +61,9 @@ class CustomerChatScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, ConversationCues<CustomerChatScreen> {
+  @override
+  String get cueThread => 'business:${widget.businessId}';
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _going = <_Draft>[];
@@ -82,12 +85,14 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _signals = ref.read(customerChatSignalsProvider).listen((_) => _load());
+    _signals = ref
+        .read(customerChatSignalsProvider)
+        .listen((_) => _load(live: true));
     // The signal can be missed: a phone that lost its line looks for itself.
     _timer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
           ModalRoute.of(context)?.isCurrent == true) {
-        _load();
+        _load(live: true);
       }
     });
     _scroll.addListener(_onScroll);
@@ -96,6 +101,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) _load();
   }
 
@@ -122,16 +128,22 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
     return all..sort((a, b) => a.at.compareTo(b.at));
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool live = false}) async {
     if (!mounted) return;
     if (_asking) {
       _askAgain = true;
       return;
     }
     _asking = true;
+    final window = cueWindow;
     try {
       final part = await _api.lines(widget.customerId);
       if (!mounted) return;
+      cueHistory(
+        window,
+        part.lines.map((l) => (id: l.id, mine: l.ours, at: l.at)),
+        live: live && _lines != null && _problem == null,
+      );
       setState(() {
         final known = _lines;
         // After a long time away there may be a hole between what is known and
@@ -198,6 +210,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   }
 
   Future<void> _send(_Draft draft) async {
+    final window = cueWindow;
+    final firstTry = draft.problem == null;
     setState(() => draft.problem = null);
     try {
       final line = await _api.send(
@@ -206,6 +220,13 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         draft.localId,
       );
       if (!mounted) return;
+      if (firstTry &&
+          line.ours &&
+          line.by == null &&
+          line.text == draft.text &&
+          _lines?.any((l) => l.id == line.id) == false) {
+        cueConfirmed(window, line.id, line.at);
+      }
       setState(() {
         _going.remove(draft);
         _lines = _joined([line]);

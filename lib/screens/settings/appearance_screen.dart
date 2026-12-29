@@ -398,6 +398,8 @@ class _Movement extends ConsumerWidget {
             AzTier.lite => 'Lite',
             AzTier.still => 'Still',
           }}.',
+    AzTierOverride.full when now == AzTier.still =>
+      'Full is selected. Nothing moves, because your phone asks for less movement.',
     AzTierOverride.full => 'All movement and effects.',
     AzTierOverride.lite when now == AzTier.still =>
       'Solid bars instead of glass. Nothing moves, because your phone asks '

@@ -81,6 +81,8 @@ class SocketService {
   /// Somebody wrote in a customer chat of a business this person may answer
   /// for: the customer, or a colleague. Only a hint to look again.
   final _customerChatChanges = StreamController<void>.broadcast();
+  final _chatPreviews = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get chatPreviews => _chatPreviews.stream;
   Stream<void> get customerChatChanges => _customerChatChanges.stream;
 
   /// What this person may do at a job changed: the business paused them,
@@ -679,6 +681,11 @@ class SocketService {
     );
     socket.on('biz_new_message', (_) => _supportUpdates.add(null));
     socket.on('customer_chat_changed', (_) => _customerChatChanges.add(null));
+    socket.on('chat_preview', (data) {
+      if (identical(socket, _socket) && data is Map<String, dynamic>) {
+        _chatPreviews.add(data);
+      }
+    });
     socket.on('duty_handover_changed', _dutyUpdate);
     socket.on('work_access_changed', (_) => _workAccessChanges.add(null));
     socket.on('story_deleted', (data) {

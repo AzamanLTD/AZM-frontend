@@ -9,11 +9,17 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/services/chat_notice_store.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
 import '../support/chat_server_fake.dart';
+
+class _PreviewMember extends SignedInMember {
+  @override
+  bool get isAuthenticated => true;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -56,14 +62,34 @@ void main() {
     String name,
     Future<void> Function(WidgetTester) body, {
     bool foreground = true,
+    String? preview,
   }) {
     testWidgets(name, (tester) async {
       tester.binding.handleAppLifecycleStateChanged(
         foreground ? AppLifecycleState.resumed : AppLifecycleState.inactive,
       );
+      if (preview != null) {
+        useSecureStorage({});
+        expect(
+          await ChatNoticeStore.save('7', [
+            for (final key in ['friend:f1', 'friend:f2'])
+              ChatNoticeStore.entry(
+                owner: '7',
+                thread: key,
+                message: preview,
+                created: timeOf(41),
+              )!,
+          ]),
+          isTrue,
+        );
+      }
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authProvider.overrideWith((ref) => SignedInMember())],
+          overrides: [
+            authProvider.overrideWith(
+              (ref) => preview == null ? SignedInMember() : _PreviewMember(),
+            ),
+          ],
           child: const MaterialApp(
             home: FriendChatScreen(
               friendshipId: 'f1',
@@ -114,6 +140,26 @@ void main() {
     await settle(tester);
     expect(server.readMarks, 2);
   });
+
+  chatTest(
+    'an older frame and background arrival keep the exact alert until seen',
+    (tester) async {
+      expect(await ChatNoticeStore.load('7'), hasLength(2));
+      leaveApp(tester);
+      arrive(41);
+      await settle(tester);
+      expect(await ChatNoticeStore.load('7'), hasLength(2));
+      returnToApp(tester);
+      await settle(tester);
+      final other = (await ChatNoticeStore.load('7')).single;
+      expect(ChatNoticeStore.threadOf(other), 'friend:f2');
+      expect(
+        server.requests.where((r) => r.contains('/notifications')),
+        isEmpty,
+      );
+    },
+    preview: 'm41',
+  );
 
   chatTest('a chat behind another app or page is not reported read', (
     tester,
