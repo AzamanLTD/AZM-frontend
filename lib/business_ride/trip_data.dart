@@ -16,6 +16,7 @@
 //   GET    /business-os/transit/counter/setup           whether SMS works
 //   POST   /business-os/transit/counter/sales/:id/ticket/sms
 //   POST   /business-os/transit/drivers/assign, DELETE …/drivers/:id
+//   PATCH  /business-os/transit/drivers/:id/status      a crew member's duty
 //
 // Ghana keeps UTC all year, so days and times are shown as they are sent.
 // =============================================================================
@@ -61,34 +62,88 @@ String dayAndClock(DateTime? at) =>
 String many(int n, String one, [String? more]) =>
     '$n ${n == 1 ? one : more ?? '${one}s'}';
 
+enum DutyStep {
+  checkIn('CHECKED_IN', 'Check in', 'checked in'),
+  start('ON_DUTY', 'Start duty', 'on duty'),
+  finish('COMPLETED', 'Finish duty', 'off duty');
+
+  const DutyStep(this.status, this.action, this.result);
+  final String status;
+  final String action;
+  final String result;
+
+  String forPerson(String name) =>
+      this == checkIn ? 'Check in $name' : '$action for $name';
+}
+
 /// One person of a trip's crew.
 @immutable
 class Crew {
   const Crew({
     required this.id,
     required this.name,
-    required this.drives,
+    required this.role,
     required this.isOwner,
     required this.isHere,
+    this.status,
   });
 
   /// What takes them off the trip again.
   final String id;
   final String name;
-  final bool drives;
+  final String? role;
+  bool get drives => role == 'DRIVER';
   final bool isOwner;
 
   /// They said "I am here".
   final bool isHere;
+  final String? status;
 
-  String get job => drives ? 'Driver' : 'Conductor';
+  String get job => switch (role) {
+    'DRIVER' => 'Driver',
+    'CONDUCTOR' => 'Conductor',
+    'ASSISTANT' => 'Assistant',
+    _ => 'Crew member',
+  };
+
+  String get description => switch (status) {
+    'ON_DUTY' => '$job · on duty',
+    'CHECKED_IN' => '$job · checked in',
+    _ => isHere ? '$job · is here' : job,
+  };
+
+  /// Finishing removes an assignment from the live roster. Keep the crew
+  /// attached until arrival, including on trips crossing midnight.
+  DutyStep? nextDuty(Trip trip, DateTime now) {
+    if (id.isEmpty || trip.id.isEmpty || trip.cancelled) return null;
+    final leaves = trip.leaves;
+    if (leaves == null) return null;
+    if (trip.over) return status == 'ON_DUTY' ? DutyStep.finish : null;
+    if (!const {
+          'SCHEDULED',
+          'ACTIVE',
+          'BOARDING',
+          'DELAYED',
+          'DEPARTED',
+        }.contains(trip.status) ||
+        now.isBefore(leaves.subtract(const Duration(hours: 12))) ||
+        (!trip.onRoad && now.isAfter(leaves.add(const Duration(hours: 6))))) {
+      return null;
+    }
+    return switch (status) {
+      'ASSIGNED' when !isHere => DutyStep.checkIn,
+      'CHECKED_IN' => DutyStep.start,
+      _ => null,
+    };
+  }
 
   factory Crew.fromJson(Json j) => Crew(
     id: readText(j['assignmentId']) ?? '',
     name: readText(j['name']) ?? 'No name yet',
-    drives: j['role'] != 'CONDUCTOR',
+    role: readText(j['role']),
     isOwner: j['owner'] == true,
     isHere: readTime(j['checkedInAt']) != null,
+    status: readText(j['status']),
   );
 }
 
@@ -700,6 +755,26 @@ class TripApi {
 
   Future<void> removeCrew(String assignmentId) =>
       _api.remove('$_root/drivers/${inPath(assignmentId)}');
+
+  Future<void> changeDuty(
+    String tripId,
+    String assignmentId,
+    DutyStep step,
+  ) async {
+    final body = await _api.patch(
+      '$_root/drivers/${inPath(assignmentId)}/status',
+      {'status': step.status, 'expectedTripId': tripId},
+    );
+    final row = readMap(body['assignment']);
+    if (row['id'] != assignmentId ||
+        row['tripId'] != tripId ||
+        row['businessProfileId'] != _api.businessId ||
+        row['status'] != step.status) {
+      throw const FormatException(
+        'Duty was not confirmed. Check the crew before trying again.',
+      );
+    }
+  }
 }
 
 final tripApiProvider = Provider.autoDispose.family<TripApi, String>(

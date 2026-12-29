@@ -21,6 +21,7 @@
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 
@@ -50,6 +51,21 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
   static const Duration _minDisplayTime = Duration(milliseconds: 1800);
 
   bool _isRefreshing = false;
+  int _scroll = 0;
+
+  // A refresh of the rows can shorten the viewport while a fling is still
+  // settling. Flutter can then signal the scroll end during layout itself.
+  void _afterLayout(VoidCallback action) {
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      action();
+      return;
+    }
+    final scroll = _scroll;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll == _scroll && !_isRefreshing) action();
+    });
+  }
 
   late final AnimationController _fadeController;
   late final AnimationController _slideController;
@@ -81,6 +97,7 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
     if (notification.metrics.axis != Axis.vertical) return false;
 
     if (notification is ScrollStartNotification) {
+      _scroll += 1;
       // An ancestor route transform may still be awaiting layout during
       // build. Read the position only after layout, when a pull starts.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -102,29 +119,32 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
         _pullOffset += (-notification.overscroll) * 0.5;
         if (_pullOffset > _maxDrag) _pullOffset = _maxDrag;
         _peakPull = math.max(_peakPull, _pullOffset);
-        setState(() {});
+        _afterLayout(() => setState(() {}));
       }
     } else if (notification is ScrollUpdateNotification) {
       if (notification.metrics.pixels < 0) {
         _pullOffset = (-notification.metrics.pixels) * 0.75;
         if (_pullOffset > _maxDrag) _pullOffset = _maxDrag;
         _peakPull = math.max(_peakPull, _pullOffset);
-        setState(() {});
+        _afterLayout(() => setState(() {}));
       } else if (notification.metrics.pixels >= 0) {
         if (_pullOffset > 0) {
           _pullOffset = 0;
-          setState(() {});
+          _afterLayout(() => setState(() {}));
         }
       }
     } else if (notification is ScrollEndNotification) {
-      if (_peakPull >= _triggerDistance && !_isRefreshing) {
-        _triggerRefresh();
-      } else if (!_isRefreshing) {
-        setState(() {
-          _pullOffset = 0;
-          _peakPull = 0;
-        });
-      }
+      if (_peakPull == 0 && _pullOffset == 0) return false;
+      _afterLayout(() {
+        if (_peakPull >= _triggerDistance) {
+          _triggerRefresh();
+        } else {
+          setState(() {
+            _pullOffset = 0;
+            _peakPull = 0;
+          });
+        }
+      });
     }
     return false;
   }
@@ -138,6 +158,7 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
     _slideController.forward(from: 0);
     _fadeController.forward(from: 0);
     await Future.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
     try {
       await Future.wait([widget.onRefresh(), Future.delayed(_minDisplayTime)]);
     } finally {
