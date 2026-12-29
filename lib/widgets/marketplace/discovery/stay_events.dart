@@ -38,7 +38,17 @@ String? stayEventTitle(BusinessStory story, String hotelId, DateTime now) {
   return title.isEmpty ? 'Hotel event' : title;
 }
 
-String stayEventDetails(BusinessStory story, String venue) {
+String _eventVenue(BusinessStory story, String hotel, {String address = ''}) {
+  final location = story.eventLocation?.trim() ?? '';
+  final place = location.isEmpty ? address : location;
+  if (place.isEmpty || place.toLowerCase() == hotel.trim().toLowerCase()) {
+    return hotel;
+  }
+  return '$hotel · $place';
+}
+
+String stayEventDetails(BusinessStory story, String hotel) {
+  final venue = _eventVenue(story, hotel);
   final start = story.eventStartsAt;
   if (start == null) return venue;
   final format = DateFormat('d MMM yyyy, HH:mm', 'en_US');
@@ -193,6 +203,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
         return;
       }
       if (fresh.eventStartsAt != story.eventStartsAt ||
+          fresh.eventLocation != story.eventLocation ||
           fresh.expiresAt != story.expiresAt ||
           latest != title ||
           fresh.mediaUrl != story.mediaUrl ||
@@ -302,7 +313,8 @@ class _StayEventsState extends ConsumerState<StayEvents>
     final query = widget.query.trim().toLowerCase();
     rows.removeWhere((r) {
       final address = r.hotel.address?.trim() ?? '';
-      final label = '${r.title} ${r.hotel.businessName} $address';
+      final label =
+          '${r.title} ${r.hotel.businessName} $address ${r.story.eventLocation ?? ''}';
       return (selected != null && address != selected) ||
           !label.toLowerCase().contains(query);
     });
@@ -532,9 +544,11 @@ class _EventCard extends StatelessWidget {
     final (:hotel, :story, :title) = event;
     final start = story.eventStartsAt?.toUtc();
     final address = hotel.address?.trim() ?? '';
-    final venue = address.isEmpty || compact
-        ? hotel.businessName
-        : '${hotel.businessName} \u00b7 $address';
+    final venue = _eventVenue(
+      story,
+      hotel.businessName,
+      address: compact ? '' : address,
+    );
     final colors = Theme.of(context).colorScheme;
     final details = stayEventDetails(story, hotel.businessName);
     final VoidCallback? openStory = checking == null ? () => open(event) : null;
@@ -655,7 +669,9 @@ class _EventCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       venue,
-                      maxLines: compact ? 1 : 3,
+                      maxLines: compact
+                          ? (story.eventLocation == null ? 1 : 2)
+                          : 3,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13),
                     ),

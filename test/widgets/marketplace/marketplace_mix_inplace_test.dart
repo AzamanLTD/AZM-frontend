@@ -221,16 +221,18 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   return (gateway, search);
 }
 
-BusinessStory _scheduled(String id, {int hours = 2}) => BusinessStory(
-  id: 'event-$id',
-  userId: 'owner',
-  businessProfileId: id,
-  mediaUrl: 'image',
-  caption: '#event Concert $id',
-  createdAt: DateTime.now(),
-  eventStartsAt: DateTime.now().add(Duration(hours: hours)),
-  expiresAt: DateTime.now().add(Duration(hours: hours + 3)),
-);
+BusinessStory _scheduled(String id, {int hours = 2, String? location}) =>
+    BusinessStory(
+      id: 'event-$id',
+      userId: 'owner',
+      businessProfileId: id,
+      mediaUrl: 'image',
+      caption: '#event Concert $id',
+      eventLocation: location,
+      createdAt: DateTime.now(),
+      eventStartsAt: DateTime.now().add(Duration(hours: hours)),
+      expiresAt: DateTime.now().add(Duration(hours: hours + 3)),
+    );
 
 BusinessProfile _venue(int index) => BusinessProfile.fromJson({
   'id': 'hotel$index',
@@ -367,7 +369,39 @@ void main() {
     expect(tester.getSize(second).width, greaterThan(250));
   });
 
-  for (final change in ['withdrawn', 'rescheduled', 'offline']) {
+  testWidgets(
+    'event room is searchable, visible and announced with its hotel',
+    (tester) async {
+      final search = _RecordingSearchNotifier()
+        ..showHotels([_venue(0), _venue(1)]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            businessSearchProvider.overrideWith((ref) => search),
+            stayEventStories.overrideWith(
+              (ref, id) async => [
+                _scheduled(id, location: id == 'hotel0' ? 'Orchid Hall' : null),
+              ],
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: StayEvents(query: 'ORCHID', bottomPadding: 0)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('House 0 · Orchid Hall'), findsOneWidget);
+      expect(find.text('Concert hotel1'), findsNothing);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'Concert hotel0\nHouse 0 · Orchid Hall\n'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  for (final change in ['withdrawn', 'rescheduled', 'relocated', 'offline']) {
     testWidgets('a $change poster is checked before opening', (tester) async {
       final original = _scheduled('hotel0');
       final updated = Completer<List<BusinessStory>>();
@@ -404,18 +438,39 @@ void main() {
       } else {
         updated.complete([
           if (change == 'rescheduled') _scheduled('hotel0', hours: 48),
+          if (change == 'relocated')
+            BusinessStory(
+              id: original.id,
+              userId: original.userId,
+              businessProfileId: original.businessProfileId,
+              mediaUrl: original.mediaUrl,
+              caption: original.caption,
+              createdAt: original.createdAt,
+              expiresAt: original.expiresAt,
+              eventStartsAt: original.eventStartsAt,
+              eventLocation: 'Garden',
+            ),
         ]);
       }
       await tester.pumpAndSettle();
       expect(
         find.text(switch (change) {
           'withdrawn' => 'This event is no longer listed.',
-          'rescheduled' => 'This event changed. Check the latest details.',
+          'rescheduled' ||
+          'relocated' => 'This event changed. Check the latest details.',
           _ => 'Could not check this event. Please refresh.',
         }),
         findsOneWidget,
       );
-      expect(poster, change == 'rescheduled' ? findsOneWidget : findsNothing);
+      expect(
+        poster,
+        change == 'rescheduled' || change == 'relocated'
+            ? findsOneWidget
+            : findsNothing,
+      );
+      if (change == 'relocated') {
+        expect(find.text('House 0 · Garden'), findsOneWidget);
+      }
       expect(reads, 2);
     });
   }
@@ -475,6 +530,38 @@ void main() {
         'Inn\n7 Jan 2027, 18:00 to 7 Jan 2027, 21:00 GMT',
       );
       expect(stayEventTitle(story, 'h1', DateTime.utc(2027, 1, 7, 21)), isNull);
+    },
+  );
+
+  test(
+    'event location reaches the viewer and malformed values keep the hotel',
+    () {
+      BusinessStory parse(Object? value) => BusinessStory.fromJson({
+        'id': 17,
+        'businessProfileId': 'h1',
+        'caption': '#event Jazz',
+        'mediaUrl': 'event.jpg',
+        'createdAt': '2027-01-01T10:00:00Z',
+        'expiresAt': '2027-01-07T21:00:00Z',
+        'eventLocation': value,
+      });
+      final story = parse('  Orchid Hall  ');
+      expect(story.eventLocation, 'Orchid Hall');
+      expect(
+        stayEventGroup(story, 'Jazz', 'Inn').stories.single.caption,
+        'Jazz\nInn · Orchid Hall',
+      );
+      for (final bad in [
+        null,
+        '  ',
+        13,
+        'Hall\nFloor',
+        'a' * 121,
+        'Hall\u0090West',
+      ]) {
+        expect(parse(bad).eventLocation, isNull);
+        expect(stayEventDetails(parse(bad), 'Inn'), 'Inn');
+      }
     },
   );
 

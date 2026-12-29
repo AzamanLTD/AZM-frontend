@@ -39,6 +39,7 @@ class StayEventEditor extends ConsumerStatefulWidget {
 
 class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   final _title = TextEditingController();
+  final _venue = TextEditingController();
   StoryUpload? _media;
   DateTime? _start;
   DateTime? _end;
@@ -50,6 +51,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   @override
   void dispose() {
     _title.dispose();
+    _venue.dispose();
     super.dispose();
   }
 
@@ -125,6 +127,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
 
   void _reset(String? message) {
     _title.clear();
+    _venue.clear();
     setState(() {
       _open = false;
       _start = null;
@@ -151,6 +154,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     final draft = StayEventDraft(
       businessId: widget.id,
       title: _title.text,
+      eventLocation: _venue.text,
       start: _start!,
       end: _end!,
     );
@@ -184,6 +188,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   Widget build(BuildContext context) {
     final look = widget.look;
     final media = _media;
+    final venueIssue = StayEventDraft.locationIssue(_venue.text);
     final hands = ref.watch(handsProvider(widget.id)).asData?.value;
     final user = ref.watch(authProvider.select((s) => s.user?.id));
     if (!mayPublishStayEvent(hands)) return const SizedBox.shrink();
@@ -220,6 +225,19 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
               onChanged: () => setState(() {}),
             ),
           ),
+          const SizedBox(height: 12),
+          AbsorbPointer(
+            absorbing: _busy || _uncertain,
+            child: StepField(
+              key: const ValueKey('event-location'),
+              tone: widget.tone,
+              look: look,
+              controller: _venue,
+              label: 'Room or venue (optional)',
+              onChanged: () => setState(() {}),
+            ),
+          ),
+          if (venueIssue != null) SettingsNote(venueIssue, look: look),
           if (media != null && media.type.type == 'image')
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -271,6 +289,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
                     _start == null ||
                     _end == null ||
                     _title.text.trim().isEmpty ||
+                    venueIssue != null ||
                     media == null
                 ? null
                 : _publish,
