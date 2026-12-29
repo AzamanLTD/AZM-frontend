@@ -382,7 +382,16 @@ class OrdersBookingsHubScreen extends ConsumerStatefulWidget {
     this.initialTab = HubTab.orders,
     this.secondFactorPrompt,
     this.now,
-  }) : travelOnly = false;
+  }) : travelOnly = false,
+       tablesOnly = false;
+
+  // The protected link from Bookings loads only the table list. Keep the
+  // caller's travel tabs mounted underneath, including their scroll offsets.
+  const OrdersBookingsHubScreen.tables({super.key, this.now})
+    : initialTab = HubTab.reservations,
+      travelOnly = false,
+      tablesOnly = true,
+      secondFactorPrompt = null;
 
   const OrdersBookingsHubScreen.travel({
     super.key,
@@ -390,9 +399,11 @@ class OrdersBookingsHubScreen extends ConsumerStatefulWidget {
     this.now,
   }) : assert(initialTab == HubTab.trips || initialTab == HubTab.reservations),
        travelOnly = true,
+       tablesOnly = false,
        secondFactorPrompt = null;
 
   final bool travelOnly;
+  final bool tablesOnly;
   final HubTab initialTab;
 
   /// Replaces the second-factor sheet (tests).
@@ -458,7 +469,7 @@ class _OrdersBookingsHubScreenState
   @override
   void initState() {
     super.initState();
-    if (widget.travelOnly) return;
+    if (widget.travelOnly || widget.tablesOnly) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final invoices = ref.read(myInvoicesProvider);
@@ -470,7 +481,7 @@ class _OrdersBookingsHubScreenState
 
   @override
   void dispose() {
-    _tabs.dispose();
+    if (!widget.tablesOnly) _tabs.dispose();
     super.dispose();
   }
 
@@ -484,11 +495,11 @@ class _OrdersBookingsHubScreenState
 
   @override
   Widget build(BuildContext context) {
-    final tasks = widget.travelOnly
+    final tasks = widget.travelOnly || widget.tablesOnly
         ? const <HubTask>[]
         : watchHubTasks(ref, widget.now ?? DateTime.now());
     final tone = AzTwoTone.of(ref.watch(themeProvider));
-    if (!widget.travelOnly && !_lastTab) {
+    if (!widget.tablesOnly && !widget.travelOnly && !_lastTab) {
       final till = ref.watch(tillNowProvider);
       if (till.codes ||
           till.baskets.isNotEmpty ||
@@ -496,8 +507,10 @@ class _OrdersBookingsHubScreenState
         _addReceipts();
       }
     }
-    final labels = widget.travelOnly
-        ? const ['Trips', 'Stays', 'Tables']
+    final labels = widget.tablesOnly
+        ? const <String>[]
+        : widget.travelOnly
+        ? const ['Trips', 'Stays', 'Tables', 'Parcels']
         : [
             'Orders',
             'Trips',
@@ -547,7 +560,11 @@ class _OrdersBookingsHubScreenState
                                 child: Semantics(
                                   header: true,
                                   child: Text(
-                                    widget.travelOnly ? 'Bookings' : 'Orders',
+                                    widget.tablesOnly
+                                        ? 'Tables'
+                                        : widget.travelOnly
+                                        ? 'Bookings'
+                                        : 'Orders',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AzText.display.copyWith(
@@ -563,8 +580,10 @@ class _OrdersBookingsHubScreenState
                         Padding(
                           padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
                           child: Text(
-                            widget.travelOnly
-                                ? 'Your tickets and hotel stays'
+                            widget.tablesOnly
+                                ? 'Your table reservations'
+                                : widget.travelOnly
+                                ? 'Rides, stays, tables and parcels'
                                 : 'Orders, trips, reservations and bills',
                             style: TextStyle(
                               color: tone.upper.textSecondary,
@@ -579,20 +598,23 @@ class _OrdersBookingsHubScreenState
                             tone: tone,
                             onOpen: _open,
                           ),
-                        ActivityChips(
-                          labels: labels,
-                          selected: _tabs.index,
-                          tone: tone,
-                          onSelect: (i) {
-                            if (widget.travelOnly && i == 2) {
-                              context.push(
-                                AzRoutes.ordersBookingsTab('tables'),
-                              );
-                              return;
-                            }
-                            _tabs.animateTo(i);
-                          },
-                        ),
+                        if (!widget.tablesOnly)
+                          ActivityChips(
+                            labels: labels,
+                            selected: _tabs.index,
+                            tone: tone,
+                            onSelect: (i) {
+                              if (widget.travelOnly && i >= _tabs.length) {
+                                context.push(
+                                  AzRoutes.ordersBookingsTab(
+                                    i == 2 ? 'tables' : 'parcels',
+                                  ),
+                                );
+                                return;
+                              }
+                              _tabs.animateTo(i);
+                            },
+                          ),
                         const SizedBox(height: 6),
                       ],
                     ),
@@ -613,22 +635,27 @@ class _OrdersBookingsHubScreenState
               ),
             ),
             Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [
-                  if (!widget.travelOnly)
-                    StoreOrdersView(
-                      secondFactorPrompt: widget.secondFactorPrompt,
+              child: widget.tablesOnly
+                  ? MyReservationsView(now: widget.now, tablesOnly: true)
+                  : TabBarView(
+                      controller: _tabs,
+                      children: [
+                        if (!widget.travelOnly)
+                          StoreOrdersView(
+                            secondFactorPrompt: widget.secondFactorPrompt,
+                          ),
+                        MyTransitTripsView(includeParcels: !widget.travelOnly),
+                        MyReservationsView(
+                          now: widget.now,
+                          staysOnly: widget.travelOnly,
+                        ),
+                        if (!widget.travelOnly && _lastTab)
+                          MyBillsView(
+                            now: widget.now,
+                            receiptsOnly: _billsWaits,
+                          ),
+                      ],
                     ),
-                  MyTransitTripsView(includeParcels: !widget.travelOnly),
-                  MyReservationsView(
-                    now: widget.now,
-                    staysOnly: widget.travelOnly,
-                  ),
-                  if (!widget.travelOnly && _lastTab)
-                    MyBillsView(now: widget.now, receiptsOnly: _billsWaits),
-                ],
-              ),
             ),
           ],
         ),
@@ -803,7 +830,13 @@ AzTwoTone _hubTone(BuildContext context, WidgetRef ref) =>
     AzTwoToneScope.maybeOf(context) ?? AzTwoTone.of(ref.watch(themeProvider));
 
 class MyReservationsView extends ConsumerWidget {
-  const MyReservationsView({super.key, this.now, this.staysOnly = false});
+  const MyReservationsView({
+    super.key,
+    this.now,
+    this.staysOnly = false,
+    this.tablesOnly = false,
+  }) : assert(!staysOnly || !tablesOnly);
+  final bool tablesOnly;
   final bool staysOnly;
   final DateTime? now;
 
@@ -822,15 +855,23 @@ class MyReservationsView extends ConsumerWidget {
         onAction: () => ref.invalidate(myReservationsProvider),
       ),
       data: (all) {
-        final items = staysOnly
+        final items = tablesOnly
+            ? all.where((r) => !r.isStay)
+            : staysOnly
             ? all.where((r) => r.category == 'HOSPITALITY')
             : all;
         if (items.isEmpty) {
           return _HubMessage(
             tone: tone,
             scene: AzStateScene.emptyBox,
-            title: staysOnly ? 'No stays yet.' : 'No reservations yet.',
-            detail: staysOnly
+            title: tablesOnly
+                ? 'No table bookings yet.'
+                : staysOnly
+                ? 'No stays yet.'
+                : 'No reservations yet.',
+            detail: tablesOnly
+                ? 'Tables you book appear here.'
+                : staysOnly
                 ? 'Hotels you book appear here.'
                 : 'Tables and stays you book appear here.',
           );

@@ -6,6 +6,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -40,7 +42,9 @@ class MyParcelsRow extends ConsumerWidget {
     final pending =
         first?.rows.where((r) => r.status == 'REQUESTED').length ?? 0;
     final more = first?.nextCursor != null;
-    if (all.isEmpty && pending == 0 && !more) return const SizedBox.shrink();
+    if (all.isEmpty && (first?.rows.isEmpty ?? true) && !more) {
+      return const SizedBox.shrink();
+    }
     final open = [...all.where((p) => !p.state.over)];
     final one = !more && pending == 0 && open.length == 1 ? open.first : null;
     return SettingsCard(
@@ -51,7 +55,7 @@ class MyParcelsRow extends ConsumerWidget {
           look: SettingsLook.of(tone),
           icon: HugeIconsStroke.package,
           title: one?.what ?? 'Parcels',
-          subtitle: more
+          subtitle: more || (all.isEmpty && pending == 0)
               ? 'View requests and waybills'
               : pending > 0
               ? '${many(pending, 'request')} awaiting inspection'
@@ -79,12 +83,15 @@ class MyParcelsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SettingsPage(
     title: 'Parcels',
     onRefresh: () async {
-      ref.invalidate(myParcelRequestsProvider);
-      ref.invalidate(myParcelsProvider);
       try {
-        await ref.read(myParcelsProvider.future);
+        // The two lists finish independently. Keep the refresh indicator
+        // active until both have settled, even if one fails first.
+        await Future.wait<Object?>([
+          ref.refresh(myParcelRequestsProvider.future),
+          ref.refresh(myParcelsProvider.future),
+        ]);
       } catch (_) {
-        // The page says it.
+        // Each section shows its own error and retry action.
       }
     },
     lower: (context, tone, look) => Column(
@@ -169,7 +176,14 @@ class MyParcelScreen extends ConsumerWidget {
     void again() => ref.invalidate(provider);
     return SettingsPage(
       title: 'Parcel',
-      onRefresh: () async => again(),
+      onRefresh: () async {
+        try {
+          again();
+          await ref.read(provider.future);
+        } catch (_) {
+          // readRows shows the retry action without retaining the old code.
+        }
+      },
       lower: (context, tone, look) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -350,6 +364,16 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
                 ),
                 if (error != null)
                   Text(error!, style: TextStyle(color: look.danger)),
+                if (p.status == 'DECLINED' || p.status == 'EXPIRED')
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => context.push(
+                      AzRoutes.parcelDepartures(p.origin, p.destination),
+                    ),
+                    child: const Text('Find another departure'),
+                  ),
                 if (p.status == 'REQUESTED')
                   TextButton(
                     onPressed: busy ? null : cancel,

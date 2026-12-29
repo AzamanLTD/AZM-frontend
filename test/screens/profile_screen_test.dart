@@ -10,6 +10,61 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/screens/profile_screen.dart';
 
 void main() {
+  testWidgets(
+    'large print on a small phone keeps Profile shortcuts reachable after Back',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const ProfileScreen()),
+          GoRoute(
+            path: '/bookings',
+            builder: (_, state) => Scaffold(
+              body: Text('Opened ${state.uri.queryParameters['tab']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      for (final entry in {
+        'orders': 'orders',
+        'bookings': 'reservations',
+        'parcels': 'parcels',
+      }.entries) {
+        final row = find.byKey(ValueKey('profile-row-${entry.key}'));
+        await tester.scrollUntilVisible(
+          row,
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(row);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Opened ${entry.value}'), findsOneWidget);
+        router.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(row.hitTestable(), findsOneWidget);
+      }
+    },
+  );
   testWidgets('Phone number in Settings opens verification directly', (
     tester,
   ) async {
@@ -105,5 +160,6 @@ void main() {
     expect(find.text('0'), findsNothing);
     expect(find.text('Orders'), findsOneWidget);
     expect(find.text('Bookings'), findsOneWidget);
+    expect(find.text('Parcels'), findsOneWidget);
   });
 }

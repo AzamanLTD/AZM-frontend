@@ -950,6 +950,28 @@ void main() {
       );
     });
 
+    test(
+      'parcel declines open protected request history from the bell and push',
+      () {
+        const data = {
+          'action': 'OPEN_TRANSIT_TRIPS',
+          'type': 'PARCEL_REQUEST_DECLINED',
+          'route': '/marketplace/transit/my-trips',
+        };
+        expect(
+          NotificationActionDispatcher.resolve(data).route,
+          '/bookings?tab=parcels',
+        );
+        expect(
+          NotificationActionDispatcher.routeForAction(
+            'OPEN_TRANSIT_TRIPS',
+            data,
+          ),
+          '/bookings?tab=parcels',
+        );
+      },
+    );
+
     test('a transit notice opens the trips tab', () {
       expect(
         NotificationActionDispatcher.routeForAction('OPEN_TRANSIT_TRIPS', null),
