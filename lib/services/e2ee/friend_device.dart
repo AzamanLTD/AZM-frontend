@@ -1,0 +1,477 @@
+import 'dart:convert';
+
+import 'package:azaman/services/e2ee/e2ee_service.dart';
+import 'package:azaman/services/e2ee/friend_transport.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+abstract interface class DeviceVault {
+  Future<String?> read(String key);
+  Future<void> save(String key, String value);
+}
+
+class NativeDeviceVault implements DeviceVault {
+  const NativeDeviceVault();
+  static const _vault = FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) {
+    if (kIsWeb) throw E2eeException('NATIVE_DEVICE_REQUIRED');
+    return _vault.read(key: key);
+  }
+
+  @override
+  Future<void> save(String key, String value) {
+    if (kIsWeb) throw E2eeException('NATIVE_DEVICE_REQUIRED');
+    return _vault.write(key: key, value: value);
+  }
+}
+
+/// A single writer for device keys, one-time key use, session state and the
+/// pending ciphertext. No network send may precede the durable local write.
+/// This client is for a gated single-device pilot, never automatic enrollment.
+class FriendDevice {
+  FriendDevice({
+    required this.account,
+    required this.isCurrent,
+    required this.transport,
+    this.vault = const NativeDeviceVault(),
+  });
+  final int account;
+  final bool Function() isCurrent;
+  final FriendTransport transport;
+  final DeviceVault vault;
+  static Future<void> _tail = Future.value();
+  String get _key => 'az.friend.device.1.$account';
+
+  Future<T> _run<T>(Future<T> Function() op) {
+    final result = _tail.then((_) {
+      _guard();
+      return op();
+    });
+    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  void _guard() {
+    if (account <= 0 || !isCurrent()) throw E2eeException('SESSION_CHANGED');
+  }
+
+  Future<void> _save(Packet state) async {
+    _guard();
+    final value = jsonEncode(state);
+    if (value.length > 512 * 1024) throw E2eeException('DEVICE_STORE_FULL');
+    await vault.save(_key, value);
+    _guard();
+  }
+
+  Future<Packet> _read({bool enrolling = false}) async {
+    final raw = await vault.read(_key);
+    _guard();
+    if (raw == null && enrolling) return {};
+    if (raw == null) throw E2eeException('DEVICE_NOT_REGISTERED');
+    final state = jsonDecode(raw) as Packet;
+    if (state['account'] != account ||
+        state['version'] != 1 ||
+        (!enrolling && state['registered'] != true)) {
+      throw E2eeException('DEVICE_NOT_REGISTERED');
+    }
+    return state;
+  }
+
+  /// Registration is an explicit device action. A retry reuses the same keys.
+  Future<void> enroll() => _run(() async {
+    final state = await _read(enrolling: true);
+    if (state['registered'] == true) return;
+    if (state.isEmpty) {
+      final signer = Ed25519();
+      final signing = await signer.newKeyPair();
+      final signingPub = b64((await signing.extractPublicKey()).bytes);
+      final identity = await newX25519Pair();
+      final pre = await newX25519Pair();
+      final id = base64Url
+          .encode((await newX25519Pair()).publicKey)
+          .replaceAll('=', '');
+      Future<String> sign(String line) async =>
+          b64((await signer.sign(utf8.encode(line), keyPair: signing)).bytes);
+      final oneTime = [for (int i = 0; i < 12; i++) await newX25519Pair()];
+      state.addAll({
+        'account': account,
+        'version': 1,
+        'registered': false,
+        'identity': identity.privateKeyB64,
+        'signer': b64(await signing.extractPrivateKeyBytes()),
+        'signed': pre.privateKeyB64,
+        'keys': {for (final (i, k) in oneTime.indexed) '$i': k.privateKeyB64},
+        'sessions': <String, dynamic>{},
+        'public': {
+          'deviceId': id,
+          'identityPublicKey': identity.publicKeyB64,
+          'signingPublicKey': signingPub,
+          'identityBindingSignature': await sign(
+            '$BIND_PREFIX|${identity.publicKeyB64}|$signingPub',
+          ),
+          'signedPreKey': {
+            'keyId': 1,
+            'publicKey': pre.publicKeyB64,
+            'signature': await sign('$SPK_PREFIX|1|${pre.publicKeyB64}'),
+          },
+          'oneTimePreKeys': [
+            for (final (i, k) in oneTime.indexed)
+              {'keyId': i, 'publicKey': k.publicKeyB64},
+          ],
+        },
+      });
+      await _save(state);
+    }
+    final pub = state['public'] as Packet;
+    if (await transport.register(pub) != pub['deviceId']) {
+      throw E2eeException('DEVICE_UNCONFIRMED');
+    }
+    state['registered'] = true;
+    await _save(state);
+  });
+
+  Future<void> _binding(
+    String identity,
+    String signing,
+    String signature,
+  ) async {
+    if (!await verifyDeviceBinding(
+      signingPublicKeyB64: signing,
+      identityPublicKeyB64: identity,
+      bindingSignatureB64: signature,
+    )) {
+      throw E2eeException('IDENTITY_UNCONFIRMED');
+    }
+  }
+
+  void _validate(String friendship, int peer) {
+    if (peer <= 0 ||
+        peer == account ||
+        !RegExp(r'^[a-zA-Z0-9_-]{1,100}$').hasMatch(friendship)) {
+      throw E2eeException('INVALID_CONTACT');
+    }
+  }
+
+  Future<String> send({
+    required String friendship,
+    required int peer,
+    required String localId,
+    required String text,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    if (text.trim().isEmpty ||
+        utf8.encode(text).length > 16000 ||
+        !RegExp(r'^[a-zA-Z0-9_.:-]{1,100}$').hasMatch(localId)) {
+      throw E2eeException('INVALID_MESSAGE');
+    }
+    final state = await _read();
+    final pub = state['public'] as Packet;
+    final sessions = state['sessions'] as Packet;
+    final session = (sessions[friendship] ?? <String, dynamic>{}) as Packet;
+    if (session['pending'] != null) throw E2eeException('DELIVERY_PENDING');
+    if (session['lastLocalId'] == localId) {
+      throw E2eeException('ALREADY_CONFIRMED');
+    }
+    late final DoubleRatchetSession ratchet;
+    Packet? init;
+    if (session.isEmpty) {
+      final bundle = await transport.claim(friendship, peer);
+      _guard();
+      final spk = bundle['signedPreKey'] as Packet;
+      final otp = bundle['oneTimePreKey'] as Packet?;
+      await _binding(
+        bundle['identityPublicKey'],
+        bundle['signingPublicKey'],
+        bundle['bindingSignature'],
+      );
+      if (!await verifySignedPreKeySignature(
+        signingPublicKeyB64: bundle['signingPublicKey'],
+        signedPreKeyId: spk['keyId'],
+        signedPreKeyPublicKeyB64: spk['publicKey'],
+        signatureB64: spk['signature'],
+      )) {
+        throw E2eeException('PREKEY_UNCONFIRMED');
+      }
+      final established = await initiateX3DH(
+        ourIdentityPrivateKeyB64: state['identity'],
+        theirIdentityPublicKeyB64: bundle['identityPublicKey'],
+        theirSignedPreKeyPublicKeyB64: spk['publicKey'],
+        theirOneTimePreKeyPublicKeyB64: otp?['publicKey'],
+      );
+      ratchet = await DoubleRatchetSession.initiator(
+        established.sharedKey,
+        spk['publicKey'],
+      );
+      init = {
+        'ek': established.ephemeral.publicKeyB64,
+        'spkId': spk['keyId'],
+        'otpkId': otp?['keyId'],
+      };
+      session.addAll({
+        'peer': peer,
+        'device': bundle['deviceId'],
+        'identity': bundle['identityPublicKey'],
+        'signing': bundle['signingPublicKey'],
+      });
+    } else {
+      if (session['peer'] != peer) throw E2eeException('CONTACT_CHANGED');
+      ratchet = DoubleRatchetSession.parse(session['ratchet']);
+    }
+    final sealed = await ratchet.encrypt(
+      text,
+      MessageContext(
+        conversationId: friendship,
+        senderDeviceId: pub['deviceId'],
+        senderIdentityKey: pub['identityPublicKey'],
+        recipientIdentityKey: session['identity'],
+      ),
+    );
+    final envelope = <String, dynamic>{
+      'v': 1,
+      'deviceId': pub['deviceId'],
+      'ik': pub['identityPublicKey'],
+      'recipientDeviceId': session['device'],
+      'recipientIdentity': session['identity'],
+      if (init != null) 'init': init,
+      'h': sealed.header.toJson(),
+      'nonce': b64(sealed.nonce),
+      'ct': b64(sealed.ciphertext),
+    };
+    session['ratchet'] = ratchet.serialize();
+    session['pending'] = {'localId': localId, 'e2ee': envelope};
+    sessions[friendship] = session;
+    await _save(state);
+    return _deliver(state, friendship, session);
+  });
+
+  Future<String> retry({required String friendship, required int peer}) =>
+      _run(() async {
+        _validate(friendship, peer);
+        final state = await _read();
+        final session = state['sessions'][friendship] as Packet?;
+        if (session == null ||
+            session['peer'] != peer ||
+            session['pending'] == null) {
+          throw E2eeException('NO_PENDING_MESSAGE');
+        }
+        return _deliver(state, friendship, session);
+      });
+
+  Future<String> _deliver(
+    Packet state,
+    String friendship,
+    Packet session,
+  ) async {
+    final pending = session['pending'] as Packet;
+    _guard();
+    final id = await transport.relay(
+      friendship,
+      pending['localId'],
+      pending['e2ee'],
+    );
+    if (id.trim().isEmpty) throw E2eeException('CHAT_UNCONFIRMED');
+    session['lastLocalId'] = pending['localId'];
+    session.remove('pending');
+    await _save(state);
+    return id;
+  }
+
+  // Reopening an already authenticated message must not consume its receive
+  // key twice. Bound this pilot cache across all contacts, outside the ratchet.
+  // Only retain incoming text when the server explicitly reports no expiry.
+  Future<SecretKey> _historyKey({required bool create}) async {
+    final storageKey = '$_key.inbox';
+    final encoded = await vault.read(storageKey);
+    _guard();
+    if (encoded != null) return SecretKey(unb64(encoded));
+    if (!create) throw E2eeException('LOCAL_HISTORY_UNAVAILABLE');
+    final key = await AesGcm.with256bits().newSecretKey();
+    final value = b64(await key.extractBytes());
+    _guard();
+    await vault.save(storageKey, value);
+    _guard();
+    return key;
+  }
+
+  List<int> _scope(String friendship, int peer, String id) =>
+      utf8.encode(jsonEncode(['received-v1', account, friendship, peer, id]));
+
+  Future<void> _remember(
+    Packet state,
+    String friendship,
+    int peer,
+    String id,
+    String text,
+  ) async {
+    final entries = (state['inbox'] ??= <dynamic>[]) as List;
+    final key = await _historyKey(create: entries.isEmpty);
+    final box = await AesGcm.with256bits().encrypt(
+      utf8.encode(text),
+      secretKey: key,
+      aad: _scope(friendship, peer, id),
+    );
+    entries.removeWhere((e) => e['id'] == id);
+    entries.add({
+      'id': id,
+      'friendship': friendship,
+      'peer': peer,
+      'box': b64(box.concatenation()),
+    });
+    while (entries.length > 48 || jsonEncode(entries).length > 128 * 1024) {
+      entries.removeAt(0);
+    }
+  }
+
+  /// Call only after checking that the message is still visible to this account.
+  /// A miss is never an instruction to download or retry ordinary plaintext.
+  Future<String?> cachedIncoming({
+    required String friendship,
+    required int peer,
+    required String id,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    final state = await _read();
+    final entries = state['inbox'] as List? ?? const [];
+    for (final entry in entries) {
+      if (entry['id'] != id ||
+          entry['peer'] != peer ||
+          entry['friendship'] != friendship) {
+        continue;
+      }
+      final key = await _historyKey(create: false);
+      final bytes = await AesGcm.with256bits().decrypt(
+        SecretBox.fromConcatenation(
+          unb64(entry['box']),
+          nonceLength: 12,
+          macLength: 16,
+        ),
+        secretKey: key,
+        aad: _scope(friendship, peer, id),
+      );
+      _guard();
+      return utf8.decode(bytes);
+    }
+    return null;
+  });
+
+  /// Forget a withdrawn item or clear this chat without losing session keys
+  /// or a pending encrypted delivery.
+  Future<void> forgetIncoming({
+    required String friendship,
+    required int peer,
+    String? id,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    final state = await _read();
+    (state['inbox'] as List?)?.removeWhere(
+      (e) =>
+          e['friendship'] == friendship &&
+          e['peer'] == peer &&
+          (id == null || e['id'] == id),
+    );
+    await _save(state);
+  });
+
+  Future<String> receive({
+    required String friendship,
+    required int peer,
+    required Packet message,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    if (message['friendshipId'] != friendship ||
+        message['senderId'] != peer ||
+        message['receiverId'] != account ||
+        message['deletedAt'] != null ||
+        message['content'] != '') {
+      throw E2eeException('INVALID_CONTACT');
+    }
+    final expires = message['expiresAt'];
+    if (expires != null && !DateTime.parse(expires).isAfter(DateTime.now())) {
+      throw E2eeException('MESSAGE_EXPIRED');
+    }
+    final meta = message['metadata'] as Packet;
+    final envelope = meta['e2ee'] as Packet;
+    final state = await _read();
+    final pub = state['public'] as Packet;
+    if (envelope['v'] != 1 ||
+        envelope['recipientDeviceId'] != pub['deviceId'] ||
+        envelope['recipientIdentity'] != pub['identityPublicKey']) {
+      throw E2eeException('DEVICE_CHANGED');
+    }
+    final sessions = state['sessions'] as Packet;
+    final session = (sessions[friendship] ?? <String, dynamic>{}) as Packet;
+    late final DoubleRatchetSession ratchet;
+    if (session.isEmpty) {
+      final init = envelope['init'] as Packet?;
+      if (init == null || init['spkId'] != pub['signedPreKey']['keyId']) {
+        throw E2eeException('SESSION_REQUIRED');
+      }
+      await _binding(
+        envelope['ik'],
+        meta['signingPublicKey'],
+        meta['bindingSignature'],
+      );
+      final key = init['otpkId'];
+      final private = key == null ? null : state['keys'].remove('$key');
+      if (key != null && private == null) {
+        throw E2eeException('KEY_UNAVAILABLE');
+      }
+      final shared = await acceptX3DH(
+        ourIdentityPrivateKeyB64: state['identity'],
+        ourSignedPreKeyPrivateKeyB64: state['signed'],
+        ourOneTimePreKeyPrivateKeyB64: private,
+        theirIdentityPublicKeyB64: envelope['ik'],
+        theirEphemeralPublicKeyB64: init['ek'],
+      );
+      ratchet = DoubleRatchetSession.responder(
+        shared,
+        X25519KeyMaterial(
+          publicKey: unb64(pub['signedPreKey']['publicKey']),
+          privateKey: unb64(state['signed']),
+        ),
+      );
+      session.addAll({
+        'peer': peer,
+        'device': envelope['deviceId'],
+        'identity': envelope['ik'],
+        'signing': meta['signingPublicKey'],
+      });
+    } else {
+      if (session['peer'] != peer ||
+          session['identity'] != envelope['ik'] ||
+          session['device'] != envelope['deviceId'] ||
+          session['signing'] != meta['signingPublicKey']) {
+        throw E2eeException('CONTACT_CHANGED');
+      }
+      ratchet = DoubleRatchetSession.parse(session['ratchet']);
+    }
+    final text = await ratchet.decrypt(
+      RatchetEnvelope(
+        header: RatchetHeader.fromJson(envelope['h']),
+        nonce: unb64(envelope['nonce']),
+        ciphertext: unb64(envelope['ct']),
+      ),
+      MessageContext(
+        conversationId: friendship,
+        senderDeviceId: envelope['deviceId'],
+        senderIdentityKey: envelope['ik'],
+        recipientIdentityKey: pub['identityPublicKey'],
+      ),
+    );
+    session['ratchet'] = ratchet.serialize();
+    sessions[friendship] = session;
+    final id = message['id'];
+    if (message.containsKey('expiresAt') &&
+        expires == null &&
+        id is String &&
+        id.isNotEmpty &&
+        id.length <= 128) {
+      await _remember(state, friendship, peer, id, text);
+    }
+    await _save(state);
+    return text;
+  });
+}

@@ -1,0 +1,304 @@
+import 'dart:convert';
+
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/e2ee/e2ee_service.dart';
+import 'package:azaman/services/e2ee/friend_device.dart';
+import 'package:azaman/services/e2ee/friend_transport.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+class _Vault implements DeviceVault {
+  final data = <String, String>{};
+  bool full = false;
+  @override
+  Future<String?> read(String key) async => data[key];
+  @override
+  Future<void> save(String key, String value) async {
+    if (full) throw StateError('full');
+    data[key] = value;
+  }
+}
+
+Packet _copy(Packet input) => jsonDecode(jsonEncode(input)) as Packet;
+
+class _Network implements FriendTransport {
+  _Network(this.me, this.users, this.messages);
+  final int me;
+  final Map<int, Packet> users;
+  final List<Packet> messages;
+  bool loseAck = false;
+  bool connected = true;
+  final attempts = <String>[];
+  @override
+  Future<String> register(Packet publicDevice) async {
+    users[me] = _copy(publicDevice);
+    return publicDevice['deviceId'];
+  }
+
+  @override
+  Future<Packet> claim(String friendship, int peer) async {
+    final pub = users[peer]!;
+    return _copy({
+      'deviceId': pub['deviceId'],
+      'identityPublicKey': pub['identityPublicKey'],
+      'signingPublicKey': pub['signingPublicKey'],
+      'bindingSignature': pub['identityBindingSignature'],
+      'signedPreKey': pub['signedPreKey'],
+      'oneTimePreKey': pub['oneTimePreKeys'].removeAt(0),
+    });
+  }
+
+  @override
+  Future<String> relay(
+    String friendship,
+    String localId,
+    Packet envelope,
+  ) async {
+    attempts.add(jsonEncode(envelope));
+    final sender = users[me]!;
+    if (!messages.any((m) => m['localId'] == localId && m['senderId'] == me)) {
+      messages.add(
+        _copy({
+          'friendshipId': friendship,
+          'id': 'msg-$localId',
+          'expiresAt': null,
+          'senderId': me,
+          'receiverId': 3 - me,
+          'localId': localId,
+          'content': '',
+          'metadata': {
+            'e2ee': envelope,
+            'signingPublicKey': sender['signingPublicKey'],
+            'bindingSignature': sender['identityBindingSignature'],
+          },
+        }),
+      );
+    }
+    if (loseAck) throw StateError('offline');
+    return 'msg-$localId';
+  }
+}
+
+class _Client implements ApiClient {
+  String? endpoint;
+  Packet? body;
+  Packet result = {'success': true};
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Packet body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    this.endpoint = endpoint;
+    this.body = body;
+    return http.Response(jsonEncode(result), 201);
+  }
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    this.endpoint = endpoint;
+    return http.Response(jsonEncode(result), 200);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  final invalid = throwsA(isA<E2eeException>());
+  test('REST only accepts a matching encrypted acknowledgement', () async {
+    final client = _Client();
+    final api = FriendApi(client);
+    client.result['data'] = {'deviceId': 'one'};
+    expect(await api.register({'deviceId': 'one'}), 'one');
+    expect(client.endpoint, '/e2ee/devices');
+    await api.claim('f1', 2);
+    expect(client.endpoint, '/e2ee/keys/2?friendshipId=f1');
+    client.result = {
+      'success': true,
+      'id': '123',
+      'localId': 'local',
+      'friendshipId': 'f1',
+    };
+    await expectLater(api.relay('f1', 'local', {'v': 1}), invalid);
+    expect(client.endpoint, '/friends/chat/f1/messages');
+    expect(client.body, {
+      'localId': 'local',
+      'e2ee': {'v': 1},
+    });
+    client.result['encrypted'] = true;
+    await expectLater(api.relay('f1', 'different', {'v': 1}), invalid);
+    expect(await api.relay('f1', 'local', {'v': 1}), '123');
+  });
+  group('Two devices', () {
+    late _Network alice, bob;
+    late _Vault av, bv;
+    late List<Packet> messages;
+    FriendDevice device(_Network n) => FriendDevice(
+      account: n.me,
+      isCurrent: () => n.connected,
+      transport: n,
+      vault: n == alice ? av : bv,
+    );
+    Future<String> send(_Network n, String id, String text) => device(
+      n,
+    ).send(friendship: 'f1', peer: 3 - n.me, localId: id, text: text);
+    Future<String> receive(_Network n, Packet m) =>
+        device(n).receive(friendship: 'f1', peer: 3 - n.me, message: m);
+    Future<String?> cached(String id, {String chat = 'f1'}) =>
+        device(bob).cachedIncoming(friendship: chat, peer: 1, id: id);
+
+    test(
+      'received text reopens after restart and clearing preserves the session',
+      () async {
+        await send(alice, 'first', 'Local copy only');
+        await receive(bob, messages.last);
+        expect(await cached('msg-first'), 'Local copy only');
+        expect(await cached('msg-first', chat: 'other'), isNull);
+        expect(jsonEncode(bv.data), isNot(contains('Local copy only')));
+        await send(alice, 'second', 'Still here');
+        await receive(bob, messages.last);
+        await device(
+          bob,
+        ).forgetIncoming(friendship: 'f1', peer: 1, id: 'msg-first');
+        expect(await cached('msg-first'), isNull);
+        expect(await cached('msg-second'), 'Still here');
+        await device(bob).forgetIncoming(friendship: 'f1', peer: 1);
+        expect(await cached('msg-second'), isNull);
+        await send(bob, 'reply', 'After clearing');
+        expect(await receive(alice, messages.last), 'After clearing');
+      },
+    );
+
+    test(
+      'disappearing or unknown retention never adds to local history',
+      () async {
+        await send(alice, 'temp', 'Temporary');
+        messages.last['expiresAt'] = DateTime.now()
+            .add(const Duration(hours: 1))
+            .toIso8601String();
+        expect(await receive(bob, messages.last), 'Temporary');
+        expect(await cached('msg-temp'), isNull);
+        await send(alice, 'old', 'Unknown');
+        messages.last.remove('expiresAt');
+        expect(await receive(bob, messages.last), 'Unknown');
+        expect(await cached('msg-old'), isNull);
+      },
+    );
+
+    test(
+      'a failed local save leaves the delivered packet readable on retry',
+      () async {
+        await send(alice, 'l1', 'Retry locally');
+        bv.full = true;
+        await expectLater(receive(bob, messages.last), throwsStateError);
+        bv.full = false;
+        expect(await receive(bob, messages.last), 'Retry locally');
+        bob.connected = false;
+        await expectLater(cached('msg-l1'), invalid);
+      },
+    );
+    setUp(() async {
+      final users = <int, Packet>{};
+      messages = [];
+      alice = _Network(1, users, messages);
+      bob = _Network(2, users, messages);
+      av = _Vault();
+      bv = _Vault();
+      await device(alice).enroll();
+      await device(bob).enroll();
+    });
+    test(
+      'restores sessions across restarts and receives a reply without exposing message bodies',
+      () async {
+        const text = 'Meet at the south entrance 👋';
+        expect(await send(alice, 'l1', text), 'msg-l1');
+        expect(await receive(bob, messages.single), text);
+        await send(bob, 'l2', 'Received safely');
+        expect(await receive(alice, messages.last), 'Received safely');
+        await send(alice, 'l3', 'Last one');
+        expect(await receive(bob, messages.last), 'Last one');
+        expect(jsonEncode([messages, av.data, bv.data]), isNot(contains(text)));
+        expect(
+          alice.users[1]!.keys,
+          unorderedEquals([
+            'deviceId',
+            'identityPublicKey',
+            'signingPublicKey',
+            'identityBindingSignature',
+            'signedPreKey',
+            'oneTimePreKeys',
+          ]),
+        );
+      },
+    );
+    test(
+      'loss of acknowledgement retries the durable packet byte for byte',
+      () async {
+        alice.loseAck = true;
+        await expectLater(
+          send(alice, 'l1', 'Do not duplicate'),
+          throwsStateError,
+        );
+        await expectLater(send(alice, 'l2', 'Wait'), invalid);
+        alice.loseAck = false;
+        expect(await device(alice).retry(friendship: 'f1', peer: 2), 'msg-l1');
+        expect(alice.attempts.length, 2);
+        expect(alice.attempts.first, alice.attempts.last);
+        expect(await receive(bob, messages.single), 'Do not duplicate');
+        await expectLater(send(alice, 'l1', 'Do not duplicate'), invalid);
+        await expectLater(
+          device(alice).retry(friendship: 'f1', peer: 2),
+          invalid,
+        );
+      },
+    );
+    test(
+      'invalid delivery context does not consume the received key',
+      () async {
+        await send(alice, 'l1', 'Hi');
+        final m = messages.single;
+        for (final change in [
+          {'deletedAt': 'removed'},
+          {'expiresAt': '2000-01-01T00:00:00Z'},
+          {'receiverId': 3},
+          {'content': 'plain'},
+          {'friendshipId': 'f2'},
+        ]) {
+          await expectLater(receive(bob, {...m, ...change}), invalid);
+        }
+        expect(await receive(bob, m), 'Hi');
+        await expectLater(receive(bob, m), invalid);
+      },
+    );
+    test(
+      'unconfirmed device binding or signed prekey stops before delivery',
+      () async {
+        final pub = bob.users[2]!;
+        final signature = pub['identityBindingSignature'];
+        pub['identityBindingSignature'] =
+            alice.users[1]!['identityBindingSignature'];
+        await expectLater(send(alice, 'l1', 'Hi'), invalid);
+        pub['identityBindingSignature'] = signature;
+        pub['signedPreKey'] = alice.users[1]!['signedPreKey'];
+        await expectLater(send(alice, 'l1', 'Hi'), invalid);
+        expect(messages, isEmpty);
+      },
+    );
+    test('lost account and failed durable storage both stop sending', () async {
+      alice.connected = false;
+      await expectLater(send(alice, 'l1', 'Hi'), invalid);
+      alice.connected = true;
+      av.full = true;
+      await expectLater(send(alice, 'l1', 'Hi'), throwsStateError);
+      expect(alice.attempts, isEmpty);
+      expect(messages, isEmpty);
+    });
+  });
+}
