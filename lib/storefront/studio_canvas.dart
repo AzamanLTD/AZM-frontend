@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../models/business_models.dart';
+import '../widgets/az_message.dart';
 import 'models/store_presentation.dart';
 import 'widgets/eat_presentation.dart';
 import 'widgets/shop_presentation.dart';
@@ -111,9 +112,9 @@ class StudioCanvas extends StatelessWidget {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text('Preview only · ${product.name}'),
-            duration: const Duration(seconds: 2),
+          azMessage(
+            'Preview only · ${product.name}',
+            stay: const Duration(seconds: 2),
           ),
         );
     }
