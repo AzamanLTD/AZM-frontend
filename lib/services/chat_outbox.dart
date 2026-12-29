@@ -233,6 +233,12 @@ class ChatOutbox extends ChangeNotifier {
     if (userId != _userId || unsent.message.senderId != userId) {
       return Future.value();
     }
+    final message = unsent.message;
+    final path = message.localFile;
+    if (path != null && message.needsUpload && message.mediaSize == null) {
+      final bytes = _files.keptSize(path);
+      if (bytes != null) unsent.message = message.copyWith(mediaSize: bytes);
+    }
     _items[unsent.localId] = unsent;
     notifyListeners();
     return _write();

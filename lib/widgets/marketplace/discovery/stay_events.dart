@@ -6,6 +6,8 @@ import 'package:azaman/marketplace/mix/mix_models.dart'
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/models/story_shop.dart';
@@ -153,9 +155,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
         filter == area &&
         ref.read(authProvider).user?.id == userId;
     void notice(String text) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(azMessage(text));
     }
 
     try {
@@ -567,9 +567,7 @@ class _EventCard extends StatelessWidget {
                         ),
                         if (checking == story.id)
                           const Center(
-                            child: CircularProgressIndicator(
-                              semanticsLabel: 'Checking event',
-                            ),
+                            child: AzTurning(label: 'Checking event'),
                           )
                         else if (story.isVideo)
                           const Center(

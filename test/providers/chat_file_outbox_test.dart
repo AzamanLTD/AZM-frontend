@@ -91,11 +91,13 @@ void main() {
   });
 
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
+    // Each staged copy, rename and upload check crosses the real I/O queue.
+    // Drain those callbacks without advancing the fake retry clock further.
+    for (var i = 0; i < 20; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 4)),
       );
-      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 4));
     }
   }
 
@@ -162,7 +164,8 @@ void main() {
           path: from.path,
           kind: kind,
           mimeType: 'image/jpeg',
-          size: 12,
+          // The recorder supplies a duration but no byte count.
+          size: kind == MessageKind.audio ? null : from.lengthSync(),
           width: 800,
           height: 600,
         ),
@@ -259,6 +262,7 @@ void main() {
     await closeApp(tester);
     expect(files(), ['$id.jpg']);
     File('${folder.path}/left-behind.jpg').writeAsStringSync('x');
+    File('${folder.path}/$id.jpg.incomplete').writeAsStringSync('partial');
 
     await openApp(tester);
     expect(uploads.asked, ['audio cat', 'audio cat']);
@@ -266,6 +270,50 @@ void main() {
     expect(emitted().single['messageType'], 'AUDIO');
     // What no message belongs to is tidied away.
     expect(files(), ['$id.jpg']);
+  });
+
+  for (final kind in [MessageKind.audio, MessageKind.document]) {
+    fileTest(
+      'a truncated ${kind.name} is blocked after restart and can be recovered',
+      (tester) async {
+        uploads.faults.add(http.ClientException('offline'));
+        await send(tester, 'recording', kind: kind);
+        final id = mine().single.localId;
+        final copy = File(mine().single.localFile!);
+        await closeApp(tester);
+        final data = jsonDecode(kept[ChatOutbox.storageKey]!) as Map;
+        expect((data['messages'] as List).single['message']['mediaSize'], 9);
+        copy.writeAsStringSync('record');
+        await openApp(tester);
+        expect(mine().single.status, MessageStatus.failed);
+        expect(uploads.asked, ['${kind.name} recording']);
+        expect(emitted(), isEmpty);
+        await tester.pump(const Duration(minutes: 2));
+        await settle(tester);
+        expect(uploads.asked, hasLength(1));
+        copy.writeAsStringSync('recording');
+        chat().retryMessage(id);
+        await settle(tester);
+        expect(uploads.asked, List.filled(2, '${kind.name} recording'));
+        expect(emitted().single['localId'], id);
+      },
+    );
+  }
+
+  fileTest('a damaged pending file never blocks a later intact attachment', (
+    tester,
+  ) async {
+    uploads.faults.add(http.ClientException('offline'));
+    await send(tester, 'cat');
+    final first = mine().single;
+    File(first.localFile!).writeAsBytesSync([]);
+    await chat().resumeSending();
+    await settle(tester);
+    expect(mine().single.status, MessageStatus.failed);
+    await send(tester, 'dog');
+    expect(uploads.asked, ['image cat', 'image dog']);
+    expect(emitted().single['localId'], isNot(first.localId));
+    expect(files().where((file) => file.endsWith('.incomplete')), isEmpty);
   });
 
   fileTest('a mismatched attachment cannot be sent on restart or retry', (

@@ -341,7 +341,7 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
 
   Future<void> _keep() async {
     final n = _n;
-    if (_busy || n == null) return;
+    if (_busy || n == null || !_canCount) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -357,8 +357,29 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
       );
     } catch (e) {
       // It may have been sold meanwhile: the figure to count against is new.
+      if (!mounted ||
+          !_canCount ||
+          !identical(api, ref.read(stockApiProvider(widget.businessId)))) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
       final fresh = await _readAgain(api);
       if (!mounted) return;
+      if (!_canCount ||
+          !identical(api, ref.read(stockApiProvider(widget.businessId)))) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (StockApi.mayHaveReachedServer(e) &&
+          _l.counted != n &&
+          fresh != null &&
+          fresh.done &&
+          fresh.counted == n &&
+          fresh.had == _shown &&
+          fresh.now == _shown) {
+        _on();
+        return;
+      }
       AzamanHaptics.warn();
       setState(() {
         _busy = false;
@@ -379,7 +400,7 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
   Future<CountLine?> _readAgain(StockApi api) async {
     try {
       return (await api.counts())
-          .where((c) => c.id == widget.countId)
+          .where((c) => c.id == widget.countId && c.open)
           .firstOrNull
           ?.lines
           .where((l) => l.id == _l.id)
@@ -389,72 +410,82 @@ class _CountOnePageState extends ConsumerState<_CountOnePage> {
     }
   }
 
+  bool get _canCount {
+    final access = ref.read(handsProvider(widget.businessId));
+    return !access.isLoading &&
+        (access.asData?.value.can('retail.manage') ?? false);
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: SettingsPage(
-      title: _lines.length == 1 ? 'Count' : '${_at + 1} of ${_lines.length}',
-      lower: (context, tone, look) => StepSlider(
-        step: _at,
-        child: Column(
-          key: ValueKey('counting-${_l.id}'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 18),
-              child: Center(
-                child: ExcludeSemantics(
-                  child: OnePicture(url: _l.picture, look: look, side: 112),
+  Widget build(BuildContext context) {
+    ref.watch(stockApiProvider(widget.businessId));
+    ref.watch(handsProvider(widget.businessId));
+    return PopScope(
+      canPop: !_busy,
+      child: SettingsPage(
+        title: _lines.length == 1 ? 'Count' : '${_at + 1} of ${_lines.length}',
+        lower: (context, tone, look) => StepSlider(
+          step: _at,
+          child: Column(
+            key: ValueKey('counting-${_l.id}'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Center(
+                  child: ExcludeSemantics(
+                    child: OnePicture(url: _l.picture, look: look, side: 112),
+                  ),
                 ),
               ),
-            ),
-            StepQuestion(
-              '${_l.name}: how many are there?',
-              look: look,
-              under: [
-                'Azaman has $_shown.',
-                if ((_l.aside ?? 0) > 0)
-                  '${_l.aside} more ${_l.aside == 1 ? 'is' : 'are'} set aside '
-                      'for orders: do not count those.',
-              ].join(' '),
-              error: _error,
-              errorKey: const ValueKey('count-error'),
-            ),
-            StepField(
-              key: const ValueKey('count-field'),
-              tone: tone,
-              look: look,
-              controller: _text,
-              label: 'On the shelf',
-              size: 26,
-              autofocus: true,
-              keyboard: TextInputType.number,
-              only: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(7),
-              ],
-              onChanged: () => setState(() {}),
-              onDone: _keep,
-            ),
-            StepButtons(
-              nextKey: const ValueKey('count-keep'),
-              look: look,
-              label: _at + 1 == _lines.length ? 'Keep it' : 'Next',
-              busy: _busy,
-              onNext: _n == null ? null : _keep,
-            ),
-            if (_lines.length > 1)
-              SettingsButton(
-                key: const ValueKey('count-skip'),
+              StepQuestion(
+                '${_l.name}: how many are there?',
                 look: look,
-                label: 'Skip this one',
-                onTap: _busy ? null : _on,
+                under: [
+                  'Azaman has $_shown.',
+                  if ((_l.aside ?? 0) > 0)
+                    '${_l.aside} more ${_l.aside == 1 ? 'is' : 'are'} set aside '
+                        'for orders: do not count those.',
+                ].join(' '),
+                error: _error,
+                errorKey: const ValueKey('count-error'),
               ),
-          ],
+              StepField(
+                key: const ValueKey('count-field'),
+                tone: tone,
+                look: look,
+                controller: _text,
+                label: 'On the shelf',
+                size: 26,
+                autofocus: true,
+                keyboard: TextInputType.number,
+                only: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(7),
+                ],
+                onChanged: () => setState(() {}),
+                onDone: _keep,
+              ),
+              StepButtons(
+                nextKey: const ValueKey('count-keep'),
+                look: look,
+                label: _at + 1 == _lines.length ? 'Keep it' : 'Next',
+                busy: _busy,
+                onNext: !_canCount || _n == null ? null : _keep,
+              ),
+              if (_lines.length > 1)
+                SettingsButton(
+                  key: const ValueKey('count-skip'),
+                  look: look,
+                  label: 'Skip this one',
+                  onTap: _busy ? null : _on,
+                ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// What will change, before it does.

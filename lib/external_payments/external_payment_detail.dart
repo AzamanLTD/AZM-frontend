@@ -13,7 +13,10 @@ class _PaymentDetailState extends State<_PaymentDetail>
     with WidgetsBindingObserver {
   ExternalPayment? _record;
   ShopQuote? _quote;
-  ShopQuote? _accepted;
+  // Preserve the reviewed terms across a lost acknowledgement and further
+  // read failures. Only a server read can resolve an interrupted decision.
+  ({ShopQuote quote, String decision, bool confirmed})? _attempt;
+  bool _confirming = false;
   Timer? _expiry;
   bool _deciding = false;
   int _submitted = 0;
@@ -68,7 +71,37 @@ class _PaymentDetailState extends State<_PaymentDetail>
     }
   }
 
-  Future<void> _load() async {
+  bool _reconcile(ShopQuote current, {required bool recovering}) {
+    final prior = _attempt;
+    if (prior != null) {
+      final reviewed = prior.quote;
+      if (current.orderId != reviewed.orderId ||
+          current.reference != reviewed.reference ||
+          current.version < reviewed.version) {
+        return false;
+      }
+      if (current.version == reviewed.version) {
+        if (!reviewed.sameTerms(current)) return false;
+        if (prior.confirmed && current.status != prior.decision) return false;
+        if (current.status == 'SENT') {
+          // A racing read may still see the old offer. Require a deliberate
+          // refresh before offering another confirmation, never resend here.
+          if (recovering || prior.decision == 'STALE') return false;
+        }
+      } else if (prior.confirmed && prior.decision == 'ACCEPTED') {
+        return false;
+      }
+    }
+    _attempt = switch (current.status) {
+      'ACCEPTED' ||
+      'DECLINED' ||
+      'EXPIRED' => (quote: current, decision: current.status, confirmed: true),
+      _ => null,
+    };
+    return true;
+  }
+
+  Future<void> _load({bool recovering = false}) async {
     if (_loading || _deciding) return;
     _expiry?.cancel();
     setState(() {
@@ -81,8 +114,15 @@ class _PaymentDetailState extends State<_PaymentDetail>
       final record = await widget.api.detail(widget.id);
       // Do not reveal receiving details for a different price or order
       // after the customer has explicitly approved the displayed offer.
-      if (_accepted?.matchesPayment(record) == false) {
-        throw const FormatException('Unexpected order after acceptance');
+      final prior = _attempt;
+      if (prior != null) {
+        if (prior.decision != 'ACCEPTED' ||
+            !prior.quote.matchesPayment(record)) {
+          throw const FormatException(
+            'Unexpected payment after quote decision',
+          );
+        }
+        _attempt = (quote: prior.quote, decision: 'ACCEPTED', confirmed: true);
       }
       if (mounted) {
         setState(() {
@@ -94,16 +134,19 @@ class _PaymentDetailState extends State<_PaymentDetail>
       if (mounted) {
         setState(() {
           final current = pending.quote;
-          final accepted = _accepted;
-          if (accepted != null &&
-              current != null &&
-              (current.status != 'ACCEPTED' ||
-                  current.reference != accepted.reference ||
-                  current.total != accepted.total ||
-                  current.version != accepted.version)) {
-            _error =
-                'The order does not match your accepted price. Refresh before paying.';
+          final priorVersion = _attempt?.quote.version;
+          if (current != null && !_reconcile(current, recovering: recovering)) {
+            _error = recovering
+                ? 'Your decision is not confirmed. Check the order again before paying.'
+                : 'The quote changed. Refresh before paying.';
             return;
+          }
+          // Re-open the price review at the heading when the merchant
+          // replaces an offer while the buyer is down at the decision buttons.
+          if (current != null &&
+              priorVersion != null &&
+              current.version > priorVersion) {
+            _submitted++;
           }
           _quote = current;
           if (current != null) {
@@ -126,41 +169,58 @@ class _PaymentDetailState extends State<_PaymentDetail>
   }
 
   Future<void> _decide(ShopQuote quote, bool accept) async {
-    if (!_canDecide(quote)) return;
-    final confirm = await AzamanConfirmSheet.show(
-      context,
-      title: accept
-          ? 'Accept quote ${quote.version}?'
-          : 'Decline quote ${quote.version}?',
-      message: accept
-          ? 'Agree to GH\u20b5 ${quote.total} for ${quote.reference}. No money moves when you accept.'
-          : 'This offer will close. You can still ask the shop for a new quote.',
-      confirmLabel: accept ? 'Accept quote' : 'Decline offer',
-      cancelLabel: 'Go back',
-    );
-    if (confirm != true || !mounted || !_canDecide(quote)) return;
-    if (!await askBeforePaying(context, reason: 'Answer this quote')) return;
+    if (_confirming || !_canDecide(quote)) return;
+    _confirming = true;
+    try {
+      final confirm = await AzamanConfirmSheet.show(
+        context,
+        title: accept
+            ? 'Accept quote ${quote.version}?'
+            : 'Decline quote ${quote.version}?',
+        message: accept
+            ? 'Agree to GH\u20b5 ${quote.total} for ${quote.reference}. No money moves when you accept.'
+            : 'This offer will close. You can still ask the shop for a new quote.',
+        confirmLabel: accept ? 'Accept quote' : 'Decline offer',
+        cancelLabel: 'Go back',
+      );
+      if (confirm != true || !mounted || !_canDecide(quote)) return;
+      if (!await askBeforePaying(context, reason: 'Answer this quote')) return;
+    } finally {
+      _confirming = false;
+    }
     if (!_canDecide(quote)) return;
     _expiry?.cancel();
     setState(() => _deciding = true);
+    final decision = accept ? 'ACCEPTED' : 'DECLINED';
+    var recovering = false;
     try {
       await widget.api.decideQuote(widget.id, quote, accept: accept);
-      if (accept) _accepted = quote;
+      _attempt = (quote: quote, decision: decision, confirmed: true);
     } catch (error) {
-      if (mounted) {
+      if (!mounted) return;
+      if (error is ApiException &&
+          error.statusCode >= 400 &&
+          error.statusCode < 500 &&
+          error.statusCode != 408) {
+        final stale = error.statusCode == 409;
+        if (stale) {
+          _attempt = (quote: quote, decision: 'STALE', confirmed: false);
+        }
         setState(() {
           _quote = null;
           _deciding = false;
-          _error = error is ApiException && error.statusCode == 409
+          _error = stale
               ? 'This quote has changed or expired. Refresh before deciding.'
               : 'We could not confirm your decision. Refresh to check the order.';
         });
+        return;
       }
-      return;
+      _attempt = (quote: quote, decision: decision, confirmed: false);
+      recovering = true;
     }
     if (!mounted) return;
     setState(() => _deciding = false);
-    await _load();
+    await _load(recovering: recovering);
   }
 
   Future<void> _edit(String mode) async {

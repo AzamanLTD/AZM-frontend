@@ -79,6 +79,16 @@ void main() {
     'otherPrice',
     'otherReference',
     'replayedOffer',
+    'lostAccept',
+    'lostDecline',
+    'lostThenRetry',
+    'lostOtherPrice',
+    'lostThenSent',
+    'replayedDecline',
+    'updatedAfterDecline',
+    'changedOutlet',
+    'staleThenRetry',
+    'rapidOpen',
   ]) {
     testWidgets(
       'Shop quote $mode uses only the displayed version and reloads the order',
@@ -86,18 +96,36 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
         final writes = <Object>[];
+        final destinations = <String>[];
         var reads = 0;
+        final expires = DateTime.now()
+            .toUtc()
+            .add(
+              mode == 'duringConfirm'
+                  ? const Duration(minutes: 1)
+                  : const Duration(hours: 12),
+            )
+            .toIso8601String();
+        final decline = const {
+          'decline',
+          'lostDecline',
+          'replayedDecline',
+          'updatedAfterDecline',
+        }.contains(mode);
         final api = ExternalPaymentsApi(
           shop: true,
           client: ApiClient(
             client: MockClient((r) async {
               if (r.method == 'POST') {
-                expect(
-                  r.url.path,
-                  '/api/external-payments/shop/orders/record-1/quote/decision',
-                );
+                destinations.add(r.url.path);
                 writes.add(jsonDecode(r.body));
-                if (mode == 'stale') {
+                if (mode.startsWith('lost')) {
+                  return response({
+                    'success': false,
+                    'message': 'Gateway timeout',
+                  }, 504);
+                }
+                if (mode.startsWith('stale')) {
                   return response({
                     'success': false,
                     'message': 'changed',
@@ -106,13 +134,22 @@ void main() {
                 return response({
                   'success': true,
                   'version': 3,
-                  'decision': mode == 'decline' ? 'DECLINED' : 'ACCEPTED',
+                  'decision': decline ? 'DECLINED' : 'ACCEPTED',
                 });
               }
               reads++;
+              if (mode == 'lostThenRetry' && reads == 2) {
+                return response({
+                  'success': false,
+                  'message': 'Not reachable',
+                }, 503);
+              }
               if (writes.isNotEmpty &&
                   const [
                     'accept',
+                    'lostAccept',
+                    'lostThenRetry',
+                    'lostOtherPrice',
                     'otherOrder',
                     'otherPrice',
                     'otherReference',
@@ -124,7 +161,9 @@ void main() {
                     if (mode == 'otherOrder') 'id': 'record-2',
                     'description': mode == 'otherReference' ? 'A2' : 'A1',
                     'kind': 'SHOP',
-                    'amount': mode == 'otherPrice' ? '36.00' : '35.99',
+                    'amount': mode == 'otherPrice' || mode == 'lostOtherPrice'
+                        ? '36.00'
+                        : '35.99',
                     'revision': 'rev',
                     'destination': {
                       'channel': 'MOMO',
@@ -141,23 +180,28 @@ void main() {
                 'orderRef': 'A1',
                 'title': 'Shirt',
                 'quote': {
-                  'version': 3,
+                  'version': mode == 'updatedAfterDecline' && writes.isNotEmpty
+                      ? 4
+                      : 3,
                   'original': '45.00',
                   'total': '35.99',
                   'discount': '9.01',
-                  'expiresAt': DateTime.now()
-                      .toUtc()
-                      .add(
-                        mode == 'duringConfirm'
-                            ? const Duration(minutes: 1)
-                            : const Duration(hours: 12),
-                      )
-                      .toIso8601String(),
+                  'expiresAt': expires,
+                  'outlet': mode == 'changedOutlet' && writes.isNotEmpty
+                      ? 'east'
+                      : 'west',
                   'status': mode == 'expired'
                       ? 'EXPIRED'
-                      : writes.isEmpty || mode == 'replayedOffer'
+                      : writes.isEmpty ||
+                            const {
+                              'replayedOffer',
+                              'lostThenSent',
+                              'replayedDecline',
+                              'updatedAfterDecline',
+                              'staleThenRetry',
+                            }.contains(mode)
                       ? 'SENT'
-                      : mode == 'decline'
+                      : decline
                       ? 'DECLINED'
                       : 'ACCEPTED',
                 },
@@ -212,8 +256,24 @@ void main() {
           expect(writes, isEmpty);
           return;
         }
-        final decline = mode == 'decline';
-        await tap(decline ? 'Decline quote' : 'Accept updated quote');
+        if (mode == 'rapidOpen') {
+          await Scrollable.ensureVisible(
+            t.element(find.text('Accept updated quote')),
+            alignment: .5,
+          );
+          await t.pumpAndSettle();
+          final answer = t
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Accept updated quote'),
+              )
+              .onPressed!;
+          answer();
+          answer();
+          await t.pumpAndSettle();
+          expect(find.text('Accept quote'), findsOneWidget);
+        } else {
+          await tap(decline ? 'Decline quote' : 'Accept updated quote');
+        }
         expect(writes, isEmpty);
         if (mode == 'duringConfirm') {
           await t.pump(const Duration(minutes: 2));
@@ -224,13 +284,18 @@ void main() {
           return;
         }
         await tap(decline ? 'Decline offer' : 'Accept quote');
+        expect(destinations, [
+          '/api/external-payments/shop/orders/record-1/quote/decision',
+        ]);
         expect(writes, [
           {'version': 3, 'decision': decline ? 'DECLINED' : 'ACCEPTED'},
         ]);
-        expect(reads, mode == 'stale' ? 1 : 2);
+        expect(reads, mode.startsWith('stale') ? 1 : 2);
         expect(
           find.text('Receiving details'),
-          mode == 'accept' ? findsOneWidget : findsNothing,
+          mode == 'accept' || mode == 'lostAccept'
+              ? findsOneWidget
+              : findsNothing,
         );
         if (mode.startsWith('other') || mode == 'replayedOffer') {
           expect(find.text('Retry'), findsOneWidget);
@@ -240,10 +305,43 @@ void main() {
         if (mode == 'stale') {
           expect(find.textContaining('changed or expired'), findsOneWidget);
         }
-        if (mode == 'pending') {
+        if (mode == 'pending' || mode == 'rapidOpen') {
           expect(find.textContaining('Price accepted'), findsOneWidget);
         }
-        if (decline) {
+        if (mode == 'lostThenRetry') {
+          await tap('Retry');
+          expect(reads, 3);
+          expect(find.text('Receiving details'), findsOneWidget);
+          expect(writes, hasLength(1));
+        }
+        if (mode == 'staleThenRetry') {
+          await tap('Retry');
+          expect(reads, 2);
+          expect(find.text('Accept updated quote'), findsNothing);
+          expect(writes, hasLength(1));
+        }
+        if (const {
+          'changedOutlet',
+          'lostOtherPrice',
+          'replayedDecline',
+          'lostThenSent',
+        }.contains(mode)) {
+          expect(find.text('Retry'), findsOneWidget);
+          expect(find.text('Accept updated quote'), findsNothing);
+          expect(find.text('Upload receipt'), findsNothing);
+          await tap('Retry');
+          expect(reads, 3);
+          expect(writes, hasLength(1));
+          expect(
+            find.text('Accept updated quote'),
+            mode == 'lostThenSent' ? findsOneWidget : findsNothing,
+          );
+        }
+        if (mode == 'updatedAfterDecline') {
+          expect(find.textContaining('Quote 4'), findsOneWidget);
+          expect(find.text('Accept updated quote'), findsOneWidget);
+        }
+        if (mode == 'decline' || mode == 'lostDecline') {
           expect(find.textContaining('Quote declined'), findsOneWidget);
         }
       },

@@ -214,7 +214,7 @@ class _Shop extends BusinessServer {
       counts = [
         {...counts.first, 'status': 'RECONCILED'},
       ];
-      return (200, {'success': true, 'stockCount': counts.first});
+      return _lost((200, {'success': true, 'stockCount': counts.first}));
     }
     if (path.contains('/items/')) {
       final items = counts.first['items'] as List<Json>;
@@ -225,7 +225,7 @@ class _Shop extends BusinessServer {
         if (body['systemQty'] != null) 'systemQty': body['systemQty'],
         'stockState': 'SAME',
       };
-      return (200, {'success': true, 'item': items[at]});
+      return _lost((200, {'success': true, 'item': items[at]}));
     }
     return (404, {'success': false, 'message': 'No $path'});
   }
@@ -824,6 +824,85 @@ void main() {
   });
 
   group('counting', () {
+    testWidgets(
+      'a lost line reply and lost finish reply recover without a second write',
+      (tester) async {
+        final server = _Shop();
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        await tapKey(tester, 'stock-count');
+        await tapKey(tester, 'count-next');
+        await typeIn(tester, 'count-field', '0');
+        server.loseAnswer = true;
+        await tapKey(tester, 'count-keep');
+        expect(find.textContaining('2 more are set aside'), findsOneWidget);
+        await tapKey(tester, 'count-skip');
+        expect(_textOf(tester, 'count-done'), '1 of 2');
+        await tapKey(tester, 'count-finish');
+        server.loseAnswer = true;
+        await tapKey(tester, 'finish-save');
+        expect(byKey('stock-low'), findsOneWidget);
+        expect(
+          server.said.where((r) => r.path.contains('/items/')),
+          hasLength(1),
+        );
+        expect(
+          server.said.where((r) => r.path.endsWith('/reconcile')),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('only a complete matching closed count is a receipt', () {
+      final rice = _counted('a', 'Rice', 12, counted: 0);
+      final oil = _counted('b', 'Oil', 6);
+      final row = {
+        'id': 'c1',
+        'status': 'RECONCILED',
+        'items': [rice, oil],
+      };
+      final review = StockCount.read({...row, 'status': 'OPEN'})!;
+      expect(StockApi.matchesClosedSheet(review, row), isTrue);
+      for (final change in <Json>[
+        {'id': 'c2'},
+        {'status': 'OPEN'},
+        {
+          'items': [rice],
+        },
+        {
+          'items': [rice, oil, oil],
+        },
+        {
+          'items': [
+            rice,
+            {...oil, 'countedQty': 1},
+          ],
+        },
+        {
+          'items': [
+            {...rice, 'countedQty': null},
+            oil,
+          ],
+        },
+        {
+          'items': [
+            {...rice, 'systemQty': 11},
+            oil,
+          ],
+        },
+        {
+          'items': [
+            rice,
+            {...oil}..remove('countedQty'),
+          ],
+        },
+      ]) {
+        expect(
+          StockApi.matchesClosedSheet(review, {...row, ...change}),
+          isFalse,
+        );
+      }
+    });
+
     testWidgets('one after the other, against what was shown, then finished', (
       tester,
     ) async {

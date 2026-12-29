@@ -373,6 +373,7 @@ class ShopQuote {
     : reference = data['orderRef'] as String,
       title = data['title'] as String,
       version = data['quote']['version'] as int,
+      outlet = data['quote']['outlet'] as String?,
       status = data['quote']['status'] as String,
       original = data['quote']['original'] as String,
       total = data['quote']['total'] as String,
@@ -397,6 +398,18 @@ class ShopQuote {
 
   bool get isOpen => status == 'SENT' && expiresAt.isAfter(DateTime.now());
 
+  // A quote version is immutable. Its server status can change independently.
+  bool sameTerms(ShopQuote other) =>
+      orderId == other.orderId &&
+      version == other.version &&
+      reference == other.reference &&
+      title == other.title &&
+      outlet == other.outlet &&
+      expiresAt.isAtSameMomentAs(other.expiresAt) &&
+      cediPesewas(original) == cediPesewas(other.original) &&
+      cediPesewas(total) == cediPesewas(other.total) &&
+      cediPesewas(discount) == cediPesewas(other.discount);
+
   bool matchesPayment(ExternalPayment record) =>
       record.id == orderId &&
       record.kind == 'SHOP' &&
@@ -405,6 +418,7 @@ class ShopQuote {
       cediPesewas(record.amount) == cediPesewas(total);
 
   final int version;
+  final String? outlet;
   final String orderId, reference, title, status, original, total, discount;
   final DateTime expiresAt;
 }

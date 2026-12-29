@@ -525,6 +525,40 @@ class StockApi extends BusinessApi {
     }
   }
 
+  static bool mayHaveReachedServer(Object error) =>
+      error is! FormatException &&
+      (error is! ApiException ||
+          error.statusCode >= 500 ||
+          error.statusCode == 408);
+
+  // A dropped reconcile reply is not permission to submit twice. Require
+  // the entire reviewed set, including skipped rows, on the same closed sheet.
+  static bool matchesClosedSheet(StockCount review, Json row) {
+    if (row['id'] != review.id ||
+        row['status'] != 'RECONCILED' ||
+        row['items'] is! List) {
+      return false;
+    }
+    final remaining = {for (final line in review.lines) line.id: line};
+    if (remaining.length != review.lines.length) return false;
+    final seen = <String>{};
+    for (final raw in row['items'] as List) {
+      if (raw is! Map || !raw.containsKey('countedQty')) return false;
+      final id = raw['id'];
+      if (id is! String || id.isEmpty || !seen.add(id)) return false;
+      final line = remaining.remove(id);
+      if (line?.counted == null) {
+        // Products no longer tracked may still have cleared rows.
+        if (raw['countedQty'] != null) return false;
+      } else if (_quantity(raw['countedQty']) != line!.counted ||
+          _quantity(raw['systemQty']) != line.had) {
+        return false;
+      }
+    }
+    return remaining.isEmpty &&
+        review.gone.every((line) => seen.contains(line.id));
+  }
+
   /// Submit the figures on the review screen, including an empty count.
   Future<void> putInPlace(StockCount count) async {
     final at = '$_counts/${inPath(count.id)}';
@@ -541,15 +575,37 @@ class StockApi extends BusinessApi {
         _sure(null);
       }
     }
-    final body = await post('$at/reconcile', {
-      'expectedLines': [
-        for (final line in count.lines)
-          if (line.counted != null)
-            {'id': line.id, 'systemQty': line.had, 'countedQty': line.counted},
-      ],
-    });
+    late final Json body;
+    try {
+      body = await post('$at/reconcile', {
+        'expectedLines': [
+          for (final line in count.lines)
+            if (line.counted != null)
+              {
+                'id': line.id,
+                'systemQty': line.had,
+                'countedQty': line.counted,
+              },
+        ],
+      });
+    } catch (error) {
+      if (!mayHaveReachedServer(error)) rethrow;
+      try {
+        final rows = _rows(await read(_counts), 'stockCounts');
+        final matching = rows.whereType<Map>().where(
+          (r) => r['id'] == count.id,
+        );
+        if (matching.length == 1 &&
+            matchesClosedSheet(count, readMap(matching.single))) {
+          return;
+        }
+      } catch (_) {
+        // Keep the original failure when the recovery read also failed.
+      }
+      rethrow;
+    }
     final saved = readMap(body['stockCount']);
-    if (saved['id'] != count.id || saved['status'] != 'RECONCILED') {
+    if (!matchesClosedSheet(count, saved)) {
       _sure(null);
     }
   }

@@ -73,7 +73,12 @@ class ChatFiles {
   final ChatFileSender _send;
 
   /// Kept since the app was opened: the tidying at the start leaves these.
-  final Set<String> _fresh = {};
+  final Map<String, int> _fresh = {};
+
+  /// Voice recordings do not arrive with a declared length. Remember the
+  /// original size before the first upload so a restart can check it too.
+  int? keptSize(String path) => _fresh[nameOf(path)];
+
   final Map<String, ValueNotifier<double?>> _progress = {};
   final Map<String, Completer<void>> _stops = {};
 
@@ -113,6 +118,7 @@ class ChatFiles {
   }
 
   Future<String?> _copy(String localId, String from) async {
+    File? partial;
     try {
       final folder = await _folder();
       if (folder == null) return null;
@@ -121,12 +127,32 @@ class ChatFiles {
       final ending = dot < 0 ? '' : name.substring(dot).toLowerCase();
       final kept =
           '$localId${RegExp(r'^\.[a-z0-9]{1,8}$').hasMatch(ending) ? ending : ''}';
-      _fresh.add(kept);
+      final source = File(from);
+      final bytes = await source.length();
+      if (bytes <= 0) return null;
       await folder.create(recursive: true);
-      return (await File(from).copy('${folder.path}/$kept')).path;
+      final target = '${folder.path}/$kept';
+      // Do not expose an interrupted copy under the durable outbox name.
+      // A staging suffix cannot be mistaken for a saved extension, even
+      // when the source is an extensionless recording.
+      partial = File('$target.incomplete');
+      await source.copy(partial.path);
+      if (await partial.length() != bytes) return null;
+      await partial.rename(target);
+      partial = null;
+      _fresh[kept] = bytes;
+      return target;
     } catch (e) {
       debugPrint('[ChatFiles] could not be kept: ${e.runtimeType}');
       return null;
+    } finally {
+      if (partial != null) {
+        try {
+          await partial.delete();
+        } on FileSystemException {
+          // Startup cleanup also removes abandoned partial copies.
+        }
+      }
     }
   }
 
@@ -161,7 +187,7 @@ class ChatFiles {
       if (folder == null || !await folder.exists()) return;
       await for (final entry in folder.list()) {
         final name = nameOf(entry.path);
-        if (names.contains(name) || _fresh.contains(name)) continue;
+        if (names.contains(name) || _fresh.containsKey(name)) continue;
         await entry.delete();
       }
     } catch (e) {
@@ -201,14 +227,23 @@ class ChatFiles {
     final progress = _progress.putIfAbsent(localId, () => ValueNotifier(null));
     final stop = _stops[localId] = Completer<void>();
     try {
-      // Cancel also covers the asynchronous existence check, before the
-      // transport has been given either the file or any credentials.
-      if (!await File(path).exists() || stop.isCompleted) {
+      // After an interrupted write, a matching filename alone is not enough.
+      // Never send a partial recording, an empty document or a linked file.
+      final file = File(path);
+      if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const ChatFileGone();
+      }
+      final expected = message.mediaSize ?? keptSize(path);
+      final size = await file.length();
+      if (stop.isCompleted ||
+          size <= 0 ||
+          (expected != null && expected != size)) {
         throw const ChatFileGone();
       }
       return await _send(
         message,
-        File(path),
+        file,
         onProgress: (part) {
           if (identical(_stops[localId], stop)) {
             progress.value = part.clamp(0.0, 1.0);
