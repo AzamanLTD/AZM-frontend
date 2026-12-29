@@ -8,7 +8,12 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/theme/media_shadow.dart';
 import 'package:azaman/widgets/chat/chat_preview.dart';
+import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/chat/preview_identity.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +31,80 @@ class _Api extends ApiClient {
 }
 
 void main() {
+  test('only a trusted sender portrait can be used, without loading an inbox', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const photo =
+        'https://res.cloudinary.com/example/image/upload/v1/azaman/users/avatars/sam.jpg';
+    const data = {
+      'type': 'GROUP_CHAT',
+      'groupId': 'g1',
+      'senderId': '43',
+      'senderName': 'Sam',
+    };
+    final sender = previewIdentity(container, {
+      ...data,
+      'senderPhotoUrl': photo,
+    }, 'Lunch');
+    expect(sender, (name: 'Sam', photo: photo));
+    expect(container.exists(friendProvider), isFalse);
+    for (final bad in [
+      'https://res.cloudinary.com/example/image/upload/v1/azaman/proofs/sam.jpg',
+      'https://unrelated.invalid/uploads/avatars/sam.jpg',
+      '/uploads/avatars/../proofs/sam.jpg',
+      'https:/uploads/avatars/sam.jpg',
+      'https://lh3.googleusercontent.com.evil.invalid/a/a',
+      'https://lh3.googleusercontent.com/a/other?url=photo',
+      '',
+    ]) {
+      expect(
+        previewIdentity(container, {
+          ...data,
+          'senderPhotoUrl': bad,
+        }, 'Lunch').photo,
+        isNull,
+      );
+    }
+    expect(
+      previewIdentity(container, {
+        'type': 'GROUP_CHAT',
+        'groupId': 'g1',
+        'senderPhotoUrl': photo,
+      }, 'Lunch'),
+      (name: 'Lunch', photo: null),
+    );
+  });
+
+  testWidgets(
+    'a warm inbox fallback must match the sender and the conversation',
+    (t) async {
+      prepareChat();
+      useSecureStorage({});
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith((ref) => SignedInMember()),
+          apiClientProvider.overrideWithValue(_Api()),
+        ],
+      );
+      addTearDown(container.dispose);
+      const url = 'https://lh3.googleusercontent.com/a-/abc=s96-c';
+      container.read(friendProvider).friends = [
+        {
+          'friendshipId': 'f',
+          'friend': {'id': 8, 'profilePictureUrl': url},
+        },
+      ];
+      String? photo(String id, String sender) => previewIdentity(container, {
+        'type': 'FRIEND_CHAT',
+        'friendshipId': id,
+        'senderId': sender,
+      }, 'Ama').photo;
+      expect(photo('f', '8'), url);
+      expect(photo('other', '8'), isNull);
+      expect(photo('f', '12'), isNull);
+    },
+  );
+
   testWidgets(
     'previews belong to this account and never cover its open conversation',
     (tester) async {
@@ -79,6 +158,11 @@ void main() {
       show('c', body: 'duplicate');
       await tester.pumpAndSettle();
       expect(find.text('New message'), findsOneWidget);
+      final avatar = tester.widget<AzAvatar>(find.byType(AzAvatar));
+      expect(avatar.name, 'Ama');
+      expect(avatar.imageUrl, isNull);
+      expect(find.byTooltip('Dismiss notification'), findsNothing);
+      expect(find.byType(IconButton), findsNothing);
       expect(find.text('private words'), findsNothing);
       expect(find.text('duplicate'), findsNothing);
       expect(heard, [ChatCue.incoming]);
@@ -138,8 +222,25 @@ void main() {
       }
 
       await mount(1);
+      final surface = find.byKey(const ValueKey('preview-surface'));
+      final frame =
+          tester.widget<DecoratedBox>(surface).decoration as BoxDecoration;
+      expect(frame.border, isNull);
+      expect(frame.boxShadow, mediaShadow);
+      expect(
+        tester
+            .widget<Material>(
+              find
+                  .descendant(of: surface, matching: find.byType(Material))
+                  .first,
+            )
+            .elevation,
+        0,
+      );
       await tester.tap(find.text('Meet at five?'));
       expect(opened, 1);
+      await tester.tap(find.byType(AzAvatar));
+      expect(opened, 2);
       await mount(2);
       await tester.fling(find.text('Yaw'), const Offset(0, -110), 1000);
       await tester.pumpAndSettle();
@@ -158,6 +259,7 @@ void main() {
       var closed = false;
       await tester.pumpWidget(
         MaterialApp(
+          theme: ThemeProvider.getThemeData(AzamanTheme.dark),
           home: MediaQuery(
             data: const MediaQueryData(
               size: Size(320, 568),
@@ -191,9 +293,24 @@ void main() {
         ),
       );
       expect(find.text('Reply'), findsNothing);
+      final face = tester.getRect(find.byType(AzAvatar));
       await tester.drag(find.byType(ChatPreviewBanner), const Offset(0, 72));
       await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(AzAvatar)), face);
+      expect(
+        tester.widget<Text>(find.text('Meet me at the park later')).maxLines,
+        2,
+      );
       final field = find.byType(TextField);
+      expect(find.byType(AzAvatar), findsOneWidget);
+      expect(find.byType(IconButton), findsNothing);
+      final decoration = tester
+          .widget<InputDecorator>(find.byType(InputDecorator))
+          .decoration;
+      expect(decoration.focusedBorder, InputBorder.none);
+      expect(decoration.enabledBorder, InputBorder.none);
+      expect(decoration.focusedErrorBorder, InputBorder.none);
+      expect(decoration.filled, isFalse);
       await tester.enterText(field, '   ');
       await tester.tap(find.byType(AzamanSendButton));
       expect(sent, isEmpty);
@@ -206,6 +323,13 @@ void main() {
       expect(closed, isFalse);
       expect(find.text(' Hello  '), findsOneWidget);
       expect(find.textContaining('Couldn’t confirm'), findsOneWidget);
+      expect(
+        tester
+            .widget<InputDecorator>(find.byType(InputDecorator))
+            .decoration
+            .errorText,
+        isNull,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
+import '../../theme/media_shadow.dart';
+import '../az_avatar.dart';
+import 'message_input_style.dart';
+import 'preview_identity.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
@@ -109,6 +112,7 @@ abstract final class ChatPreviews {
             : null);
     if (overlay == null) return;
     _dismiss();
+    final identity = previewIdentity(container, data, title);
     late final OverlayEntry entry;
     bool active() =>
         identical(_entry, entry) &&
@@ -134,6 +138,8 @@ abstract final class ChatPreviews {
             palette: ref.watch(themeProvider).colors,
             title: title,
             body: body,
+            avatarName: identity.name,
+            avatarUrl: identity.photo,
             onDismiss: close,
             onOpen: () {
               if (!active()) return;
@@ -170,6 +176,8 @@ class ChatPreviewBanner extends StatefulWidget {
     super.key,
     required this.tier,
     this.palette,
+    this.avatarName,
+    this.avatarUrl,
     required this.title,
     required this.body,
     required this.onDismiss,
@@ -180,6 +188,7 @@ class ChatPreviewBanner extends StatefulWidget {
   final AzTier tier;
   final AzamanColors? palette;
   final String title, body;
+  final String? avatarName, avatarUrl;
   final VoidCallback onDismiss, onOpen, onEdit;
   final PreviewReply reply;
   @override
@@ -295,11 +304,12 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
     final colors = theme.colorScheme;
     final ink = widget.palette?.onAccent ?? colors.onPrimary;
     final full = widget.tier == AzTier.full;
+    final radius = BorderRadius.circular(22);
     final content = Material(
-      color: colors.surface,
-      elevation: 5,
-      shadowColor: Colors.black.withValues(alpha: .24),
-      borderRadius: BorderRadius.circular(22),
+      color: theme.brightness == Brightness.dark
+          ? Color.alphaBlend(const Color(0x10FFFFFF), colors.surface)
+          : colors.surface,
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
         physics: const ClampingScrollPhysics(),
@@ -329,16 +339,34 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                 },
                 onVerticalDragCancel: _resetDrag,
                 onVerticalDragEnd: _endDrag,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: _editing ? null : widget.onOpen,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+                child: InkWell(
+                  onTap: _editing ? null : widget.onOpen,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          14,
+                          12,
+                          16,
+                          _editing ? 12 : 8,
+                        ),
+                        child: Row(
+                          children: [
+                            ExcludeSemantics(
+                              child: MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.3,
+                                child: AzAvatar(
+                                  name: widget.avatarName ?? widget.title,
+                                  imageUrl: widget.avatarUrl,
+                                  size: 46,
+                                  fallbackInk: colors.onSurface,
+                                  fallbackFill: colors.surfaceContainerHighest,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
                               child: Semantics(
                                 liveRegion: true,
                                 child: Column(
@@ -356,7 +384,7 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                                     if (widget.body.trim().isNotEmpty)
                                       Text(
                                         widget.body,
-                                        maxLines: _editing ? 1 : 2,
+                                        maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.bodyMedium
                                             ?.copyWith(
@@ -367,36 +395,23 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Dismiss notification',
-                          onPressed: _close,
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          icon: Icon(
-                            HugeIconsStroke.cancel01,
-                            size: 18,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (!_editing)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 7),
-                        child: Container(
-                          width: 30,
-                          height: 3,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(2),
-                            color: colors.onSurface.withValues(alpha: .23),
-                          ),
+                          ],
                         ),
                       ),
-                  ],
+                      if (!_editing)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Container(
+                            width: 30,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(2),
+                              color: colors.onSurface.withValues(alpha: .23),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -406,24 +421,35 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                 child: Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        autofocus: true,
-                        controller: _text,
-                        readOnly: _sending,
-                        minLines: 1,
-                        maxLines: 3,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _send(),
-                        decoration: InputDecoration(
-                          hintText: 'Reply',
-                          filled: true,
-                          errorMaxLines: 3,
-                          errorText: _error
-                              ? 'Couldn’t confirm. Check the chat before trying again.'
-                              : null,
-                          border: OutlineInputBorder(
-                            borderSide: BorderSide.none,
-                            borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        decoration: BoxDecoration(
+                          color: colors.onSurface.withValues(
+                            alpha: theme.brightness == Brightness.dark
+                                ? .09
+                                : .055,
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: Center(
+                          heightFactor: 1,
+                          child: TextField(
+                            autofocus: true,
+                            controller: _text,
+                            readOnly: _sending,
+                            minLines: 1,
+                            maxLines: 3,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            style: messageInputStyle(
+                              widget.palette?.textPrimary ?? colors.onSurface,
+                            ),
+                            decoration: messageInputDecoration(
+                              hint: 'Reply',
+                              hintColor:
+                                  widget.palette?.textTertiary ??
+                                  colors.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
@@ -456,18 +482,35 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                   ],
                 ),
               ),
+            if (_error)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(
+                    'Couldn’t confirm. Check the chat before trying again.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
-    final banner = full
-        ? AnimatedSize(
-            duration: const Duration(milliseconds: 190),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: content,
-          )
-        : content;
+    final banner = DecoratedBox(
+      key: const ValueKey('preview-surface'),
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: mediaShadow),
+      child: full
+          ? AnimatedSize(
+              duration: const Duration(milliseconds: 190),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: content,
+            )
+          : content,
+    );
     final motion = _motion.drive(CurveTween(curve: Curves.easeOutCubic));
     return Positioned(
       top: 0,

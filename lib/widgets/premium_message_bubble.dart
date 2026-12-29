@@ -14,6 +14,7 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_release.dart';
+import 'package:azaman/theme/media_shadow.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
@@ -1027,15 +1028,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         ? tone.outgoingFill
                                         : tone.incomingFill),
                               borderRadius: bubbleRadius,
-                              boxShadow: bareMedia
-                                  ? const [
-                                      BoxShadow(
-                                        color: Color(0x1A000000),
-                                        blurRadius: 5,
-                                        offset: Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
+                              boxShadow: bareMedia ? mediaShadow : null,
                             ),
                             child: Padding(
                               padding: bareMedia

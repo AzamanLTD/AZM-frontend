@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/theme/media_shadow.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Lightweight in-app notification banner for foreground FCM messages.
@@ -143,17 +144,7 @@ class _InAppPushBannerState extends State<InAppPushBanner>
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
               borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-              border: Border.all(
-                color: theme.dividerColor.withValues(alpha: 0.5),
-                width: 0.5,
-              ),
+              boxShadow: mediaShadow,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
