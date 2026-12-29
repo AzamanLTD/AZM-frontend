@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_picture_index.dart';
 
 enum ChatDownloadPhase { idle, downloading, ready, failed }
 
@@ -71,10 +72,12 @@ class ChatDocumentDownloads {
     Future<Directory> Function()? temporaryDirectory,
     http.Client Function()? client,
     this.maxBytes = 25 * 1024 * 1024,
-  }) : _signedIn = userId != null && userId.isNotEmpty,
+  }) : _userId = userId,
+       _signedIn = userId != null && userId.isNotEmpty,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
        _client = client ?? http.Client.new;
 
+  final String? _userId;
   final bool _signedIn;
   final Future<Directory> Function() _temporaryDirectory;
   final http.Client Function() _client;
@@ -177,6 +180,57 @@ class ChatDocumentDownloads {
     } catch (_) {
       if (identical(_folder, folder)) _folder = null;
       rethrow;
+    }
+  }
+
+  /// Snapshot only the current session's complete downloads. Never enumerate
+  /// other sessions, start a download or return any path to the caller.
+  Future<Map<String, int>> measuredBytes(String owner) async {
+    if (_closed || !_signedIn || owner != _userId || _folder == null) {
+      return const {};
+    }
+    final result = <String, int>{};
+    final seen = <String>{};
+    try {
+      final root = await _folder;
+      if (root == null ||
+          _closed ||
+          await FileSystemEntity.type(root.path, followLinks: false) !=
+              FileSystemEntityType.directory) {
+        return const {};
+      }
+      for (final entry in _items.entries.toList()) {
+        if (_closed) return const {};
+        final message = entry.key.$1;
+        final ready = entry.value.value;
+        final path = ready.path;
+        if (message == null ||
+            message.isEmpty ||
+            path == null ||
+            ready.phase != ChatDownloadPhase.ready ||
+            !seen.add(path)) {
+          continue;
+        }
+        final file = File(path);
+        if (file.parent.parent.path != root.path ||
+            await FileSystemEntity.type(file.parent.path, followLinks: false) !=
+                FileSystemEntityType.directory ||
+            !await usableChatDocument(
+              path,
+              expectedBytes: ready.received,
+              maxBytes: maxBytes,
+            )) {
+          continue;
+        }
+        // The physical length was checked against the completed writer above.
+        if (!identical(entry.value.value, ready)) continue;
+        final key = ChatPictureIndex.documentKey(owner, message, entry.key.$2);
+        result[key] = (result[key] ?? 0) + ready.received;
+      }
+      return _closed ? const {} : result;
+    } catch (_) {
+      // Session ended, or the OS removed its temporary folder mid-scan.
+      return const {};
     }
   }
 

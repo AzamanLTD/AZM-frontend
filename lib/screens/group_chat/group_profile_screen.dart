@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/screens/chat_transactions_screen.dart';
 import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -78,6 +79,19 @@ class GroupProfileScreen extends ConsumerWidget {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Transactions',
+            icon: Icon(
+              HugeIconsStroke.invoice01,
+              color: colors.textPrimary,
+              size: 20,
+            ),
+            onPressed: () => ChatTransactionsScreen.open(
+              context,
+              chatId: groupId,
+              group: true,
+            ),
+          ),
           if (_isAdmin(groupAsync.valueOrNull, me?.id))
             IconButton(
               key: const ValueKey('group-edit'),

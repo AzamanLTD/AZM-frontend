@@ -66,6 +66,17 @@ class ChatMessage {
   // ── Content ──────────────────────────────────────────────────────────
   final String text;
   final MessageKind kind;
+
+  bool get isTransactionRecord => switch (kind) {
+    MessageKind.transaction ||
+    MessageKind.peerTransfer ||
+    MessageKind.transferRequest ||
+    MessageKind.billPayRequest ||
+    MessageKind.financeMoment ||
+    MessageKind.ticketLink ||
+    MessageKind.susuEvent => true,
+    _ => false,
+  };
   final DateTime timestamp;
   MessageStatus status; // mutable — updated by socket events
 
@@ -380,6 +391,8 @@ class ChatMessage {
       case 'SYSTEM':
       case 'SYSTEM_URGENCY':
         return MessageKind.system;
+      case 'MONEY_REQUEST':
+      case 'ESCROW_TICKET':
       case 'PAYMENT_TRANSFER':
         return MessageKind.transaction;
       case 'TRANSFER_SENT':

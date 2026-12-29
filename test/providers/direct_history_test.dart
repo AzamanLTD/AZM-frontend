@@ -110,6 +110,132 @@ void main() {
     },
   );
 
+  test(
+    'a malformed history blob cannot block future writes or receipts',
+    () async {
+      final history = DirectHistory();
+      kept['other'] = 'untouched';
+      kept[DirectHistory.key] = '{"chats":';
+      expect(await history.restore('$me', 'f1', '$friend'), isEmpty);
+      expect(kept, {'other': 'untouched'});
+      kept[DirectHistory.key] = '[';
+      final saved = <String>[];
+      await history.save('$me', 'f1', '$friend', [
+        message(1),
+      ], onStored: saved.addAll);
+      expect(saved, ['m1']);
+      expect((await history.restore('$me', 'f1', '$friend')).single.id, 'm1');
+      expect(kept['other'], 'untouched');
+    },
+  );
+
+  test(
+    'prepending rejects damaged or unconfirmed rows and keeps other threads',
+    () async {
+      final history = DirectHistory();
+      await history.save('$me', 'f1', '$friend', [
+        message(1),
+        message(2),
+        message(3),
+        message(4),
+      ]);
+      await history.save('$me', 'f2', '12', [
+        message(5, {'senderId': 12}),
+      ]);
+      final saved = jsonDecode(kept[DirectHistory.key]!) as Map;
+      final rows = saved['chats']['f1']['rows'] as List;
+      rows[1]['status'] = 'unknown';
+      rows[2]['content'] = null;
+      rows[3]['createdAt'] = 'not a time';
+      saved['chats']['bad'] = {'at': 42, 'rows': {}};
+      kept[DirectHistory.key] = jsonEncode(saved);
+      await history.save('$me', 'f1', '$friend', [message(6)], prepend: true);
+      expect((await history.restore('$me', 'f1', '$friend')).map((m) => m.id), [
+        'm6',
+        'm1',
+      ]);
+      expect((await history.restore('$me', 'f2', '12')).single.id, 'm5');
+      expect(kept[DirectHistory.key], isNot(contains('unknown')));
+      final again = jsonDecode(kept[DirectHistory.key]!) as Map;
+      again['chats']['f1']['rows'][0]['status'] = 'sending';
+      kept[DirectHistory.key] = jsonEncode(again);
+      expect((await history.restore('$me', 'f1', '$friend')).single.id, 'm1');
+    },
+  );
+
+  test(
+    'unrelated invalidations preserve queued restores and receipts',
+    () async {
+      final history = DirectHistory();
+      final saved = <String>[];
+      await history.save('$me', 'f2', '12', [
+        message(2, {'senderId': 12}),
+      ]);
+      final write = history.save('$me', 'f1', '$friend', [
+        message(1),
+      ], onStored: saved.addAll);
+      final read = history.restore('$me', 'f1', '$friend');
+      final drops = Future.wait([
+        history.forgetMessage('$me', 'm2'),
+        history.forgetMessage('$me', 'not-found'),
+        history.forgetPeer('$me', '12'),
+        history.forget('$me', 'f2'),
+      ]);
+      await write;
+      expect(saved, ['m1']);
+      expect((await read).single.id, 'm1');
+      await drops;
+      expect(await history.restore('$me', 'f2', '12'), isEmpty);
+    },
+  );
+
+  test(
+    'an overlapping edit, block, forget or logout still cancels this page',
+    () async {
+      final history = DirectHistory();
+      for (final drop in [
+        () => history.forgetMessage('$me', 'm1'),
+        () => history.forgetPeer('$me', '$friend'),
+        () => history.forget('$me', 'f1'),
+        history.clear,
+      ]) {
+        final saved = <String>[];
+        final write = history.save('$me', 'f1', '$friend', [
+          message(1),
+        ], onStored: saved.addAll);
+        final read = history.restore('$me', 'f1', '$friend');
+        final removal = drop();
+        await write;
+        expect(saved, isEmpty);
+        expect(await read, isEmpty);
+        await removal;
+        expect(kept, isNot(contains(DirectHistory.key)));
+      }
+    },
+  );
+
+  test(
+    'temporary keychain read failure does not clear, write or acknowledge',
+    () async {
+      final history = DirectHistory();
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+            (call) async {
+              calls.add(call.method);
+              throw PlatformException(code: 'locked');
+            },
+          );
+      final saved = <String>[];
+      await history.save('$me', 'f1', '$friend', [
+        message(1),
+      ], onStored: saved.addAll);
+      expect(calls, ['read']);
+      expect(saved, isEmpty);
+    },
+  );
+
   const params = ChatContextParams(
     context: ChatContext.friend,
     contextId: 'f1',

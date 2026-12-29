@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:azaman/config.dart';
 import 'package:azaman/services/chat_document_download.dart';
+import 'package:azaman/services/chat_picture_index.dart';
 
 class _DownloadClient extends http.BaseClient {
   _DownloadClient(this.sendResponse, {this.observe});
@@ -583,4 +584,27 @@ void main() {
     await second;
     expect(await File(path).exists(), isFalse);
   });
+
+  test(
+    'measuring a document never downloads, opens or deletes a file',
+    () async {
+      final transfer = document();
+      expect(await downloads.measuredBytes('7'), isEmpty);
+      expect(requests, 0);
+      final file = File((await transfer.download())!);
+      final key = ChatPictureIndex.documentKey('7', 'm1', url);
+      expect(await downloads.measuredBytes('7'), {key: 3});
+      expect(await downloads.measuredBytes('8'), isEmpty);
+      expect(requests, 1);
+      expect(await file.exists(), isTrue);
+      await file.writeAsBytes([1]);
+      expect(await downloads.measuredBytes('7'), isEmpty);
+      expect(await file.exists(), isTrue);
+      await file.delete();
+      expect(await downloads.measuredBytes('7'), isEmpty);
+      expect(requests, 1);
+      await downloads.close();
+      expect(await downloads.measuredBytes('7'), isEmpty);
+    },
+  );
 }

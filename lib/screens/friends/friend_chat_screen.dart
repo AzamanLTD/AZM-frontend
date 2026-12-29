@@ -54,14 +54,13 @@ import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
-import 'package:azaman/widgets/chat/chat_recap.dart';
+import 'package:azaman/widgets/chat/chat_day_navigator.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/team_badge.dart';
@@ -880,7 +879,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 onNewestSeen: _onNewestSeen,
                                 onIncomingSeen: _onIncomingSeen,
                                 finder: _finder,
-                                // The top gap clears the floating Recap pill, so the oldest card
+                                onLoadDayPage: () =>
+                                    loadEarlierChatDay(ref, params),
+                                historyFailed:
+                                    chatState.errorMessage != null &&
+                                    !chatState.hasMore,
+                                // The top gap clears the pinned date, so the oldest card
                                 // is never drawn under it.
                                 // The bottom gap equals the composer fade, so the newest
                                 // message rests fully clear of it.
@@ -895,17 +899,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   final chat = ref.read(
                                     premiumChatProvider(params).notifier,
                                   );
-                                  final msgDate = msg.timestamp;
                                   final prevMsg =
                                       i < chatState.messages.length - 1
                                       ? chatState.messages[i + 1]
                                       : null;
-                                  final showDateHeader =
-                                      prevMsg == null ||
-                                      msgDate.day != prevMsg.timestamp.day ||
-                                      msgDate.month !=
-                                          prevMsg.timestamp.month ||
-                                      msgDate.year != prevMsg.timestamp.year;
 
                                   // Nothing is sent to someone they blocked;
                                   // an unsent message can still be deleted.
@@ -961,8 +958,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                   if (msg.kind == MessageKind.system) {
                                     return Column(
                                       children: [
-                                        if (showDateHeader)
-                                          ChatDateHeader(date: msgDate),
                                         GroupNoteLine(
                                           text: groupNoteText(
                                             msg,
@@ -976,8 +971,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
                                   return Column(
                                     children: [
-                                      if (showDateHeader)
-                                        ChatDateHeader(date: msgDate),
                                       if (money == null)
                                         ChatForwardScope(
                                           key: ValueKey(
@@ -1022,15 +1015,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                       left: 0,
                       right: 0,
                       child: ChatToneBlend(tone: tone),
-                    ),
-                    Positioned.fill(
-                      child: ChatRecapPill(
-                        recap: ChatRecap.from(
-                          chatState.messages,
-                          hasMore: chatState.hasMore,
-                        ),
-                        tone: tone,
-                      ),
                     ),
                   ],
                 ),

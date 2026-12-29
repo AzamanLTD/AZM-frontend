@@ -18,6 +18,7 @@
 //       - Receipts      — immutable P2P transfer records with PDF download
 // =============================================================================
 
+import 'package:azaman/screens/chat_transactions_screen.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -338,6 +339,16 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               Navigator.of(context).maybePop();
             }
           },
+        ),
+        AzProfileAction(
+          key: const ValueKey('profile-transactions'),
+          label: 'Transactions',
+          icon: HugeIconsStroke.invoice01,
+          onTap: () => ChatTransactionsScreen.open(
+            context,
+            chatId: widget.friendshipId,
+            peerName: f.name,
+          ),
         ),
       ],
     );
