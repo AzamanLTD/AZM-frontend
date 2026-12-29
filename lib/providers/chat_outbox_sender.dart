@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/config.dart';
@@ -55,8 +56,13 @@ final chatOutboxSenderProvider = Provider<void>((ref) {
   outbox.addListener(queueFollow);
   unawaited(outbox.open(me).then((_) => queueFollow()));
 
+  final lifecycle = AppLifecycleListener(
+    onResume: () => unawaited(outbox.recoverStorage(me)),
+  );
+
   ref.listen(connectivityProvider, (_, next) {
     if (next.valueOrNull != true) return;
+    unawaited(outbox.recoverStorage(me));
     for (final chat in chats.keys) {
       unawaited(
         ref.container.read(premiumChatProvider(chat).notifier).resumeSending(),
@@ -66,6 +72,7 @@ final chatOutboxSenderProvider = Provider<void>((ref) {
 
   ref.onDispose(() {
     closed = true;
+    lifecycle.dispose();
     outbox.removeListener(queueFollow);
     for (final subscription in chats.values) {
       subscription.close();

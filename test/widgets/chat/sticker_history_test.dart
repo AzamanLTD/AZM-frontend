@@ -1,6 +1,7 @@
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter/services.dart';
+import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/services/sticker_history.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:flutter/material.dart';
@@ -167,4 +168,41 @@ void main() {
     expect(first, findsNothing);
     expect(sent, isEmpty);
   });
+
+  testWidgets(
+    'storage control keeps the imported packs available without sending',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final sent = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((_) => _Session()),
+            installChatStickersProvider.overrideWith((_) async => false),
+            stickerStorageInfoProvider.overrideWith(
+              (_) async => (enabled: false, bytes: 0),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: StickerSheet(
+                onStickerSelected: (path, _) => sent.add(path),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Storage'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+      expect(find.text('Downloads paused.'), findsOneWidget);
+      expect(find.text('Resume downloads'), findsOneWidget);
+      expect(find.text('Remove downloads'), findsNothing);
+      expect(find.text('Boys Club'), findsOneWidget);
+      expect(find.text('Resistance Dog'), findsOneWidget);
+      expect(sent, isEmpty);
+    },
+  );
 }

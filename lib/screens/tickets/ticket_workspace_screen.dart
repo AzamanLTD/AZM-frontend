@@ -381,7 +381,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
             _PresenceBanner(colors: colors, friendName: widget.friendUsername),
           Expanded(
             child: state.isLoading && state.messages.isEmpty
-                ? AzLoadingRows()
+                ? const AzLoadingRows()
                 : state.messages.isEmpty
                 ? _EmptyState(colors: colors)
                 : ListView.builder(
@@ -400,6 +400,7 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
           ),
           if (state.ticket?.status == TicketStatus.open)
             _InputBar(
+              key: ValueKey((myId, widget.ticketId)),
               controller: _messageCtrl,
               onSend: _send,
               onAudioRecorded: _onAudioRecorded,
@@ -961,6 +962,7 @@ class _InputBar extends StatefulWidget {
   final bool isUploadingAudio;
   final AzamanColors colors;
   const _InputBar({
+    super.key,
     required this.controller,
     required this.onSend,
     required this.onAudioRecorded,
@@ -975,6 +977,13 @@ class _InputBar extends StatefulWidget {
 
 class _InputBarState extends State<_InputBar> {
   bool _hasInputText = false;
+  final _voice = VoiceRecorderController();
+
+  @override
+  void dispose() {
+    _voice.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -993,31 +1002,37 @@ class _InputBarState extends State<_InputBar> {
       child: Row(
         children: [
           Expanded(
-            child: TextField(
-              controller: widget.controller,
-              maxLines: 4,
-              minLines: 1,
-              textCapitalization: TextCapitalization.sentences,
-              style: TextStyle(color: colors.textPrimary, fontSize: 14),
-              onChanged: (text) {
-                final isEmpty = text.trim().isEmpty;
-                if (_hasInputText == !isEmpty) return;
-                setState(() => _hasInputText = !isEmpty);
-              },
-              decoration: InputDecoration(
-                hintText: 'Type a message…',
-                hintStyle: TextStyle(color: colors.textTertiary),
-                filled: true,
-                fillColor: colors.card,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  borderSide: BorderSide.none,
+            child: ListenableBuilder(
+              listenable: _voice,
+              builder: (_, child) => _voice.active
+                  ? VoiceRecordingStrip(controller: _voice, colors: colors)
+                  : child!,
+              child: TextField(
+                controller: widget.controller,
+                maxLines: 4,
+                minLines: 1,
+                textCapitalization: TextCapitalization.sentences,
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                onChanged: (text) {
+                  final isEmpty = text.trim().isEmpty;
+                  if (_hasInputText == !isEmpty) return;
+                  setState(() => _hasInputText = !isEmpty);
+                },
+                decoration: InputDecoration(
+                  hintText: 'Type a message…',
+                  hintStyle: TextStyle(color: colors.textTertiary),
+                  filled: true,
+                  fillColor: colors.card,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  isDense: true,
                 ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                isDense: true,
               ),
             ),
           ),
@@ -1026,6 +1041,7 @@ class _InputBarState extends State<_InputBar> {
           // standard send arrow otherwise.
           if (!_hasInputText && !widget.isSending)
             AudioRecorderButton(
+              controller: _voice,
               disabled: widget.isUploadingAudio,
               size: 38,
               onRecorded: (f, d, p) => widget.onAudioRecorded(f, d, p),

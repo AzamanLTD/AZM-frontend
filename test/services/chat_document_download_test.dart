@@ -8,12 +8,14 @@ import 'package:azaman/config.dart';
 import 'package:azaman/services/chat_document_download.dart';
 
 class _DownloadClient extends http.BaseClient {
-  _DownloadClient(this.sendResponse);
+  _DownloadClient(this.sendResponse, {this.observe});
 
   final Future<http.StreamedResponse> Function() sendResponse;
+  final void Function(http.BaseRequest)? observe;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
+    observe?.call(request);
     expect(request.followRedirects, isFalse);
     expect(request.headers.containsKey('authorization'), isFalse);
     return sendResponse();
@@ -228,6 +230,153 @@ void main() {
     expect(requests, 1);
     expect(item.value.phase, ChatDownloadPhase.failed);
     expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
+  group('large document recovery', () {
+    const prefix = 1024 * 1024 + 1;
+    const total = prefix + 2;
+    const tag = '"revision-81"';
+    const range = 'bytes $prefix-${total - 1}/$total';
+    late List<http.BaseRequest> sent;
+
+    setUp(() async {
+      await downloads.close();
+      sent = [];
+      downloads = ChatDocumentDownloads(
+        userId: '7',
+        temporaryDirectory: () async => root,
+        client: () => _DownloadClient(() {
+          requests++;
+          return respond();
+        }, observe: sent.add),
+      );
+    });
+
+    http.StreamedResponse interrupted({
+      String validator = tag,
+      String ranges = 'bytes',
+      bool lost = false,
+    }) {
+      Stream<List<int>> body() async* {
+        yield List<int>.filled(prefix, 7);
+        if (lost) throw const SocketException('connection lost');
+      }
+
+      return http.StreamedResponse(
+        body(),
+        200,
+        contentLength: total,
+        headers: {'etag': validator, 'accept-ranges': ranges},
+      );
+    }
+
+    http.StreamedResponse tail({
+      int status = 206,
+      String validator = tag,
+      String contentRange = range,
+      int length = 2,
+      String encoding = 'identity',
+      List<int> data = const [8, 9],
+    }) => http.StreamedResponse(
+      Stream.value(data),
+      status,
+      contentLength: length,
+      headers: {
+        'etag': validator,
+        'content-range': contentRange,
+        'content-encoding': encoding,
+      },
+    );
+
+    test(
+      'recovers only the missing bytes without resetting progress',
+      () async {
+        respond = () async => requests == 1 ? interrupted(lost: true) : tail();
+        final item = document();
+        final updates = <ChatDownloadState>[];
+        item.addListener(() => updates.add(item.value));
+        final path = (await item.download())!;
+        expect(sent, hasLength(2));
+        expect(sent.first.headers.containsKey('Range'), isFalse);
+        expect(sent.last.url, sent.first.url);
+        expect(sent.last.headers['Range'], 'bytes=$prefix-');
+        expect(sent.last.headers['If-Range'], tag);
+        expect(sent.last.headers['If-Match'], tag);
+        expect(sent.last.headers['Accept-Encoding'], 'identity');
+        expect(sent.last.headers.containsKey('Authorization'), isFalse);
+        expect(sent.last.followRedirects, isFalse);
+        expect(updates.map((s) => s.received), [0, 0, prefix, total, total]);
+        expect(updates.where((s) => s.path != null), hasLength(1));
+        final contents = await File(path).readAsBytes();
+        expect(contents, hasLength(total));
+        expect(contents.sublist(prefix - 1), [7, 8, 9]);
+        expect(await item.download(), path);
+        expect(requests, 2);
+      },
+    );
+
+    test('weak tags and unsupported ranges leave a manual retry', () async {
+      for (final response in [
+        interrupted(validator: 'W/$tag'),
+        interrupted(validator: '"a", "b"'),
+        interrupted(ranges: 'none'),
+      ]) {
+        final before = requests;
+        respond = () async => response;
+        expect(await document().download(), isNull);
+        expect(requests, before + 1);
+        expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+      }
+    });
+
+    test(
+      'rejects a changed, misaligned or incomplete second response',
+      () async {
+        for (final response in [
+          tail(status: 200),
+          tail(status: 416),
+          tail(validator: '"revision-82"'),
+          tail(contentRange: 'bytes 0-1/$total'),
+          tail(contentRange: 'bytes $prefix-${total - 1}/*'),
+          tail(length: 3),
+          tail(encoding: 'gzip'),
+          tail(data: [8]),
+          tail(data: [8, 9, 10]),
+        ]) {
+          final before = requests;
+          respond = () async =>
+              requests == before + 1 ? interrupted() : response;
+          final item = document();
+          expect(await item.download(), isNull);
+          expect(requests, before + 2);
+          expect(item.value.phase, ChatDownloadPhase.failed);
+          expect(item.value.path, isNull);
+          expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+        }
+      },
+    );
+
+    test('signing out discards the partial and ignores a late range', () async {
+      final pending = Completer<http.StreamedResponse>();
+      final resuming = Completer<void>();
+      respond = () async {
+        if (requests == 1) return interrupted();
+        resuming.complete();
+        return pending.future;
+      };
+      final item = document();
+      final result = item.download();
+      await resuming.future.timeout(const Duration(seconds: 5));
+      await downloads.close();
+      expect(await result, isNull);
+      pending.complete(tail());
+      expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+      downloads = session('8');
+      respond = small;
+      final fresh = (await document().download())!;
+      expect(await File(fresh).readAsBytes(), [1, 2, 3]);
+      expect(requests, 3);
+    });
   });
 
   test('a cancelled retry never publishes or keeps a file', () async {

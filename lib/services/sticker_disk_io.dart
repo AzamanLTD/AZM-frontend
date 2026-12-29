@@ -15,11 +15,41 @@ Future<Uint8List?> read(String key, int length) async {
   return null;
 }
 
-Future<void> save(String key, Uint8List bytes) async {
+Future<bool> save(String key, Uint8List bytes) async {
   try {
     final file = await _file(key);
     await file.writeAsBytes(bytes, flush: true);
+    return true;
   } on Exception {
     // The verified in-memory copy remains usable.
+    return false;
   }
+}
+
+/// Only inspect exact, release-pinned filenames. Neighbouring files may be
+/// unrelated app data, so never walk or empty the cache directory.
+Future<int?> storedBytes(Iterable<String> keys) async {
+  try {
+    var bytes = 0;
+    for (final key in keys) {
+      final file = await _file(key);
+      if (await file.exists()) bytes += await file.length();
+    }
+    return bytes;
+  } on Exception {
+    return null;
+  }
+}
+
+Future<bool> remove(Iterable<String> keys) async {
+  var removed = true;
+  for (final key in keys) {
+    try {
+      final file = await _file(key);
+      if (await file.exists()) await file.delete();
+    } on Exception {
+      removed = false;
+    }
+  }
+  return removed;
 }

@@ -62,7 +62,22 @@ typedef OnAudioRecorded =
 /// Holds the state of one voice note and runs the recorder. The mic button
 /// feeds it gestures; the composer (or the button itself) draws it.
 class VoiceRecorderController extends ChangeNotifier {
-  VoiceRecorderController({this.onRecorded, this.onMessage});
+  VoiceRecorderController({
+    this.onRecorded,
+    this.onMessage,
+    AudioRecorder? recorder,
+    Future<File> Function()? prepareFile,
+  }) : _recorder = recorder,
+       _prepareFile = prepareFile ?? _temporaryFile;
+
+  final Future<File> Function() _prepareFile;
+
+  static Future<File> _temporaryFile() async {
+    final dir = await getTemporaryDirectory();
+    return File(
+      p.join(dir.path, 'voice-${DateTime.now().microsecondsSinceEpoch}.m4a'),
+    );
+  }
 
   /// Set by the button; called with the finished note.
   OnAudioRecorded? onRecorded;
@@ -80,24 +95,28 @@ class VoiceRecorderController extends ChangeNotifier {
   AudioRecorder? _recorder;
   bool _recording = false;
   bool _starting = false;
-  bool _releasedEarly = false;
+  bool _finishing = false;
+  bool _interrupted = false;
+  bool _discard = false;
   bool _cancelling = false;
   bool _locked = false;
   bool _disposed = false;
   Duration _elapsed = Duration.zero;
-  DateTime? _startedAt;
-  String? _filePath;
+  File? _file;
+  File? _draft;
   double _dx = 0;
   double _dy = 0;
   final List<int> _peaks = <int>[];
   StreamSubscription<Amplitude>? _ampSub;
+  StreamSubscription<RecordState>? _stateSub;
   Timer? _tick;
 
   /// True while a note is being recorded (also true from the first press until
   /// the recorder is up, so the composer swaps at once).
-  bool get active => _recording || _starting;
+  bool get active => _recording || _starting || _finishing || hasDraft;
+  bool get hasDraft => _draft != null;
   bool get recording => _recording;
-  bool get locked => _locked;
+  bool get locked => _locked || hasDraft;
   bool get cancelling => _cancelling;
   Duration get elapsed => _elapsed;
   double get dragDx => _dx;
@@ -116,9 +135,10 @@ class VoiceRecorderController extends ChangeNotifier {
 
   /// The finger is down and held. Starts the recorder.
   Future<void> begin() async {
-    if (_disposed || _recording || _starting) return;
+    if (_disposed || active) return;
     _starting = true;
-    _releasedEarly = false;
+    _interrupted = false;
+    _discard = false;
     _cancelling = false;
     _locked = false;
     _dx = 0;
@@ -127,22 +147,30 @@ class VoiceRecorderController extends ChangeNotifier {
     _elapsed = Duration.zero;
     _emit();
 
-    String? path;
     if (!kIsWeb) {
       final recorder = _recorder ??= AudioRecorder();
       try {
         if (!await recorder.hasPermission()) {
-          _abortStart('Microphone permission required');
+          await _abortStart('Microphone permission required');
           AzamanHaptics.warn();
           return;
         }
-        if (_disposed) return;
-        final dir = await getTemporaryDirectory();
-        if (_disposed) return;
-        path = p.join(
-          dir.path,
-          'voice-${DateTime.now().millisecondsSinceEpoch}.m4a',
-        );
+        if (_startAbandoned) {
+          await _abortStart();
+          return;
+        }
+        final file = await _prepareFile();
+        _file = file;
+        if (_startAbandoned) {
+          await _abortStart();
+          return;
+        }
+        _stateSub = recorder.onStateChanged().listen((state) {
+          if (state == RecordState.pause ||
+              (state == RecordState.stop && _recording)) {
+            unawaited(interrupt());
+          }
+        }, onError: (_) => unawaited(interrupt()));
         try {
           await recorder.start(
             const RecordConfig(
@@ -150,30 +178,34 @@ class VoiceRecorderController extends ChangeNotifier {
               bitRate: 96000,
               sampleRate: 44100,
             ),
-            path: path,
+            path: file.path,
           );
         } catch (_) {
-          if (_disposed) return;
-          await recorder.start(const RecordConfig(), path: path);
+          if (_startAbandoned) {
+            await _stop();
+            await _abortStart();
+            return;
+          }
+          await recorder.start(const RecordConfig(), path: file.path);
         }
-      } catch (e) {
-        _abortStart('Could not start recording');
+      } catch (_) {
+        if (_file != null) await _stop();
+        await _abortStart('Could not start recording');
         return;
       }
     }
-    if (_disposed) {
-      await _delete(path);
+    if (_startAbandoned) {
+      await _stop();
+      await _abortStart();
       return;
     }
 
-    _filePath = path;
-    _startedAt = DateTime.now();
     _starting = false;
     _recording = true;
     AzamanHaptics.confirm();
-    _tick = Timer.periodic(const Duration(milliseconds: 100), (_) {
+    _tick = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (!_recording) return;
-      _elapsed = DateTime.now().difference(_startedAt!);
+      _elapsed = Duration(milliseconds: 100 * timer.tick);
       // The microphone's own stream drives the bars; on the simulated
       // recorder (web) or when the stream stalls a gentle synthetic level
       // keeps the waveform alive.
@@ -194,15 +226,9 @@ class VoiceRecorderController extends ChangeNotifier {
             // amp.current is dBFS, about -160..0; map -60..0 to 0..100.
             final db = amp.current.isFinite ? amp.current : -60.0;
             _pushPeak(((db + 60) / 60 * 100).clamp(0, 100).round());
-          });
+          }, onError: (_) => unawaited(interrupt()));
     }
     _emit();
-
-    // The finger lifted while the recorder was starting.
-    if (_releasedEarly) {
-      _releasedEarly = false;
-      await release();
-    }
   }
 
   void _pushPeak(int pct) {
@@ -210,12 +236,26 @@ class VoiceRecorderController extends ChangeNotifier {
     _peaks.add(pct);
   }
 
-  void _abortStart(String message) {
+  bool get _startAbandoned => _interrupted || _discard || _disposed;
+
+  // Cancelling detaches callbacks synchronously. The recorder owns both
+  // broadcast streams, so their cleanup must not hold the composer open.
+  void _detachStreams() {
+    unawaited(_ampSub?.cancel().catchError((Object _) {}));
+    unawaited(_stateSub?.cancel().catchError((Object _) {}));
+    _ampSub = null;
+    _stateSub = null;
+  }
+
+  Future<void> _abortStart([String? message]) async {
+    _detachStreams();
+    await _delete(_file);
+    _file = null;
     _starting = false;
     _recording = false;
-    _releasedEarly = false;
+    if (_disposed) await _disposeRecorder();
     _emit();
-    onMessage?.call(message);
+    if (!_disposed && message != null) onMessage?.call(message);
   }
 
   /// The finger moved by ([dx], [dy]) from where it went down.
@@ -241,63 +281,93 @@ class VoiceRecorderController extends ChangeNotifier {
   /// The finger lifted. Sends, cancels or (when locked) keeps recording.
   Future<void> release() async {
     if (_starting && !_recording) {
-      _releasedEarly = true;
+      _discard = true;
       return;
     }
     if (!_recording || _locked) return;
     await _finish(send: !_cancelling);
   }
 
-  /// Send a locked note.
-  Future<void> send() => _finish(send: true);
+  /// An interruption never resumes the microphone. Only a new, explicit tap
+  /// can send a completed draft. This also covers a release racing stop().
+  Future<void> interrupt() async {
+    if (_disposed || !active || hasDraft) return;
+    _interrupted = true;
+    if (_recording) await _finish(send: !_cancelling);
+  }
 
-  /// Throw the note away (the locked strip's Cancel).
-  Future<void> cancel() => _finish(send: false);
+  Future<void> send() async {
+    if (_disposed || !locked || _finishing) return;
+    if (hasDraft) _interrupted = false;
+    await _finish(send: true);
+  }
+
+  Future<void> cancel() async {
+    _discard = true;
+    await _finish(send: false);
+  }
+
+  Future<bool> _stop() async {
+    final recorder = _recorder;
+    if (recorder == null) return false;
+    try {
+      await recorder.stop();
+      return true;
+    } catch (_) {
+      // Do not submit a partial file if the native recorder failed to stop.
+      try {
+        await recorder.cancel();
+      } catch (_) {}
+      await _disposeRecorder();
+      return false;
+    }
+  }
 
   Future<void> _finish({required bool send}) async {
-    if (!_recording) return;
+    if (_finishing || (!_recording && !hasDraft)) return;
+    _finishing = true;
+    final wasRecording = _recording;
     _recording = false;
     _tick?.cancel();
-    await _ampSub?.cancel();
-    _ampSub = null;
+    final file = _draft ?? _file;
+    _draft = null;
     final duration = _elapsed;
     final peaks = List<int>.of(_peaks);
-    String? finalPath = _filePath;
-    if (!kIsWeb) {
-      try {
-        finalPath = await _recorder?.stop() ?? finalPath;
-      } catch (_) {}
-    }
+    final stopped = !wasRecording || await _stop();
+    _detachStreams();
     _locked = false;
     _cancelling = false;
     _dx = 0;
     _dy = 0;
+    _file = null;
+
+    bool usable = false;
+    if (stopped && send && duration >= minimum && file != null) {
+      try {
+        usable = await file.length() > 0;
+      } catch (_) {}
+    }
+    _finishing = false;
+    if (!_disposed && !_discard && usable && _interrupted) {
+      _draft = file;
+      _emit();
+      return;
+    }
     _elapsed = Duration.zero;
     _peaks.clear();
-    _filePath = null;
-    _startedAt = null;
     _emit();
-
-    if (kIsWeb) {
-      // Simulated recorder: nothing was captured, nothing is sent.
-      if (send && duration >= minimum) {
-        onMessage?.call('Voice notes record on the phone app');
-      }
+    if (_disposed || _discard || !send || duration < minimum) {
+      await _delete(file);
+      if (_disposed) await _disposeRecorder();
       return;
     }
-    if (!send || finalPath == null) {
-      _delete(finalPath);
-      AzamanHaptics.warn();
-      return;
-    }
-    if (duration < minimum) {
-      _delete(finalPath);
-      return;
-    }
-    final file = File(finalPath);
-    if (!await file.exists()) return;
-    if (_disposed) {
-      await _delete(finalPath);
+    if (!usable || file == null || onRecorded == null) {
+      await _delete(file);
+      onMessage?.call(
+        kIsWeb
+            ? 'Voice notes record on the phone app'
+            : 'Could not save the voice note. Please record again.',
+      );
       return;
     }
     AzamanHaptics.commit();
@@ -308,11 +378,17 @@ class VoiceRecorderController extends ChangeNotifier {
     );
   }
 
-  Future<void> _delete(String? path) async {
-    if (path == null) return;
+  Future<void> _delete(File? file) async {
     try {
-      final f = File(path);
-      if (await f.exists()) await f.delete();
+      await file?.delete();
+    } catch (_) {}
+  }
+
+  Future<void> _disposeRecorder() async {
+    final recorder = _recorder;
+    _recorder = null;
+    try {
+      await recorder?.dispose();
     } catch (_) {}
   }
 
@@ -321,24 +397,13 @@ class VoiceRecorderController extends ChangeNotifier {
     _disposed = true;
     onRecorded = null;
     onMessage = null;
-    final abandoned = _recording ? _filePath : null;
     _tick?.cancel();
-    _ampSub?.cancel();
-    final recorder = _recorder;
-    if (recorder != null) {
-      // A note still being recorded is abandoned with the screen.
-      unawaited(
-        (() async {
-          try {
-            if (_recording) await recorder.stop();
-          } catch (_) {}
-          try {
-            await recorder.dispose();
-          } finally {
-            await _delete(abandoned);
-          }
-        })(),
-      );
+    if (active) {
+      // Pending start and stop operations own the native recorder until
+      // their cleanup completes. Never dispose it under an in-flight call.
+      unawaited(cancel());
+    } else {
+      unawaited(_disposeRecorder());
     }
     super.dispose();
   }
@@ -381,13 +446,17 @@ class AudioRecorderButton extends ConsumerStatefulWidget {
       _AudioRecorderButtonState();
 }
 
-class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
+class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
+    with WidgetsBindingObserver {
   late VoiceRecorderController _c;
   bool _ownsController = false;
   Timer? _holdTimer;
   Offset _down = Offset.zero;
   bool _holding = false;
   bool _wasActive = false;
+  int? _pointer;
+  bool _sendOnLift = false;
+  bool _foreground = true;
 
   /// How long a press must last before it is a hold, and how far it may drift
   /// before it is a scroll, not a hold.
@@ -397,7 +466,26 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     _bind();
+  }
+
+  void _clearGesture() {
+    _holdTimer?.cancel();
+    _holding = false;
+    _pointer = null;
+    _sendOnLift = false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) {
+      _clearGesture();
+      unawaited(_c.interrupt());
+    }
   }
 
   void _bind() {
@@ -410,8 +498,15 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
   }
 
   void _unbind() {
+    _clearGesture();
     _c.removeListener(_changed);
-    if (_ownsController) _c.dispose();
+    if (_ownsController) {
+      _c.dispose();
+    } else {
+      _c.onRecorded = null;
+      _c.onMessage = null;
+      if (_c.active) unawaited(_c.cancel());
+    }
   }
 
   @override
@@ -427,7 +522,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
 
   @override
   void dispose() {
-    _holdTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _unbind();
     super.dispose();
   }
@@ -439,6 +534,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
 
   void _changed() {
     if (!mounted) return;
+    if (_c.hasDraft) _clearGesture();
     if (_c.active != _wasActive) {
       _wasActive = _c.active;
       widget.onRecordingStateChanged?.call(_wasActive);
@@ -447,10 +543,12 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
   }
 
   void _onDown(PointerDownEvent e) {
-    if (widget.disabled) return;
+    if (widget.disabled || !_foreground || _pointer != null) return;
+    _pointer = e.pointer;
     _down = e.position;
     _holding = false;
-    if (_c.locked) return; // a tap sends; decided on release
+    _sendOnLift = _c.locked && !_c._finishing;
+    if (_c.active) return;
     _holdTimer?.cancel();
     _holdTimer = Timer(_holdAfter, () {
       _holding = true;
@@ -459,7 +557,9 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (_pointer != e.pointer) return;
     final d = e.position - _down;
+    if (_sendOnLift && d.distance > _slop) _sendOnLift = false;
     if (!_holding) {
       // Drifted before the hold began: it is a scroll, not a hold.
       if (_holdTimer?.isActive == true && d.distance > _slop) {
@@ -471,18 +571,18 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
   }
 
   void _onUp(PointerEvent e) {
+    if (_pointer != e.pointer) return;
+    final send = _sendOnLift;
+    final wasHolding = _holding;
     final timerWasPending = _holdTimer?.isActive == true;
-    _holdTimer?.cancel();
-    if (_holding) {
-      _holding = false;
-      if (e is PointerCancelEvent) {
-        _c.cancel();
-      } else {
-        _c.release();
-      }
+    _clearGesture();
+    if (e is PointerCancelEvent || widget.disabled || !_foreground) {
+      unawaited(_c.interrupt());
       return;
     }
-    if (_c.locked) {
+    if (wasHolding) {
+      _c.release();
+    } else if (send && _c.locked) {
       _c.send();
     } else if (timerWasPending && !widget.disabled) {
       // A quick tap: tell the member how it works.
@@ -523,55 +623,60 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
             bottom: s + 10,
             child: _LockPill(progress: _c.lockProgress, colors: colors),
           ),
-        Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _onDown,
-          onPointerMove: _onMove,
-          onPointerUp: _onUp,
-          onPointerCancel: _onUp,
-          child: SizedBox(
-            width: s,
-            height: s,
-            child: OverflowBox(
-              maxWidth: s * 1.6,
-              maxHeight: s * 1.6,
-              child: Transform.translate(
-                offset: _c.recording && !_c.locked ? shift : Offset.zero,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  curve: Curves.easeOutBack,
-                  width: big ? s * 1.4 : s,
-                  height: big ? s * 1.4 : s,
-                  decoration: BoxDecoration(
-                    color: _c.cancelling
-                        ? colors.danger
-                        : _c.locked || widget.solid
-                        ? colors.accent.withValues(
-                            alpha: widget.solid && widget.disabled ? 0.4 : 1,
-                          )
-                        : colors.accent.withValues(
-                            alpha: widget.disabled ? 0.05 : 0.12,
-                          ),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: AnimatedSwitcher(
+        Semantics(
+          button: true,
+          label: _c.locked ? 'Send voice note' : 'Hold to record a voice note',
+          onTap: _c.locked && _foreground && !widget.disabled ? _c.send : null,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _onDown,
+            onPointerMove: _onMove,
+            onPointerUp: _onUp,
+            onPointerCancel: _onUp,
+            child: SizedBox(
+              width: s,
+              height: s,
+              child: OverflowBox(
+                maxWidth: s * 1.6,
+                maxHeight: s * 1.6,
+                child: Transform.translate(
+                  offset: _c.recording && !_c.locked ? shift : Offset.zero,
+                  child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
-                    transitionBuilder: (child, anim) =>
-                        ScaleTransition(scale: anim, child: child),
-                    child: Icon(
-                      _c.locked ? HugeIconsSolid.sent : HugeIconsStroke.mic01,
-                      key: ValueKey(_c.locked),
+                    curve: Curves.easeOutBack,
+                    width: big ? s * 1.4 : s,
+                    height: big ? s * 1.4 : s,
+                    decoration: BoxDecoration(
                       color: _c.cancelling
-                          ? Colors.white
-                          : _c.locked
-                          ? colors.onAccent
-                          : widget.solid
-                          ? colors.onAccent
+                          ? colors.danger
+                          : _c.locked || widget.solid
+                          ? colors.accent.withValues(
+                              alpha: widget.solid && widget.disabled ? 0.4 : 1,
+                            )
                           : colors.accent.withValues(
-                              alpha: widget.disabled ? 0.4 : 1.0,
+                              alpha: widget.disabled ? 0.05 : 0.12,
                             ),
-                      size: big ? 26 : 20,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 150),
+                      transitionBuilder: (child, anim) =>
+                          ScaleTransition(scale: anim, child: child),
+                      child: Icon(
+                        _c.locked ? HugeIconsSolid.sent : HugeIconsStroke.mic01,
+                        key: ValueKey(_c.locked),
+                        color: _c.cancelling
+                            ? Colors.white
+                            : _c.locked
+                            ? colors.onAccent
+                            : widget.solid
+                            ? colors.onAccent
+                            : colors.accent.withValues(
+                                alpha: widget.disabled ? 0.4 : 1.0,
+                              ),
+                        size: big ? 26 : 20,
+                      ),
                     ),
                   ),
                 ),
@@ -671,7 +776,15 @@ class _VoiceRecordingStripState extends State<VoiceRecordingStrip>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _pulse.loopInMotion(context, reverse: true, rest: 1);
+    if (!widget.controller.hasDraft) {
+      _pulse.loopInMotion(context, reverse: true, rest: 1);
+    }
+  }
+
+  @override
+  void didUpdateWidget(VoiceRecordingStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller.hasDraft) _pulse.stop();
   }
 
   @override
@@ -700,105 +813,135 @@ class _VoiceRecordingStripState extends State<VoiceRecordingStrip>
             color: colors.surface,
             borderRadius: BorderRadius.circular(widget.height / 2),
           ),
-          child: Row(
-            children: [
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (_, __) => Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: colors.danger.withValues(
-                      alpha: 0.45 + _pulse.value * 0.55,
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 44,
-                child: Text(
-                  _time(c.elapsed),
-                  key: const ValueKey('voice-timer'),
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _Wave(
-                  peaks: c.peaks,
-                  color: accent.withValues(alpha: cancelling ? 0.5 : 0.85),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (c.locked)
-                GestureDetector(
-                  key: const ValueKey('voice-cancel'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.mediumImpact();
-                    c.cancel();
-                  },
-                  child: Container(
-                    height: widget.height - 12,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colors.danger.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: colors.danger,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+          child: c.hasDraft
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Unsent · ${_time(c.elapsed)}',
+                          key: const ValueKey('voice-draft'),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    TextButton(
+                      key: const ValueKey('voice-cancel'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.danger,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: c.cancel,
+                      child: const Text('Discard'),
+                    ),
+                  ],
                 )
-              else
-                // Only the hint follows the finger, and fades as it goes.
-                Transform.translate(
-                  offset: Offset(c.dragDx.clamp(-90.0, 0.0) * 0.25, 0),
-                  child: Opacity(
-                    opacity: cancelling ? 1 : 1 - c.cancelProgress * 0.7,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            HugeIconsStroke.arrowLeft01,
-                            size: 18,
-                            color: cancelling
-                                ? colors.danger
-                                : colors.textTertiary,
+              : Row(
+                  children: [
+                    AnimatedBuilder(
+                      animation: _pulse,
+                      builder: (_, __) => Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: colors.danger.withValues(
+                            alpha: 0.45 + _pulse.value * 0.55,
                           ),
-                          Text(
-                            cancelling
-                                ? 'Release to cancel'
-                                : 'Slide to cancel',
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        _time(c.elapsed),
+                        key: const ValueKey('voice-timer'),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: _Wave(
+                        peaks: c.peaks,
+                        color: accent.withValues(
+                          alpha: cancelling ? 0.5 : 0.85,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (c.locked)
+                      GestureDetector(
+                        key: const ValueKey('voice-cancel'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          c.cancel();
+                        },
+                        child: Container(
+                          height: widget.height - 12,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colors.danger.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            'Cancel',
                             style: TextStyle(
-                              color: cancelling
-                                  ? colors.danger
-                                  : colors.textTertiary,
+                              color: colors.danger,
                               fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                        ],
+                        ),
+                      )
+                    else
+                      // Only the hint follows the finger, and fades as it goes.
+                      Transform.translate(
+                        offset: Offset(c.dragDx.clamp(-90.0, 0.0) * 0.25, 0),
+                        child: Opacity(
+                          opacity: cancelling ? 1 : 1 - c.cancelProgress * 0.7,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  HugeIconsStroke.arrowLeft01,
+                                  size: 18,
+                                  color: cancelling
+                                      ? colors.danger
+                                      : colors.textTertiary,
+                                ),
+                                Text(
+                                  cancelling
+                                      ? 'Release to cancel'
+                                      : 'Slide to cancel',
+                                  style: TextStyle(
+                                    color: cancelling
+                                        ? colors.danger
+                                        : colors.textTertiary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-            ],
-          ),
         );
       },
     );

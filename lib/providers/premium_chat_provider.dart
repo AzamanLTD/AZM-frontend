@@ -545,6 +545,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   @override
   void dispose() {
+    _outbox.removeListener(_afterUnlock);
     _keepForNextVisit();
     for (final m in state.messages) {
       final file = m.localFile;
@@ -1198,6 +1199,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _outboxGeneration = _outbox.generation;
     await loading;
     if (!mounted || !_sameSession) return;
+    if (_outbox.waitingForStorage) _outbox.addListener(_afterUnlock);
+    _mergeUnsent();
+  }
+
+  // A visible conversation may already have new messages when storage
+  // becomes readable. Merge once without opening a second sender.
+  void _afterUnlock() {
+    if (_outbox.waitingForStorage) return;
+    _outbox.removeListener(_afterUnlock);
+    if (mounted && _sameSession) _mergeUnsent();
+  }
+
+  void _mergeUnsent() {
     final restored = <ChatMessage>[];
     for (final unsent in _outbox.items) {
       final localId = unsent.localId;
