@@ -18,6 +18,7 @@ import 'package:azaman/business_kit/picture_row.dart' show OnePicture;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stock/stock_data.dart';
+import 'package:azaman/work/duty_handovers.dart';
 import 'package:azaman/business_stock/stock_screen.dart' show manyOf;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -64,6 +65,7 @@ class _CountScreenState extends ConsumerState<CountScreen> {
 
   Future<void> _refresh() async {
     ref.invalidate(stockCountsProvider(_id));
+    ref.invalidate(handsProvider(_id));
     try {
       await ref.read(stockCountsProvider(_id).future);
     } catch (_) {
@@ -105,9 +107,11 @@ class _CountScreenState extends ConsumerState<CountScreen> {
     final count = read.valueOrNull
         ?.where((c) => c.id == widget.countId)
         .firstOrNull;
+    final access = ref.watch(handsProvider(_id));
     final may =
-        ref.watch(handsProvider(_id)).valueOrNull?.can('retail.manage') ??
-        false;
+        !access.isLoading &&
+        read.asData != null &&
+        (access.asData?.value.can('retail.manage') ?? false);
     return SettingsPage(
       title: 'Count',
       scrollKey: PageStorageKey('count-${widget.countId}'),
@@ -246,6 +250,17 @@ class _CountScreenState extends ConsumerState<CountScreen> {
             onTap: () => _finish(c),
           ),
           const SizedBox(height: 14),
+          DutyHandovers(
+            key: ValueKey(('STOCK', _id, c.id)),
+            businessId: _id,
+            kind: 'STOCK',
+            jobId: c.id,
+            onChanged: () {
+              if (mounted && widget.countId == c.id) {
+                ref.invalidate(stockCountsProvider(_id));
+              }
+            },
+          ),
         ],
         if (c.lines.length > 8)
           StepField(

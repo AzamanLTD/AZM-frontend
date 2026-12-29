@@ -218,7 +218,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       for (final o in orders)
         if (o.open) o,
     ]..sort(_soonest);
-    final open = counts.where((c) => c.open).firstOrNull;
+    final active = counts.where((c) => c.open).toList();
+    final open = active.firstOrNull;
     final shown = _allLow ? low : low.take(_few).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -234,16 +235,34 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             onTap: () => _go(OrderSteps(businessId: _id)),
           ),
           const SizedBox(height: 10),
-          SettingsButton(
-            key: const ValueKey('stock-count'),
-            look: look,
-            icon: HugeIconsStroke.taskDaily01,
-            label: open == null
-                ? 'Count the shelves'
-                : 'Go on counting: ${open.counted} of ${open.lines.length}',
-            busy: _starting,
-            onTap: () => _count(open),
-          ),
+          if (active.length > 1) ...[
+            SettingsGroupTitle('Open stock counts', look: look),
+            SettingsCard(
+              tone: tone,
+              children: [
+                for (final count in active)
+                  SettingsRow(
+                    key: ValueKey('stock-count-${count.id}'),
+                    look: look,
+                    icon: HugeIconsStroke.taskDaily01,
+                    title: 'Count ${count.number}',
+                    subtitle:
+                        '${count.counted} of ${count.lines.length} counted',
+                    onTap: () => _count(count),
+                  ),
+              ],
+            ),
+          ] else
+            SettingsButton(
+              key: const ValueKey('stock-count'),
+              look: look,
+              icon: HugeIconsStroke.taskDaily01,
+              label: open == null
+                  ? 'Count the shelves'
+                  : 'Go on counting: ${open.counted} of ${open.lines.length}',
+              busy: _starting,
+              onTap: () => _count(open),
+            ),
         ],
         if (coming.isNotEmpty) ...[
           SettingsGroupTitle('On the way', look: look),

@@ -359,7 +359,7 @@ class StockCount {
     return StockCount(
       id: id,
       number: readText(j['countNumber']) ?? '—',
-      open: j['status'] != 'RECONCILED',
+      open: const {'OPEN', 'COUNTED'}.contains(j['status']),
       lines: [
         for (final l in all)
           if (l.state != LineState.gone) l,

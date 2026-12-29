@@ -6,7 +6,10 @@ import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_stock/suppliers_screen.dart';
+import 'package:azaman/work/duty_handovers.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
+import '../support/chat_server_fake.dart' show SignedInMember;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -76,14 +79,21 @@ class _Shop extends BusinessServer {
   ];
   List<Json> suppliers = [_makola];
   List<Json> counts = [];
+  final handoverReads = <String?>[];
 
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
   Json receiptReply = {};
   Json expenseReply = {};
 
+  Answer _duties(String? kind) {
+    handoverReads.add(kind);
+    return (200, {'success': true, 'offers': [], 'eligible': [], 'review': []});
+  }
+
   @override
   Answer read(String path, Map<String, String> query) => switch (path) {
+    '/duty-handovers' => _duties(query['kind']),
     '/retail/products/lookup' => (
       200,
       {'id': query['barcode'] == '00123' ? 'g' : 'other', 'name': 'Rice'},
@@ -240,6 +250,79 @@ String _textOf(WidgetTester tester, String key) =>
     tester.widget<Text>(byKey(key)).data!;
 
 void main() {
+  testWidgets(
+    'older open counts stay reachable without creating another count',
+    (tester) async {
+      final server = _Shop()
+        ..counts = [
+          for (final status in ['OPEN', 'COUNTED', 'RECONCILED', 'UNKNOWN'])
+            {
+              'id': status,
+              'countNumber': 'SC-$status',
+              'status': status,
+              'items': [_counted('a', 'Rice', 12)],
+            },
+        ];
+      await showPage(
+        tester,
+        server,
+        const StockScreen(businessId: 'biz'),
+        more: [authProvider.overrideWith((_) => SignedInMember())],
+      );
+      expect(byKey('stock-count-OPEN'), findsOneWidget);
+      expect(byKey('stock-count-RECONCILED'), findsNothing);
+      expect(byKey('stock-count-UNKNOWN'), findsNothing);
+      await tapKey(tester, 'stock-count-COUNTED');
+      expect(
+        tester.widget<DutyHandovers>(find.byType(DutyHandovers)).jobId,
+        'COUNTED',
+      );
+      expect(server.said, isEmpty);
+    },
+  );
+
+  for (final manage in [false, true]) {
+    testWidgets('open count handovers require retail.manage ($manage)', (
+      tester,
+    ) async {
+      final server =
+          _Shop(
+              owner: false,
+              rights: ['retail.view', if (manage) 'retail.manage'],
+            )
+            ..counts = [
+              {
+                'id': 'c1',
+                'countNumber': 'SC-1',
+                'status': 'OPEN',
+                'items': [_counted('a', 'Rice', 12)],
+              },
+            ];
+      await showPage(
+        tester,
+        server,
+        const CountScreen(businessId: 'biz', countId: 'c1'),
+        more: [authProvider.overrideWith((_) => SignedInMember())],
+      );
+      expect(server.handoverReads, manage ? ['STOCK'] : isEmpty);
+      final handovers = find.byType(DutyHandovers);
+      if (!manage) {
+        expect(handovers, findsNothing);
+        return;
+      }
+      final duty = tester.widget<DutyHandovers>(handovers);
+      expect(duty.businessId, 'biz');
+      expect(duty.jobId, 'c1');
+      expect(duty.kind, 'STOCK');
+      server.counts.single['status'] = 'RECONCILED';
+      duty.onChanged();
+      await settle(tester);
+      expect(handovers, findsNothing);
+      expect(byKey('count-next'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+  }
+
   group('the page', () {
     testWidgets('says what runs low, the emptiest first, and what comes', (
       tester,

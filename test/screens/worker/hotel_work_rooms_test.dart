@@ -4,6 +4,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:azaman/business_people/people_data.dart'
+    show Hands, handsProvider;
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/work/duty_handovers.dart';
+import '../../support/chat_server_fake.dart' show SignedInMember;
+import '../../support/secure_storage_stub.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,7 +56,10 @@ Map<String, dynamic> _task(
 };
 
 class _Fake extends HotelStaffService {
-  _Fake(this.tasks) : super(ApiClient());
+  _Fake(this.tasks, {String? workplace})
+    : super(ApiClient(), workplaceId: workplace);
+
+  int reads = 0;
 
   final List<Map<String, dynamic>> tasks;
   final taken = <String>[];
@@ -55,6 +69,7 @@ class _Fake extends HotelStaffService {
 
   @override
   Future<MyRooms> myRooms() async {
+    reads++;
     bool open(Map t) =>
         t['status'] == 'PENDING' || t['status'] == 'IN_PROGRESS';
     return MyRooms.fromJson({
@@ -106,13 +121,14 @@ Future<void> _pump(
   double width = 390,
   double textScale = 1,
   AsyncValue<MyRooms>? rooms,
+  List<Override> more = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(Size(width, 2400));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [hotelStaffServiceProvider.overrideWithValue(fake)],
+      overrides: [hotelStaffServiceProvider.overrideWithValue(fake), ...more],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
@@ -145,6 +161,78 @@ double _top(WidgetTester tester, String id) =>
     tester.getTopLeft(find.byKey(ValueKey('task-$id'))).dy;
 
 void main() {
+  for (final role in ['housekeeper', 'desk', 'other hotel', 'owner']) {
+    testWidgets('room handovers check the job and rights for $role', (
+      tester,
+    ) async {
+      stubSecureStorage(token: 'signed-in');
+      final reads = <String>[];
+      final service = _Fake([], workplace: 'hotel1');
+      final api = ApiClient(
+        client: MockClient((request) async {
+          reads.add(
+            '${request.headers['x-azaman-business']} ${request.url.path}?${request.url.query}',
+          );
+          return http.Response(
+            '{"success":true,"offers":[],"eligible":[],"review":[]}',
+            200,
+          );
+        }),
+      );
+      await _pump(
+        tester,
+        service,
+        more: [
+          authProvider.overrideWith((_) => SignedInMember()),
+          apiClientProvider.overrideWithValue(api),
+          staffAccessProvider.overrideWith(
+            (_) async => role == 'owner'
+                ? null
+                : StaffAccess(
+                    business: BusinessProfile.fromJson({
+                      'id': role == 'other hotel' ? 'hotel2' : 'hotel1',
+                      'bizId': 'BIZ-HOTEL',
+                      'businessName': 'House',
+                      'category': 'HOSPITALITY',
+                    }),
+                    permissions: {
+                      role == 'desk'
+                          ? 'hotel.front_desk.manage'
+                          : 'hotel.housekeeping.manage',
+                    },
+                  ),
+          ),
+          handsProvider.overrideWith(
+            (_, id) async => Hands(
+              businessName: 'House',
+              kind: 'HOSPITALITY',
+              isOwner: role == 'owner' && id == 'hotel1',
+              rights: const {},
+            ),
+          ),
+        ],
+      );
+      final handovers = find.byType(DutyHandovers);
+      if (role == 'desk' || role == 'other hotel') {
+        expect(handovers, findsNothing);
+        expect(reads, isEmpty);
+        return;
+      }
+      expect(reads, hasLength(1));
+      expect(reads.single, startsWith('hotel1 '));
+      expect(reads.single, endsWith('/business-os/duty-handovers?kind=ROOM'));
+      final duty = tester.widget<DutyHandovers>(handovers);
+      expect(duty.businessId, 'hotel1');
+      expect(duty.kind, 'ROOM');
+      final before = service.reads;
+      service.tasks.add(_task('t1', '310'));
+      duty.onChanged();
+      await _settle(tester);
+      expect(service.reads, greaterThan(before));
+      expect(find.byKey(const ValueKey('task-t1')), findsOneWidget);
+    });
+  }
+
   testWidgets('a sent back room leads, over an urgent guest request', (
     tester,
   ) async {
