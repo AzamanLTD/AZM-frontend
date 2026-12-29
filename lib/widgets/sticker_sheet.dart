@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:azaman/config.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/sticker_history.dart';
@@ -307,6 +309,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
     final colors = ref.watch(themeProvider).colors;
     if (!activeSession) return const SizedBox.shrink();
     final history = ref.watch(_history);
+    final storage = !kIsWeb && member != null && !AppConfig.demoMode;
     final tabs = {
       ...stickerTabs,
       for (final entry in {
@@ -391,7 +394,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
           child: SafeArea(
             top: false,
             child: DefaultTabController(
-              length: tabs.length,
+              length: tabs.length + (storage ? 1 : 0),
               child: Container(
                 height: 330,
                 color: colors.surface,
@@ -406,6 +409,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                       tabs: [
                         for (final title in tabs.keys)
                           Tab(height: 52, text: title),
+                        if (storage) const Tab(height: 52, text: 'Storage'),
                       ],
                     ),
                     Expanded(
@@ -478,6 +482,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                     ),
                                 ],
                               ),
+                          if (storage) const _StickerStorage(),
                         ],
                       ),
                     ),
@@ -488,6 +493,87 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StickerStorage extends ConsumerStatefulWidget {
+  const _StickerStorage();
+
+  @override
+  ConsumerState<_StickerStorage> createState() => _StickerStorageState();
+}
+
+class _StickerStorageState extends ConsumerState<_StickerStorage> {
+  bool saving = false;
+  bool failed = false;
+
+  Future<void> change(bool allow) async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      failed = false;
+    });
+    final ok = await ref.read(stickerDownloadsProvider).configure(allow);
+    if (!mounted) return;
+    ref.invalidate(stickerStorageInfoProvider);
+    setState(() {
+      saving = false;
+      failed = !ok;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    final state = ref.watch(stickerStorageInfoProvider);
+    final info = state.asData?.value;
+    final installed = ref.watch(installChatStickersProvider);
+    final bytes = info?.bytes;
+    final size = bytes == null ? '—' : '${(bytes / 1024).ceil()} KB';
+    final paused = info?.enabled == false;
+    final remove = !paused || bytes != 0;
+    final busy = saving || state.isLoading;
+    final button = TextButton.styleFrom(
+      foregroundColor: colors.textPrimary,
+      minimumSize: const Size(48, 48),
+    );
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'Sticker downloads · $size',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Both built-in packs work offline. Removing downloads pauses updates '
+          'for everyone on this device. Chats, recents and favourites stay.',
+          style: TextStyle(color: colors.textSecondary),
+        ),
+        if (!busy && (failed || info?.enabled == null || bytes == null))
+          const Text('Could not verify storage. Try again.')
+        else if (!busy && paused)
+          const Text('Downloads paused.')
+        else if (!busy && installed.isLoading)
+          const Text('Checking sticker packs…')
+        else if (!busy && installed.asData?.value != true)
+          const Text('Update incomplete. Your built-in stickers still work.'),
+        if (remove)
+          TextButton(
+            style: button,
+            onPressed: busy ? null : () => change(false),
+            child: const Text('Remove downloads'),
+          ),
+        TextButton(
+          style: button,
+          onPressed: busy || installed.isLoading ? null : () => change(true),
+          child: Text(paused ? 'Resume downloads' : 'Check for updates'),
+        ),
+      ],
     );
   }
 }

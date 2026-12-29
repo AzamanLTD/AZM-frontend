@@ -159,6 +159,16 @@ class ChatOutbox extends ChangeNotifier {
   // A fresh login to the same account is still a different sending session.
   int get generation => _generation;
   bool _readFailed = false;
+  bool _writeFailed = false;
+  bool get waitingForStorage => _readFailed;
+
+  /// A phone can unlock after chat has already opened. Retry only unfinished
+  /// storage work for this account, in the same queue as normal saves.
+  Future<void> recoverStorage(String userId) {
+    if (userId != _userId || userId.isEmpty) return Future.value();
+    return _write(recoverOnly: true);
+  }
+
   Future<void> _loading = Future.value();
   Future<void> _writes = Future.value();
 
@@ -173,6 +183,7 @@ class ChatOutbox extends ChangeNotifier {
     final switching = _userId != null;
     _userId = userId;
     _readFailed = false;
+    _writeFailed = false;
     _items.clear();
     // An earlier read can delete a foreign record. Do not let it race a
     // write belonging to this account, even on a direct account switch.
@@ -188,14 +199,16 @@ class ChatOutbox extends ChangeNotifier {
     await after;
     if (generation != _generation) return;
     try {
-      _readFailed = false;
+      final recovering = _readFailed;
       final raw = await _storage.read(key: storageKey);
       if (generation != _generation) return;
       final record = raw == null || raw.isEmpty ? null : jsonDecode(raw);
       if (record is! Map || record['user'] != userId) {
         if (record != null) await _storage.delete(key: storageKey);
         if (generation != _generation) return;
+        _readFailed = false;
         unawaited(_files.keepOnly(const {}));
+        if (recovering) notifyListeners();
         return;
       }
       final files = <String>{};
@@ -225,7 +238,8 @@ class ChatOutbox extends ChangeNotifier {
       for (final unsent in read) {
         _items.putIfAbsent(unsent.localId, () => unsent);
       }
-      if (_items.isNotEmpty) notifyListeners();
+      _readFailed = false;
+      if (recovering || _items.isNotEmpty) notifyListeners();
     } catch (e) {
       if (generation == _generation) _readFailed = true;
       debugPrint('[ChatOutbox] could not be read: ${e.runtimeType}');
@@ -276,12 +290,13 @@ class ChatOutbox extends ChangeNotifier {
     });
   }
 
-  Future<void> _write() {
+  Future<void> _write({bool recoverOnly = false}) {
     final generation = _generation;
     final loaded = _loading;
     return _writes = _writes.then((_) async {
       await loaded;
       if (generation != _generation) return;
+      if (recoverOnly && !_readFailed && !_writeFailed) return;
       // A locked key store is not an empty queue. Merge recovered rows
       // before replacing the record, preserving newer in-memory edits.
       if (_readFailed) {
@@ -300,7 +315,9 @@ class ChatOutbox extends ChangeNotifier {
             }),
           );
         }
+        if (generation == _generation) _writeFailed = false;
       } catch (e) {
+        if (generation == _generation) _writeFailed = true;
         // Still held in memory and shown; it only would not survive a restart.
         debugPrint('[ChatOutbox] could not be written: ${e.runtimeType}');
       }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:azaman/services/sticker_history.dart';
 import 'package:http/testing.dart';
 import 'package:azaman/services/sticker_delivery.dart';
 
@@ -358,6 +360,85 @@ void main() {
       await file.writeAsBytes(damaged);
       await launch();
       expect(requests, 2);
+    },
+  );
+
+  test(
+    'removing downloads survives restart and a late transfer without touching history',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final folder = await Directory.systemTemp.createTemp('azaman-downloads-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await folder.delete(recursive: true);
+      });
+      final unrelated = File('${folder.path}/unrelated.tgs');
+      await unrelated.writeAsString('keep');
+      final api = _CatalogueApi();
+      final session = ChatStickerCatalogue(api, userId: 'one');
+      addTearDown(session.close);
+      final ready = session.refresh();
+      api.requests.single.complete(
+        http.Response.bytes(utf8.encode(fixture), 200),
+      );
+      expect(await ready, isTrue);
+      final first = session.packs.first;
+      final last = session.packs.last;
+      final path = first.stickers.first.legacyPath;
+      final history = StickerHistory('one', chatStickers.keys.toSet());
+      await history.remember(path);
+      await history.toggle(path);
+      var resets = 0;
+      final downloads = StickerDownloads(() => resets++);
+      final started = Completer<void>();
+      final release = Completer<void>();
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        final pack = request.url.path.contains(first.id) ? first : last;
+        if (requests == 2) {
+          started.complete();
+          await release.future;
+        }
+        final bytes = <int>[];
+        for (final file in pack.stickers) {
+          bytes.addAll(
+            Uint8List.sublistView(await rootBundle.load(file.legacyPath)),
+          );
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      addTearDown(client.close);
+      expect(await downloads.install(session, first, client), isTrue);
+      expect((await downloads.inspect()).bytes, first.bytes);
+      final late = downloads.install(session, last, client);
+      await started.future;
+      expect(await downloads.configure(false), isTrue);
+      expect(resets, 1);
+      final restarted = StickerDownloads(() {});
+      expect(await restarted.inspect(), (enabled: false, bytes: 0));
+      expect(await restarted.install(session, first, client), isFalse);
+      expect(requests, 2);
+      release.complete();
+      expect(await late, isFalse);
+      expect((await restarted.inspect()).bytes, 0);
+      expect(await unrelated.readAsString(), 'keep');
+      final after = StickerHistory('one', chatStickers.keys.toSet());
+      await after.load();
+      expect(after.favourites, [path]);
+      expect(after.recent, [path]);
+      expect(
+        (await StickerFiles().load(path)).lengthInBytes,
+        first.stickers.first.bytes,
+      );
+      expect(await restarted.configure(true), isTrue);
+      expect(await restarted.install(session, first, client), isTrue);
+      expect(requests, 3);
+      expect(await restarted.inspect(), (enabled: true, bytes: first.bytes));
     },
   );
 }

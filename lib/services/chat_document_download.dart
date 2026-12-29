@@ -223,6 +223,10 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
   Future<String?>? _task;
   Completer<void>? _stop;
   static const _timeout = Duration(seconds: 30);
+  static const _restartLimit = 1024 * 1024;
+  // Require a single strong, quoted validator. Neither weak tags nor a
+  // Last-Modified date can establish byte-for-byte identity across requests.
+  static final _strongTag = RegExp(r'^"[!#-~]+"$');
   static final _ending = RegExp(
     r'\.(pdf|docx?|xlsx?|pptx?|txt|csv)$',
     caseSensitive: false,
@@ -253,6 +257,37 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       if (_owner._closed || stop.isCompleted) return null;
       return _attempt(stop, canRetry: false);
     }
+  }
+
+  static bool _interrupted(Object error) =>
+      error is _Incomplete ||
+      error is TimeoutException ||
+      error is SocketException ||
+      error is http.ClientException;
+
+  static bool _identity(http.StreamedResponse response) =>
+      (response.headers['content-encoding'] ?? 'identity').toLowerCase() ==
+      'identity';
+
+  Future<http.StreamedResponse> _fetch(
+    http.Client client,
+    Uri uri,
+    Completer<void> stop, {
+    String? tag,
+    int? offset,
+  }) {
+    final request = http.AbortableRequest('GET', uri, abortTrigger: stop.future)
+      ..followRedirects = false
+      ..headers['Accept-Encoding'] = 'identity';
+    if (tag != null && offset != null) {
+      request.headers['Range'] = 'bytes=$offset-';
+      request.headers['If-Range'] = tag;
+      request.headers['If-Match'] = tag;
+    }
+    return Future.any<http.StreamedResponse>([
+      client.send(request),
+      stop.future.then<http.StreamedResponse>((_) => throw const _Cancelled()),
+    ]).timeout(_timeout);
   }
 
   Future<String?> _attempt(
@@ -302,18 +337,10 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       );
       if (cancelled()) return null;
       client = _owner._client();
-      final request =
-          http.AbortableRequest('GET', uri, abortTrigger: stop.future)
-            ..followRedirects = false
-            ..headers['Accept-Encoding'] = 'identity';
-      final response = await Future.any<http.StreamedResponse>([
-        client.send(request),
-        stop.future.then<http.StreamedResponse>(
-          (_) => throw const _Cancelled(),
-        ),
-      ]).timeout(_timeout);
+      final response = await _fetch(client, uri, stop);
       if (cancelled()) return null;
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 ||
+          response.headers.containsKey('content-range')) {
         throw const _Problem('Download failed. Try again.');
       }
       // A chunked response may end cleanly before the declared message size.
@@ -328,10 +355,9 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       final unique = await folder.createTemp('file-');
       partial = File('${unique.path}/document.part');
       final writer = await partial.open(mode: FileMode.write);
-      try {
-        if (cancelled()) return null;
-        value = ChatDownloadState(ChatDownloadPhase.downloading, total: total);
-        final chunks = StreamIterator(response.stream.timeout(_timeout));
+
+      Future<void> copy(http.StreamedResponse body) async {
+        final chunks = StreamIterator(body.stream.timeout(_timeout));
         unawaited(
           stop.future.then((_) async {
             try {
@@ -343,15 +369,16 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
         );
         try {
           while (!cancelled() && await chunks.moveNext()) {
-            if (cancelled()) return null;
+            if (cancelled()) return;
             final bytes = chunks.current;
-            received += bytes.length;
-            if (received > _owner.maxBytes) throw const _TooLarge();
-            if (total != null && received > total) {
+            final next = received + bytes.length;
+            if (next > _owner.maxBytes) throw const _TooLarge();
+            if (total != null && next > total) {
               throw const _Problem('Invalid document size.');
             }
             await writer.writeFrom(bytes);
-            if (cancelled()) return null;
+            if (cancelled()) return;
+            received = next;
             value = ChatDownloadState(
               ChatDownloadPhase.downloading,
               received: received,
@@ -361,13 +388,58 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
         } finally {
           await chunks.cancel();
         }
+        if (received == 0 || (total != null && received != total)) {
+          throw const _Incomplete();
+        }
+      }
+
+      try {
+        if (cancelled()) return null;
+        value = ChatDownloadState(ChatDownloadPhase.downloading, total: total);
+        try {
+          await copy(response);
+        } catch (error) {
+          // Keep the original private file handle. Resume at most once,
+          // only within this transfer, never after cancellation or a restart.
+          final tag = response.headers['etag'];
+          if (!canRetry ||
+              cancelled() ||
+              !_interrupted(error) ||
+              received <= _restartLimit ||
+              total == null ||
+              received >= total ||
+              !_identity(response) ||
+              response.headers['accept-ranges']?.toLowerCase() != 'bytes' ||
+              tag == null ||
+              !_strongTag.hasMatch(tag)) {
+            rethrow;
+          }
+          client.close();
+          if (cancelled()) return null;
+          client = _owner._client();
+          final rest = await _fetch(
+            client,
+            uri,
+            stop,
+            tag: tag,
+            offset: received,
+          );
+          if (cancelled()) return null;
+          if (rest.statusCode != 206 ||
+              !_identity(rest) ||
+              rest.headers['etag'] != tag ||
+              rest.contentLength != total - received ||
+              rest.headers['content-range'] !=
+                  'bytes $received-${total - 1}/$total') {
+            throw const _Incomplete();
+          }
+          await copy(rest);
+        }
+        if (await writer.length() != received) throw const _Incomplete();
       } finally {
         await writer.close();
       }
       if (cancelled()) return null;
-      if (received == 0 || (total != null && total != received)) {
-        throw const _Incomplete();
-      }
       final ready = await partial.rename('${unique.path}/document$extension');
       if (cancelled()) return null;
       value = ChatDownloadState(
@@ -385,11 +457,8 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       if (!cancelled() &&
           canRetry &&
           received > 0 &&
-          received <= 1024 * 1024 &&
-          (e is _Incomplete ||
-              e is TimeoutException ||
-              e is SocketException ||
-              e is http.ClientException)) {
+          received <= _restartLimit &&
+          _interrupted(e)) {
         throw const _Interrupted();
       }
       if (!cancelled()) {

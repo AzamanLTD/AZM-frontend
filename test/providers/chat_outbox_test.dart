@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -723,6 +725,81 @@ void main() {
     container.dispose();
     await tester.pump(const Duration(minutes: 3));
   });
+
+  for (final kind in [ChatContext.friend, ChatContext.group]) {
+    chatTest('$kind restores a locked outbox on resume without another send', (
+      tester,
+    ) async {
+      goOffline();
+      await chat().sendTextMessage('before unlock');
+      await settle(tester);
+      final saved = kept[ChatOutbox.storageKey]!;
+      await closeApp(tester);
+      kept[ChatOutbox.storageKey] = '{';
+      await openApp(tester);
+      container.listen(chatOutboxSenderProvider, (_, __) {});
+      await settle(tester);
+      final box = container.read(chatOutboxProvider);
+      expect(box.waitingForStorage, isTrue);
+      expect(mine(), isEmpty);
+      kept[ChatOutbox.storageKey] = saved;
+      await box.recoverStorage('different-account');
+      expect(box.waitingForStorage, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(box.waitingForStorage, isFalse);
+      expect(mine().single.text, 'before unlock');
+      expect(mine().single.status, MessageStatus.waiting);
+      await box.recoverStorage('$me');
+      expect(box.items, hasLength(1));
+      goOnline();
+      await settle(tester);
+      expect(emitted(), hasLength(1));
+      expect(mine(), hasLength(1));
+    }, kind: kind);
+  }
+
+  chatTest(
+    'storage recovery retries the latest unsaved state only for the active account',
+    (tester) async {
+      goOffline();
+      final box = container.read(chatOutboxProvider);
+      const channel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      var writes = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        final args = call.arguments as Map;
+        if (args['key'] != ChatOutbox.storageKey) return null;
+        if (call.method == 'write') {
+          if (++writes == 1) throw PlatformException(code: 'locked');
+          kept[ChatOutbox.storageKey] = args['value'] as String;
+        }
+        return null;
+      });
+      try {
+        await chat().sendTextMessage('retry the save');
+        await settle(tester);
+        expect(writes, 1);
+        expect(kept, isNot(contains(ChatOutbox.storageKey)));
+        await box.recoverStorage('different-account');
+        expect(writes, 1);
+        await Future.wait([
+          box.recoverStorage('$me'),
+          box.recoverStorage('$me'),
+        ]);
+        expect(writes, 2);
+        expect(kept[ChatOutbox.storageKey], contains('retry the save'));
+        expect(mine(), hasLength(1));
+        expect(emitted(), isEmpty);
+      } finally {
+        useSecureStorage(kept);
+      }
+    },
+  );
 
   chatTest('an unreadable queue survives new sends and merges after recovery', (
     tester,
