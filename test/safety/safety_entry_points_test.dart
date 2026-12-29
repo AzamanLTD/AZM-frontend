@@ -199,6 +199,7 @@ void main() {
     Future<void> open(
       WidgetTester tester,
       ChatMessage m, {
+      void Function(ChatMessage)? onReply,
       void Function(ChatMessage)? onReport,
       void Function(ChatMessage)? onBlock,
       bool Function(ChatMessage)? canBlock,
@@ -211,7 +212,11 @@ void main() {
               onReport: onReport ?? (_) {},
               onBlock: onBlock,
               canBlock: canBlock,
-              child: PremiumMessageBubble(message: m, myUserId: me),
+              child: PremiumMessageBubble(
+                message: m,
+                myUserId: me,
+                onReply: onReply,
+              ),
             ),
           ),
         ),
@@ -247,10 +252,26 @@ void main() {
     });
 
     testWidgets('neither on my own message', (tester) async {
-      await open(tester, message(mine: true), onBlock: (_) {});
+      final replies = <String>[];
+      await open(
+        tester,
+        message(mine: true),
+        onBlock: (_) {},
+        onReply: (m) => replies.add(m.id),
+      );
       expect(find.text('Reply'), findsOneWidget);
       expect(find.text('Report'), findsNothing);
       expect(find.text('Block'), findsNothing);
+      await tap(tester, find.text('Reply'));
+      expect(replies, ['m1']);
+    });
+
+    testWidgets('a read-only bubble has no dead reply action', (tester) async {
+      await open(tester, message(mine: true), onBlock: (_) {});
+      expect(find.text('Reply'), findsNothing);
+      expect(find.text('Report'), findsNothing);
+      expect(find.text('Block'), findsNothing);
+      expect(find.text('Copy'), findsOneWidget);
     });
   });
 
