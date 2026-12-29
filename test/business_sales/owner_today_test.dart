@@ -21,7 +21,7 @@ Json snapshot() => {
   'payments': 5,
   'receiptReview': [
     {
-      'outlet': 'North',
+      'outlet': 'branch-99',
       'waiting': total(1, '12.40'),
       'problem': total(1, '30.12'),
       'confirmed': total(2, '121.00'),
@@ -50,9 +50,22 @@ class _Desk extends BusinessServer {
   @override
   String get kind => 'RETAIL';
   int status = 200;
+  int lookups = 0;
   final queries = <Map<String, String>>[];
   @override
   Answer read(String path, Map<String, String> query) {
+    if (path == '/business/locations') {
+      lookups++;
+      return (
+        200,
+        {
+          'success': true,
+          'locations': [
+            {'id': 'branch-99', 'label': 'North'},
+          ],
+        },
+      );
+    }
     expect(path, '/finance/takings');
     queries.add(query);
     return (status, {'success': status == 200, 'takings': snapshot()});
@@ -120,7 +133,10 @@ void main() {
       expect(find.textContaining('32.70'), findsOneWidget);
       expect(find.textContaining('3.10'), findsOneWidget);
       expect(find.text('North'), findsNothing);
+      expect(api.lookups, 0);
       await tapKey(t, 'owner-review');
+      expect(api.lookups, 1);
+      expect(find.textContaining('branch-99'), findsNothing);
       expect(find.text('North'), findsOneWidget);
       expect(find.text('No outlet assigned'), findsOneWidget);
       expect(find.text('Confirmed without a match (1)'), findsOneWidget);

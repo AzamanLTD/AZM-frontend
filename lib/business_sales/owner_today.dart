@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_sales/sales_data.dart';
+import 'package:azaman/business_place/place_data.dart' show branchesProvider;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -151,6 +152,19 @@ class _OwnerTodayState extends ConsumerState<OwnerToday> {
           ),
           data: (day) {
             final s = day.sales;
+            // Resolve the branch only on expansion. Closed outlets can still
+            // have receipts, so retain their historical labels too.
+            final names = <String, String>{};
+            if (details && day.outlets.any((row) => row.outlet != null)) {
+              final branches = ref
+                  .watch(branchesProvider(widget.business))
+                  .unwrapPrevious()
+                  .asData
+                  ?.value;
+              for (final branch in branches ?? const []) {
+                names[branch.id] = branch.name;
+              }
+            }
             final stamp = DateFormat('d MMM, HH:mm').format(day.asOf);
             Widget line(String label, String? amount) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
@@ -211,7 +225,9 @@ class _OwnerTodayState extends ConsumerState<OwnerToday> {
                       for (final row in day.outlets) ...[
                         const Divider(),
                         Text(
-                          row.outlet ?? 'No outlet assigned',
+                          row.outlet == null
+                              ? 'No outlet assigned'
+                              : names[row.outlet] ?? 'Outlet —',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: colors.textPrimary,
