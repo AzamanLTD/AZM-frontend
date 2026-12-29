@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/chat_fulfilment.dart';
@@ -562,6 +564,72 @@ void main() {
         await _frames(tester);
         expect(find.text('Delivery'), findsNothing);
         expect(container.read(cartProvider).selectedFulfilment, isNull);
+      },
+    );
+
+    testWidgets(
+      'chat opens its own basket and returns without sending an order',
+      (tester) async {
+        final container = ProviderContainer(
+          overrides: [
+            shopFulfilmentApiProvider.overrideWithValue(
+              _FakeApi(options: const ShopFulfilmentOptions(pickup: false)),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(
+                body: Column(
+                  children: [
+                    ChatFulfilment(businessId: 'bp-1'),
+                    ChatFulfilment(businessId: 'other'),
+                  ],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AzRoutes.cart,
+              builder: (_, _) => const Scaffold(body: Text('Review order')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        final cart = container.read(cartProvider.notifier);
+        cart.addItem(
+          businessProfileId: 'bp-1',
+          businessName: 'Market',
+          productId: 'p1',
+          name: 'Bag',
+          quantity: 2,
+          unitPriceGhs: '25.00',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Delivery only'), findsOneWidget);
+        expect(find.text('Pickup'), findsNothing);
+        final target = find.text('Basket (2)');
+        expect(target, findsOneWidget);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.text('Review order'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(target, findsOneWidget);
+        expect(container.read(cartProvider).itemCount, 2);
+        cart.clearCart();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.text('Review order'), findsNothing);
+        expect(target, findsNothing);
       },
     );
 

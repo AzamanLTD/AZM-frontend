@@ -213,6 +213,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// localId. The outbox keeps the same objects across a restart.
   final Map<String, UnsentMessage> _unsent = {};
   late final ChatOutbox _outbox;
+  int? _outboxGeneration;
+  bool get _sameSession =>
+      AppConfig.demoMode ||
+      (_myUserId.isNotEmpty && _outboxGeneration == _outbox.generation);
   late final ChatFiles _files;
 
   /// Moves on whenever the socket connection ends.
@@ -902,6 +906,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToText,
     String? replyToSenderName,
   }) async {
+    if (!_sameSession) return;
     final localId = _uuid.v4();
     final since = _newestStored;
     final quotes = replyToId != null && replyToId.isNotEmpty;
@@ -931,6 +936,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final kept = AppConfig.demoMode
         ? null
         : await _files.keep(localId, file.path);
+    if (!_sameSession) return;
     final message = kept == null ? written : written.copyWith(localFile: kept);
     if (mounted) return _sendNew(message);
     // The chat was closed in that moment. The outbox sends it all the same.
@@ -978,6 +984,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   bool _hasStatus(String localId, MessageStatus status) =>
       mounted &&
+      _sameSession &&
       state.messages.any((m) => m.localId == localId && m.status == status);
 
   bool _isPending(String localId) => _hasStatus(localId, MessageStatus.sending);
@@ -1002,7 +1009,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// The demo's server confirms at once and its account is not a real one.
   Future<void> _keep(UnsentMessage unsent) =>
-      AppConfig.demoMode ? Future.value() : _outbox.save(_myUserId, unsent);
+      AppConfig.demoMode || !_sameSession
+      ? Future.value()
+      : _outbox.save(_myUserId, unsent);
 
   void _forget(String localId) {
     _held.remove(localId)?.cancel();
@@ -1016,8 +1025,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Shows again what was written here before the app was closed.
   Future<void> _restoreUnsent() async {
     if (AppConfig.demoMode) return;
-    await _outbox.open(_myUserId);
-    if (!mounted) return;
+    final loading = _outbox.open(_myUserId);
+    _outboxGeneration = _outbox.generation;
+    await loading;
+    if (!mounted || !_sameSession) return;
     final restored = <ChatMessage>[];
     for (final unsent in _outbox.items) {
       final localId = unsent.localId;
@@ -1063,6 +1074,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// Shows [written], keeps it, and sends it after any older one that waits.
   void _sendNew(ChatMessage written) {
+    if (!_sameSession) return;
     final message = _afterUnsent(written);
     final unsent = _unsent[message.localId] = UnsentMessage(
       chat: _chatKey,
@@ -1130,7 +1142,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// next. Stops at the first that cannot leave, and tries again later. A
   /// file goes up on its own time and does not hold back the words behind it.
   Future<void> _sendNext() async {
-    if (!mounted) return;
+    if (!mounted || !_sameSession) return;
     if (_resuming) {
       _resumeAgain = true;
       return;
@@ -1143,7 +1155,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       do {
         _resumeAgain = false;
         stopped = false;
-        while (mounted && !stopped) {
+        while (mounted && _sameSession && !stopped) {
           final next = _nextWaiting;
           if (next == null) break;
           stopped = !await _sendWaiting(next.localId);
@@ -1152,7 +1164,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     } finally {
       _resuming = false;
     }
-    if (!mounted) return;
+    if (!mounted || !_sameSession) return;
     if (!stopped) {
       _resumeTries = 0;
       // One written after the last look at the list.
@@ -1229,6 +1241,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Sends [unsent] by one route, once. The caller knows it is not on the
   /// server.
   void _deliver(UnsentMessage unsent) {
+    if (!_sameSession) return;
     final localId = unsent.localId;
     if (unsent.message.needsUpload) {
       unawaited(_keep(unsent));
@@ -1426,7 +1439,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final localId = unsent.localId;
     // The phone has to know of this attempt before the server can.
     await _keep(unsent);
-    if (!mounted) return;
+    if (!mounted || !_sameSession) return;
     try {
       final res = await apiClient.post(
         _httpSendEndpoint()!,

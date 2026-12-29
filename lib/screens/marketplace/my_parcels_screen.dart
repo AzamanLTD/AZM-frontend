@@ -21,6 +21,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock, many;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -37,16 +38,23 @@ class MyParcelsRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final all = ref.watch(myParcelsProvider).asData?.value ?? const [];
+    final waybills = ref.watch(myParcelsProvider).asData?.value;
+    final all = waybills?.rows ?? const <MyParcel>[];
     final first = ref.watch(myParcelRequestsProvider).asData?.value;
     final pending =
         first?.rows.where((r) => r.status == 'REQUESTED').length ?? 0;
-    final more = first?.nextCursor != null;
+    final more = first?.nextCursor != null || waybills?.nextCursor != null;
     if (all.isEmpty && (first?.rows.isEmpty ?? true) && !more) {
       return const SizedBox.shrink();
     }
     final open = [...all.where((p) => !p.state.over)];
-    final one = !more && pending == 0 && open.length == 1 ? open.first : null;
+    final one =
+        !more &&
+            (first?.rows.isEmpty ?? false) &&
+            all.length == 1 &&
+            open.length == 1
+        ? open.first
+        : null;
     return SettingsCard(
       tone: tone,
       children: [
@@ -55,15 +63,15 @@ class MyParcelsRow extends ConsumerWidget {
           look: SettingsLook.of(tone),
           icon: HugeIconsStroke.package,
           title: one?.what ?? 'Parcels',
-          subtitle: more || (all.isEmpty && pending == 0)
+          subtitle: more || (pending == 0 && (first?.rows.isNotEmpty ?? false))
               ? 'View requests and waybills'
               : pending > 0
               ? '${many(pending, 'request')} awaiting inspection'
               : one != null
               ? _where(one)
               : open.isEmpty
-              ? 'All of them were handed over'
-              : '${many(open.length, 'parcel')} on the way',
+              ? 'View waybill history'
+              : many(open.length, 'active parcel'),
           onTap: () => pushWithHorizontalTransition<void>(
             context,
             one == null
@@ -131,28 +139,38 @@ class MyParcelsScreen extends ConsumerWidget {
           ref.watch(myParcelsProvider).unwrapPrevious(),
           tone: tone,
           again: () => ref.invalidate(myParcelsProvider),
-          rows: (all) => [
-            if (all.isEmpty)
+          rows: (first) => [
+            if (first.rows.isEmpty)
               SettingsNote(
                 'No waybills yet. One shows here when the operator takes in your parcel '
                 'with your phone number.',
                 look: look,
               )
             else
-              SettingsCard(
-                tone: tone,
-                children: [
-                  for (final p in all)
-                    SettingsRow(
-                      key: ValueKey('my-parcel-${p.id}'),
-                      look: look,
-                      icon: HugeIconsStroke.package,
-                      title: p.what,
-                      subtitle: _where(p),
-                      onTap: () => pushWithHorizontalTransition<void>(
-                        context,
-                        MyParcelScreen(parcelId: p.id),
-                      ),
+              RequestPages<WaybillPage>(
+                first: first,
+                label: 'waybills',
+                look: look,
+                read: (cursor) =>
+                    readWaybills(ref.read(apiClientProvider), cursor),
+                items: (page) => [
+                  if (page.rows.isNotEmpty)
+                    SettingsCard(
+                      tone: tone,
+                      children: [
+                        for (final p in page.rows)
+                          SettingsRow(
+                            key: ValueKey('my-parcel-${p.id}'),
+                            look: look,
+                            icon: HugeIconsStroke.package,
+                            title: p.what,
+                            subtitle: _where(p),
+                            onTap: () => pushWithHorizontalTransition<void>(
+                              context,
+                              MyParcelScreen(parcelId: p.id),
+                            ),
+                          ),
+                      ],
                     ),
                 ],
               ),

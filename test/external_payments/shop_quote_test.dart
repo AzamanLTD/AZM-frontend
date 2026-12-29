@@ -12,7 +12,74 @@ import 'package:http/testing.dart';
 import 'external_payments_api_test.dart' show paymentRecord, response;
 
 void main() {
-  for (final mode in ['accept', 'decline', 'stale', 'expired', 'pending']) {
+  ShopQuote offer(Map<String, dynamic> changes) => ShopQuote.fromResponse({
+    'orderRef': 'A1',
+    'title': 'Shirt',
+    'quote': {
+      'version': 3,
+      'original': '45.00',
+      'total': '35.99',
+      'discount': '9.01',
+      'expiresAt': DateTime.now()
+          .toUtc()
+          .add(const Duration(hours: 2))
+          .toIso8601String(),
+      'status': 'SENT',
+      ...changes,
+    },
+  }, orderId: 'record-1');
+
+  test('inconsistent prices cannot be presented as an offer', () {
+    for (final changes in [
+      {'version': 0},
+      {'discount': '9.00'},
+      {'total': '35.991'},
+      {'total': '0.00', 'discount': '45.00'},
+      {'total': '-1.00', 'discount': '46.00'},
+      {'total': '47.00', 'discount': '-2.00'},
+    ]) {
+      expect(() => offer(changes), throwsFormatException);
+    }
+  });
+
+  test('expired and cross-order offers never send a decision', () async {
+    var writes = 0;
+    final api = ExternalPaymentsApi(
+      shop: true,
+      client: ApiClient(
+        client: MockClient((request) async {
+          writes++;
+          return response({'success': true});
+        }),
+      ),
+    );
+    await expectLater(
+      api.decideQuote('other', offer({}), accept: true),
+      throwsStateError,
+    );
+    await expectLater(
+      api.decideQuote(
+        'record-1',
+        offer({'expiresAt': '2000-01-01T00:00:00Z'}),
+        accept: false,
+      ),
+      throwsStateError,
+    );
+    expect(writes, 0);
+  });
+
+  for (final mode in [
+    'accept',
+    'decline',
+    'stale',
+    'expired',
+    'pending',
+    'duringConfirm',
+    'otherOrder',
+    'otherPrice',
+    'otherReference',
+    'replayedOffer',
+  ]) {
     testWidgets(
       'Shop quote $mode uses only the displayed version and reloads the order',
       (t) async {
@@ -43,14 +110,21 @@ void main() {
                 });
               }
               reads++;
-              if (writes.isNotEmpty && mode == 'accept') {
+              if (writes.isNotEmpty &&
+                  const [
+                    'accept',
+                    'otherOrder',
+                    'otherPrice',
+                    'otherReference',
+                  ].contains(mode)) {
                 return response({
                   'success': true,
                   'record': {
                     ...paymentRecord(),
-                    'description': 'A1',
+                    if (mode == 'otherOrder') 'id': 'record-2',
+                    'description': mode == 'otherReference' ? 'A2' : 'A1',
                     'kind': 'SHOP',
-                    'amount': '35.99',
+                    'amount': mode == 'otherPrice' ? '36.00' : '35.99',
                     'revision': 'rev',
                     'destination': {
                       'channel': 'MOMO',
@@ -71,10 +145,17 @@ void main() {
                   'original': '45.00',
                   'total': '35.99',
                   'discount': '9.01',
-                  'expiresAt': '2030-01-02T12:00:00Z',
+                  'expiresAt': DateTime.now()
+                      .toUtc()
+                      .add(
+                        mode == 'duringConfirm'
+                            ? const Duration(minutes: 1)
+                            : const Duration(hours: 12),
+                      )
+                      .toIso8601String(),
                   'status': mode == 'expired'
                       ? 'EXPIRED'
-                      : writes.isEmpty
+                      : writes.isEmpty || mode == 'replayedOffer'
                       ? 'SENT'
                       : mode == 'decline'
                       ? 'DECLINED'
@@ -134,6 +215,14 @@ void main() {
         final decline = mode == 'decline';
         await tap(decline ? 'Decline quote' : 'Accept updated quote');
         expect(writes, isEmpty);
+        if (mode == 'duringConfirm') {
+          await t.pump(const Duration(minutes: 2));
+          await tap('Accept quote');
+          expect(writes, isEmpty);
+          expect(find.textContaining('Quote expired'), findsOneWidget);
+          expect(find.text('Accept updated quote'), findsNothing);
+          return;
+        }
         await tap(decline ? 'Decline offer' : 'Accept quote');
         expect(writes, [
           {'version': 3, 'decision': decline ? 'DECLINED' : 'ACCEPTED'},
@@ -143,6 +232,11 @@ void main() {
           find.text('Receiving details'),
           mode == 'accept' ? findsOneWidget : findsNothing,
         );
+        if (mode.startsWith('other') || mode == 'replayedOffer') {
+          expect(find.text('Retry'), findsOneWidget);
+          expect(find.text('Accept updated quote'), findsNothing);
+          expect(find.text('Upload receipt'), findsNothing);
+        }
         if (mode == 'stale') {
           expect(find.textContaining('changed or expired'), findsOneWidget);
         }

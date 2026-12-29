@@ -133,6 +133,7 @@ class AuthProvider with ChangeNotifier {
   Future<AuthStatus> setSessionFromLogin(User loginUser) async {
     ApiClient.sessionChanged();
     final session = ++_sessionGeneration;
+    _confirming = null;
     _hydrationGeneration++;
     // IDENTITY BOUNDARIES — a switch to a DIFFERENT user inside one app
     // session must not let the new identity inherit (or briefly render)
@@ -175,7 +176,9 @@ class AuthProvider with ChangeNotifier {
     _error = null;
     _publish();
     await fetchUserDetails();
-    if (_status == AuthStatus.authenticated) syncFcmToken();
+    if (session == _sessionGeneration && _status == AuthStatus.authenticated) {
+      unawaited(syncFcmToken());
+    }
     return _status;
   }
 
@@ -207,6 +210,14 @@ class AuthProvider with ChangeNotifier {
                       ? body['data'] as Map<String, dynamic>
                       : body))
           : <String, dynamic>{};
+      // A successful HTTP status alone cannot confirm this session.
+      final id = profileJson['id'];
+      if ((id is! String && id is! int) ||
+          id.toString().trim().isEmpty ||
+          id.toString() != _user!.id ||
+          body['success'] == false) {
+        throw const FormatException('Unexpected session profile');
+      }
       final fresh = User.fromJson({...profileJson, 'token': _user!.token});
       _user = pictureRevision == _pictureRevision
           ? fresh
@@ -219,6 +230,11 @@ class AuthProvider with ChangeNotifier {
       _profileConfirmed = true;
       unawaited(_saveSessionProfile(_user!));
       if (ref != null) unawaited(SocketService.instance.keepConnected(ref!));
+      // A partial profile may confirm the identity without confirming funds.
+      final balance = double.tryParse(
+        profileJson['availableBalance'].toString(),
+      );
+      if (balance == null || !balance.isFinite) return;
       ref?.read(balanceDataProvider.notifier).state = BalanceData(
         availableBalance: _user!.availableBalance,
         vendorUnallocatedBalance: _user!.vendorUnallocatedBalance,
@@ -327,32 +343,46 @@ class AuthProvider with ChangeNotifier {
   /// Opens the session kept on this phone, without waiting for the server.
   /// [checkAuthStatus] then asks about it.
   Future<StoredSession> openStoredSession() async {
+    final session = _sessionGeneration;
     try {
       final token = await _storage.read(key: 'auth_token');
       final userId = await _storage.read(key: 'user_id');
-      if (token == null || userId == null) return StoredSession.none;
+      if (token == null ||
+          token.trim().isEmpty ||
+          userId == null ||
+          userId.trim().isEmpty) {
+        return StoredSession.none;
+      }
+      final role = await _storage.read(key: 'user_role');
+      if (session != _sessionGeneration) return _currentSession;
+
       await resumeStoredSession(
         User(
           id: userId,
           username: '',
           email: '',
           token: token,
-          role: await _storage.read(key: 'user_role') ?? 'user',
+          role: role ?? 'user',
         ),
       );
-      return (_user?.profileName ?? '').isEmpty
-          ? StoredSession.nameless
-          : StoredSession.known;
+      return _currentSession;
     } catch (e) {
       debugPrint('[Auth] could not read the stored session: $e');
       return StoredSession.none;
     }
   }
 
+  StoredSession get _currentSession => _user == null
+      ? StoredSession.none
+      : _user!.profileName.isEmpty
+      ? StoredSession.nameless
+      : StoredSession.known;
+
   /// Opens the app on the stored session before the server has answered.
   /// No balance is claimed: it stays unresolved until it does.
   Future<void> resumeStoredSession(User stored) async {
     final session = ++_sessionGeneration;
+    _confirming = null;
     _hydrationGeneration++;
     var user = stored;
     try {
@@ -374,6 +404,11 @@ class AuthProvider with ChangeNotifier {
       debugPrint('[Auth] could not read the session profile: $e');
     }
     if (session != _sessionGeneration) return;
+    if (_user != null && _user!.id != user.id) {
+      SocketService.instance.disconnect();
+      _resetBalanceStateForIdentityBoundary();
+    }
+    _outOfReach = false;
     _user = user;
     _profileConfirmed = false;
     _sessionUnconfirmed = true;
@@ -390,13 +425,18 @@ class AuthProvider with ChangeNotifier {
 
   /// Asks the server about a session opened without it. Returns false only
   /// when the server refused it.
-  Future<bool> confirmSession() =>
-      _confirming ??= _confirm().whenComplete(() => _confirming = null);
+  Future<bool> confirmSession() {
+    final session = _sessionGeneration;
+    return _confirming ??= _confirm().whenComplete(() {
+      if (session == _sessionGeneration) _confirming = null;
+    });
+  }
 
   Future<bool> _confirm() async {
-    if (!_sessionUnconfirmed) return true;
+    if (!_sessionUnconfirmed) return _user != null;
     final session = _sessionGeneration;
     await fetchUserDetails();
+    if (session != _sessionGeneration) return _user != null;
     if (_user == null) {
       if (session == _sessionGeneration) await _forgetUnsentWork();
       return false;
@@ -428,8 +468,18 @@ class AuthProvider with ChangeNotifier {
     final token = await _storage.read(key: 'auth_token');
     final userId = await _storage.read(key: 'user_id');
     if (session != _sessionGeneration) return _user != null;
-    if (token != null && userId != null) {
-      if (_user?.id != userId) await openStoredSession();
+    if (token != null &&
+        token.trim().isNotEmpty &&
+        userId != null &&
+        userId.trim().isNotEmpty) {
+      if (_user?.id != userId) {
+        await openStoredSession();
+        if (_user?.id != userId ||
+            session + 1 != _sessionGeneration ||
+            !_sessionUnconfirmed) {
+          return _user != null;
+        }
+      }
       _sessionUnconfirmed = true;
       return confirmSession();
     }
@@ -460,6 +510,8 @@ class AuthProvider with ChangeNotifier {
       unawaited(PushNotificationService.instance.forget());
     }
     _sessionGeneration++;
+    _confirming = null;
+    _sessionUnconfirmed = _outOfReach = _profileConfirmed = false;
     // A profile refresh may have started during the wait; it belongs to
     // the ended session and must not restore it.
     _hydrationGeneration++;

@@ -97,6 +97,8 @@ abstract final class NotificationActionDispatcher {
     if (action != null) return action;
     final type = _text(payload['type']);
     if (type == null) return null;
+    if (type == 'PARCEL_UPDATE') return 'OPEN_PARCEL';
+    if (type == 'PARCEL_REQUEST_DECLINED') return 'OPEN_TRANSIT_TRIPS';
     return _pushTypes.contains(type) || type.startsWith('TRANSIT_')
         ? type
         : null;
@@ -498,6 +500,7 @@ abstract final class NotificationActionDispatcher {
         final parcel = payload['parcelId'];
         if (payload['type'] == 'PARCEL_UPDATE' &&
             parcel is String &&
+            _text(parcel) != null &&
             _idPattern.hasMatch(parcel)) {
           return NotificationAction.navigable(
             '/bookings?tab=trips&parcel=$parcel',

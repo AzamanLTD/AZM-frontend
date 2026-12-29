@@ -60,6 +60,7 @@ Json _counted(String id, String name, int had, {int? counted, Json? more}) => {
 
 class _Shop extends BusinessServer {
   _Shop({super.rights, super.owner});
+  String? scan;
 
   @override
   String get kind => 'RETAIL';
@@ -78,9 +79,15 @@ class _Shop extends BusinessServer {
 
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
+  Json receiptReply = {};
+  Json expenseReply = {};
 
   @override
   Answer read(String path, Map<String, String> query) => switch (path) {
+    '/retail/products/lookup' => (
+      200,
+      {'id': query['barcode'] == '00123' ? 'g' : 'other', 'name': 'Rice'},
+    ),
     '/retail/low-stock' => (200, {'success': true, 'items': low}),
     '/retail/purchase-orders' => (
       200,
@@ -141,7 +148,17 @@ class _Shop extends BusinessServer {
           {'success': false, 'message': 'Purchase order already received.'},
         );
       }
-      orders[at] = {...orders[at], 'status': body['status']};
+      final came = body['came'] as Map? ?? const {};
+      orders[at] = {
+        ...orders[at],
+        'status': body['status'],
+        if (body['status'] == 'RECEIVED')
+          'items': [
+            for (final item in orders[at]['items'] as List<Json>)
+              {...item, 'receivedQty': came[item['id']] ?? item['quantity']},
+          ],
+        ...receiptReply,
+      };
       return _lost((200, {'success': true, 'purchaseOrder': orders[at]}));
     }
     if (path == '/finance/spending') {
@@ -154,6 +171,7 @@ class _Shop extends BusinessServer {
             'at': _now.toIso8601String(),
             'name': 'Goods and supplies',
             'amountGhs': body['amountGhs'],
+            ...expenseReply,
           },
         },
       );
@@ -212,7 +230,10 @@ Future<void> _show(WidgetTester tester, _Shop server, Widget page) => showPage(
   tester,
   server,
   page,
-  more: [azClockProvider.overrideWithValue(() => _now)],
+  more: [
+    azClockProvider.overrideWithValue(() => _now),
+    receivingScannerProvider.overrideWithValue((_) async => server.scan),
+  ],
 );
 
 String _textOf(WidgetTester tester, String key) =>
@@ -238,6 +259,42 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'available excludes reserved and incoming packs reduce the replenishment gap',
+      (tester) async {
+        final server = _Shop()
+          ..low = [
+            {
+              'id': 'g-rice',
+              'name': 'Rice',
+              'stockQty': 2,
+              'reservedQty': 5,
+              'lowStockThreshold': 125,
+            },
+            {
+              'id': 'g-oil',
+              'name': 'Oil',
+              'stockQty': null,
+              'reservedQty': null,
+              'lowStockThreshold': 10,
+            },
+          ];
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        expect(find.text('2 left'), findsOneWidget);
+        expect(
+          find.text(
+            '5 set aside · 120 on the way · 4 units to clear low stock',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: byKey('low-g-oil'), matching: find.text('—')),
+          findsOneWidget,
+        );
+        expect(find.text('None left'), findsNothing);
+      },
+    );
 
     testWidgets('who may only look sees no button', (tester) async {
       await _show(
@@ -400,6 +457,25 @@ void main() {
       expect(find.text('It is on the shelf.'), findsOneWidget);
     });
 
+    testWidgets('a scan finds one order line without accepting the delivery', (
+      tester,
+    ) async {
+      final server = await open(tester, [
+        _line('l1', 'g', 'Rice', 5),
+        _line('l2', 'g2', 'Oil', 6),
+      ]);
+      await tapKey(tester, 'receive-missing');
+      server.scan = 'unknown';
+      await tapKey(tester, 'receive-scan');
+      expect(find.textContaining('does not match'), findsOneWidget);
+      server.scan = '00123';
+      await tapKey(tester, 'receive-scan');
+      await typeIn(tester, 'came-many', '2');
+      await tapKey(tester, 'came-save');
+      expect(find.text('2 of 5'), findsOneWidget);
+      expect(server.said, isEmpty);
+    });
+
     testWidgets('short: only what came is sent and only that is paid', (
       tester,
     ) async {
@@ -467,6 +543,126 @@ void main() {
         '/finance/spending',
       ]);
       expect(find.text('It is on the shelf.'), findsOneWidget);
+    });
+
+    for (final (description, reply) in <(String, Json)>[
+      ('wrong order', {'id': 'another'}),
+      ('wrong business', {'businessProfileId': 'another'}),
+      ('wrong status', {'status': 'CANCELLED'}),
+      (
+        'short receipt',
+        {
+          'items': [
+            _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 3}),
+          ],
+        },
+      ),
+      (
+        'other price',
+        {
+          'items': [
+            _line(
+              'l1',
+              'g',
+              'Rice',
+              5,
+              more: {'receivedQty': 5, 'unitCostGhs': '100'},
+            ),
+          ],
+        },
+      ),
+    ]) {
+      testWidgets(
+        'a mismatched receipt never writes an expense: $description',
+        (tester) async {
+          final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+          server.receiptReply = reply;
+          await tapKey(tester, 'receive-everything');
+          await tapKey(tester, 'paid-yes');
+          await tapKey(tester, 'receive-next');
+          expect(byKey('receive-error'), findsOneWidget);
+          expect(server.said, hasLength(1));
+          expect(find.text('It is on the shelf.'), findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      'a lost response with different quantities cannot book the expected cost',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        server.loseAnswer = true;
+        server.receiptReply = {
+          'items': [
+            _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 2}),
+          ],
+        };
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        await tapKey(tester, 'receive-next');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(server.said, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'an explicit refusal is not a receipt even when another worker received it',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        server.orders = [
+          _order(
+            '1',
+            [
+              _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 5}),
+            ],
+            more: {'status': 'RECEIVED'},
+          ),
+        ];
+        server.refuse = (409, 'CHANGED', 'Another worker received it.');
+        await tapKey(tester, 'receive-next');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(server.said, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'a different recorded expense asks the member to check Money before retrying',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        server.expenseReply = {'amountGhs': '23.00'};
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        await tapKey(tester, 'receive-next');
+        expect(server.said, hasLength(2));
+        expect(find.textContaining('Payment unconfirmed'), findsOneWidget);
+        expect(find.text('It is on the shelf.'), findsNothing);
+      },
+    );
+
+    test('unknown order states and invalid quantities are not open stock', () {
+      final row = _line('l1', 'g', 'Rice', 5);
+      expect(
+        GoodsOrder.read(_order('1', [row], more: {'status': 'UNKNOWN'})),
+        isNull,
+      );
+      expect(GoodsOrder.read(_order('1', [row, row])), isNull);
+      for (final wrong in [
+        {'receivedQty': 1.2},
+        {'receivedQty': 6},
+        {'quantity': 0},
+        {'unitsPerPack': -1},
+      ]) {
+        expect(
+          GoodsOrder.read(
+            _order('1', [
+              {...row, ...wrong},
+            ]),
+          ),
+          isNull,
+        );
+      }
     });
 
     testWidgets('refused: it stays open and says why', (tester) async {

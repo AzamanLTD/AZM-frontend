@@ -972,6 +972,20 @@ void main() {
       },
     );
 
+    test('type-only parcel pushes use the same destinations as the bell', () {
+      String? route(String type, [Object? id]) =>
+          NotificationActionDispatcher.resolve({
+            'type': type,
+            'parcelId': id,
+            'route': '/marketplace/transit/my-trips',
+          }).route;
+      expect(route('PARCEL_REQUEST_DECLINED'), '/bookings?tab=parcels');
+      expect(route('PARCEL_UPDATE', 'p_03'), '/bookings?tab=trips&parcel=p_03');
+      for (final bad in [null, 'undefined', 'null', 'a&b', 123]) {
+        expect(route('PARCEL_UPDATE', bad), '/bookings?tab=trips');
+      }
+    });
+
     test('a transit notice opens the trips tab', () {
       expect(
         NotificationActionDispatcher.routeForAction('OPEN_TRANSIT_TRIPS', null),

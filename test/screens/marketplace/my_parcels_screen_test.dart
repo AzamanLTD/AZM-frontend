@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +14,133 @@ import '../../support/ride_business_server.dart';
 Future<void> _refresh(WidgetTester tester) =>
     tester.widget<SettingsPage>(find.byType(SettingsPage)).onRefresh!();
 
+class _Account extends AuthProvider {
+  @override
+  User? user = User.fromJson({
+    'id': '55',
+    'username': 'Ama',
+    'email': 'ama@example.test',
+    'role': 'USER',
+  });
+
+  void signOut() {
+    user = null;
+    notifyListeners();
+  }
+}
+
+const _next = '2026-12-29T04:12:55.003Z~8483fbe0-9cb6-453e-8330-b7a371f391e2';
+
+class _History extends RideServer {
+  final cursors = <String?>[];
+  bool repeatCursor = false;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path != '/marketplace/transit/parcels') return super.read(path, query);
+    final cursor = query['cursor'];
+    cursors.add(cursor);
+    return RideServer.yes({
+      'parcels': [
+        {
+          'id': cursor == null ? 'new' : 'old',
+          'status': cursor == null ? 'LOADED' : 'RETURNED',
+          'description': cursor == null ? 'New parcel' : 'Earlier parcel',
+        },
+      ],
+      'nextCursor': cursor == null || repeatCursor ? _next : null,
+    });
+  }
+}
+
 void main() {
+  testWidgets('waybills page independently and disappear on sign-out', (
+    tester,
+  ) async {
+    final api = _History();
+    final account = _Account();
+    await showPage(
+      tester,
+      api,
+      const MyParcelsScreen(),
+      more: [
+        authProvider.overrideWith((_) => account),
+        myParcelRequestsProvider.overrideWith(
+          (_) => const ParcelRequestPage([], null),
+        ),
+      ],
+    );
+    expect(find.text('New parcel'), findsOneWidget);
+    api.repeatCursor = true;
+    await tester.tap(find.text('Next waybills'));
+    await settle(tester);
+    expect(find.text('Could not load waybills.'), findsOneWidget);
+    api.repeatCursor = false;
+    await tester.tap(find.text('Retry waybills'));
+    await settle(tester);
+    expect(find.text('New parcel'), findsNothing);
+    expect(find.text('Earlier parcel'), findsOneWidget);
+    expect(find.textContaining('Returned'), findsOneWidget);
+    await tester.tap(find.text('Previous waybills'));
+    await settle(tester);
+    expect(find.text('New parcel'), findsOneWidget);
+    expect(api.cursors, [null, _next, _next, null]);
+    account.signOut();
+    await settle(tester);
+    expect(find.text('New parcel'), findsNothing);
+    expect(find.text('Next waybills'), findsNothing);
+  });
+
+  test('waybill summaries never retain codes even from older servers', () {
+    final page = WaybillPage.read({
+      'success': true,
+      'parcels': [
+        {'id': 'p1', 'status': 'PENDING', 'handoverCode': '000135'},
+      ],
+    });
+    expect(page.rows.single.code, isNull);
+    expect(page.nextCursor, isNull);
+    for (final invalid in [
+      {'success': false, 'parcels': []},
+      {
+        'success': true,
+        'parcels': [
+          {'id': 'one'},
+          {'id': 'one'},
+        ],
+      },
+      {
+        'success': true,
+        'parcels': [
+          {'id': '../other'},
+        ],
+      },
+      {'success': true, 'parcels': [], 'nextCursor': _next},
+    ]) {
+      expect(() => WaybillPage.read(invalid), throwsFormatException);
+    }
+  });
+
+  test('arrival follows the server step and closed waybills have no code', () {
+    MyParcel parcel(String status, Object code) => MyParcel.fromJson({
+      'id': 'p1',
+      'status': status,
+      'handoverCode': code,
+      'steps': const [
+        {'step': 'ARRIVED', 'text': 'Ready at the station'},
+      ],
+    });
+    final arrived = parcel('IN_TRANSIT', '000135');
+    expect(arrived.arrived, isTrue);
+    expect(arrived.code, '000135');
+    for (final status in ['RETURNED', 'DELIVERED', 'BAD']) {
+      expect(parcel(status, '000135').code, isNull);
+    }
+    for (final bad in ['12345', 123456, 'bad123']) {
+      expect(parcel('IN_TRANSIT', bad).code, isNull);
+    }
+  });
+
   testWidgets('refresh waits for requests after the waybill read fails', (
     tester,
   ) async {
@@ -30,7 +158,7 @@ void main() {
         }),
         myParcelsProvider.overrideWith((_) async {
           if (++waybillReads == 2) throw const FormatException();
-          return const <MyParcel>[];
+          return const WaybillPage([], null);
         }),
       ],
     );

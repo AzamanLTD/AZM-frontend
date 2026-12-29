@@ -88,6 +88,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
     bool stillAllowed() =>
         mounted &&
         widget.canManage &&
+        !ref.read(kitchenBoardProvider).stale &&
         identical(notifier, ref.read(kitchenBoardProvider.notifier));
     final places = {
       for (final t in board.tickets.valueOrNull ?? const <KitchenTicket>[])
@@ -258,6 +259,17 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
           ),
           const SizedBox(height: 12),
         ],
+        if (board.stale || board.tickets.hasError)
+          TextButton.icon(
+            key: const ValueKey('kitchen-reload'),
+            icon: const Icon(HugeIconsStroke.clock01, size: 18),
+            label: Text(
+              board.stale
+                  ? 'Showing the last kitchen update. Retry'
+                  : 'Reload kitchen',
+            ),
+            onPressed: notifier.refresh,
+          ),
         if (board.tickets.isLoading && !board.tickets.hasValue)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
@@ -268,7 +280,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
             kind: WorkNoteKind.warning,
             icon: HugeIconsStroke.wifiDisconnected01,
             text:
-                'The kitchen board could not be read. Pull down to try again. Nothing is shown as done.',
+                'The kitchen board could not be read. Reload before changing tickets.',
           )
         else if (shown.isEmpty)
           Padding(
@@ -294,7 +306,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                 now: now,
                 busy: board.busy.contains(t.id),
                 problem: board.problems[t.id],
-                canManage: widget.canManage,
+                canManage: widget.canManage && !board.stale,
                 tone: widget.tone,
                 onStart: () => notifier.start(t),
                 place: place,
@@ -486,6 +498,24 @@ class _TicketCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
+            if (t.cookingTarget case final target?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  mins != null && mins >= target
+                      ? (mins == target
+                            ? 'Due now'
+                            : '${mins - target} min overdue')
+                      : 'Prep target · $target min',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: age == TicketAge.late
+                        ? ageColor
+                        : colors.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             for (final i in t.at(place)) _dish(context, colors, i),
             // A table's ticket repeats the note of its dish.
             if (t.note != null && !t.items.any((i) => i.note == t.note))

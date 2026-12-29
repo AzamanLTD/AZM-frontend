@@ -189,9 +189,14 @@ class _ChangeVehicleStepsState extends ConsumerState<ChangeVehicleSteps>
   ({Told told, String id, int seatsMoved})? _done;
 
   void _save() => save(
-    () async => _done = await ref
-        .read(tripApiProvider(widget.businessId))
-        .changeVehicle(widget.trip.id, _to!.id),
+    () async {
+      if (!stillMayRide(ref, widget.businessId, planTrips)) {
+        throw const FormatException('You need permission to change trips.');
+      }
+      _done = await ref
+          .read(tripApiProvider(widget.businessId))
+          .changeVehicle(widget.trip.id, _to!.id);
+    },
     words: () => [
       '${_to!.name} goes now.',
       if (widget.trip.passengers > 0) _done!.told.words,
@@ -203,47 +208,52 @@ class _ChangeVehicleStepsState extends ConsumerState<ChangeVehicleSteps>
   );
 
   @override
-  Widget build(BuildContext context) => AskPage(
-    title: widget.trip.route,
-    step: _to == null ? 0 : 1,
-    busy: busy,
-    onBack: _to == null
-        ? null
-        : () => setState(() {
-            _to = null;
-            error = null;
-          }),
-    children: (tone, look) => _to == null
-        ? _which(tone, look)
-        : [
-            StepQuestion(
-              '${_to!.name} instead?',
-              look: look,
-              under:
-                  'Passengers, parcels and crew go with it. '
-                  '${whoHears(widget.trip)}',
-              error: error,
-              errorKey: const ValueKey('swap-error'),
-            ),
-            if (widget.trip.passengers > 0)
-              SettingsNote(
-                'Somebody whose seat is not in this vehicle gets another one '
-                'and is told which.',
+  Widget build(BuildContext context) {
+    final may = mayRide(ref, widget.businessId, planTrips);
+    return AskPage(
+      title: widget.trip.route,
+      step: _to == null ? 0 : 1,
+      busy: busy,
+      onBack: _to == null
+          ? null
+          : () => setState(() {
+              _to = null;
+              error = null;
+            }),
+      children: (tone, look) => !may
+          ? [SettingsNote('You need permission to change trips.', look: look)]
+          : _to == null
+          ? _which(tone, look)
+          : [
+              StepQuestion(
+                '${_to!.name} instead?',
                 look: look,
+                under:
+                    'Passengers, parcels and crew go with it. '
+                    '${whoHears(widget.trip)}',
+                error: error,
+                errorKey: const ValueKey('swap-error'),
               ),
-            StepButtons(
-              nextKey: const ValueKey('swap-save'),
-              look: look,
-              label: 'Change the vehicle',
-              busy: busy,
-              onBack: () => setState(() {
-                _to = null;
-                error = null;
-              }),
-              onNext: _save,
-            ),
-          ],
-  );
+              if (widget.trip.passengers > 0)
+                SettingsNote(
+                  'Somebody whose seat is not in this vehicle gets another one '
+                  'and is told which.',
+                  look: look,
+                ),
+              StepButtons(
+                nextKey: const ValueKey('swap-save'),
+                look: look,
+                label: 'Change the vehicle',
+                busy: busy,
+                onBack: () => setState(() {
+                  _to = null;
+                  error = null;
+                }),
+                onNext: _save,
+              ),
+            ],
+    );
+  }
 
   List<Widget> _which(AzTwoTone tone, SettingsLook look) => [
     StepQuestion(

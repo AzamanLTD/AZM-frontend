@@ -45,6 +45,9 @@ class _Server {
   final List<String> rights;
   final said = <(String, String, Json)>[];
   bool mapDecides = false;
+  String? replacement = 't3';
+  int missed = 0;
+  bool wrongVehicle = false;
   (int, String, String)? refuse;
   List<Json> trips = [
     {
@@ -130,13 +133,19 @@ class _Server {
       fleet[id] = {...fleet[id]!, 'isActive': on};
       return _json(200, {
         'success': true,
-        'vehicle': fleet[id],
+        'vehicle': fleet[wrongVehicle ? 'v2' : id],
         'comingTrips': on ? <Json>[] : trips,
         'emptyTrips': 0,
       });
     }
     if (under == '/irops/reassign') {
-      return _json(200, {'success': true, 'passengersTold': 4});
+      return _json(200, {
+        'success': true,
+        'newTripId': replacement,
+        'seatChanges': <Json>[],
+        'passengersTold': 4 - missed,
+        'passengersNotReached': missed,
+      });
     }
     if (under.endsWith('/cancel')) {
       return _json(200, {
@@ -311,6 +320,66 @@ void main() {
     expect(server.said.last.$2, '/trips/t2/cancel');
     expect(find.textContaining('Give back cash for 1 ticket'), findsOneWidget);
     expect(_key('vehicle-back'), findsOneWidget);
+  });
+
+  for (final invalid in <String?>[null, 't1']) {
+    testWidgets('an unconfirmed replacement ($invalid) keeps the trip open', (
+      tester,
+    ) async {
+      final server = _Server()..replacement = invalid;
+      await _pump(tester, server);
+      await _tap(tester, 'vehicle-v1');
+      await _tap(tester, 'vehicle-off');
+      await _tap(tester, 'off-do');
+      await _tap(tester, 'off-move-t1');
+      await _tap(tester, 'off-to-v2');
+      expect(_key('off-error'), findsOneWidget);
+      expect(_key('off-to-v2'), findsOneWidget);
+      expect(find.textContaining('passengers were told'), findsNothing);
+    });
+  }
+
+  testWidgets('a different vehicle cannot confirm a status change', (
+    tester,
+  ) async {
+    final server = _Server()..wrongVehicle = true;
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-off');
+    await _tap(tester, 'off-do');
+    expect(_key('off-error'), findsOneWidget);
+    expect(_key('off-move-t1'), findsNothing);
+  });
+
+  testWidgets('the fleet manager sees who could not be reached', (
+    tester,
+  ) async {
+    final server = _Server()..missed = 1;
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-off');
+    await _tap(tester, 'off-do');
+    await _tap(tester, 'off-move-t1');
+    await _tap(tester, 'off-to-v2');
+    expect(
+      find.textContaining('3 passengers were told. 1 could not be reached'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('fleet access alone cannot move or cancel trips', (tester) async {
+    final server = _Server(
+      owner: false,
+      rights: ['transit.fleet.view', 'transit.fleet.manage'],
+    );
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-off');
+    await _tap(tester, 'off-do');
+    expect(find.textContaining('Somebody who plans the trips'), findsOneWidget);
+    expect(_key('off-move-t1'), findsNothing);
+    expect(_key('off-cancel-t1'), findsNothing);
+    expect(server.said, hasLength(1));
   });
 
   testWidgets('a refused move leaves the trip on the list', (tester) async {

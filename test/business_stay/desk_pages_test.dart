@@ -82,6 +82,7 @@ class _Desk extends BusinessServer {
 
   List<Json> waiting;
   bool dayOn = true;
+  Json? walkInOverride;
   Json desk = {};
   final asked = <String>[];
 
@@ -164,6 +165,34 @@ class _Desk extends BusinessServer {
 
   @override
   Answer act(String method, String path, Json body) {
+    if (path == '/hotel/front-desk/walk-in') {
+      final day = body['stay'] == 'DAY';
+      return (
+        200,
+        {
+          'data': {
+            'id': 'stay-101',
+            'businessProfileId': 'b1',
+            'serviceItemId': body['roomId'],
+            'customerId': body['customerId'],
+            'guestName': body['guestName'],
+            'partySize': body['partySize'],
+            'depositGhs': body['depositGhs'],
+            'currency': 'GHS',
+            'amountGhs': '900',
+            'startDatetime': day
+                ? '2031-01-12T10:00:00Z'
+                : '2031-01-12T00:00:00Z',
+            'endDatetime': day
+                ? '2031-01-12T17:00:00Z'
+                : '2031-01-14T00:00:00Z',
+            'status': 'CHECKED_IN',
+            'kind': day ? 'DAY' : 'NIGHT',
+            ...?walkInOverride,
+          },
+        },
+      );
+    }
     if (path.startsWith('/reservations/')) waiting = [];
     return (200, {'success': true});
   }
@@ -447,6 +476,79 @@ void main() {
   });
 
   group('a walk-in', () {
+    for (final changes in [
+      {'stayPriceGhs': '901.00'},
+      {'ready': false},
+      {'bookable': false},
+      {'currentReservationId': 'another-stay'},
+      {'capacity': 1},
+      {'status': 'MAINTENANCE'},
+      {'stayPriceGhs': null},
+    ]) {
+      testWidgets('rechecks a changed room before giving a key: $changes', (
+        tester,
+      ) async {
+        final desk = _Desk();
+        await _openWalkIn(tester, desk);
+        await _toRooms(tester);
+        await tapKey(tester, 'walk-room-r1');
+        await tapKey(tester, 'walk-next');
+        desk.rooms.first.addAll(changes);
+        await tapKey(tester, 'walk-next');
+        expect(desk.said, isEmpty);
+        expect(find.text('Which room?'), findsOneWidget);
+        expect(find.textContaining('Choose again'), findsOneWidget);
+        expect(
+          byKey('walk-room-r1'),
+          changes['stayPriceGhs'] == '901.00' ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('never posts a deposit above the displayed room price', (
+      tester,
+    ) async {
+      final desk = _Desk();
+      await _openWalkIn(tester, desk);
+      await _toRooms(tester);
+      await tapKey(tester, 'walk-room-r1');
+      await tapKey(tester, 'walk-next');
+      await typeIn(tester, 'walk-deposit', '900.01');
+      await tapKey(tester, 'walk-next');
+      expect(desk.said, isEmpty);
+      expect(find.textContaining('cannot exceed'), findsOneWidget);
+    });
+
+    for (final changes in [
+      {'serviceItemId': 'r2'},
+      {'businessProfileId': 'b2'},
+      {'status': 'PENDING'},
+      {'guestName': 'Another guest'},
+      {'partySize': 1},
+      {'depositGhs': '8.00'},
+      {'amountGhs': '777.00'},
+      {'endDatetime': '2031-01-13T00:00:00Z'},
+    ]) {
+      testWidgets(
+        'requires a desk check after a mismatched confirmation: $changes',
+        (tester) async {
+          final desk = _Desk()..walkInOverride = changes;
+          await _openWalkIn(tester, desk);
+          await _toRooms(tester);
+          await tapKey(tester, 'walk-room-r1');
+          await tapKey(tester, 'walk-next');
+          await tapKey(tester, 'walk-next');
+          expect(desk.said, hasLength(1));
+          expect(
+            find.textContaining('Check-in could not be confirmed'),
+            findsOneWidget,
+          );
+          expect(find.text('Back to desk'), findsOneWidget);
+          expect(byKey('walk-next'), findsNothing);
+        },
+      );
+    }
+
     testWidgets('gets a room by name, one question at a time', (tester) async {
       final desk = _Desk();
       await _openWalkIn(tester, desk);
@@ -469,12 +571,15 @@ void main() {
       await tester.tap(byKey('walk-next'), warnIfMissed: false);
       await settle(tester);
       expect(desk.said, hasLength(1));
+      expect(find.text('Back to desk'), findsNothing);
       expect(desk.last.path, '/hotel/front-desk/walk-in');
       expect(desk.last.body, {
         'guestName': 'Yaa Asante',
         'roomId': 'r1',
         'nights': 2,
         'partySize': 2,
+        'expectedTotalGhs': '900.00',
+        'expectedArrivalDay': '2031-01-12',
         'depositGhs': '200.00',
       });
     });
@@ -505,6 +610,8 @@ void main() {
         'customerId': 77,
         'roomId': 'r1',
         'stay': 'DAY',
+        'expectedTotalGhs': '900.00',
+        'expectedArrivalDay': '2031-01-12',
         'partySize': 1,
       });
     });

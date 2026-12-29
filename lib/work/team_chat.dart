@@ -195,9 +195,10 @@ class WorkMessage {
 }
 
 final colleaguesProvider = FutureProvider.autoDispose
-    .family<List<Colleague>, String>(
-      (ref, id) => TeamChat(ref.watch(apiClientProvider), id).members(),
-    );
+    .family<List<Colleague>, String>((ref, id) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return TeamChat(ref.watch(apiClientProvider), id).members();
+    });
 
 Future<void> openTeamChat(
   BuildContext context,
@@ -206,6 +207,10 @@ Future<void> openTeamChat(
   bool fromInbox = false,
 }) async {
   if (!person.canChat) return;
+  final account = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(authProvider).user?.id;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -215,14 +220,15 @@ Future<void> openTeamChat(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: AzSheetSurface(
         weight: AzSheetWeight.panel,
-        child: _Conversation(workplace, person, fromInbox),
+        child: _Conversation(workplace, person, fromInbox, account),
       ),
     ),
   );
 }
 
 class _Conversation extends ConsumerStatefulWidget {
-  const _Conversation(this.job, this.person, this.fromInbox);
+  const _Conversation(this.job, this.person, this.fromInbox, this.account);
+  final String? account;
   final bool fromInbox;
   final Workplace job;
   final Colleague person;
@@ -302,9 +308,7 @@ class _ConversationState extends ConsumerState<_Conversation>
         if (incoming != id) checkVisible();
       }
     } catch (e) {
-      if (active &&
-          e is ApiException &&
-          (e.statusCode == 403 || e.statusCode == 401)) {
+      if (active && denied(e)) {
         setState(() => revoke(e));
       }
     } finally {
@@ -318,8 +322,44 @@ class _ConversationState extends ConsumerState<_Conversation>
     WidgetsBinding.instance.addObserver(this);
     scroll.addListener(checkVisible);
     chat = TeamChat(ref.read(apiClientProvider), widget.job.id);
+    // Inbox conversations do not depend on the selected workplace, but they
+    // must still close on sign-out, including a switch back to this account.
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, id) {
+      if (id != widget.account) retire();
+    });
+    if (!widget.fromInbox) {
+      ref.listenManual(currentWorkplaceProvider.select((job) => job?.id), (
+        _,
+        id,
+      ) {
+        if (id == null && ref.read(myWorkplacesProvider).isLoading) return;
+        if (id != widget.job.id) {
+          retire();
+        } else if (messages == null) {
+          _load();
+        }
+      });
+    }
+    if (!active) {
+      retired = true;
+      return;
+    }
     _load();
     _poll();
+  }
+
+  bool retired = false;
+  void retire() {
+    if (retired || !mounted) return;
+    timer?.cancel();
+    revision++;
+    setState(() {
+      retired = true;
+      messages = null;
+      pendingText = null;
+      requestId = null;
+    });
+    draft.clear();
   }
 
   void _poll() {
@@ -334,10 +374,12 @@ class _ConversationState extends ConsumerState<_Conversation>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!active || refused) return;
     if (state == AppLifecycleState.resumed) {
       _load();
     } else {
       revision++;
+      reloadAfterPending = false;
       setState(() => messages = null);
     }
   }
@@ -354,12 +396,15 @@ class _ConversationState extends ConsumerState<_Conversation>
 
   bool get active =>
       mounted &&
+      !retired &&
+      ref.read(authProvider).user?.id == widget.account &&
       (widget.fromInbox ||
           ref.read(currentWorkplaceProvider)?.id == widget.job.id);
   bool denied(Object e) =>
-      e is ApiException && const {401, 403, 404}.contains(e.statusCode);
+      e is ApiException && const {401, 403, 404, 410}.contains(e.statusCode);
   bool offDuty = false;
   void revoke(Object error) {
+    revision++;
     offDuty = error is ApiException && error.code == 'NOT_ON_DUTY';
     timer?.cancel();
     messages = null;
@@ -371,8 +416,21 @@ class _ConversationState extends ConsumerState<_Conversation>
     ref.invalidate(colleaguesProvider(widget.job.id));
   }
 
+  // A resume can occur before the old request or send finishes. In that
+  // case a single fresh read should follow it, not another polling interval.
+  bool reloadAfterPending = false;
+  void resumeRead() {
+    if (!active || refused || busy || loading || !reloadAfterPending) return;
+    reloadAfterPending = false;
+    unawaited(_load());
+  }
+
   Future<void> _load() async {
-    if (!active || busy || loading || refused) return;
+    if (!active || refused) return;
+    if (busy || loading) {
+      if (messages == null) reloadAfterPending = true;
+      return;
+    }
     loading = true;
     final current = revision;
     try {
@@ -397,6 +455,7 @@ class _ConversationState extends ConsumerState<_Conversation>
       }
     } finally {
       loading = false;
+      resumeRead();
     }
   }
 
@@ -438,6 +497,7 @@ class _ConversationState extends ConsumerState<_Conversation>
         setState(() {
           busy = false;
         });
+        resumeRead();
       }
     }
   }
@@ -446,6 +506,19 @@ class _ConversationState extends ConsumerState<_Conversation>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final local = MaterialLocalizations.of(context);
+    if (!retired &&
+        !widget.fromInbox &&
+        ref.watch(currentWorkplaceProvider)?.id != widget.job.id) {
+      return const SafeArea(child: LinearProgressIndicator());
+    }
+    if (retired || (!offDuty && refused)) {
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('This work conversation is no longer available.'),
+        ),
+      );
+    }
     if (offDuty) {
       return SafeArea(
         child: TextButton(
@@ -458,16 +531,6 @@ class _ConversationState extends ConsumerState<_Conversation>
             _poll();
           },
           child: const Text('Clock in here to chat. Check again'),
-        ),
-      );
-    }
-    if ((!widget.fromInbox &&
-            ref.watch(currentWorkplaceProvider)?.id != widget.job.id) ||
-        refused) {
-      return const SafeArea(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('This work conversation is no longer available.'),
         ),
       );
     }

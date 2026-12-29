@@ -54,6 +54,7 @@ class _Tk {
   String status;
   final int minutesAgo;
   final DateTime sentAt;
+  DateTime? readyAt;
   final List<_It> items;
 }
 
@@ -300,6 +301,7 @@ Map<String, dynamic> _ticketJson(_Tk t, {_It? held}) => {
   'status': held == null ? t.status : 'HELD',
   if (held != null) 'courseHeldAt': held.heldAt?.toIso8601String(),
   'sentAt': t.sentAt.toIso8601String(),
+  if (t.readyAt != null) 'readyAt': t.readyAt!.toIso8601String(),
   'isRush': false,
   'allergyAlerts': const <String>[],
   if (t.customer != null)
@@ -309,13 +311,13 @@ Map<String, dynamic> _ticketJson(_Tk t, {_It? held}) => {
   'items': [
     for (final i in t.items)
       if (held == null ? i.status != 'HELD' : i == held)
-      {
-        'id': i.id,
-        'name': i.name,
-        'quantity': i.qty,
-        'modifiers': i.mods,
-        'status': i.status,
-      },
+        {
+          'id': i.id,
+          'name': i.name,
+          'quantity': i.qty,
+          'modifiers': i.mods,
+          'status': i.status,
+        },
   ],
 };
 
@@ -398,13 +400,30 @@ DemoReply? eatHandler(DemoCall call) {
     switch (m1.group(2)) {
       case 'status':
         final to = call.body['status']?.toString();
-        if (to == 'PREPARING') {
+        const flow = ['NEW', 'PREPARING', 'READY', 'SERVED'];
+        final current = flow.indexOf(tk.status);
+        if (current < 0 ||
+            (tk.status != to &&
+                (current + 1 >= flow.length || flow[current + 1] != to))) {
+          return DemoReply.error(
+            409,
+            'Check this ticket again.',
+            code: 'BAD_STATUS',
+          );
+        }
+        if (to == 'SERVED') {
+          tk.status = 'SERVED';
+          for (final i in tk.items.where((i) => i.status == 'READY')) {
+            i.status = 'SERVED';
+          }
+        } else if (to == 'PREPARING') {
           tk.status = 'PREPARING';
           for (final i in tk.items.where((i) => i.status == 'NEW')) {
             i.status = 'PREPARING';
           }
         } else if (to == 'READY') {
           tk.status = 'READY';
+          tk.readyAt ??= DateTime.now();
           for (final i in tk.items.where(
             (i) => i.status == 'NEW' || i.status == 'PREPARING',
           )) {
@@ -435,6 +454,7 @@ DemoReply? eatHandler(DemoCall call) {
             (i) => const {'READY', 'SERVED', 'HELD'}.contains(i.status),
           )) {
             tk.status = 'READY';
+            tk.readyAt ??= DateTime.now();
           } else if (tk.status == 'NEW') {
             tk.status = 'PREPARING';
           }
@@ -492,9 +512,20 @@ DemoReply? eatHandler(DemoCall call) {
     );
   }
   if (mt.group(2) == 'served') {
+    final reviewed = call.body['items'];
     var any = false;
     for (final l in tb.lines) {
       final i = m.item(l.itemId)!;
+      if (reviewed != null &&
+          (reviewed is! List ||
+              !reviewed.any(
+                (ref) =>
+                    ref is Map &&
+                    ref['itemId'] == i.id &&
+                    ref['orderId'] == m.ticketOf(i.id)?.id,
+              ))) {
+        continue;
+      }
       if (i.status == 'READY') {
         i.status = 'SERVED';
         any = true;

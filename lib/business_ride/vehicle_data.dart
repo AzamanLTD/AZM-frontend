@@ -9,7 +9,6 @@
 //   PATCH  /business-os/transit/vehicles/:id/status         on or off the road
 //   POST   /business-os/transit/vehicles/:id/papers         a paper
 //   PATCH | DELETE  …/papers/:paperId                       renew, take away
-//   POST   /business-os/transit/irops/reassign              move a trip
 //   POST   /business-os/transit/trips/:id/cancel            cancel a trip
 //   POST   /business/upload/image?folder=vehicles           a picture
 //
@@ -319,22 +318,19 @@ class VehicleApi {
         headers: _headers,
       ),
     );
+    final vehicle = _map(body['vehicle']);
+    if (vehicle['id'] != id ||
+        vehicle['isActive'] != onRoad ||
+        body['comingTrips'] is! List) {
+      throw const FormatException(
+        'Check the fleet before trying again. The vehicle status was not confirmed.',
+      );
+    }
     return (
       withPassengers: _list(body['comingTrips'], ComingTrip.fromJson),
       empty: _int(body['emptyTrips']) ?? 0,
     );
   }
-
-  /// Passengers, parcels and crew go with it. Answers how many heard.
-  Future<int?> moveTrip(String tripId, {required String to}) async => _int(
-    _body(
-      await _client.post('$_root/irops/reassign', {
-        'sourceTripId': tripId,
-        'targetVehicleId': to,
-        'reason': 'The vehicle is off the road',
-      }, headers: _headers),
-    )['passengersTold'],
-  );
 
   /// The server's own sentence, with the cash to give back.
   Future<String?> cancelTrip(String tripId) async => _text(

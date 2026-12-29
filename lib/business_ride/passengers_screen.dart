@@ -33,6 +33,7 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
   (String, String) get _key => (widget.businessId, widget.trip.id);
 
   Future<void> _again() async {
+    if (!stillMayRide(ref, widget.businessId, seeRiders)) return;
     ref.invalidate(ridersProvider(_key));
     try {
       await ref.read(ridersProvider(_key).future);
@@ -50,6 +51,15 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!mayRide(ref, widget.businessId, seeRiders)) {
+      return SettingsPage(
+        title: 'Passengers',
+        lower: (_, _, look) => SettingsNote(
+          'You need permission to see the passenger list.',
+          look: look,
+        ),
+      );
+    }
     final trip = widget.trip;
     final read = ref.watch(ridersProvider(_key));
     final now = ref.watch(rideNowProvider)();
@@ -74,6 +84,10 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
               icon: HugeIconsStroke.qrCode,
               label: 'Let people on',
               onTap: () async {
+                if (!stillMayRide(ref, widget.businessId, seeRiders) ||
+                    !stillMayRide(ref, widget.businessId, runBoarding)) {
+                  return;
+                }
                 await openBoarding(context, widget.businessId, trip.id);
                 if (mounted) await _again();
               },

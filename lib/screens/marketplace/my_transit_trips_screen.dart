@@ -142,7 +142,7 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
     final trips = ref.watch(myTransitBookingsProvider);
     final moved = ref.watch(movedTripsProvider).valueOrNull ?? const {};
     final parcels = widget.includeParcels
-        ? ref.watch(myParcelsProvider).asData?.value ?? const []
+        ? ref.watch(myParcelsProvider).asData?.value.rows ?? const []
         : const [];
     final requests = widget.includeParcels
         ? ref.watch(myParcelRequestsProvider).asData?.value

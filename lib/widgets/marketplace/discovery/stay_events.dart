@@ -24,8 +24,10 @@ final _tag = RegExp(r'(^|\s)#event(?=\s|$)', caseSensitive: false);
 
 String? stayEventTitle(BusinessStory story, String hotelId, DateTime now) {
   if (story.businessProfileId != hotelId ||
-      story.id.isEmpty ||
-      story.mediaUrl.isEmpty ||
+      story.id.trim().isEmpty ||
+      story.mediaUrl.trim().isEmpty ||
+      (story.eventStartsAt != null &&
+          !story.eventStartsAt!.isBefore(story.expiresAt)) ||
       !story.expiresAt.isAfter(now) ||
       !_tag.hasMatch(story.caption)) {
     return null;
@@ -129,6 +131,89 @@ class _StayEventsState extends ConsumerState<StayEvents>
 
   int limit = 4;
   Timer? expiry;
+  String? _checking;
+
+  // A hotel can withdraw a poster while the catalogue stays mounted. Re-read
+  // just its venue. Never substitute another poster from the same hotel.
+  Future<void> _open(_Event event) async {
+    if (_checking != null) return;
+    final (:hotel, :story, :title) = event;
+    final userId = ref.read(authProvider).user?.id;
+    final query = widget.query;
+    final filter = area;
+    final provider = stayEventStories(hotel.id);
+    setState(() => _checking = story.id);
+
+    bool current() =>
+        mounted &&
+        _checking == story.id &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        TickerMode.valuesOf(context).enabled &&
+        query == widget.query &&
+        filter == area &&
+        ref.read(authProvider).user?.id == userId;
+    void notice(String text) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(text)));
+    }
+
+    try {
+      try {
+        ref.invalidate(provider);
+        await ref.read(provider.future);
+      } catch (_) {
+        if (current()) notice('Could not check this event. Please refresh.');
+        return;
+      }
+      if (!mounted || !current()) return;
+      final hotels = widget.hotels ?? ref.read(businessSearchProvider).results;
+      final venue = hotels
+          .where(
+            (h) =>
+                h.id == hotel.id && h.bizId == hotel.bizId && isEventHotel(h),
+          )
+          .firstOrNull;
+      if (venue == null) return;
+      final matches = ref
+          .read(provider)
+          .asData
+          ?.value
+          .where(
+            (item) => item.id == story.id && item.businessProfileId == venue.id,
+          )
+          .toList();
+      final fresh = matches?.length == 1 ? matches!.single : null;
+      final now = DateTime.now();
+      final latest = fresh == null
+          ? null
+          : stayEventTitle(fresh, venue.id, now);
+      if (fresh == null || latest == null) {
+        notice('This event is no longer listed.');
+        return;
+      }
+      if (fresh.eventStartsAt != story.eventStartsAt ||
+          fresh.expiresAt != story.expiresAt ||
+          latest != title ||
+          fresh.mediaUrl != story.mediaUrl ||
+          (widget.hotels != null &&
+              !(fresh.eventStartsAt?.isAfter(now) ?? false))) {
+        notice('This event changed. Check the latest details.');
+        return;
+      }
+      await StoryViewerScreen.open(
+        context,
+        groups: [stayEventGroup(fresh, latest, venue.businessName)],
+        eventVenue: StoryShopBrand(
+          id: venue.id,
+          bizId: venue.bizId,
+          name: venue.businessName,
+        ),
+      );
+    } finally {
+      if (mounted && _checking == story.id) setState(() => _checking = null);
+    }
+  }
 
   @override
   void dispose() {
@@ -142,6 +227,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
     final rail = widget.hotels != null;
     ref.listen(authProvider.select((a) => a.user?.id), (_, __) {
       setState(() {
+        _checking = null;
         limit = 4;
         area = null;
       });
@@ -161,14 +247,14 @@ class _StayEventsState extends ConsumerState<StayEvents>
     DateTime? next;
     for (final hotel in hotels.values.take(limit)) {
       final result = ref.watch(stayEventStories(hotel.id));
-      if (result.isLoading) loading = true;
+      final checking = _checking != null && result.isRefreshing;
+      if (result.isLoading && !checking) loading = true;
       if (result.hasError) failed.add(hotel.id);
-      if (result.isLoading || result.hasError) continue;
-      for (final story in result.asData?.value ?? const <BusinessStory>[]) {
+      if ((result.isLoading && !checking) || result.hasError) continue;
+      for (final story in result.valueOrNull ?? const <BusinessStory>[]) {
         final title = stayEventTitle(story, hotel.id, now);
         final start = story.eventStartsAt;
         if (title == null ||
-            (start != null && !start.isBefore(story.expiresAt)) ||
             (rail && (start == null || !start.isAfter(now))) ||
             !seen.add(story.id)) {
           continue;
@@ -201,7 +287,11 @@ class _StayEventsState extends ConsumerState<StayEvents>
     }
     if (rail) {
       if (rows.isEmpty) return const SizedBox.shrink();
-      return _UpcomingRail(events: rows.take(4).toList());
+      return _UpcomingRail(
+        events: rows.take(4).toList(),
+        open: _open,
+        checking: _checking,
+      );
     }
     final areas = {
       for (final row in rows)
@@ -262,7 +352,11 @@ class _StayEventsState extends ConsumerState<StayEvents>
           ],
         ),
         for (var offset = 0; offset < rows.length; offset += 4)
-          _EventGrid(events: rows.skip(offset).take(4).toList()),
+          _EventGrid(
+            events: rows.skip(offset).take(4).toList(),
+            open: _open,
+            checking: _checking,
+          ),
         if (loading) const LinearProgressIndicator(),
         if (search.error != null)
           TextButton(
@@ -330,8 +424,14 @@ class _Heading extends StatelessWidget {
 }
 
 class _UpcomingRail extends StatelessWidget {
-  const _UpcomingRail({required this.events});
+  const _UpcomingRail({
+    required this.events,
+    required this.open,
+    required this.checking,
+  });
   final List<_Event> events;
+  final ValueChanged<_Event> open;
+  final String? checking;
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +453,8 @@ class _UpcomingRail extends StatelessWidget {
                     width: wide ? 240 : 160,
                     child: _EventCard(
                       event: event,
+                      open: open,
+                      checking: checking,
                       aspect: 1.65,
                       compact: true,
                     ),
@@ -367,8 +469,14 @@ class _UpcomingRail extends StatelessWidget {
 }
 
 class _EventGrid extends StatelessWidget {
-  const _EventGrid({required this.events});
+  const _EventGrid({
+    required this.events,
+    required this.open,
+    required this.checking,
+  });
   final List<_Event> events;
+  final ValueChanged<_Event> open;
+  final String? checking;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -390,6 +498,8 @@ class _EventGrid extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 16),
                       child: _EventCard(
                         event: events[i],
+                        open: open,
+                        checking: checking,
                         aspect: single ? 1.25 : ratios[i % ratios.length],
                       ),
                     ),
@@ -406,10 +516,14 @@ class _EventGrid extends StatelessWidget {
 class _EventCard extends StatelessWidget {
   const _EventCard({
     required this.event,
+    required this.open,
+    required this.checking,
     required this.aspect,
     this.compact = false,
   });
   final _Event event;
+  final ValueChanged<_Event> open;
+  final String? checking;
   final double aspect;
   final bool compact;
 
@@ -423,19 +537,7 @@ class _EventCard extends StatelessWidget {
         : '${hotel.businessName} \u00b7 $address';
     final colors = Theme.of(context).colorScheme;
     final details = stayEventDetails(story, hotel.businessName);
-    void openStory() {
-      if (story.expiresAt.isAfter(DateTime.now())) {
-        StoryViewerScreen.open(
-          context,
-          groups: [stayEventGroup(story, title, hotel.businessName)],
-          eventVenue: StoryShopBrand(
-            id: hotel.id,
-            bizId: hotel.bizId,
-            name: hotel.businessName,
-          ),
-        );
-      }
-    }
+    final VoidCallback? openStory = checking == null ? () => open(event) : null;
 
     return Column(
       key: ValueKey('stay-event-${story.id}'),
@@ -463,7 +565,13 @@ class _EventCard extends StatelessWidget {
                               ? story.thumbnailUrl ?? ''
                               : story.mediaUrl,
                         ),
-                        if (story.isVideo)
+                        if (checking == story.id)
+                          const Center(
+                            child: CircularProgressIndicator(
+                              semanticsLabel: 'Checking event',
+                            ),
+                          )
+                        else if (story.isVideo)
                           const Center(
                             child: DecoratedBox(
                               decoration: BoxDecoration(

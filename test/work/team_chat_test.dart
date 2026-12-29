@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/team_chat.dart';
@@ -13,6 +16,9 @@ class _Api extends ApiClient {
   final posts = <String>[];
   final stores = <String?>[];
   bool fail = true;
+  Completer<http.Response>? firstHistory;
+  int historyReads = 0;
+  int? refusal;
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -39,6 +45,11 @@ class _Api extends ApiClient {
       );
     }
     expect(endpoint, endsWith('/team/two/messages'));
+    historyReads++;
+    if (historyReads == 1 && firstHistory != null) return firstHistory!.future;
+    if (refusal != null) {
+      throw ApiException(message: 'No access', statusCode: refusal!);
+    }
     return http.Response('{"success":true,"messages":[]}', 200);
   }
 
@@ -69,7 +80,148 @@ class _Api extends ApiClient {
   }
 }
 
+class _Member extends AuthProvider {
+  @override
+  User? user;
+  void select(String id) {
+    user = User.fromJson({
+      'id': id,
+      'username': id,
+      'email': '$id@example.com',
+      'role': 'USER',
+    });
+    notifyListeners();
+  }
+}
+
+const _shop = Workplace(
+  id: 'shop2',
+  businessName: 'Second store',
+  vertical: 'Shop',
+  roleLabel: 'Cashier',
+);
+final _selected = StateProvider<Workplace>((ref) => _shop);
+Future<void> _open(
+  WidgetTester tester,
+  _Api api,
+  _Member member, {
+  bool inbox = true,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        authProvider.overrideWith((_) => member),
+        currentWorkplaceProvider.overrideWith((ref) => ref.watch(_selected)),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => openTeamChat(
+                context,
+                _shop,
+                Colleague({
+                  'id': 'two',
+                  'name': 'Kojo',
+                  'role': 'Cook',
+                }, canChat: true),
+                fromInbox: inbox,
+              ),
+              child: const Text('Open team chat'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open team chat'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+}
+
 void main() {
+  for (final inbox in [true, false]) {
+    testWidgets(
+      'staff chat drops the draft permanently on ${inbox ? 'account' : 'workplace'} change',
+      (tester) async {
+        final api = _Api();
+        final member = _Member()..select('ama');
+        await _open(tester, api, member, inbox: inbox);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'private draft');
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(TextField)),
+          listen: false,
+        );
+        if (inbox) {
+          member.select('kojo');
+        } else {
+          scope.read(_selected.notifier).state = const Workplace(
+            id: 'other',
+            businessName: 'Other',
+            vertical: 'Shop',
+            roleLabel: 'Manager',
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('private draft'), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        if (inbox) {
+          member.select('ama');
+        } else {
+          scope.read(_selected.notifier).state = _shop;
+        }
+        await tester.pump(const Duration(seconds: 13));
+        expect(
+          find.text('This work conversation is no longer available.'),
+          findsOneWidget,
+        );
+        expect(api.historyReads, 1);
+        expect(api.posts, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  testWidgets(
+    'a resumed staff chat reloads after a delayed first read without waiting for the timer',
+    (tester) async {
+      final delayed = Completer<http.Response>();
+      final api = _Api()..firstHistory = delayed;
+      await _open(tester, api, _Member()..select('ama'));
+      expect(api.historyReads, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      delayed.complete(http.Response('{"success":true,"messages":[]}', 200));
+      await tester.pump();
+      await tester.pump();
+      expect(api.historyReads, 2);
+      expect(find.text('Start a work conversation'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('a withdrawn conversation clears its draft and stops polling', (
+    tester,
+  ) async {
+    final api = _Api();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _open(tester, api, _Member()..select('ama'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'private draft');
+    api.refusal = 410;
+    await tester.pump(const Duration(seconds: 13));
+    expect(api.historyReads, 2);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      find.text('This work conversation is no longer available.'),
+      findsOneWidget,
+    );
+    expect(find.text('private draft'), findsNothing);
+    await tester.pump(const Duration(seconds: 13));
+    expect(api.historyReads, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
   test(
     'missing workplace is never silently replaced by the first job',
     () async {

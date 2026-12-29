@@ -135,7 +135,15 @@ class Parcel {
 /// One line of what happened to a parcel.
 @immutable
 class ParcelStep {
-  const ParcelStep({required this.words, this.at, this.note, this.by});
+  const ParcelStep({
+    required this.words,
+    this.at,
+    this.note,
+    this.by,
+    this.step,
+  });
+
+  final String? step;
 
   final String words;
   final DateTime? at;
@@ -166,6 +174,7 @@ class ParcelStep {
 
   /// As the sender and the receiver see it, in the server's words.
   factory ParcelStep.shown(Json j) => ParcelStep(
+    step: readText(j['step']),
     words: readText(j['text']) ?? _said(readText(j['step'])),
     at: readTime(j['at']),
   );
@@ -354,18 +363,23 @@ class MyParcel {
   final List<ParcelStep> steps;
 
   bool get arrived =>
-      state == ParcelState.way && steps.lastOrNull?.words == 'Arrived';
+      state == ParcelState.way &&
+      (steps.lastOrNull?.step == 'ARRIVED' ||
+          (steps.lastOrNull?.step == null &&
+              steps.lastOrNull?.words == 'Arrived'));
 
   /// "Arrived" is a step, not a state of its own.
   String get words => arrived ? 'Arrived' : state.words;
 
-  factory MyParcel.fromJson(Json j) {
+  factory MyParcel.fromJson(Json j, {bool includeCode = true}) {
     final trip = readMap(j['trip']);
+    final state = ParcelState.of(j['status']);
+    final code = j['handoverCode'];
     return MyParcel(
       id: readText(j['id']) ?? '',
       number: readText(j['waybillNumber']),
       what: readText(j['description']) ?? 'Parcel',
-      state: ParcelState.of(j['status']),
+      state: state,
       iCollect: j['you'] == 'RECEIVER',
       sender: readText(j['senderName']) ?? '—',
       receiver: readText(j['receiverName']) ?? '—',
@@ -375,14 +389,24 @@ class MyParcel {
           : '${readText(trip['origin']) ?? '—'} to '
                 '${readText(trip['destination']) ?? '—'}',
       leaves: readTime(trip['departureAt']),
-      code: readText(j['handoverCode']),
+      code:
+          includeCode &&
+              !state.over &&
+              state != ParcelState.unknown &&
+              code is String &&
+              RegExp(r'^[0-9]{6}$').hasMatch(code)
+          ? code
+          : null,
       steps: readList(j['steps'], ParcelStep.shown),
     );
   }
 }
 
 bool isParcelId(String? id) =>
-    id != null && RegExp(r'^[A-Za-z0-9_-]{1,200}$').hasMatch(id);
+    id != null &&
+    id != 'null' &&
+    id != 'undefined' &&
+    RegExp(r'^[A-Za-z0-9_-]{1,200}$').hasMatch(id);
 
 /// A waybill can be older than the first page. Only the server supplies the code.
 final myParcelProvider = FutureProvider.autoDispose.family<MyParcel?, String>((
@@ -402,19 +426,50 @@ final myParcelProvider = FutureProvider.autoDispose.family<MyParcel?, String>((
   return MyParcel.fromJson(parcel);
 });
 
-/// The parcels somebody sent or gets, newest first.
-final myParcelsProvider = FutureProvider.autoDispose<List<MyParcel>>((
-  ref,
-) async {
+/// History only contains summaries. Fetch a collection code separately each
+/// time the customer opens a particular waybill.
+class WaybillPage extends ParcelPage<MyParcel> {
+  const WaybillPage(super.rows, super.nextCursor);
+
+  factory WaybillPage.read(Json body, {String? after}) {
+    final entries = body['parcels'];
+    final cursor = body['nextCursor'];
+    if (body['success'] != true ||
+        entries is! List ||
+        (cursor != null &&
+            (cursor is! String ||
+                cursor.trim().isEmpty ||
+                cursor == after ||
+                entries.isEmpty))) {
+      throw const FormatException('Your parcels did not come.');
+    }
+    final seen = <String>{};
+    final rows = <MyParcel>[];
+    for (final entry in entries) {
+      final row = readMap(entry);
+      final id = row['id'];
+      if (id is! String || !isParcelId(id) || !seen.add(id)) {
+        throw const FormatException('Unexpected waybill in parcel history.');
+      }
+      rows.add(MyParcel.fromJson(row, includeCode: false));
+    }
+    return WaybillPage(rows, cursor as String?);
+  }
+}
+
+Future<WaybillPage> readWaybills(ApiClient api, [String? after]) async {
+  if (after != null && after.trim().isEmpty) throw const FormatException();
+  final query = after == null
+      ? ''
+      : '?cursor=${Uri.encodeQueryComponent(after)}';
+  final res = await api.get('/marketplace/transit/parcels$query');
+  if (res.statusCode != 200) throw const FormatException();
+  return WaybillPage.read(readMap(jsonDecode(res.body)), after: after);
+}
+
+final myParcelsProvider = FutureProvider.autoDispose<WaybillPage>((ref) {
   if (ref.watch(authProvider.select((s) => s.user?.id)) == null) {
-    return const [];
+    return const WaybillPage([], null);
   }
-  final res = await ref
-      .watch(apiClientProvider)
-      .get('/marketplace/transit/parcels');
-  final body = readMap(jsonDecode(res.body));
-  if (body['parcels'] is! List) {
-    throw const FormatException('Your parcels did not come.');
-  }
-  return readList(body['parcels'], MyParcel.fromJson);
+  return readWaybills(ref.watch(apiClientProvider));
 });

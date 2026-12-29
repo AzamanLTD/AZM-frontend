@@ -15,6 +15,8 @@
 //     motion lands at once
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:flutter/material.dart';
@@ -364,6 +366,59 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(tester.getSize(second).width, greaterThan(250));
   });
+
+  for (final change in ['withdrawn', 'rescheduled', 'offline']) {
+    testWidgets('a $change poster is checked before opening', (tester) async {
+      final original = _scheduled('hotel0');
+      final updated = Completer<List<BusinessStory>>();
+      var reads = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            stayEventStories.overrideWith((ref, id) async {
+              reads++;
+              if (reads == 1) return [original];
+              return updated.future;
+            }),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  StayEvents.rail(hotels: [_venue(0)]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final poster = find.text('Concert hotel0');
+      await tester.tap(poster);
+      await tester.tap(poster);
+      await tester.pump();
+      expect(reads, 2);
+      expect(poster, findsOneWidget);
+      if (change == 'offline') {
+        updated.completeError(StateError('offline'));
+      } else {
+        updated.complete([
+          if (change == 'rescheduled') _scheduled('hotel0', hours: 48),
+        ]);
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.text(switch (change) {
+          'withdrawn' => 'This event is no longer listed.',
+          'rescheduled' => 'This event changed. Check the latest details.',
+          _ => 'Could not check this event. Please refresh.',
+        }),
+        findsOneWidget,
+      );
+      expect(poster, change == 'rescheduled' ? findsOneWidget : findsNothing);
+      expect(reads, 2);
+    });
+  }
 
   testWidgets('rail reads four distinct hotels once and skips started events', (
     tester,

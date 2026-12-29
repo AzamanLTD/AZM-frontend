@@ -13,6 +13,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/chat_outbox_sender.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/chat_outbox.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/socket_service.dart';
 
@@ -54,6 +55,8 @@ void main() {
 
   ProviderContainer start({AuthProvider Function()? as}) => ProviderContainer(
     overrides: [
+      // Text outbox tests have no native file system. File recovery has a separate suite.
+      chatFilesProvider.overrideWithValue(ChatFiles(folder: () async => null)),
       authProvider.overrideWith((ref) => as?.call() ?? SignedInMember()),
       connectivityProvider.overrideWith((ref) => const Stream.empty()),
     ],
@@ -606,6 +609,65 @@ void main() {
     expect(emitted().single['localId'], id);
     expect(emitted().single['content'], 'keep this');
   });
+
+  chatTest(
+    'a fresh login cannot resume the previous session through an old chat',
+    (tester) async {
+      goOffline();
+      await chat().sendTextMessage('only before sign out');
+      await settle(tester);
+      final outbox = container.read(chatOutboxProvider);
+      unawaited(outbox.clear());
+      bool reopened = false;
+      unawaited(
+        outbox.open('$me').then((_) {
+          reopened = true;
+        }),
+      );
+      await settle(tester);
+      expect(reopened, isTrue);
+      goOnline();
+      unawaited(chat().resumeSending());
+      await settle(tester);
+      expect(emitted(), isEmpty);
+      expect(outbox.items, isEmpty);
+      expect(kept, isNot(contains(ChatOutbox.storageKey)));
+    },
+  );
+
+  chatTest(
+    'damaged targets, date and server ids cannot become pending retries',
+    (tester) async {
+      goOffline();
+      await chat().sendTextMessage('temporary');
+      await settle(tester);
+      final original = container.read(chatOutboxProvider).items.single.toJson();
+      final row = original['message'] as Map;
+      for (final chat in [
+        'friend:',
+        'other:x',
+        'group:f/other',
+        'friend:f:1',
+      ]) {
+        expect(UnsentMessage.fromJson({...original, 'chat': chat}), isNull);
+      }
+      for (final change in [
+        {'createdAt': 'unavailable'},
+        {'localId': 42},
+        {'localId': '', 'id': 'remote'},
+        {'id': 'already-sent'},
+      ]) {
+        expect(
+          UnsentMessage.fromJson({
+            ...original,
+            'message': {...row, ...change},
+          }),
+          isNull,
+        );
+      }
+      expect(UnsentMessage.fromJson(original)?.chat, 'friend:f1');
+    },
+  );
 
   chatTest('another account finds nothing, and the record goes', (
     tester,

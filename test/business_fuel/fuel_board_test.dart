@@ -127,6 +127,21 @@ class _Station extends BusinessServer {
   }
 }
 
+class _Unconfirmed extends _Station {
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path.startsWith('/fuel/grades/')) {
+      // Only the first station changed, despite the reported count.
+      boards['tema'] = [_line('PETROL', true, price: '18.00')];
+      return (200, {'success': true, 'changed': 2});
+    }
+    if (path.endsWith('/still-right')) {
+      boards['tema'] = [_line('PETROL', false, price: '15.50')];
+    }
+    return (200, {'success': true, 'station': _stop('tema')});
+  }
+}
+
 Future<void> _show(WidgetTester tester, _Station server, {double text = 1}) =>
     showPage(
       tester,
@@ -381,6 +396,43 @@ void main() {
       expect(server.said, isEmpty);
     },
   );
+
+  for (final operation in [
+    'price',
+    'clear',
+    'stock',
+    'remove',
+    'bulk',
+    'repeat',
+  ]) {
+    testWidgets('a success flag alone cannot confirm $operation', (
+      tester,
+    ) async {
+      final server = _Unconfirmed();
+      server.boards['spintex'] = [_line('PETROL', false)];
+      await _show(tester, server);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(FuelBoardScreen)),
+        listen: false,
+      );
+      final board = scope.read(fuelBoardProvider('b1').notifier);
+      final result = switch (operation) {
+        'price' => board.price('tema', 'PETROL', '18.00'),
+        'clear' => board.price('tema', 'PETROL', null),
+        'stock' => board.say('tema', 'PETROL', have: false),
+        'remove' => board.drop('tema', 'PETROL'),
+        'bulk' => board.priceEverywhere('tema', 'PETROL', '18.00', {
+          'tema',
+          'spintex',
+        }),
+        _ => board.stillRight('tema'),
+      };
+      final check = expectLater(result, throwsFormatException);
+      await settle(tester);
+      await check;
+      expect(server.said, hasLength(1));
+    });
+  }
 
   testWidgets('a reply for another station does not confirm a price change', (
     tester,

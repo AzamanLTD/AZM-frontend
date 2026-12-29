@@ -568,10 +568,20 @@ class TripApi {
       'targetVehicleId': vehicleId,
       'reason': ?reason,
     });
+    final next = body['newTripId'];
+    final changes = body['seatChanges'];
+    if (next is! String ||
+        next.trim().isEmpty ||
+        next.trim() == id ||
+        changes is! List) {
+      throw const FormatException(
+        'Check the trip list before trying again. The replacement trip was not confirmed.',
+      );
+    }
     return (
       told: Told.fromJson(body),
-      id: readText(body['newTripId']) ?? id,
-      seatsMoved: (body['seatChanges'] as List? ?? const []).length,
+      id: next.trim(),
+      seatsMoved: changes.length,
     );
   }
 
@@ -590,6 +600,9 @@ class TripApi {
     final list = readMap(
       (await _api.read('$_root/manifests/${inPath(id)}'))['manifest'],
     );
+    if (list.containsKey('trip') && readMap(list['trip'])['id'] != id) {
+      throw const FormatException('The passenger list is for another trip.');
+    }
     if (list['passengers'] is! List) {
       throw const FormatException('The passengers did not come.');
     }

@@ -47,6 +47,15 @@ void main() {
       expect(page.travelOnly, isTrue, reason: entry.key);
       expect(page.initialTab, entry.value);
     }
+    final waybill =
+        destination('/bookings?tab=trips&parcel=m1') as MoneyRouteGuard;
+    expect((waybill.child as MyParcelScreen).parcelId, 'm1');
+    for (final id in ['null', 'undefined', '%2F']) {
+      expect(
+        destination('/bookings?tab=trips&parcel=$id'),
+        isA<OrdersBookingsHubScreen>(),
+      );
+    }
     expect(
       (destination('/bookings?tab=parcels') as MoneyRouteGuard).child,
       isA<MyParcelsScreen>(),

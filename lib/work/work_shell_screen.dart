@@ -216,7 +216,17 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
     var tone = WorkTone.of(w);
 
-    if (w == null && session.isOnShift) {
+    final access = w == null
+        ? null
+        : ref.watch(staffAccessProvider).asData?.value;
+    // A workplace refresh can reorder jobs before the rights lookup catches
+    // up. Do not put one store's shortcuts under another store's name.
+    final wrongStore =
+        w != null &&
+        access != null &&
+        access.business.id != w.id &&
+        !(AppConfig.demoMode && access.business.id == 'biz-${w.id}');
+    if ((w == null || wrongStore) && session.isOnShift) {
       if (jobsAsync.isLoading || dashAsync.isLoading) {
         return Scaffold(
           backgroundColor: tone.upper,
@@ -266,7 +276,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         body: const AzLoadingRows(ink: Colors.white),
       );
     }
-    if (w == null) {
+    if (w == null || wrongStore) {
       return Scaffold(
         backgroundColor: colors.background,
         appBar: AppBar(
@@ -278,7 +288,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child:
-                dashAsync.hasError ||
+                wrongStore ||
+                    dashAsync.hasError ||
                     (jobsAsync.hasError &&
                         jobsAsync.error is! WorkplaceListUnsupported)
                 ? Column(
@@ -292,6 +303,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                         onPressed: () {
                           ref.invalidate(myWorkplacesProvider);
                           ref.invalidate(workerDashboardProvider);
+                          ref.invalidate(staffAccessProvider);
                         },
                         child: const Text('Try again'),
                       ),
@@ -310,7 +322,6 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     _business ??= w.highestRole && !session.isOnShift;
     final business = (_business ?? false) && w.highestRole;
 
-    final access = ref.watch(staffAccessProvider).asData?.value;
     final eat =
         w.vertical.toLowerCase() == 'eat' &&
         access != null &&

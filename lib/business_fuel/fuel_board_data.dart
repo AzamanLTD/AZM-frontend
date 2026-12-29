@@ -33,15 +33,46 @@ class FuelStop {
       ? null
       : board.map((l) => l.saidAt).reduce((a, b) => a.isBefore(b) ? a : b);
 
-  factory FuelStop.fromJson(Json j) => FuelStop(
-    id: readText(j['id']) ?? '',
-    label: readText(j['label']) ?? '—',
-    address: [
-      readText(j['address']),
-      readText(j['city']),
-    ].nonNulls.toSet().join(', '),
-    board: FuelLine.listOf(j['board']) ?? const [],
-  );
+  FuelLine? line(String grade) =>
+      board.where((entry) => entry.grade == grade).firstOrNull;
+
+  bool confirmsPrice(String grade, String? cedis) {
+    final current = line(grade);
+    if (current == null) return false;
+    if (cedis == null) return current.price == null;
+    return current.price != null &&
+        pesewasOf(current.price) == pesewasOf(cedis);
+  }
+
+  // Unlike a public preview, the editable board must not silently drop a
+  // damaged row. That could look like confirmation of a removal.
+  factory FuelStop.fromJson(Json j) {
+    final raw = j['board'];
+    final board = FuelLine.listOf(raw);
+    if (raw is! List ||
+        board == null ||
+        board.length != raw.length ||
+        board.map((line) => line.grade).toSet().length != board.length) {
+      throw const FormatException('Check the latest fuel board.');
+    }
+    for (final (index, line) in board.indexed) {
+      final row = raw[index] as Map;
+      if (row['isAvailable'] is! bool ||
+          (line.price == null &&
+              (row['priceGhs'] != null || row['pricedAt'] != null))) {
+        throw const FormatException('Check the latest fuel board.');
+      }
+    }
+    return FuelStop(
+      id: readText(j['id']) ?? '',
+      label: readText(j['label']) ?? '—',
+      address: [
+        readText(j['address']),
+        readText(j['city']),
+      ].nonNulls.toSet().join(', '),
+      board: board,
+    );
+  }
 }
 
 class FuelBoards {
@@ -171,14 +202,29 @@ class FuelBoardNotifier
   String _at(String stop, [String more = '']) =>
       '/business-os/fuel/stations/${inPath(stop)}$more';
 
-  void _take(String expected, Json answer) {
+  void _take(
+    String expected,
+    Json answer,
+    bool Function(FuelStop before, FuelStop after) confirmed,
+  ) {
     final now = state.valueOrNull;
-    final stop = readMap(answer['station']);
-    if (!_readable || now == null || readText(stop['id']) != expected) {
+    try {
+      final station = readMap(answer['station']);
+      final after = FuelStop.fromJson(station);
+      if (!_readable ||
+          now == null ||
+          after.id != expected ||
+          !confirmed(now.stops.firstWhere((s) => s.id == expected), after)) {
+        throw const FormatException(
+          'The station changed. Check the latest board.',
+        );
+      }
+      state = AsyncData(now.withStop(after));
+    } on FormatException {
+      _readable = false;
       ref.invalidateSelf();
-      throw const FormatException('Check the station and try again.');
+      rethrow;
     }
-    state = AsyncData(now.withStop(FuelStop.fromJson(stop)));
   }
 
   /// There is some, or it is finished. The price is left as it is.
@@ -197,6 +243,7 @@ class FuelBoardNotifier
       grade: grade,
       adding: adding,
     ),
+    (_, after) => after.line(grade)?.said == have,
   );
 
   /// A price alone. Null takes it off.
@@ -208,6 +255,7 @@ class FuelBoardNotifier
           _api.put(_at(stop, '/grades/${inPath(grade)}'), {'priceGhs': cedis}),
       grade: grade,
     ),
+    (_, after) => after.confirmsPrice(grade, cedis),
   );
 
   /// The same price at every station that sells it.
@@ -229,7 +277,10 @@ class FuelBoardNotifier
     ref.invalidateSelf();
     final refreshed = await future;
     if (answer['changed'] != stations.length ||
-        !refreshed.allows(stop, grade: grade, bulk: stations)) {
+        !refreshed.allows(stop, grade: grade, bulk: stations) ||
+        refreshed.stops.any(
+          (s) => stations.contains(s.id) && !s.confirmsPrice(grade, cedis),
+        )) {
       throw const FormatException(
         'The stations changed. Check the latest prices.',
       );
@@ -239,6 +290,15 @@ class FuelBoardNotifier
   Future<void> stillRight(String stop) async => _take(
     stop,
     await _write(stop, () => _api.post(_at(stop, '/still-right'))),
+    (before, after) =>
+        before.board.length == after.board.length &&
+        before.board.every((line) {
+          final latest = after.line(line.grade);
+          return latest != null &&
+              latest.said == line.said &&
+              latest.price == line.price &&
+              !latest.saidAt.isBefore(line.saidAt);
+        }),
   );
 
   /// This station does not sell it. A delete answers with no board, so the
@@ -250,7 +310,10 @@ class FuelBoardNotifier
       grade: grade,
     );
     ref.invalidateSelf();
-    await future;
+    final refreshed = await future;
+    if (!refreshed.allows(stop, grade: grade, adding: true)) {
+      throw const FormatException('Check whether the grade was removed.');
+    }
   }
 }
 

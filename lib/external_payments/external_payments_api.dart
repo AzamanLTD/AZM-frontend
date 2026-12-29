@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/services/account_deletion_service.dart';
 import 'package:azaman/services/owner_proof_data.dart';
 import 'package:azaman/providers/transaction_history_provider.dart'
@@ -252,10 +253,14 @@ class ExternalPaymentsApi {
     if (shop && data['waiting'] == true) {
       final quote = data['quote'];
       throw ShopPaymentPending(
-        quote == null ? null : ShopQuote.fromResponse(data),
+        quote == null ? null : ShopQuote.fromResponse(data, orderId: id),
       );
     }
-    return ExternalPayment.fromJson(data['record'] as PaymentJson);
+    final record = ExternalPayment.fromJson(data['record'] as PaymentJson);
+    if (shop && (record.id != id || record.kind != 'SHOP')) {
+      throw const FormatException('Wrong Shop order');
+    }
+    return record;
   }
 
   Future<void> decideQuote(
@@ -263,7 +268,7 @@ class ExternalPaymentsApi {
     ShopQuote quote, {
     required bool accept,
   }) async {
-    if (!shop || quote.status != 'SENT') {
+    if (!shop || quote.orderId != id || !quote.isOpen) {
       throw StateError('No active Shop quote');
     }
     final decision = accept ? 'ACCEPTED' : 'DECLINED';
@@ -364,7 +369,7 @@ class ShopPaymentPending implements Exception {
 }
 
 class ShopQuote {
-  ShopQuote.fromResponse(PaymentJson data)
+  ShopQuote.fromResponse(PaymentJson data, {required this.orderId})
     : reference = data['orderRef'] as String,
       title = data['title'] as String,
       version = data['quote']['version'] as int,
@@ -374,8 +379,32 @@ class ShopQuote {
       discount = data['quote']['discount'] as String,
       expiresAt = DateTime.parse(
         data['quote']['expiresAt'] as String,
-      ).toLocal();
+      ).toLocal() {
+    final before = cediPesewas(original);
+    final after = cediPesewas(total);
+    final saving = cediPesewas(discount);
+    if (orderId.trim().isEmpty ||
+        reference.trim().isEmpty ||
+        version < 1 ||
+        before == null ||
+        after == null ||
+        after <= 0 ||
+        after >= before ||
+        saving != before - after) {
+      throw const FormatException('Inconsistent Shop quote');
+    }
+  }
+
+  bool get isOpen => status == 'SENT' && expiresAt.isAfter(DateTime.now());
+
+  bool matchesPayment(ExternalPayment record) =>
+      record.id == orderId &&
+      record.kind == 'SHOP' &&
+      record.isPayer &&
+      record.description == reference &&
+      cediPesewas(record.amount) == cediPesewas(total);
+
   final int version;
-  final String reference, title, status, original, total, discount;
+  final String orderId, reference, title, status, original, total, discount;
   final DateTime expiresAt;
 }

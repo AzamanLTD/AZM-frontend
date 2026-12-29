@@ -1575,7 +1575,11 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           ),
           'parcels' => const MoneyRouteGuard(child: MyParcelsScreen()),
           'trips' when isParcelId(state.uri.queryParameters['parcel']) =>
-            MyParcelScreen(parcelId: state.uri.queryParameters['parcel']!),
+            MoneyRouteGuard(
+              child: MyParcelScreen(
+                parcelId: state.uri.queryParameters['parcel']!,
+              ),
+            ),
           'trips' => const OrdersBookingsHubScreen.travel(
             key: ValueKey('travel-trips'),
             initialTab: HubTab.trips,

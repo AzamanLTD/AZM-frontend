@@ -13,10 +13,38 @@ class _PaymentDetailState extends State<_PaymentDetail>
     with WidgetsBindingObserver {
   ExternalPayment? _record;
   ShopQuote? _quote;
+  ShopQuote? _accepted;
+  Timer? _expiry;
   bool _deciding = false;
   int _submitted = 0;
   String? _error;
   bool _loading = false;
+
+  void _watchExpiry(ShopQuote quote) {
+    if (quote.status != 'SENT') return;
+    final remaining = quote.expiresAt.difference(DateTime.now());
+    // The server normally grants 24 hours. Keep the timer within the safe
+    // browser range even on a device whose clock is far behind.
+    if (remaining > const Duration(days: 24)) return;
+    _expiry = Timer(remaining, () {
+      if (mounted && _quote == quote && !_deciding) _expire();
+    });
+  }
+
+  void _expire() {
+    _expiry?.cancel();
+    setState(() {
+      _quote = null;
+      _error = 'Quote expired. Refresh to check for a new offer.';
+    });
+  }
+
+  bool _canDecide(ShopQuote quote) {
+    if (!mounted || _loading || _deciding || _quote != quote) return false;
+    if (quote.isOpen) return true;
+    _expire();
+    return false;
+  }
 
   @override
   void initState() {
@@ -27,6 +55,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
 
   @override
   void dispose() {
+    _expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -41,6 +70,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
 
   Future<void> _load() async {
     if (_loading || _deciding) return;
+    _expiry?.cancel();
     setState(() {
       _loading = true;
       _quote = null;
@@ -49,6 +79,11 @@ class _PaymentDetailState extends State<_PaymentDetail>
     });
     try {
       final record = await widget.api.detail(widget.id);
+      // Do not reveal receiving details for a different price or order
+      // after the customer has explicitly approved the displayed offer.
+      if (_accepted?.matchesPayment(record) == false) {
+        throw const FormatException('Unexpected order after acceptance');
+      }
       if (mounted) {
         setState(() {
           if (_record != null && _record!.status != record.status) _submitted++;
@@ -58,8 +93,22 @@ class _PaymentDetailState extends State<_PaymentDetail>
     } on ShopPaymentPending catch (pending) {
       if (mounted) {
         setState(() {
-          _quote = pending.quote;
-          if (_quote == null) {
+          final current = pending.quote;
+          final accepted = _accepted;
+          if (accepted != null &&
+              current != null &&
+              (current.status != 'ACCEPTED' ||
+                  current.reference != accepted.reference ||
+                  current.total != accepted.total ||
+                  current.version != accepted.version)) {
+            _error =
+                'The order does not match your accepted price. Refresh before paying.';
+            return;
+          }
+          _quote = current;
+          if (current != null) {
+            _watchExpiry(current);
+          } else {
             _error =
                 'Waiting for the store to confirm the final amount and provide approved receiving details. Do not pay yet.';
           }
@@ -77,7 +126,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
   }
 
   Future<void> _decide(ShopQuote quote, bool accept) async {
-    if (_loading || _deciding || _quote != quote) return;
+    if (!_canDecide(quote)) return;
     final confirm = await AzamanConfirmSheet.show(
       context,
       title: accept
@@ -89,18 +138,14 @@ class _PaymentDetailState extends State<_PaymentDetail>
       confirmLabel: accept ? 'Accept quote' : 'Decline offer',
       cancelLabel: 'Go back',
     );
-    if (!mounted ||
-        confirm != true ||
-        _loading ||
-        _deciding ||
-        _quote != quote) {
-      return;
-    }
+    if (confirm != true || !mounted || !_canDecide(quote)) return;
     if (!await askBeforePaying(context, reason: 'Answer this quote')) return;
-    if (!mounted || _loading || _deciding || _quote != quote) return;
+    if (!_canDecide(quote)) return;
+    _expiry?.cancel();
     setState(() => _deciding = true);
     try {
       await widget.api.decideQuote(widget.id, quote, accept: accept);
+      if (accept) _accepted = quote;
     } catch (error) {
       if (mounted) {
         setState(() {

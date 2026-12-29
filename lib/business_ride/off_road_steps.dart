@@ -4,8 +4,8 @@
 //
 // Taking a vehicle off the road cancels nothing by itself. The server answers
 // which coming trips have passengers, and each is moved to another vehicle,
-// cancelled, or kept, one tap at a time. Every passenger concerned is told by
-// the server.
+// cancelled, or kept, one tap at a time. The server reports which passengers
+// it could reach.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -13,7 +13,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/business_kit/step_kit.dart';
-import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_ride/trip_bits.dart'
+    show mayRide, stillMayRide, planTrips;
+import 'package:azaman/business_ride/trip_data.dart' show tripApiProvider;
 import 'package:azaman/business_ride/vehicle_data.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -51,6 +53,8 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
   bool _busy = false;
   String? _error;
 
+  static const _fleet = ['transit.fleet.manage'];
+
   VehicleApi get _api => ref.read(vehicleApiProvider(widget.businessId));
 
   /// Runs [act], then [done] with its answer when the server said yes.
@@ -59,6 +63,11 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
     void Function(T answer) done,
   ) async {
     if (_busy) return;
+    if (!stillMayRide(ref, widget.businessId, _fleet) ||
+        (_left != null && !stillMayRide(ref, widget.businessId, planTrips))) {
+      setState(() => _error = 'You no longer have permission to do this.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -104,12 +113,16 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
   }
 
   void _move(ComingTrip trip, Vehicle to) => _ask(
-    () => _api.moveTrip(trip.id, to: to.id),
-    (told) => _settled(
+    () => ref
+        .read(tripApiProvider(widget.businessId))
+        .changeVehicle(trip.id, to.id, reason: 'The vehicle is off the road'),
+    (result) => _settled(
       trip,
-      told == null || told == 0
-          ? 'The trip goes with ${to.name}.'
-          : 'The trip goes with ${to.name}. The passengers were told.',
+      [
+        'The trip goes with ${to.name}.',
+        if (result.told.words.isNotEmpty) result.told.words,
+        if (result.seatsMoved > 0) 'Seat changes: ${result.seatsMoved}.',
+      ].join(' '),
     ),
   );
 
@@ -134,6 +147,8 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
   @override
   Widget build(BuildContext context) {
     final left = _left;
+    final fleet = mayRide(ref, widget.businessId, _fleet);
+    final trips = mayRide(ref, widget.businessId, planTrips);
     return PopScope(
       canPop: !_busy && _moving == null,
       onPopInvokedWithResult: (popped, _) {
@@ -149,10 +164,17 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
               : 2,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: left == null
+            children: !fleet
+                ? [
+                    SettingsNote(
+                      'You need permission to manage the fleet.',
+                      look: look,
+                    ),
+                  ]
+                : left == null
                 ? _first(look)
-                : _moving == null
-                ? _trips(tone, look, left)
+                : _moving == null || !trips
+                ? _trips(tone, look, left, trips)
                 : _vehicles(tone, look, _moving!),
           ),
         ),
@@ -189,14 +211,9 @@ class _OffRoadStepsState extends ConsumerState<OffRoadSteps> {
     AzTwoTone tone,
     SettingsLook look,
     List<ComingTrip> left,
+    bool may,
   ) {
     final one = left.length == 1;
-    final may =
-        ref
-            .watch(handsProvider(widget.businessId))
-            .valueOrNull
-            ?.can('transit.trips.manage') ??
-        false;
     return [
       _question(
         look,

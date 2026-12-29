@@ -54,11 +54,15 @@ class ParcelRequest {
   final bool fragile;
 }
 
-class ParcelRequestPage {
-  const ParcelRequestPage(this.rows, this.nextCursor);
+class ParcelPage<T> {
+  const ParcelPage(this.rows, this.nextCursor);
 
-  final List<ParcelRequest> rows;
+  final List<T> rows;
   final String? nextCursor;
+}
+
+class ParcelRequestPage extends ParcelPage<ParcelRequest> {
+  const ParcelRequestPage(super.rows, super.nextCursor);
 
   factory ParcelRequestPage.read(Map<String, dynamic> data) {
     final cursor = data['nextCursor'] as String?;

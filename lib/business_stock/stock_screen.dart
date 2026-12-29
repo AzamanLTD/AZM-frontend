@@ -279,7 +279,11 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   icon: HugeIconsStroke.package,
                   title: g.name,
                   subtitle: _onItsWay(g, coming),
-                  value: g.left <= 0 ? 'None left' : '${g.left} left',
+                  value: switch (g.left) {
+                    null => '—',
+                    0 => 'None left',
+                    final left => '$left left',
+                  },
                   onTap: may
                       ? () => _go(
                           OrderSteps(
@@ -338,7 +342,19 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         if (l.goodId == g.id) units += l.units(l.count);
       }
     }
-    return units == 0 ? null : '$units on the way';
+    // Available already excludes commitments. Count incoming packs as
+    // units, and never recommend ordering them a second time.
+    final threshold = g.lowAt, available = g.left;
+    final short = threshold == null || available == null
+        ? null
+        : threshold + 1 - available - units;
+    final details = [
+      if ((g.reserved ?? 0) > 0) '${g.reserved} set aside',
+      if (units > 0) '$units on the way',
+      if (short != null && short > 0)
+        '${manyOf(short, 'unit')} to clear low stock',
+    ];
+    return details.isEmpty ? null : details.join(' · ');
   }
 
   /// An order without a day stands after those with one.

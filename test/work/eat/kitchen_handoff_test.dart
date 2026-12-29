@@ -1,0 +1,262 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/work/eat/floor_sheets.dart';
+import 'package:azaman/work/eat/kitchen_data.dart';
+import 'package:azaman/work/eat/work_kitchen_tab.dart';
+import 'package:azaman/work/work_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Waiter extends FloorService {
+  _Waiter() : super(ApiClient());
+  List<FloorReadyItem>? sent;
+
+  @override
+  Future<FloorTable> serve(String tabId, {List<FloorReadyItem>? items}) async {
+    sent = items;
+    return FloorTable(tabId: tabId, status: 'OPEN');
+  }
+}
+
+final _sent = DateTime.utc(2026, 1, 1);
+final _order = {
+  'id': 'a',
+  'sentAt': _sent.toIso8601String(),
+  'status': 'NEW',
+  'targetPrepMinutes': 30,
+  'items': [
+    {'id': 'rice', 'name': 'Rice', 'quantity': 1, 'status': 'NEW'},
+  ],
+};
+
+class _Kitchen extends KitchenService {
+  _Kitchen() : super(ApiClient());
+  Completer<List<KitchenTicket>>? pending;
+  bool offline = false;
+
+  @override
+  Future<List<KitchenTicket>> board() async {
+    if (offline) throw ApiException(message: 'Offline', statusCode: 503);
+    if (pending != null) return pending!.future;
+    return [KitchenTicket.fromJson(_order)];
+  }
+
+  @override
+  Future<void> setStatus(String id, String status) async {
+    throw ApiException(message: 'Forbidden', statusCode: 403);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const secureStorage = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorage, (call) async => null);
+  });
+  test('the target and wait at the pass use separate clocks', () {
+    DateTime after(int minutes) => _sent.add(Duration(minutes: minutes));
+    final ticket = KitchenTicket.fromJson(_order);
+    expect(ticket.age(after(14)), TicketAge.fresh);
+    expect(ticket.age(after(15)), TicketAge.slowing);
+    expect(ticket.age(after(30)), TicketAge.late);
+    final ready = {..._order, 'status': 'READY'};
+    expect(KitchenTicket.fromJson(ready).minutes(after(35)), isNull);
+    final waiting = KitchenTicket.fromJson({
+      ...ready,
+      'readyAt': after(33).toIso8601String(),
+    });
+    expect(waiting.cookingTarget, isNull);
+    expect(waiting.minutes(after(35)), 2);
+    expect(waiting.age(after(35)), TicketAge.fresh);
+    expect(KitchenTicket.fromJson({'prepTimeMinutes': 4}).cookingTarget, 4);
+    expect(
+      KitchenTicket.fromJson({'targetPrepMinutes': -1}).cookingTarget,
+      isNull,
+    );
+  });
+
+  test('serving targets the reviewed dishes even if the list grows', () async {
+    final service = _Waiter();
+    const rice = FloorReadyItem(
+      orderId: 'a',
+      itemId: '1',
+      name: 'Rice',
+      quantity: 1,
+    );
+    final dishes = [rice];
+    final request = serveReviewedDishes(service, 'table', dishes);
+    dishes.add(
+      const FloorReadyItem(
+        orderId: 'a',
+        itemId: '2',
+        name: 'Soup',
+        quantity: 1,
+      ),
+    );
+    await request;
+    expect(service.sent, [rice]);
+    service.sent = null;
+    await expectLater(
+      serveReviewedDishes(service, 'table', []),
+      throwsFormatException,
+    );
+    await expectLater(
+      serveReviewedDishes(service, 'table', [
+        rice,
+        FloorReadyItem.fromJson({}),
+      ]),
+      throwsFormatException,
+    );
+    expect(service.sent, isNull);
+  });
+
+  test(
+    'serving is explicit and a later ready result wins across reads',
+    () async {
+      final writes = <String>[];
+      final service = KitchenService(
+        ApiClient(
+          client: MockClient((req) async {
+            if (req.method == 'GET') {
+              final ready = req.url.queryParameters['status'] == 'READY';
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'board': {
+                    'allOrders': [
+                      {..._order, 'status': ready ? 'READY' : 'PREPARING'},
+                    ],
+                  },
+                }),
+                200,
+              );
+            }
+            writes.add(
+              '${req.method} ${req.url.path} ${jsonDecode(req.body)['status']}',
+            );
+            return http.Response('{"success":true}', 200);
+          }),
+        ),
+      );
+      final tickets = await service.board();
+      expect(tickets.single.status, 'READY');
+      await service.serve('a');
+      expect(writes.single, endsWith('/restaurant/kds/a/status SERVED'));
+      expect(writes.single, startsWith('PATCH '));
+    },
+  );
+
+  test('current boards retain the active order filter with one read', () async {
+    var reads = 0;
+    final service = KitchenService(
+      ApiClient(
+        client: MockClient((req) async {
+          reads++;
+          expect(req.url.queryParameters.containsKey('status'), isFalse);
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'board': {
+                'counts': {'READY': 0},
+                'allOrders': [_order],
+              },
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+    expect((await service.board()).single.id, 'a');
+    expect(reads, 1);
+  });
+
+  test(
+    'a denied write removes tickets even when a read is in flight',
+    () async {
+      final service = _Kitchen();
+      final c = ProviderContainer(
+        overrides: [kitchenServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(c.dispose);
+      c.listen(kitchenBoardProvider, (_, __) {});
+      final board = c.read(kitchenBoardProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      final ticket = c.read(kitchenBoardProvider).tickets.requireValue.single;
+      final pending = Completer<List<KitchenTicket>>();
+      service.pending = pending;
+      final poll = board.refresh();
+      await board.start(ticket);
+      pending.complete([ticket]);
+      await poll;
+      expect(c.read(kitchenBoardProvider).tickets.hasValue, isFalse);
+      expect(c.read(kitchenBoardProvider).tickets.hasError, isTrue);
+      service.pending = null;
+      await board.refresh();
+      expect(c.read(kitchenBoardProvider).tickets.hasValue, isTrue);
+    },
+  );
+
+  testWidgets(
+    'late dishes stay visible but read-only until a successful retry',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final service = _Kitchen();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            themeProvider.overrideWith((ref) => ThemeProvider()),
+            kitchenServiceProvider.overrideWithValue(service),
+            kitchenRulesProvider.overrideWith(
+              (ref) async => const KitchenRules(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: WorkKitchenTab(
+                  tone: WorkTone.of(null),
+                  canManage: true,
+                  clock: () => _sent.add(const Duration(minutes: 33)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final c = ProviderScope.containerOf(
+        tester.element(find.byType(WorkKitchenTab)),
+        listen: false,
+      );
+      final start = find.byKey(const ValueKey('kitchen-start-a'));
+      expect(start, findsOneWidget);
+      expect(find.text('3 min overdue'), findsOneWidget);
+      service.offline = true;
+      await c.read(kitchenBoardProvider.notifier).refresh();
+      await tester.pump();
+      expect(find.text('3 min overdue'), findsOneWidget);
+      expect(start, findsNothing);
+      service.offline = false;
+      await tester.tap(find.byKey(const ValueKey('kitchen-reload')));
+      await tester.pump();
+      await tester.pump();
+      expect(start, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

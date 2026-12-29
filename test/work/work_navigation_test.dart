@@ -127,6 +127,7 @@ void main() {
       ('Shop', {'orders.view'}, 'Pickups'),
       ('Shop', {'shifts.view'}, 'Work'),
       ('Stay', {'hotel.front_desk.manage'}, 'Front desk'),
+      ('Stay', {'hotel.guests.view'}, 'Front desk'),
       ('Stay', {'hotel.housekeeping.manage'}, 'Rooms'),
       ('Stay', {'shifts.view'}, 'Work'),
       ('Ride', {'transit.manifests.view', 'transit.manifests.manage'}, 'Trips'),
