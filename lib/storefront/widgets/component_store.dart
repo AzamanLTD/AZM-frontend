@@ -831,9 +831,17 @@ class _ComponentStoreState extends State<ComponentStore> {
             children: [
               if (!bar && placement == "below") text(price, 15),
               Container(
+                key: ValueKey('product-action-${p.id}'),
                 decoration: BoxDecoration(
                   color: accent,
-                  borderRadius: BorderRadius.circular(bar ? 12 : 48),
+                  borderRadius: BorderRadius.circular(
+                    switch (style.sections?.forms['corners']) {
+                      'square' => 4,
+                      'soft' => 12,
+                      'round' => 48,
+                      _ => bar ? 12 : 48,
+                    },
+                  ),
                 ),
                 padding: const EdgeInsets.all(10),
                 child: bar
