@@ -91,12 +91,14 @@ class StoryShopAction extends ConsumerStatefulWidget {
   const StoryShopAction({
     super.key,
     required this.storyId,
+    this.eventVenue,
     required this.bizId,
     required this.onPause,
     required this.onResume,
   });
 
   final String storyId;
+  final StoryShopBrand? eventVenue;
 
   /// The business the story names, for a server without the route.
   final String bizId;
@@ -174,6 +176,17 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
     // While it is asked again, what is on screen stays.
     final settled = answer.hasValue && !answer.hasError;
     final shop = settled ? answer.requireValue : null;
+    // The poster already carries a public venue. The action lookup may
+    // add Follow or Message, but it must never change the destination.
+    final venue = widget.eventVenue;
+    if (venue != null && venue.id == bizId && venue.bizId.trim().isNotEmpty) {
+      final matches =
+          shop != null &&
+          shop.id == venue.id &&
+          shop.bizId == venue.bizId &&
+          shop.vertical == 'HOSPITALITY';
+      return _eventActions(venue, matches ? shop : null);
+    }
     // The tray also stands in while the answer is on its way, or did not come,
     // for a business the phone already knows.
     if (shop == null && (settled || _known())) {
@@ -283,29 +296,64 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
                 ? const AzTurning(size: 18, color: Colors.white)
                 : Text(shop.actionLabelFor(item), textAlign: TextAlign.center),
           ),
-          if (!shop.isOwner)
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AzSpace.lg,
-              children: [
-                _FollowButton(
-                  key: ValueKey('story-follow-${shop.id}'),
-                  businessId: shop.id,
-                  following: shop.following,
-                ),
-                if (conversation != null)
-                  TextButton(
-                    key: const ValueKey('story-shop-message'),
-                    style: _quiet,
-                    onPressed: () => _open(conversation),
-                    child: const Text('Message'),
-                  ),
-              ],
-            ),
+          if (!shop.isOwner) _secondary(shop, conversation),
         ],
       ),
     );
   }
+
+  Widget _eventActions(StoryShopBrand venue, StoryShop? shop) {
+    return _Card(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Keep the main target under the same finger as actions resolve.
+          if (shop != null && !shop.isOwner)
+            _secondary(
+              shop,
+              shop.message == StoryShopMessage.thread
+                  ? storyShopConversation(shop)
+                  : null,
+            ),
+          FilledButton(
+            key: const ValueKey('story-shop-main'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              foregroundColor: Colors.black,
+              backgroundColor: Colors.white,
+              textStyle: AzText.button,
+            ),
+            onPressed: _busy
+                ? null
+                : () => _open(BusinessProfileScreen(bizId: venue.bizId)),
+            child: Text(
+              'View venue',
+              semanticsLabel: 'View venue, ${venue.name}',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _secondary(StoryShop shop, Widget? conversation) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: AzSpace.lg,
+    children: [
+      _FollowButton(
+        key: ValueKey('story-follow-${shop.id}'),
+        businessId: shop.id,
+        following: shop.following,
+      ),
+      if (conversation != null)
+        TextButton(
+          key: const ValueKey('story-shop-message'),
+          style: _quiet,
+          onPressed: () => _open(conversation),
+          child: const Text('Message'),
+        ),
+    ],
+  );
 
   /// Small pictures of everything the story sells; one is chosen.
   void _choose(StoryShopItem item) {

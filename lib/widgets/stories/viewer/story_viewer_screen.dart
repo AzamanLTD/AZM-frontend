@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
@@ -32,11 +33,15 @@ class StoryViewerScreen extends ConsumerStatefulWidget {
     required this.groups,
     this.initialGroupIndex = 0,
     this.heroTag,
+    this.eventVenue,
   });
 
   final List<StoryGroup> groups;
   final int initialGroupIndex;
   final String? heroTag;
+
+  /// Only supplied for a poster opened from Stay or Marketplace.
+  final StoryShopBrand? eventVenue;
 
   /// Same container-transform open as the legacy viewer (fade + scale-up),
   /// collapsing to an instant switch under reduced motion.
@@ -45,6 +50,7 @@ class StoryViewerScreen extends ConsumerStatefulWidget {
     required List<StoryGroup> groups,
     int initialGroupIndex = 0,
     String? heroTag,
+    StoryShopBrand? eventVenue,
   }) {
     final duration = AzMotion.duration(context, MotionTokens.emphasized);
     return Navigator.of(context).push(
@@ -56,6 +62,7 @@ class StoryViewerScreen extends ConsumerStatefulWidget {
           groups: groups,
           initialGroupIndex: initialGroupIndex,
           heroTag: heroTag,
+          eventVenue: eventVenue,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final curved = CurvedAnimation(
@@ -221,6 +228,7 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
             itemCount: widget.groups.length,
             itemBuilder: (context, i) => StoryGroupPage(
               group: widget.groups[i],
+              eventVenue: widget.groups.length == 1 ? widget.eventVenue : null,
               myIndex: i,
               activeIndex: _active,
               dismissProgress: _dismiss,

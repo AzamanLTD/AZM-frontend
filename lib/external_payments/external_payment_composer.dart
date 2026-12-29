@@ -14,12 +14,14 @@ class _PaymentComposer extends StatefulWidget {
     required this.kind,
     this.friendshipId,
     this.friendName,
+    this.avatarUrl,
   });
 
   final ExternalPaymentsApi api;
   final String kind;
   final String? friendshipId;
   final String? friendName;
+  final String? avatarUrl;
 
   @override
   State<_PaymentComposer> createState() => _PaymentComposerState();
@@ -30,6 +32,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   Future<List<SendRecipient>>? _friends;
   SendRecipient? _picked;
   String _raw = '';
+  int _methodRevision = 0;
   String _note = '';
 
   ReceivingMethod? _method;
@@ -99,11 +102,17 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   }
 
   void _backToAmount() => setState(() {
+    _methodRevision++;
     _step = _ComposerStep.amount;
     _error = null;
   });
 
   Future<void> _loadMethod() async {
+    // Back and a quick return can leave two reads in flight. Only the latest
+    // one may reveal a name and number or enable the request action.
+    final revision = ++_methodRevision;
+    bool current() => mounted && revision == _methodRevision;
+
     setState(() {
       _methodLoading = true;
       _methodFailed = false;
@@ -112,16 +121,16 @@ class _PaymentComposerState extends State<_PaymentComposer> {
     });
     try {
       final method = await widget.api.method();
-      if (mounted) setState(() => _method = method);
+      if (current()) setState(() => _method = method);
     } catch (error) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _methodFailed = true;
           _error = _paymentError(error, 'load receiving details');
         });
       }
     } finally {
-      if (mounted) setState(() => _methodLoading = false);
+      if (current()) setState(() => _methodLoading = false);
     }
   }
 
@@ -130,7 +139,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       context,
       _ReceivingDetails(api: widget.api),
     );
-    if (mounted) await _loadMethod();
+    if (mounted && _step == _ComposerStep.number) await _loadMethod();
   }
 
   Future<void> _create() async {
@@ -385,7 +394,13 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   Widget _fixedParty(AzStageSkin skin, bool compact) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      AzSquircleAvatar(name: _friendName, size: compact ? 56 : 72),
+      AzSquircleAvatar(
+        name: _friendName,
+        url: widget.avatarUrl?.trim().isNotEmpty == true
+            ? widget.avatarUrl!.trim()
+            : null,
+        size: compact ? 56 : 72,
+      ),
       const SizedBox(height: 8),
       Text(
         _friendName,

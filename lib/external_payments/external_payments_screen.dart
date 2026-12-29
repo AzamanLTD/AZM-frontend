@@ -62,12 +62,14 @@ class ExternalPaymentsScreen extends StatefulWidget {
     super.key,
     this.friendshipId,
     this.friendName,
+    this.avatarUrl,
     this.initialKind,
     this.api,
   });
 
   final String? friendshipId;
   final String? friendName;
+  final String? avatarUrl;
   final String? initialKind;
   final ExternalPaymentsApi? api;
 
@@ -244,6 +246,7 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
         kind: kind,
         friendshipId: widget.friendshipId,
         friendName: widget.friendName,
+        avatarUrl: widget.avatarUrl,
       ),
     );
     if (!mounted) return;

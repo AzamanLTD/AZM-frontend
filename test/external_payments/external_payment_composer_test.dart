@@ -1,6 +1,9 @@
 // Send and Request choose a person and an amount, then show the number the
 // money goes to. Records lists every transaction the server returns.
+import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/widgets/send/send_party.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
 
 import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
@@ -76,6 +79,7 @@ Future<void> open(
   WidgetTester tester,
   Future<http.Response> Function(http.Request request) answer, {
   String? kind,
+  bool fromChat = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
@@ -89,6 +93,9 @@ Future<void> open(
       child: MaterialApp(
         home: ExternalPaymentsScreen(
           initialKind: kind,
+          friendName: fromChat ? 'Ama Mensah' : null,
+          friendshipId: fromChat ? 'friend-1' : null,
+          avatarUrl: fromChat ? 'https://example.invalid/ama.jpg' : null,
           api: ExternalPaymentsApi(
             client: ApiClient(client: MockClient(answer)),
           ),
@@ -107,6 +114,67 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
     SharedPreferences.setMockInitialValues({});
   });
+
+  testWidgets('returning to Request cannot restore an older receiving number', (
+    tester,
+  ) async {
+    final old = Completer<http.Response>();
+    var reads = 0;
+    await open(tester, (request) async {
+      if (request.url.path == '/api/friends') return response(friends);
+      if (request.url.path == '/api/external-payments/method') {
+        if (++reads == 1) return old.future;
+        return response({'success': true, 'method': null});
+      }
+      return response(page('records', []));
+    }, kind: 'REQUEST');
+    await tester.tap(find.byKey(const ValueKey('send-recent-ama')));
+    await tester.pumpAndSettle();
+    await key(tester, '6');
+    await note(tester, 'Meal');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(find.text('Loading your number…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('composer-back')));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Continue');
+    expect(reads, 2);
+    expect(find.text('Add receiving details'), findsOneWidget);
+    old.complete(response({'success': true, 'method': momo}));
+    await tester.pumpAndSettle();
+    expect(shownNumber(tester), '—');
+    expect(find.text('Create payment request'), findsNothing);
+    expect(find.text('Add receiving details'), findsOneWidget);
+  });
+
+  for (final kind in ['SEND', 'REQUEST']) {
+    testWidgets(
+      'chat $kind keeps the original profile, amount and purpose together',
+      (tester) async {
+        await open(
+          tester,
+          (request) async => response(page('records', [])),
+          kind: kind,
+          fromChat: true,
+        );
+        final avatar = find.byType(AzSquircleAvatar);
+        expect(
+          tester.widget<AzSquircleAvatar>(avatar).url,
+          'https://example.invalid/ama.jpg',
+        );
+        expect(find.text('Ama Mensah'), findsOneWidget);
+        expect(
+          tester.getBottomLeft(avatar).dy,
+          lessThan(tester.getTopLeft(find.byType(AmountKeypad)).dy),
+        );
+        await key(tester, '8');
+        await note(tester, 'Friday tickets');
+        expect(find.text('Friday tickets'), findsOneWidget);
+        expect(avatar, findsOneWidget);
+        expect(find.text('Continue'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('Send picks a friend and amount, then shows their number', (
     tester,

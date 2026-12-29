@@ -8,6 +8,7 @@
 //     mode's panel colour, the message area on the lower tone that follows
 //     the chosen card.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,12 +21,16 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
+
+import '../../support/fixed_tier_support.dart';
 
 ChatMessage _msg({
   required String id,
@@ -198,6 +203,163 @@ void main() {
         }
       },
     );
+  }
+
+  testWidgets('reply resistance is consistent and reverses with the finger', (
+    t,
+  ) async {
+    var replies = 0;
+    await t.pumpWidget(
+      _host(
+        PremiumMessageBubble(
+          message: _msg(id: 'one', text: 'Pull', me: false),
+          myUserId: 1,
+          onReply: (_) => replies++,
+        ),
+      ),
+    );
+    final words = find.text('Pull');
+    final start = t.getCenter(words);
+    Future<double> sample(int steps) async {
+      final drag = await t.startGesture(start);
+      await drag.moveBy(const Offset(24, 0));
+      for (var i = 0; i < steps; i++) {
+        await drag.moveBy(Offset(90 / steps, 0));
+      }
+      await t.pump();
+      final travel = t.getCenter(words).dx - start.dx;
+      await drag.moveBy(const Offset(-55, 0));
+      await t.pump();
+      expect(t.getCenter(words).dx - start.dx, closeTo(35, .01));
+      await drag.up();
+      await t.pumpAndSettle();
+      return travel;
+    }
+
+    final fast = await sample(1);
+    expect(fast, inExclusiveRange(38, 64));
+    expect(await sample(9), closeTo(fast, .01));
+    expect(replies, 0);
+  });
+
+  testWidgets(
+    'a recycled row cannot inherit the armed reply of its previous message',
+    (t) async {
+      final replies = <String>[];
+      Widget row(String id) => _host(
+        PremiumMessageBubble(
+          message: _msg(id: id, text: 'Pull', me: false),
+          myUserId: 1,
+          onReply: (m) => replies.add(m.id),
+        ),
+      );
+      await t.pumpWidget(row('one'));
+      final words = find.text('Pull');
+      final start = t.getCenter(words);
+      final drag = await t.startGesture(start);
+      await drag.moveBy(const Offset(24, 0));
+      await drag.moveBy(const Offset(64, 0));
+      await t.pump();
+      expect(t.getCenter(words).dx, greaterThan(start.dx + 38));
+      await t.pumpWidget(row('two'));
+      expect(t.getCenter(words), start);
+      await drag.moveBy(const Offset(64, 0));
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(replies, isEmpty);
+      final next = await t.startGesture(start);
+      await next.moveBy(const Offset(24, 0));
+      await next.moveBy(const Offset(42, 0));
+      await next.up();
+      await t.pumpAndSettle();
+      expect(replies, ['two']);
+    },
+  );
+
+  testWidgets('one threshold cue per gesture respects the haptics switch', (
+    t,
+  ) async {
+    final platform = t.binding.defaultBinaryMessenger;
+    final before = AzSensory.hapticsEnabled;
+    var ticks = 0;
+    platform.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate' &&
+          call.arguments == 'HapticFeedbackType.mediumImpact') {
+        ticks++;
+      }
+      return null;
+    });
+    addTearDown(() {
+      platform.setMockMethodCallHandler(SystemChannels.platform, null);
+      AzSensory.hapticsEnabled = before;
+    });
+    await t.pumpWidget(
+      _host(
+        PremiumMessageBubble(
+          message: _msg(id: 'one', text: 'Pull', me: false),
+          myUserId: 1,
+          onReply: (_) {},
+        ),
+      ),
+    );
+    for (final enabled in [true, false]) {
+      AzSensory.hapticsEnabled = enabled;
+      final drag = await t.startGesture(t.getCenter(find.text('Pull')));
+      for (final dx in [24, 38, -10, 25]) {
+        await drag.moveBy(Offset(dx.toDouble(), 0));
+      }
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(ticks, 1);
+    }
+  });
+
+  for (final tier in [AzTier.full, AzTier.lite, AzTier.still]) {
+    testWidgets('a short second swipe cannot repeat a reply in $tier', (
+      t,
+    ) async {
+      var replies = 0;
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [fixedTier(tier)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PremiumMessageBubble(
+                message: _msg(id: 'one', text: 'Pull', me: false),
+                myUserId: 1,
+                onReply: (_) => replies++,
+              ),
+            ),
+          ),
+        ),
+      );
+      final words = find.text('Pull');
+      final start = t.getCenter(words);
+      final drag = await t.startGesture(start);
+      await drag.moveBy(const Offset(24, 0));
+      await drag.moveBy(const Offset(72, 0));
+      await t.pump();
+      await drag.up();
+      await t.pump();
+      final atRelease = t.getCenter(words);
+      if (tier == AzTier.still) {
+        expect(atRelease, start);
+      } else {
+        expect(atRelease.dx, greaterThan(start.dx + 38));
+      }
+      final next = await t.startGesture(atRelease);
+      await next.moveBy(const Offset(24, 0));
+      await next.moveBy(const Offset(-10, 0));
+      await t.pump();
+      if (tier != AzTier.still) {
+        expect(t.getCenter(words).dx, closeTo(atRelease.dx - 10, .01));
+      }
+      await next.moveBy(const Offset(5, 0));
+      await next.up();
+      await t.pumpAndSettle();
+      expect(replies, 1);
+      expect(t.getCenter(words), start);
+    });
   }
 
   testWidgets('the composer is three separate shapes, not one pill', (

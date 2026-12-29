@@ -25,6 +25,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 
+import 'package:azaman/visual/az_tier.dart';
+import '../support/fixed_tier_support.dart';
+
 const _surface = Size(400, 900);
 const _deckKey = Key('wallet-card-deck');
 bool _fontsLoaded = false;
@@ -122,6 +125,7 @@ Future<void> _pumpDeck(
   WidgetTester tester, {
   bool reducedMotion = false,
   WalletDeckState? initial,
+  AzTier? singleCardTier,
   ValueChanged<WalletDeckState>? onStateChanged,
 }) async {
   await tester.binding.setSurfaceSize(_surface);
@@ -131,7 +135,10 @@ Future<void> _pumpDeck(
         size: _surface,
       ).copyWith(disableAnimations: reducedMotion),
       child: ProviderScope(
-        overrides: [authProvider.overrideWith((ref) => AuthProvider(ref: ref))],
+        overrides: [
+          if (singleCardTier != null) fixedTier(singleCardTier),
+          authProvider.overrideWith((ref) => AuthProvider(ref: ref)),
+        ],
         child: MaterialApp(
           home: Scaffold(
             backgroundColor: const Color(0xFFF2F2F7),
@@ -140,11 +147,13 @@ Future<void> _pumpDeck(
                 key: _deckKey,
                 cardHeight: 165,
                 balanceCard: _fakeBalanceCard(),
-                visaCard: _fakeCard(
-                  _visaKey,
-                  'FAKE-VISA-FACE',
-                  const Color(0xFF23262B),
-                ),
+                visaCard: singleCardTier != null
+                    ? null
+                    : _fakeCard(
+                        _visaKey,
+                        'FAKE-VISA-FACE',
+                        const Color(0xFF23262B),
+                      ),
                 onStateChanged: onStateChanged,
               ),
             ),
@@ -744,6 +753,60 @@ void main() {
       expect(_deckState(tester), WalletDeckState.tucked);
       expect(_mouthTop(tester), closeTo(126, 0.5));
     });
+
+    for (final tier in AzTier.values) {
+      testWidgets(
+        'single card only lifts in Full, restores flat at rest ($tier)',
+        (tester) async {
+          await _pumpDeck(tester, singleCardTier: tier);
+          double perspective() => tester
+              .widget<Transform>(find.byKey(const ValueKey('wallet-lift')))
+              .transform
+              .entry(3, 2);
+          expect(perspective(), 0);
+          tester
+              .state<WalletCardDeckState>(find.byKey(_deckKey))
+              .select(WalletDeckState.balanceOut);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 75));
+          expect(
+            perspective(),
+            tier == AzTier.full ? greaterThan(0) : equals(0),
+          );
+          await tester.pumpAndSettle();
+          expect(perspective(), 0);
+        },
+      );
+    }
+
+    for (final cancel in [true, false]) {
+      testWidgets(
+        'a decisive return can be ${cancel ? "cancelled" : "reversed"} without tucking',
+        (tester) async {
+          await _pumpDeck(tester, initial: WalletDeckState.balanceOut);
+          final start = _balanceTopInWindow(tester);
+          final finger = await tester.startGesture(
+            tester.getCenter(find.byKey(_deckKey)),
+          );
+          await finger.moveBy(const Offset(0, -22));
+          await finger.moveBy(const Offset(0, -65));
+          await tester.pump();
+          final pulled = _balanceTopInWindow(tester);
+          expect(pulled, greaterThan(start + 1));
+          if (cancel) {
+            await finger.cancel();
+          } else {
+            await finger.moveBy(const Offset(0, 56));
+            await tester.pump();
+            expect(_balanceTopInWindow(tester), lessThan(pulled));
+            await finger.up();
+          }
+          await tester.pumpAndSettle();
+          expect(_deckState(tester), WalletDeckState.balanceOut);
+          expect(_balanceTopInWindow(tester), closeTo(start, 0.5));
+        },
+      );
+    }
 
     testWidgets('a micro-swipe below the threshold springs back to out', (
       tester,

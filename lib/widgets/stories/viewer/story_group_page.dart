@@ -24,6 +24,7 @@ import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/experience/motion/az_identity_morph.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/models/pending_story.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
@@ -82,6 +83,7 @@ class StoryGroupPage extends ConsumerStatefulWidget {
     required this.onHandleReady,
     required this.onHandleRemoved,
     this.heroTag,
+    this.eventVenue,
   });
 
   final StoryGroup group;
@@ -106,6 +108,9 @@ class StoryGroupPage extends ConsumerStatefulWidget {
   /// Legacy Hero tag (marketplace passes its ring tag); otherwise the
   /// canonical story identity tag is used.
   final String? heroTag;
+
+  /// Only supplied for a poster opened from Stay or Marketplace.
+  final StoryShopBrand? eventVenue;
 
   @override
   ConsumerState<StoryGroupPage> createState() => _StoryGroupPageState();
@@ -136,6 +141,19 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   /// The server is being asked to delete the story on screen.
   bool _deleting = false;
+
+  StoryShopBrand? get _venue {
+    final venue = widget.eventVenue;
+    final stories = widget.group.stories;
+    if (venue == null ||
+        venue.id.isEmpty ||
+        stories.length != 1 ||
+        stories.single.isProduct ||
+        stories.single.linkedBizId != venue.id) {
+      return null;
+    }
+    return venue;
+  }
 
   bool get _isActive => widget.activeIndex.value == widget.myIndex;
 
@@ -168,7 +186,10 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _playback.waitsForPerson = MediaQuery.accessibleNavigationOf(context);
+    // A person opening a specific event needs time to read the dates and
+    // visit the venue. Do not pop the poster after the story timer expires.
+    _playback.waitsForPerson =
+        _venue != null || MediaQuery.accessibleNavigationOf(context);
   }
 
   @override
@@ -601,7 +622,6 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   Future<void> _openOwnMenu(String storyId) async {
     _playback.hold(PauseReason.sheet);
-    final item = _playback.item;
     void asking(bool now) {
       if (mounted) setState(() => _deleting = now);
     }
@@ -751,14 +771,15 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
           SafeArea(
             child: Column(
               children: [
-                StoryProgressBar(
-                  count: widget.group.stories.length,
-                  index: _playback.index,
-                  progress: _playback.progress,
-                  boosted: item.boosted,
-                  parts: (i) => widget.group.stories[i].parts,
-                  part: _playback.part,
-                ),
+                if (_venue == null || item.mediaType == 'VIDEO')
+                  StoryProgressBar(
+                    count: widget.group.stories.length,
+                    index: _playback.index,
+                    progress: _playback.progress,
+                    boosted: item.boosted,
+                    parts: (i) => widget.group.stories[i].parts,
+                    part: _playback.part,
+                  ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AzSpace.lg,
@@ -961,6 +982,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
               _StoryCaptionBlock(
                 key: ValueKey('story-caption-${item.id}'),
                 caption: item.captionText!,
+                eventPoster: _venue != null,
                 // Reading the full caption holds the story (the
                 // same OR-ed pause grammar as the sheet) so it
                 // never auto-advances mid-read; collapsing resumes.
@@ -980,6 +1002,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                   key: ValueKey('story-shop-${item.id}'),
                   storyId: item.id,
                   bizId: item.linkedBizId!,
+                  eventVenue: _venue,
                   onPause: () => _playback.hold(PauseReason.sheet),
                   onResume: () => _playback.release(PauseReason.sheet),
                 ),
@@ -1128,11 +1151,13 @@ class _StoryCaptionBlock extends StatefulWidget {
   const _StoryCaptionBlock({
     super.key,
     required this.caption,
+    required this.eventPoster,
     required this.onPause,
     required this.onResume,
   });
 
   final String caption;
+  final bool eventPoster;
 
   /// Playback holds while the full reveal is open, and resumes on
   /// collapse — the same OR-ed pause grammar the sheet uses.
@@ -1165,7 +1190,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
 
   Widget _affordance(String label, IconData icon, VoidCallback onTap) =>
       SizedBox(
-        height: 44, // reachable touch target on small devices
+        height: 48,
         child: TextButton.icon(
           onPressed: onTap,
           icon: Icon(
@@ -1195,6 +1220,27 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
       shadows: const [Shadow(blurRadius: 8, color: Colors.black54)],
     );
 
+    // The title, venue and GMT times span several lines even when they
+    // contain very few words. Keep the action reachable at large type.
+    if (widget.eventPoster) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AzSpace.xl,
+          0,
+          AzSpace.xl,
+          AzSpace.sm,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight:
+                MediaQuery.sizeOf(context).height * _revealMaxViewportFraction,
+          ),
+          child: SingleChildScrollView(
+            child: Text(widget.caption, style: style),
+          ),
+        ),
+      );
+    }
     if (!_isLong) {
       // Short caption: whole text, own bounded space above the CTA.
       return Padding(

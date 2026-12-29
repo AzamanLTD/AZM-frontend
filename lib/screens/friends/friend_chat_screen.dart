@@ -457,6 +457,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         child: ExternalPaymentsScreen(
           friendshipId: widget.friendshipId,
           friendName: widget.friendUsername,
+          avatarUrl: (ref.read(premiumChatProvider(_chat)).peer ?? _listed)
+              ?.pictureUrl,
           initialKind: kind,
         ),
       ),

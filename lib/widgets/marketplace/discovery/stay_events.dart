@@ -8,6 +8,7 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
@@ -427,6 +428,11 @@ class _EventCard extends StatelessWidget {
         StoryViewerScreen.open(
           context,
           groups: [stayEventGroup(story, title, hotel.businessName)],
+          eventVenue: StoryShopBrand(
+            id: hotel.id,
+            bizId: hotel.bizId,
+            name: hotel.businessName,
+          ),
         );
       }
     }
