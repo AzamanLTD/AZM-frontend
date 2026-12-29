@@ -25,7 +25,7 @@ class ChatDateHeader extends ConsumerWidget {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
-            _formatDate(date),
+            chatDayLabel(date),
             style: TextStyle(
               color: tone?.groundSoftInk ?? colors.textTertiary,
               fontSize: 12,
@@ -37,15 +37,14 @@ class ChatDateHeader extends ConsumerWidget {
       ),
     );
   }
+}
 
-  String _formatDate(DateTime dt) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final target = DateTime(dt.year, dt.month, dt.day);
-    final diff = today.difference(target).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
-    if (diff < 7) return intl.DateFormat('EEEE').format(dt);
-    return intl.DateFormat('dd/MM/yyyy').format(dt);
-  }
+/// Calendar arithmetic keeps yesterday correct across daylight saving changes.
+String chatDayLabel(DateTime timestamp, {DateTime? now}) {
+  final date = timestamp.toLocal();
+  final today = (now ?? DateTime.now()).toLocal();
+  if (DateUtils.isSameDay(date, today)) return 'Today';
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  if (DateUtils.isSameDay(date, yesterday)) return 'Yesterday';
+  return intl.DateFormat('d MMM yyyy').format(date);
 }

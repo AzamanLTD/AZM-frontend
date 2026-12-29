@@ -13,6 +13,7 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_picture_index.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/open_conversations.dart';
@@ -821,17 +822,33 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _syncedTo = newest;
   }
 
-  List<ChatMessage> _parseRows(Map<String, dynamic> body) => [
-    for (final row in (body['messages'] ?? body['data'] ?? []) as List)
-      // An incomplete history row must never evict a pending outbox item.
-      if (row is Map<String, dynamic> &&
-          (row['id']?.toString().trim().isNotEmpty ?? false))
-        ChatMessage.fromJson(
-          row,
-          myUserId: _myUserId,
-          initialStatus: MessageStatus.sent,
-        ),
-  ];
+  void _indexPictures(Iterable<ChatMessage> messages) {
+    if (AppConfig.demoMode || _myUserId.isEmpty) return;
+    unawaited(
+      ChatPictureIndex.record(
+        _myUserId,
+        _params.context.name,
+        _params.contextId,
+        messages,
+      ),
+    );
+  }
+
+  List<ChatMessage> _parseRows(Map<String, dynamic> body) {
+    final messages = [
+      for (final row in (body['messages'] ?? body['data'] ?? []) as List)
+        // An incomplete history row must never evict a pending outbox item.
+        if (row is Map<String, dynamic> &&
+            (row['id']?.toString().trim().isNotEmpty ?? false))
+          ChatMessage.fromJson(
+            row,
+            myUserId: _myUserId,
+            initialStatus: MessageStatus.sent,
+          ),
+    ];
+    _indexPictures(messages);
+    return messages;
+  }
 
   /// [held] and the server's [rows] as one list, newest first, each message
   /// once.
@@ -2107,6 +2124,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           return;
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
+        _indexPictures([incoming]);
         state = state.copyWith(messages: [incoming, ...state.messages]);
         if (!incoming.isMe &&
             incoming.senderId.isNotEmpty &&
@@ -2217,7 +2235,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         );
       }
       final msgId = data['messageId']?.toString() ?? '';
-      _updateMessageById(msgId, (m) => m.copyWith(isDeleted: true));
+      _updateMessageById(msgId, (m) {
+        if (m.isTransactionRecord) return m;
+        final deleted = m.copyWith(isDeleted: true);
+        _indexPictures([deleted]);
+        return deleted;
+      });
     });
 
     // chat_timer_changed — somebody in the chat set how long messages stay.
@@ -2424,12 +2447,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   /// Deletes for everyone in the chat.
-  void deleteMessage(String messageId) => _act(
-    'delete_message',
-    messageId,
-    const {},
-    demo: (m) => m.copyWith(isDeleted: true),
-  );
+  void deleteMessage(String messageId) {
+    if (state.messages.any(
+      (m) =>
+          (m.id == messageId || m.localId == messageId) &&
+          m.isTransactionRecord,
+    )) {
+      return;
+    }
+    _act(
+      'delete_message',
+      messageId,
+      const {},
+      demo: (m) => m.copyWith(isDeleted: true),
+    );
+  }
 
   final _starring = <String>{};
 

@@ -22,7 +22,6 @@ import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
-import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart';
@@ -33,7 +32,7 @@ import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
-import 'package:azaman/widgets/chat/chat_recap.dart';
+import 'package:azaman/widgets/chat/chat_day_navigator.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
@@ -592,9 +591,14 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                             messages: chatState.messages,
                             hasMore: chatState.hasMore,
                             finder: _finder,
+                            onLoadDayPage: () =>
+                                loadEarlierChatDay(ref, params),
+                            historyFailed:
+                                chatState.errorMessage != null &&
+                                !chatState.hasMore,
                             tone: tone,
                             physics: const BouncingScrollPhysics(),
-                            // The top gap clears the floating Recap pill, so the oldest card
+                            // The top gap clears the pinned date, so the oldest card
                             // is never drawn under it.
                             padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
                             itemBuilder: (context, i) {
@@ -617,21 +621,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                   ],
                                 );
                               }
-                              final msgDate = msg.timestamp;
                               final prevMsg = i < chatState.messages.length - 1
                                   ? chatState.messages[i + 1]
                                   : null;
-                              final showDateHeader =
-                                  prevMsg == null ||
-                                  msgDate.day != prevMsg.timestamp.day ||
-                                  msgDate.month != prevMsg.timestamp.month ||
-                                  msgDate.year != prevMsg.timestamp.year;
 
                               if (msg.kind == MessageKind.system) {
                                 return Column(
                                   children: [
-                                    if (showDateHeader)
-                                      ChatDateHeader(date: msgDate),
                                     GroupNoteLine(
                                       text: groupNoteText(
                                         msg,
@@ -646,8 +642,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
 
                               return Column(
                                 children: [
-                                  if (showDateHeader)
-                                    ChatDateHeader(date: msgDate),
                                   ChatForwardScope(
                                     key: ValueKey('forward-${msg.localId}'),
                                     onForward: _forward,
@@ -733,20 +727,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                       left: 0,
                       right: 0,
                       child: ChatToneBlend(tone: tone),
-                    ),
-                    Positioned.fill(
-                      child: Consumer(
-                        builder: (context, ref, _) {
-                          final chat = ref.watch(premiumChatProvider(params));
-                          return ChatRecapPill(
-                            recap: ChatRecap.from(
-                              chat.messages,
-                              hasMore: chat.hasMore,
-                            ),
-                            tone: tone,
-                          );
-                        },
-                      ),
                     ),
                   ],
                 ),

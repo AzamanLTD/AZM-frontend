@@ -8,6 +8,8 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_picture_index.dart';
 import 'package:azaman/services/picture_cache.dart';
 
 /// Sizes in bytes. [pictures] is everything "Clear saved pictures" removes;
@@ -18,12 +20,14 @@ class PhoneStorage {
     required this.stories,
     required this.pictures,
     required this.total,
+    this.chats = const [],
   });
 
   final int chat;
   final int stories;
   final int pictures;
   final int total;
+  final List<ChatPictureUsage> chats;
 
   int get other => total - chat - stories;
 }
@@ -36,7 +40,9 @@ class PhoneStorage {
 ) {
   var chat = 0;
   var stories = 0;
+  final files = <String>{};
   for (final one in saved) {
+    if (!files.add(one.file)) continue;
     if (one.url.contains('/stories/')) {
       stories += sizeOf(one.file);
     } else if (one.url.contains('/chat/')) {
@@ -46,7 +52,7 @@ class PhoneStorage {
   return (chat: chat, stories: stories);
 }
 
-Future<PhoneStorage> measurePhoneStorage() async {
+Future<PhoneStorage> measurePhoneStorage({String owner = ''}) async {
   final temp = await getTemporaryDirectory();
   final documents = await getApplicationDocumentsDirectory();
   final support = await getApplicationSupportDirectory();
@@ -68,13 +74,15 @@ Future<PhoneStorage> measurePhoneStorage() async {
   // The list of what was saved from where. Without it the pictures are still
   // counted, only not told apart.
   var split = (chat: 0, stories: 0);
+  List<ChatPictureUsage> chats = const [];
   try {
     final list = Config(DefaultCacheManager.key).repo;
     await list.open();
     final saved = await list.getAllObjects();
-    split = splitPictures([
-      for (final o in saved) (url: o.url, file: o.relativePath),
-    ], (file) => sizes[file] ?? 0);
+    final files = [for (final o in saved) (url: o.url, file: o.relativePath)];
+    int sizeOf(String file) => sizes[file] ?? 0;
+    split = splitPictures(files, sizeOf);
+    chats = await ChatPictureIndex.rank(owner, files, sizeOf);
   } catch (_) {}
 
   var total = 0;
@@ -89,6 +97,7 @@ Future<PhoneStorage> measurePhoneStorage() async {
   }
   return PhoneStorage(
     chat: split.chat,
+    chats: chats,
     stories: split.stories,
     pictures: pictures,
     total: total < pictures ? pictures : total,
@@ -96,14 +105,17 @@ Future<PhoneStorage> measurePhoneStorage() async {
 }
 
 final phoneStorageProvider = FutureProvider.autoDispose<PhoneStorage>(
-  (ref) => measurePhoneStorage(),
+  (ref) => measurePhoneStorage(
+    owner: ref.watch(authProvider.select((a) => a.user?.id)) ?? '',
+  ),
 );
 
 /// "312 MB", "640 KB", "0 KB".
 String sizeWords(int bytes) {
   const mb = 1024 * 1024;
-  if (bytes >= 1024 * mb)
+  if (bytes >= 1024 * mb) {
     return '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
+  }
   if (bytes >= 10 * mb) return '${(bytes / mb).round()} MB';
   if (bytes >= mb) return '${(bytes / mb).toStringAsFixed(1)} MB';
   return '${(bytes / 1024).ceil()} KB';

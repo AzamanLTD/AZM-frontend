@@ -8,6 +8,18 @@ import 'package:azaman/models/chat_message.dart';
 
 final directHistoryProvider = Provider<DirectHistory>((ref) => DirectHistory());
 
+typedef _Eviction = bool Function(String, dynamic);
+
+/// While a storage read is pending, the message IDs in the page may not yet
+/// be known. Apply intervening edits to the actual rows before releasing them.
+class _PendingPage {
+  _PendingPage(this.user);
+  final String user;
+  final List<_Eviction> evictions = [];
+  bool removed(String thread, dynamic entry) =>
+      evictions.any((matches) => matches(thread, entry));
+}
+
 /// Small native-only fallback for an unavailable network. No attachments,
 /// reply previews, payment metadata or pending sends enter this record.
 class DirectHistory {
@@ -17,6 +29,12 @@ class DirectHistory {
   static const _storage = FlutterSecureStorage();
   Future<void> _tail = Future.value();
   int _generation = 0;
+  final _pending = <_PendingPage>{};
+  static const _statuses = {
+    'sent': MessageStatus.sent,
+    'delivered': MessageStatus.delivered,
+    'read': MessageStatus.read,
+  };
 
   Future<void> _run(Future<void> Function() operation) {
     if (kIsWeb) return Future.value();
@@ -32,7 +50,15 @@ class DirectHistory {
   Future<Map<String, dynamic>> _read(String user) async {
     final raw = await _storage.read(key: key);
     if (raw == null) return {};
-    final data = jsonDecode(raw);
+    final Object? data;
+    try {
+      data = jsonDecode(raw);
+    } on FormatException {
+      // Only discard this cache after a successful read of malformed JSON.
+      // A temporary keychain failure must never be mistaken for corruption.
+      await _storage.delete(key: key);
+      return {};
+    }
     if (data is! Map ||
         data['user'] != user ||
         data['chats'] is! Map<String, dynamic>) {
@@ -42,14 +68,51 @@ class DirectHistory {
     final chats = data['chats'] as Map<String, dynamic>;
     final now = DateTime.now().millisecondsSinceEpoch;
     final original = chats.length;
-    chats.removeWhere(
-      (_, chat) =>
-          chat is! Map ||
+    var changed = false;
+    chats.removeWhere((thread, chat) {
+      if (chat is! Map ||
           chat['at'] is! int ||
           chat['at'] > now ||
-          now - chat['at'] > lifetime.inMilliseconds,
-    );
-    if (original != chats.length) await _write(user, chats);
+          now - chat['at'] > lifetime.inMilliseconds ||
+          chat['peer'] is! String ||
+          chat['rows'] is! List) {
+        return true;
+      }
+      // Validate before a live message can copy old rows back into storage.
+      final rows = chat['rows'] as List;
+      final before = rows.length;
+      final ids = <String>{};
+      var budget = 8192;
+      rows.removeWhere((row) {
+        if (row is! Map ||
+            row.length != 6 ||
+            row['id'] is! String ||
+            row['id'].isEmpty ||
+            row['content'] is! String ||
+            row['content'].isEmpty ||
+            row['content'].length > 1024 ||
+            row['edited'] is! bool ||
+            !_statuses.containsKey(row['status']) ||
+            (row['senderId'] != user && row['senderId'] != chat['peer']) ||
+            row['createdAt'] is! String ||
+            DateTime.tryParse(row['createdAt']) == null ||
+            ids.length >= 20 ||
+            ids.contains(row['id'])) {
+          return true;
+        }
+        final bytes = utf8.encode(jsonEncode(row)).length;
+        if (bytes > budget) return true;
+        ids.add(row['id'] as String);
+        budget -= bytes;
+        return false;
+      });
+      if (rows.length != before) changed = true;
+      return rows.isEmpty;
+    });
+    while (chats.length > limit) {
+      chats.remove(chats.keys.first);
+    }
+    if (changed || original != chats.length) await _write(user, chats);
     return chats;
   }
 
@@ -65,8 +128,10 @@ class DirectHistory {
     return _run(() => _storage.delete(key: key));
   }
 
-  Future<void> _evict(String user, bool Function(String, dynamic) matches) {
-    _generation++;
+  Future<void> _evict(String user, _Eviction matches) {
+    for (final page in _pending) {
+      if (page.user == user) page.evictions.add(matches);
+    }
     return _run(() async {
       final chats = await _read(user);
       final before = chats.length;
@@ -140,6 +205,8 @@ class DirectHistory {
       for (final row in rows)
         if (row['senderId'] == peer) row['id'] as String,
     ];
+    final pending = _PendingPage(user);
+    _pending.add(pending);
     return _run(() async {
       final chats = await _read(user);
       final previous = chats.remove(thread);
@@ -165,9 +232,13 @@ class DirectHistory {
         chats.remove(chats.keys.first);
       }
       await _write(user, chats);
-      if (generation == _generation && incoming.isNotEmpty) {
+      if (generation == _generation &&
+          incoming.isNotEmpty &&
+          !pending.removed(thread, chats[thread])) {
         onStored?.call(incoming);
       }
+    }).whenComplete(() {
+      _pending.remove(pending);
     });
   }
 
@@ -178,23 +249,17 @@ class DirectHistory {
   ) async {
     final generation = _generation;
     final result = <ChatMessage>[];
+    final pending = _PendingPage(user);
+    _pending.add(pending);
+    dynamic entry;
     await _run(() async {
       final chats = await _read(user);
-      final entry = chats[thread];
+      entry = chats[thread];
       if (entry is! Map || entry['peer'] != peer || entry['rows'] is! List) {
         return;
       }
       for (final row in (entry['rows'] as List).take(20)) {
-        if (row is! Map ||
-            row['id'] is! String ||
-            row['id'].isEmpty ||
-            row['content'] is! String ||
-            row['content'].length > 1024 ||
-            (row['senderId'] != user && row['senderId'] != peer)) {
-          continue;
-        }
-        final time = DateTime.tryParse('${row['createdAt']}');
-        if (time == null) continue;
+        final time = DateTime.parse(row['createdAt'] as String);
         result.add(
           ChatMessage(
             id: row['id'],
@@ -205,15 +270,17 @@ class DirectHistory {
             kind: MessageKind.text,
             timestamp: time.toLocal(),
             isEdited: row['edited'] == true,
-            status: switch (row['status']) {
-              'read' => MessageStatus.read,
-              'delivered' => MessageStatus.delivered,
-              _ => MessageStatus.sent,
-            },
+            status: _statuses[row['status']]!,
           ),
         );
       }
     });
-    return generation == _generation ? result : const [];
+    _pending.remove(pending);
+    if (generation != _generation ||
+        result.isEmpty ||
+        pending.removed(thread, entry)) {
+      return const [];
+    }
+    return result;
   }
 }

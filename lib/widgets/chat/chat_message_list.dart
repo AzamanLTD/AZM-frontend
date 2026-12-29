@@ -16,6 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/chat/chat_day_navigator.dart';
 import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -34,6 +36,8 @@ class ChatMessageList extends StatefulWidget {
     this.onNewestSeen,
     this.onIncomingSeen,
     this.finder,
+    this.onLoadDayPage,
+    this.historyFailed = false,
   });
 
   final ScrollController controller;
@@ -65,6 +69,10 @@ class ChatMessageList extends StatefulWidget {
   /// Asks the list to stand at one of [messages].
   final ChatFinder? finder;
 
+  /// When supplied, the pinned date can page back to a real day boundary.
+  final Future<void> Function()? onLoadDayPage;
+  final bool historyFailed;
+
   @override
   State<ChatMessageList> createState() => _ChatMessageListState();
 }
@@ -81,6 +89,13 @@ class _ChatMessageListState extends State<ChatMessageList>
   String? _pivotId;
   DateTime? _pivotTime;
 
+  // A jump moves the layout pivot. It does not turn already loaded replies
+  // into new arrivals on the way back down.
+  DateTime? _newestBeforeJump;
+
+  final _days = ChatDayRows();
+  int _dayRequest = 0;
+  bool _aligningPivot = false;
   final GlobalKey _boxKey = GlobalKey();
   final GlobalKey _newestEndKey = GlobalKey();
   final _incomingEnds = <String, GlobalKey>{};
@@ -108,10 +123,12 @@ class _ChatMessageListState extends State<ChatMessageList>
   void didUpdateWidget(ChatMessageList old) {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
+      _dayRequest++;
       old.controller.removeListener(_queueReadCheck);
       widget.controller.addListener(_queueReadCheck);
     }
     if (old.finder != widget.finder) {
+      _dayRequest++;
       old.finder?.removeListener(_onAsked);
       widget.finder?.addListener(_onAsked);
     }
@@ -171,12 +188,14 @@ class _ChatMessageListState extends State<ChatMessageList>
     widget.finder?.removeListener(_onAsked);
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
+    _days.dispose();
     super.dispose();
   }
 
   // ── The pivot ──────────────────────────────────────────────────────────
 
   void _pivotToNewest() {
+    _newestBeforeJump = null;
     final newest = widget.messages.firstOrNull;
     _pivotId = newest == null ? null : _idOf(newest);
     _pivotTime = newest?.timestamp;
@@ -206,6 +225,7 @@ class _ChatMessageListState extends State<ChatMessageList>
 
   void _toNewest() {
     if (!mounted) return;
+    _dayRequest++;
     final controller = widget.controller;
     setState(() {
       _pivotToNewest();
@@ -226,25 +246,91 @@ class _ChatMessageListState extends State<ChatMessageList>
         .where((m) => m.id == id || m.localId == id)
         .firstOrNull;
     if (message == null) return;
+    _dayRequest++;
     _answered = finder.asked;
     _standAt(message);
   }
 
-  /// Puts [message] in the middle of the page, whatever its distance: it
-  /// becomes the pivot, so nothing between it and the end is measured.
-  void _standAt(ChatMessage message) {
+  /// The oldest loaded message may be halfway through the selected day.
+  /// Page until we see a different date or a confirmed end of history.
+  Future<void> _goToDay(DateTime day) async {
+    final request = ++_dayRequest;
+    bool active() =>
+        mounted &&
+        request == _dayRequest &&
+        ModalRoute.of(context)?.isCurrent != false;
+    bool sameDay(ChatMessage m) =>
+        DateUtils.isSameDay(day, m.timestamp.toLocal());
+    var stalled = 0;
+    for (var page = 0; active(); page++) {
+      final messages = widget.messages;
+      if (messages.isEmpty) return;
+      if (!sameDay(messages.last) ||
+          (!widget.hasMore && !widget.historyFailed)) {
+        final oldest = messages.reversed.where(sameDay).firstOrNull;
+        if (oldest != null) _standAt(oldest, dayRequest: request);
+        return;
+      }
+      // Bound a single tap just like a jump to an old quoted message.
+      if (page >= 40 || stalled >= 2 || widget.onLoadDayPage == null) break;
+      final previous = _idOf(messages.last);
+      try {
+        await widget.onLoadDayPage!();
+      } catch (_) {
+        break;
+      }
+      if (!active()) return;
+      // The owner of the list supplies the new page on its next build.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!active() || widget.messages.isEmpty) return;
+      if (widget.historyFailed) break;
+      stalled = previous == _idOf(widget.messages.last) ? stalled + 1 : 0;
+    }
+    if (mounted && active()) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        azMessage(
+          'Could not reach the start of this day. Tap the date to try again.',
+        ),
+      );
+    }
+  }
+
+  /// Puts a quote in the middle, or a day's first bubble below the date.
+  /// Making it the pivot skips measurement of all the intervening messages.
+  void _standAt(ChatMessage message, {int? dayRequest}) {
     final controller = widget.controller;
     setState(() {
+      _newestBeforeJump ??= _pivotTime;
       _pivotId = _idOf(message);
       _pivotTime = message.timestamp;
       _layout++;
     });
     if (!controller.hasClients) return;
+    // Ignore the intermediate zero. Its scroll end can otherwise put us
+    // back at the newest message before the replacement slivers exist.
+    _aligningPivot = true;
     controller.jumpTo(0);
     // How far down the newer ones reach is known after they are laid out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _aligningPivot = false;
       if (!mounted || !controller.hasClients) return;
+      _queueReadCheck();
       final position = controller.position;
+      if (dayRequest != null) {
+        if (_dayRequest != dayRequest) return;
+        final host = _boxKey.currentContext?.findRenderObject();
+        if (host is! RenderBox) return;
+        final top = _days.topOf(_idOf(message), host);
+        if (top == null) return;
+        // The list is reversed. Increasing its offset moves the row down.
+        final offset = position.pixels + widget.padding.top - top;
+        controller.jumpTo(
+          offset
+              .clamp(position.minScrollExtent, position.maxScrollExtent)
+              .toDouble(),
+        );
+        return;
+      }
       final middle = -position.viewportDimension * 0.4;
       controller.jumpTo(math.max(position.minScrollExtent, middle));
     });
@@ -252,7 +338,7 @@ class _ChatMessageListState extends State<ChatMessageList>
   }
 
   bool _onScrollEnd(ScrollEndNotification end) {
-    if (end.depth == 0 && _newerCount(widget.messages) > 0) {
+    if (!_aligningPivot && end.depth == 0 && _newerCount(widget.messages) > 0) {
       // Before the next frame is built, so the pivot and the offset move
       // together and nothing shifts on screen.
       scheduleMicrotask(() {
@@ -275,13 +361,29 @@ class _ChatMessageListState extends State<ChatMessageList>
   /// Check once the coming frame is laid out.
   void _queueReadCheck() {
     if (_readCheckQueued ||
-        (widget.onNewestSeen == null && widget.onIncomingSeen == null)) {
+        (widget.onLoadDayPage == null &&
+            widget.onNewestSeen == null &&
+            widget.onIncomingSeen == null)) {
       return;
     }
     _readCheckQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _readCheckQueued = false;
-      if (!mounted) return;
+      if (!mounted || _aligningPivot) return;
+      if (widget.onLoadDayPage != null && widget.controller.hasClients) {
+        final host = _boxKey.currentContext?.findRenderObject();
+        final position = widget.controller.position;
+        if (host is RenderBox &&
+            host.hasSize &&
+            position.hasContentDimensions) {
+          _days.measure(
+            host,
+            atNewest: position.pixels <= position.minScrollExtent + 0.5
+                ? widget.messages.firstOrNull?.timestamp
+                : null,
+          );
+        }
+      }
       _incomingEnds.removeWhere((_, key) => key.currentContext == null);
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
           ModalRoute.of(context)?.isCurrent == false ||
@@ -333,11 +435,27 @@ class _ChatMessageListState extends State<ChatMessageList>
   // ── Build ──────────────────────────────────────────────────────────────
 
   Widget _row(BuildContext context, int index, int newestStored) {
-    final row = widget.itemBuilder(context, index);
+    final message = widget.messages[index];
+    var row = widget.itemBuilder(context, index);
+    if (widget.onLoadDayPage != null) {
+      final previous = index + 1 < widget.messages.length
+          ? widget.messages[index + 1]
+          : null;
+      row = _days.mark(
+        _idOf(message),
+        message.timestamp,
+        row,
+        boundary:
+            previous != null &&
+            !DateUtils.isSameDay(
+              message.timestamp.toLocal(),
+              previous.timestamp.toLocal(),
+            ),
+      );
+    }
     if (widget.onNewestSeen == null && widget.onIncomingSeen == null) {
       return row;
     }
-    final message = widget.messages[index];
     final incoming =
         widget.onIncomingSeen != null &&
         !message.isMe &&
@@ -374,8 +492,16 @@ class _ChatMessageListState extends State<ChatMessageList>
     final sides = EdgeInsets.only(left: padding.left, right: padding.right);
     _queueReadCheck();
 
-    return NotificationListener<ScrollEndNotification>(
-      onNotification: _onScrollEnd,
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification is ScrollStartNotification &&
+            notification.depth == 0 &&
+            notification.dragDetails != null) {
+          _dayRequest++;
+        }
+        return notification is ScrollEndNotification &&
+            _onScrollEnd(notification);
+      },
       child: Stack(
         key: _boxKey,
         children: [
@@ -416,13 +542,38 @@ class _ChatMessageListState extends State<ChatMessageList>
               ],
             ),
           ),
+          if (widget.onLoadDayPage != null && messages.isNotEmpty)
+            Positioned(
+              top: 4,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ValueListenableBuilder<DateTime?>(
+                  valueListenable: _days.visible,
+                  builder: (_, day, _) => ChatDayPill(
+                    day: day ?? messages.first.timestamp.toLocal(),
+                    tone: widget.tone,
+                    onJump: _goToDay,
+                    onNewDay: _days.refreshCalendar,
+                  ),
+                ),
+              ),
+            ),
           if (newer > 0)
             Positioned(
               right: 12,
               bottom: padding.bottom + 4,
               child: _ToNewestButton(
                 tone: widget.tone,
-                count: messages.take(newer).where((m) => !m.isMe).length,
+                count: messages
+                    .take(newer)
+                    .takeWhile(
+                      (m) =>
+                          _newestBeforeJump == null ||
+                          m.timestamp.isAfter(_newestBeforeJump!),
+                    )
+                    .where((m) => !m.isMe)
+                    .length,
                 onTap: _toNewest,
               ),
             ),

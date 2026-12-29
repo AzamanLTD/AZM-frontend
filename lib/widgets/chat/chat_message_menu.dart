@@ -280,7 +280,7 @@ class ChatMenuActions {
       // Only text can be edited; a photo or a voice note cannot. The server
       // edits what it has, so an unsent message is not offered it.
       edit: mine && m.kind == MessageKind.text && m.id.isNotEmpty,
-      delete: mine,
+      delete: mine && !m.isTransactionRecord,
     );
   }
 }

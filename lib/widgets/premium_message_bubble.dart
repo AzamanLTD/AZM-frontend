@@ -732,7 +732,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
         : (m) {
             if (current(m.id)) widget.onEdit?.call(widget.message);
           };
-    final OnDeleteCallback? remove = widget.onDelete == null
+    final OnDeleteCallback? remove =
+        widget.onDelete == null || widget.message.isTransactionRecord
         ? null
         : (id) {
             if (current(id)) widget.onDelete?.call(id);
@@ -1543,7 +1544,7 @@ class _ContextMenuSheet extends StatelessWidget {
                 onForward!(message);
               },
             ),
-          if (isMe && !message.isDeleted) ...[
+          if (isMe && !message.isDeleted && !message.isTransactionRecord) ...[
             _ActionRow(
               icon: HugeIconsSolid.pencilEdit01,
               label: 'Edit',

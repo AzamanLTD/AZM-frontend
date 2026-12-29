@@ -3,11 +3,27 @@
 // back, and what it fetches on mobile data.
 // =============================================================================
 
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart'
+    show DefaultCacheManager;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/services/chat_picture_index.dart';
+import 'package:azaman/services/recent_chats.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/screens/settings/settings_controls.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -90,6 +106,8 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   ),
               ],
             ),
+            if (known != null && known.chats.isNotEmpty && !storage.isLoading)
+              _ChatSizes(tone: tone, look: look, usage: known.chats),
             SettingsGroupTitle('Mobile data', look: look),
             SettingsCard(
               tone: tone,
@@ -258,6 +276,207 @@ class _Sizes extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Resolve names from the current inbox, never from old cache metadata.
+class _ChatSizes extends ConsumerStatefulWidget {
+  const _ChatSizes({
+    required this.tone,
+    required this.look,
+    required this.usage,
+  });
+
+  final AzTwoTone tone;
+  final SettingsLook look;
+  final List<ChatPictureUsage> usage;
+
+  @override
+  ConsumerState<_ChatSizes> createState() => _ChatSizesState();
+}
+
+class _ChatSizesState extends ConsumerState<_ChatSizes> {
+  String? expanded;
+  bool showAll = false;
+
+  void _open(InboxEntry chat, String messageId) {
+    pushWithVerticalTransition(
+      context,
+      chat.kind == InboxKind.group
+          ? GroupChatScreen(groupId: chat.id, messageId: messageId)
+          : FriendChatScreen(
+              friendshipId: chat.id,
+              friendUsername: chat.title,
+              friendId: chat.friendId!,
+              messageId: messageId,
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final owner = ref.watch(authProvider.select((a) => a.user?.id));
+    if (owner == null || owner.isEmpty) return const SizedBox.shrink();
+    final friends = ref.watch(friendProvider);
+    final groups = ref.watch(groupListProvider).asData?.value;
+    final names = <String, InboxEntry>{};
+    void add(InboxEntry chat) {
+      if (chat.id.isEmpty || chat.title.trim().isEmpty) return;
+      if (chat.kind == InboxKind.friend && chat.friendId == null) return;
+      names[ChatPictureIndex.chatKey(owner, chat.kind.name, chat.id)] = chat;
+    }
+
+    if (friends.friendsRead && !friends.friendsFailed) {
+      for (final friend in friends.friends) {
+        if (friend['blockedByMe'] == true || friend['blockedMe'] == true) {
+          continue;
+        }
+        add(InboxEntry.fromFriend(friend));
+      }
+    }
+    if (groups != null) {
+      for (final group in groups) {
+        if (!group.activeMembers.any((m) => m.userId.toString() == owner)) {
+          continue;
+        }
+        add(InboxEntry.fromGroup(group));
+      }
+    }
+    final current = widget.usage
+        .where((u) => names.containsKey(u.chat))
+        .toList();
+    if (current.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsGroupTitle('Saved pictures by chat', look: widget.look),
+        SettingsCard(
+          tone: widget.tone,
+          children: [
+            for (final usage in current.take(showAll ? current.length : 5)) ...[
+              SettingsRow(
+                look: widget.look,
+                icon: names[usage.chat]!.kind == InboxKind.group
+                    ? HugeIconsStroke.userGroup
+                    : HugeIconsStroke.bubbleChat,
+                title: names[usage.chat]!.title,
+                subtitle: usage.sizes.length == 1
+                    ? '1 picture'
+                    : '${usage.sizes.length} pictures',
+                value: sizeWords(usage.bytes),
+                onTap: () => setState(
+                  () => expanded = expanded == usage.chat ? null : usage.chat,
+                ),
+              ),
+              if (expanded == usage.chat)
+                ..._preview(owner, usage, names[usage.chat]!),
+            ],
+            if (current.length > 5)
+              SettingsRow(
+                look: widget.look,
+                icon: HugeIconsStroke.bubbleChat,
+                title: showAll ? 'Show fewer chats' : 'Show all chats',
+                onTap: () => setState(() => showAll = !showAll),
+              ),
+          ],
+        ),
+        SettingsNote(
+          'Only pictures matched to your current chats appear here. Clearing pictures keeps your messages and transaction records.',
+          look: widget.look,
+        ),
+      ],
+    );
+  }
+
+  /// Show sizes here. Only a still-available, recently opened message can
+  /// link back to the original, through the chat's usual permission checks.
+  List<Widget> _preview(String owner, ChatPictureUsage usage, InboxEntry chat) {
+    final recent = ref
+        .watch(recentChatsProvider)
+        .of(
+          ChatContextParams(
+            context: chat.kind == InboxKind.group
+                ? ChatContext.group
+                : ChatContext.friend,
+            contextId: chat.id,
+          ),
+        );
+    final ids = <String, String>{};
+    if (recent != null) {
+      for (final m in recent.messages) {
+        if (!ChatPictureIndex.eligible(m)) continue;
+        final key = ChatPictureIndex.pictureKey(owner, m.mediaUrl);
+        if (key != null) ids.putIfAbsent(key, () => m.id);
+      }
+    }
+    final pictures = usage.sizes.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return [
+      for (final item in pictures.take(3))
+        SettingsRow(
+          look: widget.look,
+          icon: HugeIconsStroke.image01,
+          title: sizeWords(item.value),
+          subtitle: ids.containsKey(item.key)
+              ? 'View in chat'
+              : 'Saved picture',
+          trailing:
+              !kIsWeb &&
+                  ids.containsKey(item.key) &&
+                  usage.previewFiles.containsKey(item.key)
+              ? _CachedPhoto(
+                  key: ValueKey(item.key),
+                  name: usage.previewFiles[item.key]!,
+                )
+              : null,
+          onTap: ids.containsKey(item.key)
+              ? () => _open(chat, ids[item.key]!)
+              : null,
+        ),
+    ];
+  }
+}
+
+/// Do not pass through the network image loader. An evicted image stays gone.
+class _CachedPhoto extends StatefulWidget {
+  const _CachedPhoto({required super.key, required this.name});
+  final String name;
+  @override
+  State<_CachedPhoto> createState() => _CachedPhotoState();
+}
+
+class _CachedPhotoState extends State<_CachedPhoto> {
+  late final _temp = getTemporaryDirectory();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Directory>(
+      future: _temp,
+      builder: (context, snapshot) {
+        final folder = snapshot.data;
+        if (folder == null) return const SizedBox.shrink();
+        final file = File(
+          [
+            folder.path,
+            DefaultCacheManager.key,
+            widget.name,
+          ].join(Platform.pathSeparator),
+        );
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.file(
+            file,
+            width: 40,
+            height: 40,
+            fit: BoxFit.cover,
+            cacheWidth: 112,
+            cacheHeight: 112,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        );
+      },
     );
   }
 }
