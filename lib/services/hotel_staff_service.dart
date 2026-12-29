@@ -117,13 +117,24 @@ class HotelStaffService {
     return MyRooms.fromJson(_data(res.body));
   }
 
+  HousekeepingTask _taskAnswer(String raw) {
+    final body = _decode(raw);
+    if (body case {'success': true, 'data': final Map task}) {
+      final hotel = task['businessProfileId'];
+      if (hotel == null || workplaceId == null || hotel == workplaceId) {
+        return HousekeepingTask.fromJson(task);
+      }
+    }
+    throw const FormatException('Housekeeping change not confirmed.');
+  }
+
   Future<HousekeepingTask> take(String taskId) async {
     final res = await _api.post(
       '/business-os/hotel/housekeeping/${Uri.encodeComponent(taskId)}/take',
       const <String, dynamic>{},
       headers: _headers,
     );
-    return HousekeepingTask.fromJson(_data(res.body));
+    return _taskAnswer(res.body);
   }
 
   Future<HousekeepingTask> finish(
@@ -139,7 +150,7 @@ class HotelStaffService {
       },
       headers: _headers,
     );
-    return HousekeepingTask.fromJson(_data(res.body));
+    return _taskAnswer(res.body);
   }
 
   Future<HousekeepingTask> reportProblem(

@@ -87,16 +87,25 @@ typedef SupplierEntry = ({
   DateTime createdAt,
 });
 
+/// The first page must be read again before continuing through the ledger.
+class SupplierStatementChanged implements Exception {
+  const SupplierStatementChanged();
+}
+
 /// The totals cover the full statement. Purchase orders never enter this sum.
 class SupplierStatement {
   const SupplierStatement._(
+    this.supplierId,
     this.billed,
     this.paid,
     this.outstanding,
     this.entries,
     this.hasMore,
+    this.nextCursor,
   );
 
+  final String supplierId;
+  final String? nextCursor;
   final int billed, paid, outstanding;
   final List<SupplierEntry> entries;
   final bool hasMore;
@@ -114,7 +123,20 @@ class SupplierStatement {
     if (value is! String || !RegExp(r'^\d{1,16}\.\d{2}$').hasMatch(value)) {
       throw _invalid;
     }
-    return pesewasOf(value)!;
+    final amount = pesewasOf(value)!;
+    // Web integers past this point can lose a pesewa before comparison.
+    if (kIsWeb && amount > 9007199254740991) throw _invalid;
+    return amount;
+  }
+
+  /// A positive difference means the supplier reports more due. Compare
+  /// against the full balance even when only the latest entries are visible.
+  int? differenceFromSupplier(String amount) {
+    try {
+      return _money(readCedis(amount)) - outstanding;
+    } on FormatException {
+      return null;
+    }
   }
 
   static SupplierEntry _entry(Json row, String supplierId) {
@@ -144,7 +166,11 @@ class SupplierStatement {
     );
   }
 
-  factory SupplierStatement.read(Json row, String supplierId) {
+  factory SupplierStatement.read(
+    Json row,
+    String supplierId, {
+    SupplierStatement? previous,
+  }) {
     final billed = _money(row['billedGhs']);
     final paid = _money(row['paidGhs']);
     final outstanding = _money(row['outstandingGhs']);
@@ -156,24 +182,64 @@ class SupplierStatement {
         more is! bool) {
       throw _invalid;
     }
-    final entries = readList(raw, (item) => _entry(item, supplierId));
+    final page = readList(raw, (item) => _entry(item, supplierId));
+    final cursor = row['nextCursor'];
+    if (page.length != raw.length ||
+        ((more || previous != null) && page.isEmpty) ||
+        (cursor != null &&
+            (cursor is! String || !more || cursor != page.last.id)) ||
+        (more &&
+            cursor == null &&
+            (previous != null || row.containsKey('nextCursor')))) {
+      throw _invalid;
+    }
+    if (previous != null) {
+      if (previous.supplierId != supplierId || previous.nextCursor == null) {
+        throw _invalid;
+      }
+      if (previous.billed != billed ||
+          previous.paid != paid ||
+          previous.outstanding != outstanding) {
+        throw const SupplierStatementChanged();
+      }
+    }
+    // Legacy first pages can have hasMore without a cursor. Keep their
+    // verified totals, but never guess a continuation token.
+    final entries = [...?previous?.entries, ...page];
     final seen = <String>{};
+    SupplierEntry? newer;
     var invoices = 0, payments = 0;
     for (final entry in entries) {
       if (!seen.add(entry.id)) throw _invalid;
+      // Before cursor support the server did not break ties by id.
+      if ((previous != null || row.containsKey('nextCursor')) &&
+          newer != null &&
+          (entry.createdAt.isAfter(newer.createdAt) ||
+              (entry.createdAt.isAtSameMomentAs(newer.createdAt) &&
+                  entry.id.compareTo(newer.id) >= 0))) {
+        throw _invalid;
+      }
+      newer = entry;
       if (entry.kind == SupplierEntryKind.invoice) {
         invoices += entry.pesewas;
       } else {
         payments += entry.pesewas;
       }
     }
-    if (entries.length != raw.length ||
-        invoices > billed ||
+    if (invoices > billed ||
         payments > paid ||
         (!more && (invoices != billed || payments != paid))) {
       throw _invalid;
     }
-    return SupplierStatement._(billed, paid, outstanding, entries, more);
+    return SupplierStatement._(
+      supplierId,
+      billed,
+      paid,
+      outstanding,
+      List.unmodifiable(entries),
+      more,
+      cursor as String?,
+    );
   }
 }
 
@@ -245,7 +311,7 @@ class OrderLine {
   }
 }
 
-enum OrderState { onTheWay, came, cancelled }
+enum OrderState { draft, onTheWay, came, cancelled }
 
 @immutable
 class GoodsOrder {
@@ -277,7 +343,7 @@ class GoodsOrder {
   final DateTime? cameAt;
   final String? notes;
 
-  bool get open => state == OrderState.onTheWay;
+  bool get open => state == OrderState.onTheWay || state == OrderState.draft;
   String get from => supplier?.name ?? 'Supplier';
 
   /// What the goods that came cost: null when a line has no price.
@@ -322,7 +388,8 @@ class GoodsOrder {
     final status = switch (j['status']) {
       'RECEIVED' => OrderState.came,
       'CANCELLED' => OrderState.cancelled,
-      'DRAFT' || 'SUBMITTED' => OrderState.onTheWay,
+      'DRAFT' => OrderState.draft,
+      'SUBMITTED' => OrderState.onTheWay,
       _ => null,
     };
     final items = j['items'];
@@ -499,7 +566,13 @@ class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
 
   final Map<String, int>? incomingUnits;
 
-  factory GoodsOrders(List<GoodsOrder> orders, Object? totals) {
+  factory GoodsOrders(
+    List<GoodsOrder> orders,
+    Object? totals, {
+    Object? submitted,
+    bool hasSubmitted = false,
+  }) {
+    final draft = <String, int>{};
     final visible = <String, int>{};
     for (final order in orders) {
       if (!order.open) continue;
@@ -507,28 +580,47 @@ class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
         final id = line.goodId;
         if (id == null) continue;
         final units = line.units(line.count - (line.came ?? 0));
-        visible[id] = (visible[id] ?? 0) + units;
+        final bucket = order.state == OrderState.draft ? draft : visible;
+        bucket[id] = (bucket[id] ?? 0) + units;
       }
     }
     if (orders.length < 100) {
       return GoodsOrders._(orders, Map.unmodifiable(visible));
     }
-    if (totals is! Map) return GoodsOrders._(orders, null);
-    final incoming = <String, int>{};
-    for (final entry in totals.entries) {
-      final id = entry.key, units = entry.value;
-      if (id is! String ||
-          id.isEmpty ||
-          id.trim() != id ||
-          units is! int ||
-          units < 0 ||
-          units > 9007199254740991) {
-        return GoodsOrders._(orders, null);
+    Map<String, int>? readTotals(Object? value) {
+      if (value is! Map) return null;
+      final result = <String, int>{};
+      for (final entry in value.entries) {
+        final id = entry.key, units = entry.value;
+        if (id is! String ||
+            id.isEmpty ||
+            id.trim() != id ||
+            units is! int ||
+            units < 0 ||
+            units > 9007199254740991) {
+          return null;
+        }
+        result[id] = units;
       }
-      incoming[id] = units;
+      return result;
     }
-    // Even a well-formed payload cannot omit a known outstanding delivery.
-    if (visible.entries.any((e) => (incoming[e.key] ?? 0) < e.value)) {
+
+    final all = readTotals(totals);
+    // Older servers included drafts in the only aggregate. A visible draft
+    // proves that aggregate cannot be used as confirmed replenishment.
+    final incoming = hasSubmitted
+        ? readTotals(submitted)
+        : (draft.isEmpty ? all : null);
+    if (all == null ||
+        incoming == null ||
+        incoming.length != all.length ||
+        all.entries.any(
+          (e) =>
+              !incoming.containsKey(e.key) ||
+              incoming[e.key]! > e.value - (draft[e.key] ?? 0),
+        ) ||
+        draft.keys.any((id) => !all.containsKey(id)) ||
+        visible.entries.any((e) => (incoming[e.key] ?? 0) < e.value)) {
       return GoodsOrders._(orders, null);
     }
     return GoodsOrders._(orders, Map.unmodifiable(incoming));
@@ -616,10 +708,24 @@ class StockApi extends BusinessApi {
 
   Future<void> removeSupplier(String id) => remove('$_suppliers/${inPath(id)}');
 
-  Future<SupplierStatement> statement(String id) async {
-    final body = await read('$_suppliers/${inPath(id)}/statement');
+  Future<SupplierStatement> statement(
+    String id, {
+    SupplierStatement? previous,
+  }) async {
+    final cursor = previous?.nextCursor;
+    if (previous != null && (cursor == null || previous.supplierId != id)) {
+      throw SupplierStatement._invalid;
+    }
+    final suffix = cursor == null
+        ? ''
+        : '?cursor=${Uri.encodeQueryComponent(cursor)}';
+    final body = await read('$_suppliers/${inPath(id)}/statement$suffix');
     if (body['success'] != true) throw SupplierStatement._invalid;
-    return SupplierStatement.read(readMap(body['statement']), id);
+    return SupplierStatement.read(
+      readMap(body['statement']),
+      id,
+      previous: previous,
+    );
   }
 
   Future<void> recordSupplierEntry(
@@ -663,7 +769,12 @@ class StockApi extends BusinessApi {
         orders.map((order) => order.id).toSet().length != raw.length) {
       throw const FormatException('Check your incoming orders again.');
     }
-    return GoodsOrders(orders, response['incomingUnits']);
+    return GoodsOrders(
+      orders,
+      response['incomingUnits'],
+      submitted: response['submittedUnits'],
+      hasSubmitted: response.containsKey('submittedUnits'),
+    );
   }
 
   Future<GoodsOrder> order(

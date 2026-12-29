@@ -22,6 +22,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -349,6 +350,19 @@ Future<void> _finishTask(
   }
 }
 
+// The short acknowledgement can omit the room. If it includes one it must
+// match the room the worker saw, even when the list was reordered.
+bool _confirmedTask(
+  HousekeepingTask expected,
+  HousekeepingTask saved,
+  String status,
+) =>
+    expected.id.isNotEmpty &&
+    saved.id == expected.id &&
+    saved.mine &&
+    saved.status == status &&
+    (saved.room == null || saved.room?.id == expected.room?.id);
+
 class _TaskCard extends ConsumerStatefulWidget {
   const _TaskCard({
     super.key,
@@ -380,8 +394,16 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     final job = RoomJob.of(context, may: (a) => a.canKeepRooms);
     setState(() => _busy = true);
     try {
-      await job.service.take(task.id);
+      final saved = await job.service.take(task.id);
       if (mounted && job.changed == null) {
+        if (!_confirmedTask(task, saved, 'IN_PROGRESS')) {
+          showStaffNote(
+            context,
+            'Assignment could not be confirmed. Check your room list.',
+            aboveWorkNav: widget.work != null,
+          );
+          return;
+        }
         showStaffNote(
           context,
           'Room ${task.room?.number ?? ''} is yours.',
@@ -399,7 +421,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
-        ref.invalidate(myRoomsProvider);
+        job.reload();
       }
     }
   }
@@ -985,6 +1007,8 @@ class _DoneSheet extends ConsumerStatefulWidget {
 class _DoneSheetState extends ConsumerState<_DoneSheet> {
   final _note = TextEditingController();
   File? _photo;
+  String? _uploaded;
+  bool _mustReopen = false;
   bool _busy = false;
   String? _error;
 
@@ -997,14 +1021,34 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
   Future<void> _takePhoto() async {
     try {
       final file = await ref.read(staffPhotoPickerProvider)();
-      if (file != null && mounted) setState(() => _photo = file);
+      if (file != null && mounted) {
+        setState(() {
+          _photo = file;
+          _uploaded = null;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'The camera did not open.');
     }
   }
 
+  // Keep the proof attached to exactly the room and work reviewed. The
+  // server still decides ownership atomically when it receives the finish.
+  bool _unchanged(HousekeepingTask latest) {
+    final task = widget.task;
+    return latest.id == task.id &&
+        latest.mine &&
+        latest.underWay &&
+        latest.room?.id == task.room?.id &&
+        latest.taskType == task.taskType &&
+        latest.needsRework == task.needsRework &&
+        latest.inspectionReason == task.inspectionReason &&
+        latest.description == task.description &&
+        listEquals(latest.checklist, task.checklist);
+  }
+
   Future<void> _finish() async {
-    if (_busy) return;
+    if (_busy || _mustReopen) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -1025,21 +1069,41 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
 
     if (!ready()) return;
     final task = widget.task;
+    var submitted = false;
     try {
-      String? url;
-      if (_photo != null) url = await job.service.uploadPhoto(_photo!);
-      if (!ready()) return;
+      if (_photo != null) {
+        _uploaded ??= await job.service.uploadPhoto(_photo!);
+        if (!ready()) return;
+      }
+      // The sheet may have outlived a reassignment, or an inspector may
+      // have issued different instructions while the camera was open.
+      if (_photo != null || task.needsRework) {
+        final current = await job.service.myRooms();
+        if (!ready()) return;
+        if (!current.mine.any(_unchanged)) {
+          job.reload();
+          setState(() {
+            _mustReopen = true;
+            _busy = false;
+            _error =
+                'This task changed. Check your room list before finishing.';
+          });
+          return;
+        }
+      }
+      submitted = true;
       final saved = await job.service.finish(
         task.id,
         note: _note.text,
-        photoUrl: url,
+        photoUrl: _uploaded,
       );
       // Also when the sheet was closed meanwhile: the list must say so.
       job.reload();
-      if (saved.id != task.id || saved.status != 'COMPLETED') {
+      if (!_confirmedTask(task, saved, 'COMPLETED')) {
         if (mounted) {
           setState(() {
             _busy = false;
+            _mustReopen = true;
             _error = 'Completion could not be confirmed. Check your room list.';
           });
         }
@@ -1047,14 +1111,25 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
       }
       if (mounted) closeStaffSheet(context, true);
     } catch (e) {
-      // Refused: the list shown is out of date.
-      if (e is ApiException && const {403, 404, 409}.contains(e.statusCode)) {
+      // A lost reply does not mean the server rejected the work. Reload
+      // before offering another finish, even when the sheet was dismissed.
+      final uncertain =
+          submitted &&
+          (e is! ApiException ||
+              e.statusCode < 400 ||
+              e.statusCode >= 500 ||
+              e.statusCode == 408);
+      if (uncertain ||
+          (e is ApiException && const {403, 404, 409}.contains(e.statusCode))) {
+        _mustReopen = true;
         job.reload();
       }
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = staffSaid(e, 'It did not go through. Try again.');
+          _error = uncertain
+              ? 'Completion could not be confirmed. Check your room list.'
+              : staffSaid(e, 'It did not go through. Try again.');
         });
       }
     }
@@ -1082,6 +1157,16 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
             style: AzText.title,
           ),
           const SizedBox(height: AzSpace.sm),
+          if (widget.task.needsRework) ...[
+            Text(
+              widget.task.inspectionReason == null
+                  ? 'Sent back for rework. No reason was written.'
+                  : 'Rework: ${widget.task.inspectionReason}',
+              key: const Key('done-rework'),
+              style: AzText.bodyL,
+            ),
+            const SizedBox(height: AzSpace.sm),
+          ],
           if (widget.task.checklist.isNotEmpty) ...[
             const Text('Check before finishing', style: AzText.bodyL),
             for (final item in widget.task.checklist)
@@ -1097,6 +1182,7 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
           ],
           TextField(
             key: const Key('done-note'),
+            readOnly: _busy || _mustReopen,
             controller: _note,
             maxLength: 300,
             minLines: 1,
@@ -1117,7 +1203,7 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
                     borderRadius: BorderRadius.circular(28),
                   ),
                 ),
-                onPressed: _busy ? null : _takePhoto,
+                onPressed: _busy || _mustReopen ? null : _takePhoto,
                 icon: Icon(
                   _photo == null
                       ? HugeIconsStroke.camera01
@@ -1151,8 +1237,18 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: _busy ? null : _finish,
-            child: Text(_busy ? 'Saving…' : 'Mark done'),
+            onPressed: _busy
+                ? null
+                : _mustReopen
+                ? () => closeStaffSheet(context, false)
+                : _finish,
+            child: Text(
+              _busy
+                  ? 'Saving…'
+                  : _mustReopen
+                  ? 'Back to rooms'
+                  : 'Mark done',
+            ),
           ),
         ],
       ),

@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/eat/floor_attention.dart';
 import 'package:azaman/work/work_ui.dart';
 
@@ -190,6 +191,94 @@ void main() {
       expect(_open, findsNothing);
     }
   });
+
+  testWidgets('a private time change rereads only this job, once per burst', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    void change(String job) => SocketService.instance.dispatchTestEvent(
+      'waiter_estimate_changed',
+      {'businessProfileId': job, 'text': 'Never display socket text'},
+    );
+    change('other');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(server.jobs, ['eat']);
+    server.body = {
+      ..._body([]),
+      'estimates': [
+        {
+          'tabId': 't',
+          'tableName': 'T4',
+          'ticketId': 'k',
+          'ticketNumber': 7,
+          'readyBy': '2026-12-23T12:20:00Z',
+        },
+      ],
+    };
+    change('eat');
+    change('eat');
+    expect(_open, findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(server.jobs, ['eat', 'eat']);
+    expect(find.textContaining('T4 · Estimated ready'), findsOneWidget);
+    expect(find.text('Never display socket text'), findsNothing);
+    server.body = _body([_alert('t', 'READY', table: 'T4', mine: true)]);
+    SocketService.instance.dispatchTestEvent('waiter_pass_ready', {
+      'businessProfileId': 'eat',
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('T4 · Ready to serve'), findsOneWidget);
+    expect(find.textContaining('Estimated ready'), findsNothing);
+    change('eat');
+    await _pump(tester, server, active: false);
+    change('eat');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(server.jobs, hasLength(3));
+    expect(_open, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    change('eat');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(server.jobs, hasLength(3));
+  });
+
+  testWidgets(
+    'a ticket change during a read drops the old answer and queues one follow-up',
+    (tester) async {
+      final old = Completer<http.Response>();
+      final server = _Server()..held = old;
+      await _pump(tester, server);
+      for (final event in [
+        'waiter_estimate_changed',
+        'waiter_confirm_needed',
+      ]) {
+        SocketService.instance.dispatchTestEvent(event, {
+          'businessProfileId': 'eat',
+        });
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(server.jobs, hasLength(1));
+      server
+        ..held = null
+        ..body = _body([_alert('t', 'READY', table: 'New')]);
+      old.complete(
+        http.Response(
+          jsonEncode(_body([_alert('t', 'BILL', table: 'Old')])),
+          200,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(_open, findsNothing);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(server.jobs, hasLength(2));
+      expect(find.text('New · Ready to serve'), findsOneWidget);
+      expect(find.textContaining('Old'), findsNothing);
+    },
+  );
 
   testWidgets('a failed read and the end of duty clear the line', (
     tester,

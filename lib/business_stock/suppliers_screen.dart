@@ -618,6 +618,7 @@ class PastOrderRow extends StatelessWidget {
     final at = order.cameAt ?? order.made;
     final day = at == null ? '—' : DateFormat('EEE d MMM').format(at);
     final state = switch (order.state) {
+      OrderState.draft => 'Draft',
       OrderState.onTheWay => 'On the way',
       OrderState.came => 'Came',
       OrderState.cancelled => 'Cancelled',
@@ -626,6 +627,7 @@ class PastOrderRow extends StatelessWidget {
       key: ValueKey('order-${order.id}'),
       look: look,
       icon: switch (order.state) {
+        OrderState.draft => HugeIconsStroke.taskDaily01,
         OrderState.onTheWay => HugeIconsStroke.deliveryTruck01,
         OrderState.came => HugeIconsStroke.packageReceive,
         OrderState.cancelled => HugeIconsStroke.cancel01,

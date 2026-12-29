@@ -66,6 +66,10 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
   Timer? _timer;
   bool _busy = false, _checking = false, _away = false, _expiredSession = false;
   bool _verify = false;
+  bool _resumeCheck = false;
+  int _visit = 0;
+
+  bool _current(int visit) => _active && !_away && _visit == visit;
 
   bool get _live => !AppConfig.demoMode && _api.userId != null;
   bool get _active => mounted && !_expiredSession;
@@ -97,7 +101,10 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
         _raw = '';
       });
     });
-    if (_live && widget.initialRequest != null) {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (_live && state != null && state != AppLifecycleState.resumed) {
+      _away = _resumeCheck = _verify = true;
+    } else if (_live && widget.initialRequest != null) {
       _request = widget.initialRequest;
       _schedule();
     } else if (_live) {
@@ -114,11 +121,24 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _away = state != AppLifecycleState.resumed;
+    final away = state != AppLifecycleState.resumed;
+    if (_away == away || !_active || !_live) return;
     _timer?.cancel();
-    if (!_away && _active && _live && (_request != null || _verify)) {
-      unawaited(_sync());
-    }
+    setState(() {
+      _away = away;
+      if (away) {
+        // The driver may have cancelled or requested fuel at a different
+        // station on another phone. A previous visit can no longer speak
+        // for this one, even if its network response is still pending.
+        _visit++;
+        _resumeCheck = _verify = true;
+        _checking = false;
+        _problem = null;
+      }
+    });
+    // A create or cancel may already have reached the station. Wait for it
+    // to finish before reading back the current state. Never replay a write.
+    if (!away && !_busy) unawaited(_sync());
   }
 
   void _schedule() {
@@ -135,14 +155,15 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
   }
 
   Future<void> _sync() async {
-    if (!_active || _busy || _checking || !_live) return;
+    if (!_active || _away || _busy || _checking || !_live) return;
+    final visit = _visit;
     _timer?.cancel();
     _checking = true;
     final old = _request;
     if (old == null) setState(() => _verify = true);
     try {
       final result = await _api.current();
-      if (!_active) return;
+      if (!_current(visit)) return;
       setState(() {
         if (old != null &&
             result != null &&
@@ -152,6 +173,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
           _problem = 'The details changed. Check with the attendant.';
           return;
         }
+        _resumeCheck = false;
         _request = result?.isActive == true ? result : null;
         _verify = false;
         _problem = result == null && old?.isPending == true
@@ -160,7 +182,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
       });
       if (_request == null) widget.onClosed?.call();
     } catch (_) {
-      if (_active) {
+      if (_current(visit)) {
         setState(() {
           if (old != null &&
               old.isPending &&
@@ -175,16 +197,16 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
         });
       }
     } finally {
-      _checking = false;
-      if (_active) {
-        setState(() {});
+      if (_current(visit)) {
+        setState(() => _checking = false);
         _schedule();
       }
     }
   }
 
   Future<void> _submit() async {
-    if (!_live || _busy || _checking || _verify || !_active) return;
+    if (!_live || _away || _busy || _checking || _verify || !_active) return;
+    final visit = _visit;
     final before = _request;
     if (before == null && widget.station == null) return;
     final amount = _amount;
@@ -207,7 +229,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
               grade: grade!,
               amountGhs: amount!,
             );
-      if (!_active) return;
+      if (!_current(visit)) return;
       setState(() {
         _request = result.isActive ? result : null;
         if (!result.isActive) {
@@ -218,7 +240,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
       });
       if (_request == null) widget.onClosed?.call();
     } on FuelRequestError catch (error) {
-      if (!_active) return;
+      if (!_current(visit)) return;
       setState(() {
         _verify =
             before != null ||
@@ -236,7 +258,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
         };
       });
     } catch (_) {
-      if (_active) {
+      if (_current(visit)) {
         setState(() {
           _verify = true;
           _problem =
@@ -246,7 +268,11 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
     } finally {
       if (_active) {
         setState(() => _busy = false);
-        _schedule();
+        if (!_away && _visit != visit) {
+          unawaited(_sync());
+        } else {
+          _schedule();
+        }
       }
     }
   }
@@ -286,6 +312,21 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
                   child: _expiredSession
                       ? const Center(
                           child: Text('Account changed. Reopen Fuel.'),
+                        )
+                      : _resumeCheck
+                      ? Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_busy || _checking)
+                                  const Text('Checking station request…')
+                                else
+                                  ..._feedback(),
+                              ],
+                            ),
+                          ),
                         )
                       : LayoutBuilder(
                           builder: (context, box) => SingleChildScrollView(

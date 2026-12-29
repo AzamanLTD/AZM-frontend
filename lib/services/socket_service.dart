@@ -237,6 +237,7 @@ class SocketService {
     'floor_tab_updated',
     'waiter_pass_ready',
     'waiter_confirm_needed',
+    'waiter_estimate_changed',
     'waiter_bill_asked',
     'table_booking_updated',
   ];
@@ -493,6 +494,7 @@ class SocketService {
       case 'floor_tab_updated':
       case 'waiter_pass_ready':
       case 'waiter_confirm_needed':
+      case 'waiter_estimate_changed':
       case 'waiter_bill_asked':
       case 'table_booking_updated':
         _dispatchFloor(event, data);

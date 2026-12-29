@@ -120,6 +120,7 @@ class GoodsOrderScreen extends ConsumerWidget {
                 : [
                     o.from,
                     switch (o.state) {
+                      OrderState.draft => 'Draft',
                       OrderState.onTheWay =>
                         expectedWords(o, now) ?? 'On the way',
                       OrderState.cancelled => 'Cancelled',
