@@ -41,6 +41,7 @@ Future<List<String>> _work(
       ),
       for (final path in [
         '/business-trips',
+        '/business-news',
         '/business-rooms',
         '/business-vehicles',
       ])
@@ -81,6 +82,23 @@ void main() {
   const tile = ValueKey('work-trips');
   const sees = {'transit.trips.view'};
 
+  testWidgets(
+    'hotel door staff open the entry desk for the selected business',
+    (tester) async {
+      final opened = await _work(
+        tester,
+        kind: 'HOSPITALITY',
+        rights: {'hotel.events.admit'},
+      );
+      final button = find.byKey(const ValueKey('work-event-entry'));
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(opened.first, '/business-news?business=b1&entry=1');
+    },
+  );
+
   testWidgets('who may see the trips opens them', (tester) async {
     final opened = await _work(tester, kind: 'LOGISTICS', rights: sees);
     await tester.ensureVisible(find.byKey(tile));
@@ -116,6 +134,8 @@ void main() {
     ('LOGISTICS', 'transit.fleet.manage', 'work-vehicles'),
     ('HOSPITALITY', 'hotel.rooms.manage', 'work-rooms'),
     ('RETAIL', 'hotel.rooms.view', 'work-rooms'),
+    ('RETAIL', 'hotel.events.admit', 'work-event-entry'),
+    ('HOSPITALITY', 'marketing.publish', 'work-event-entry'),
     ('HOSPITALITY', 'transit.fleet.view', 'work-vehicles'),
   ]) {
     testWidgets('$kind with $right cannot open an unavailable $key list', (

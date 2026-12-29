@@ -652,6 +652,19 @@ List<WorkAction> _allTools(
         hideDesk: hideDesk,
       ),
 
+    if (access != null &&
+        access.business.id == workplace.id &&
+        access.canAdmitStayEvents)
+      WorkAction(
+        group: 'Daily operations',
+        tileKey: const ValueKey('work-event-entry'),
+        icon: HugeIconsStroke.qrCode,
+        title: 'Event entry',
+        body: 'Scan guest passes and check attendance',
+        onTap: () => context.push(
+          AzRoutes.businessNews(access.business.id, eventEntry: true),
+        ),
+      ),
     ?_ordersAction(context, ref),
     ?_fuelAction(context, ref),
     ?_tripsAction(context, ref),

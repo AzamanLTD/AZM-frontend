@@ -786,6 +786,10 @@ class StaffAccess {
   /// GET /hotel/front-desk allows viewing the day without operating the desk.
   bool get canViewFrontDesk => canRunFrontDesk || can('hotel.guests.view');
 
+  /// A Stay event pass is separate from a booking or a marketing role.
+  bool get canAdmitStayEvents =>
+      business.category == 'HOSPITALITY' && can('hotel.events.admit');
+
   /// A housekeeper's own rooms, and reporting a problem with a room.
   bool get canKeepRooms => can('hotel.housekeeping.manage');
 
@@ -852,6 +856,7 @@ class StaffAccess {
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp =>
       hasWorkShortcuts() ||
+      canAdmitStayEvents ||
       canViewFrontDesk ||
       canViewKitchen ||
       canViewStock ||

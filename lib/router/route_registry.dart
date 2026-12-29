@@ -380,8 +380,8 @@ abstract final class AzRoutes {
       '/business-fuel?business=${_encode(business)}';
 
   /// What a business tells the people who follow it.
-  static String businessNews(String business) =>
-      '/business-news?business=${_encode(business)}';
+  static String businessNews(String business, {bool eventEntry = false}) =>
+      '/business-news?business=${_encode(business)}${eventEntry ? '&entry=1' : ''}';
 
   /// How the business's own page looks to its customers.
   static String businessPage(String business) =>

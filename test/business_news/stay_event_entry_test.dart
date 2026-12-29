@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/business_news/news_screen.dart';
 import 'package:azaman/business_news/stay_event_editor.dart';
 import 'package:azaman/business_news/stay_event_entry.dart';
@@ -18,10 +22,16 @@ class _Member extends AuthProvider {
 }
 
 class _Door extends BusinessServer {
-  _Door() : super(owner: false, rights: ['marketing.publish']);
+  _Door({
+    super.owner = false,
+    super.rights = const ['marketing.publish', 'hotel.events.admit'],
+    this.category = 'HOSPITALITY',
+  });
 
+  final String category;
+  int reports = 0;
   @override
-  String get kind => 'HOSPITALITY';
+  String get kind => category;
   final now = DateTime.now().toUtc();
   String get start => now.subtract(const Duration(hours: 1)).toIso8601String();
   int admitted = 0;
@@ -30,6 +40,7 @@ class _Door extends BusinessServer {
 
   @override
   Answer read(String path, Map<String, String> query) {
+    reports++;
     expect(path, '/stories/events/attendance');
     expect(query, {'businessProfileId': 'hotel'});
     return (
@@ -77,6 +88,7 @@ class _Door extends BusinessServer {
 
 void main() {
   const page = NewsScreen(businessId: 'hotel');
+  const entry = NewsScreen(businessId: 'hotel', eventEntry: true);
   final pass = 'AZEVENT1.${'a' * 43}';
 
   testWidgets(
@@ -95,6 +107,8 @@ void main() {
           ),
         ],
       );
+      expect(byKey('event-new'), findsOneWidget);
+      expect(byKey('events-manage'), findsOneWidget);
       await tapKey(t, 'event-attendance');
       expect(find.textContaining('7 RSVPs · 0 admitted'), findsOneWidget);
       expect(
@@ -118,6 +132,125 @@ void main() {
       expect(find.text('Entry confirmed for one guest.'), findsNothing);
       expect(find.textContaining('Entry refused.'), findsOneWidget);
       expect(find.textContaining('7 RSVPs · 1 admitted'), findsOneWidget);
+    },
+  );
+
+  for (final owner in [false, true]) {
+    testWidgets(
+      'event entry limits the desk to scanning and attendance (owner $owner)',
+      (t) async {
+        final desk = _Door(
+          owner: owner,
+          rights: owner ? [] : ['hotel.events.admit'],
+        );
+        await showPage(
+          t,
+          desk,
+          entry,
+          more: [
+            authProvider.overrideWith((_) => _Member()),
+            eventScannerProvider.overrideWithValue(
+              (context, {required title}) async => pass,
+            ),
+          ],
+        );
+        expect(desk.reports, 1);
+        expect(byKey('event-new'), findsNothing);
+        expect(byKey('events-manage'), findsNothing);
+        expect(byKey('news-write'), findsNothing);
+        expect(byKey('day-new'), findsNothing);
+        expect(byKey('event-scan-11'), findsNothing);
+        await tapKey(t, 'event-scan-10');
+        expect(desk.admitted, 1);
+        expect(desk.reports, 2);
+        expect(find.textContaining('7 RSVPs · 1 admitted'), findsOneWidget);
+        desk.refuse = (403, 'EVENT_PERMISSION', 'Permission removed');
+        await tapKey(t, 'event-scan-10');
+        expect(byKey('event-scan-10'), findsNothing);
+        expect(find.textContaining('RSVPs'), findsNothing);
+        expect(
+          find.text('You cannot admit guests for this hotel.'),
+          findsOneWidget,
+        );
+        expect(desk.admitted, 1);
+      },
+    );
+  }
+
+  testWidgets(
+    'a hotel publisher can still manage posters without reading attendance',
+    (t) async {
+      final desk = _Door(rights: ['marketing.publish']);
+      await showPage(
+        t,
+        desk,
+        page,
+        more: [authProvider.overrideWith((_) => _Member())],
+      );
+      expect(byKey('event-new'), findsOneWidget);
+      expect(byKey('events-manage'), findsOneWidget);
+      expect(byKey('event-attendance'), findsNothing);
+      expect(desk.reports, 0);
+    },
+  );
+
+  for (final (category, right) in [
+    ('HOSPITALITY', 'marketing.publish'),
+    ('HOSPITALITY', 'hotel.front_desk.manage'),
+    ('RETAIL', 'hotel.events.admit'),
+  ]) {
+    testWidgets('direct entry route rejects $category with only $right', (
+      t,
+    ) async {
+      final desk = _Door(category: category, rights: [right]);
+      await showPage(
+        t,
+        desk,
+        entry,
+        more: [authProvider.overrideWith((_) => _Member())],
+      );
+      expect(desk.reports, 0);
+      expect(byKey('event-scan-10'), findsNothing);
+      expect(byKey('event-new'), findsNothing);
+      expect(find.textContaining('permission to admit guests'), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+    'losing the door right while the camera is open discards its result',
+    (t) async {
+      final desk = _Door(rights: ['hotel.events.admit']);
+      final camera = Completer<String?>();
+      var scans = 0;
+      await showPage(
+        t,
+        desk,
+        entry,
+        more: [
+          authProvider.overrideWith((_) => _Member()),
+          eventScannerProvider.overrideWithValue((context, {required title}) {
+            scans++;
+            return camera.future;
+          }),
+        ],
+      );
+      await tapKey(t, 'event-scan-10');
+      expect(scans, 1);
+      desk.rights
+        ..clear()
+        ..add('marketing.publish');
+      ProviderScope.containerOf(
+        t.element(find.byType(NewsScreen)),
+        listen: false,
+      ).invalidate(handsProvider('hotel'));
+      await settle(t);
+      expect(find.textContaining('RSVPs'), findsNothing);
+      expect(byKey('event-scan-10'), findsNothing);
+      camera.complete(pass);
+      await settle(t);
+      expect(desk.said, isEmpty);
+      expect(find.text('Entry confirmed for one guest.'), findsNothing);
+      expect(byKey('event-new'), findsNothing);
     },
   );
 
