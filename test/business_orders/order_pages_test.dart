@@ -35,6 +35,75 @@ double _top(WidgetTester tester, String key) =>
     tester.getTopLeft(byKey(key)).dy;
 
 void main() {
+  testWidgets(
+    'the reviewed rider fee names the current service and never dispatches',
+    (tester) async {
+      const courier = {'kind': 'COURIER', 'name': 'East'};
+      final order = orderJson('a', {
+        'fulfilment': 'DELIVERY',
+        'courier': courier,
+        'courierOptions': [courier],
+        'canOfferDeliveryFee': true,
+      });
+      final server = ShopServer(orders: [order]);
+      await _show(tester, server, order: 'a');
+      await typeIn(tester, 'offer-fee-amount', '8.199');
+      await tapKey(tester, 'offer-fee');
+      expect(server.said, isEmpty);
+      await typeIn(tester, 'offer-fee-amount', '8.1');
+      await tapKey(tester, 'offer-fee');
+      expect(find.textContaining('East ·'), findsOneWidget);
+      expect(server.said, isEmpty);
+      server.answer = {
+        'orderId': 'a',
+        'fee': {
+          'version': 1,
+          'amountGhs': '8.10',
+          'courier': courier,
+          'status': 'PENDING',
+          'expiresAt': '2040-12-30T10:00:00Z',
+        },
+      };
+      await tapKey(tester, 'offer-fee-confirm');
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/shop/orders/a/delivery-fee');
+      expect(server.last.body, {
+        'amountGhs': '8.10',
+        'version': 0,
+        'courier': courier,
+      });
+    },
+  );
+
+  testWidgets(
+    'pending delivery fee stops dispatch even with an assigned rider',
+    (tester) async {
+      const own = {'kind': 'IN_HOUSE'};
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {
+            'fulfilment': 'DELIVERY',
+            'stage': 'PACKED',
+            'nextStages': ['OUT_FOR_DELIVERY'],
+            'courier': own,
+            'courierOptions': [own],
+            'deliveryFee': {
+              'version': 1,
+              'amountGhs': '6.00',
+              'courier': own,
+              'status': 'PENDING',
+              'expiresAt': '2040-12-30T10:00:00Z',
+            },
+          }),
+        ],
+      );
+      await _show(tester, server, order: 'a');
+      expect(find.textContaining('Awaiting approval'), findsOneWidget);
+      expect(byKey('order-next'), findsNothing);
+      expect(byKey('order-handover'), findsNothing);
+    },
+  );
+
   testWidgets('delivery can switch to an approved backup without dispatching', (
     tester,
   ) async {

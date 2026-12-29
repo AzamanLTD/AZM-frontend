@@ -15,6 +15,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/business_fuel/fuel_price_history.dart';
+import 'package:azaman/business_fuel/fuel_station_report.dart';
 import 'package:azaman/business_fuel/fuel_steps.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/models/fuel_board.dart';
@@ -51,6 +52,7 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody>
     with WidgetsBindingObserver {
   /// What is on its way to the server: "station/grade/answer".
   String? _busy;
+  String? _reportFor;
   Timer? _tick;
 
   @override
@@ -138,6 +140,28 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody>
                   ),
                 ]
               : [
+                  if (!read.hasError && !read.isLoading)
+                    FuelStationReport(
+                      boards: all,
+                      tone: tone,
+                      now: widget.clock(),
+                      expanded: _reportFor == widget.businessId,
+                      onToggle: _busy != null
+                          ? null
+                          : () {
+                              final opening = _reportFor != widget.businessId;
+                              setState(
+                                () => _reportFor = opening
+                                    ? widget.businessId
+                                    : null,
+                              );
+                              if (opening) {
+                                ref.invalidate(
+                                  fuelBoardProvider(widget.businessId),
+                                );
+                              }
+                            },
+                    ),
                   for (final stop in all.stops) ..._stop(tone, look, all, stop),
                   if (widget.canAudit ??
                       ref

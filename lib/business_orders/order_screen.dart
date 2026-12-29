@@ -14,7 +14,8 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/business_kit/business_api.dart'
+    show cedis, fromPesewas, pesewasOf;
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_orders/branch_page.dart';
@@ -33,6 +34,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -63,6 +65,43 @@ class OrderScreen extends ConsumerStatefulWidget {
 class _OrderScreenState extends ConsumerState<OrderScreen> {
   bool _busy = false;
   bool _past = false;
+  final _fee = TextEditingController();
+
+  @override
+  void dispose() {
+    _fee.dispose();
+    super.dispose();
+  }
+
+  Future<void> _offer(ShopOrderView order) async {
+    final text = _fee.text.trim();
+    final value = RegExp(r'^\d{1,6}(?:\.\d{1,2})?$').hasMatch(text)
+        ? pesewasOf(twoPlaces(text))
+        : null;
+    if (value == null) {
+      say(
+        context,
+        'Enter a fee in cedis, or 0 for free delivery.',
+        problem: true,
+      );
+      return;
+    }
+    final amount = fromPesewas(value);
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: 'Send delivery fee?',
+      message:
+          '${order.courierLabel} · ${cedis(amount)}. The customer must approve before dispatch. This is separate from the shop receipt.',
+      confirmLabel: 'Send fee',
+      cancelLabel: 'Go back',
+      confirmKey: const ValueKey('offer-fee-confirm'),
+    );
+    if (yes != true || !mounted || _busy) return;
+    await _do(() async {
+      await _api.offerFee(order, amount);
+      if (mounted) _fee.clear();
+    }, 'Delivery fee sent for approval.');
+  }
 
   String? get _shop => widget.workplaceId;
   ShopFulfilmentApi get _api => ref.read(staffShopApiProvider(_shop));
@@ -238,7 +277,9 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   Widget? _next(ShopOrderView o, SettingsLook look) {
     final (String, String, VoidCallback)? next = o.branchNeeded && _shop != null
         ? ('order-branch', 'Choose the branch', _branch)
-        : o.needsCourier
+        : o.needsCourier ||
+              (o.waitingForFee &&
+                  (o.nextStage == null || o.nextStage == 'OUT_FOR_DELIVERY'))
         ? null
         : o.nextStage != null
         ? (
@@ -295,6 +336,40 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                 ? 'Delivery service'
                 : 'Selected for delivery. Arrange collection separately.',
           ),
+        if (o.isDelivery && o.deliveryFee != null)
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.deliveryTruck01,
+            title: 'Delivery · ${cedis(o.deliveryFee!.amount)}',
+            subtitle: '${o.deliveryFee!.service} · ${o.deliveryFee!.label}',
+          ),
+        if (canWork &&
+            o.canOfferDeliveryFee &&
+            o.courier != null &&
+            o.deliveryFee?.approved != true) ...[
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: StepField(
+              key: const ValueKey('offer-fee-amount'),
+              tone: tone,
+              look: look,
+              controller: _fee,
+              label: 'Fee payable to rider (GH₵)',
+              keyboard: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: () {},
+            ),
+          ),
+          SettingsRow(
+            look: look,
+            key: const ValueKey('offer-fee'),
+            icon: HugeIconsStroke.deliveryTruck01,
+            title: o.deliveryFee == null
+                ? 'Propose delivery fee'
+                : 'Send revised fee',
+            subtitle: 'Enter 0 for free delivery. No money moves here.',
+            onTap: _busy ? null : () => _offer(o),
+          ),
+        ],
         if (o.isDelivery && canWork && o.canHandOver && !o.handedOver)
           for (final choice in o.courierOptions.where((c) => c != o.courier))
             SettingsRow(
@@ -309,10 +384,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               subtitle: 'Save this choice without booking a rider',
               onTap: _busy
                   ? null
-                  : () => _do(
-                      () => _api.chooseCourier(o, choice),
-                      'Delivery choice saved.',
-                    ),
+                  : () => _do(() async {
+                      await _api.chooseCourier(o, choice);
+                      if (mounted) _fee.clear();
+                    }, 'Delivery choice saved.'),
             ),
         if (o.isDelivery)
           SettingsRow(

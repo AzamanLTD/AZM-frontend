@@ -14,6 +14,7 @@ import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart' show say;
 import 'package:azaman/marketplace/shop/my_problem_steps.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
@@ -66,6 +67,59 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
     setState(() => _busy = false);
   }
 
+  Future<void> _answerFee(DeliveryFee fee, bool accept) async {
+    final orderId = _o.id;
+    final detail = accept
+        ? 'Pay the rider separately on delivery. Accepting does not send money.'
+        : 'The shop must agree a new fee with you before dispatch. This does not cancel your order.';
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: accept ? 'Accept delivery fee?' : 'Decline delivery fee?',
+      message: '${fee.service} · ${cedis(fee.amount)}. $detail',
+      confirmLabel: accept ? 'Accept fee' : 'Decline fee',
+      cancelLabel: 'Go back',
+      confirmKey: const ValueKey('delivery-fee-confirm'),
+    );
+    if (yes != true ||
+        !mounted ||
+        _o.id != orderId ||
+        _o.deliveryFee?.version != fee.version) {
+      return;
+    }
+    await _do(
+      () => ref.read(shopFulfilmentApiProvider).answerFee(orderId, fee, accept),
+      accept ? 'Delivery fee accepted.' : 'Delivery fee declined.',
+    );
+  }
+
+  Widget _feeReview(
+    DeliveryFee fee,
+    AzTwoTone tone,
+    SettingsLook look,
+  ) => SettingsCard(
+    tone: tone,
+    children: [
+      SettingsRow(
+        look: look,
+        icon: HugeIconsStroke.deliveryTruck01,
+        title: 'Delivery · ${cedis(fee.amount)}',
+        subtitle:
+            '${fee.service} · ${fee.label}\nSeparate from the shop receipt.',
+      ),
+      if (fee.pending && _o.status == 'AWAITING_PAYMENT' && !_o.handedOver)
+        for (final accept in [true, false])
+          SettingsRow(
+            look: look,
+            icon: HugeIconsStroke.deliveryTruck01,
+            key: ValueKey(
+              accept ? 'delivery-fee-accept' : 'delivery-fee-decline',
+            ),
+            title: accept ? 'Accept delivery fee' : 'Decline delivery fee',
+            onTap: _busy ? null : () => _answerFee(fee, accept),
+          ),
+    ],
+  );
+
   Future<void> _cancel() async {
     final yes = await AzamanConfirmSheet.show(
       context,
@@ -93,6 +147,10 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (o.isDelivery && o.deliveryFee != null && !o.isCancelled) ...[
+            _feeReview(o.deliveryFee!, tone, look),
+            const SizedBox(height: 12),
+          ],
           if (o.paysShop)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -184,6 +242,27 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
             await context.push(AzRoutes.payOutside('ORDER', _o.id));
             _readAgain();
           },
+        ),
+      if (_o.storeId != null &&
+          _o.storeName != null &&
+          _o.supportReference != null)
+        SettingsRow(
+          key: const ValueKey('my-order-message'),
+          look: look,
+          icon: HugeIconsStroke.message01,
+          title: 'Message the store',
+          subtitle: 'Ask about ${_o.orderRef}',
+          onTap: _busy
+              ? null
+              : () => pushWithHorizontalTransition<void>(
+                  context,
+                  ProductQuestionScreen.support(
+                    businessId: _o.storeId!,
+                    name: _o.storeName!,
+                    canReply: true,
+                    orderId: _o.id,
+                  ),
+                ),
         ),
       if (_o.mayAskShop)
         SettingsRow(

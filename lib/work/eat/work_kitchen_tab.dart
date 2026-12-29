@@ -333,6 +333,34 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                 place: place,
                 onReady: () => notifier.ready(t, place: place),
                 onServed: () => notifier.served(t),
+                onEstimate: () async {
+                  final minutes = await showFloorSheet<int>(
+                    context,
+                    duration: duration,
+                    child: FloorSheetFrame(
+                      children: [
+                        FloorSheetTitle(
+                          'How much longer?',
+                          over: t.title,
+                          under:
+                              'Choose the time from now for the whole ticket. '
+                              'The assigned waiter will see the new estimate.',
+                        ),
+                        for (final n in [5, 10, 15, 20, 30, 45, 60]) ...[
+                          const SizedBox(height: 8),
+                          WorkButton(
+                            label: '$n minutes',
+                            kind: WorkButtonKind.quiet,
+                            onTap: () => Navigator.of(context).pop(n),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                  if (minutes != null && stillAllowed()) {
+                    await notifier.reviseEstimate(t, minutes);
+                  }
+                },
                 onDish: (i) => showFloorSheet<void>(
                   context,
                   child: KitchenDishSheet(
@@ -367,6 +395,7 @@ class _TicketCard extends ConsumerWidget {
     required this.onStart,
     required this.onReady,
     required this.onServed,
+    required this.onEstimate,
     required this.onDish,
     this.place,
   });
@@ -378,7 +407,7 @@ class _TicketCard extends ConsumerWidget {
   final String? problem;
   final bool canManage;
   final WorkTone tone;
-  final VoidCallback onStart, onReady, onServed;
+  final VoidCallback onStart, onReady, onServed, onEstimate;
   final ValueChanged<KitchenItem> onDish;
   final String? place;
 
@@ -529,6 +558,8 @@ class _TicketCard extends ConsumerWidget {
                   [
                     if (overdue != null)
                       overdue == 0 ? 'Due now' : '$overdue min overdue'
+                    else if (t.estimatedReadyAt case final readyAt?)
+                      'Estimated ready · ${TimeOfDay.fromDateTime(readyAt.toLocal()).format(context)}'
                     else
                       'Prep target · $target min',
                     if (showStage) t.status == 'NEW' ? 'New' : 'Cooking',
@@ -580,6 +611,16 @@ class _TicketCard extends ConsumerWidget {
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 12),
               Row(children: actions),
+              if (t.canEstimate) ...[
+                const SizedBox(height: 8),
+                WorkButton(
+                  key: ValueKey('kitchen-estimate-$id'),
+                  label: 'Update estimate',
+                  kind: WorkButtonKind.quiet,
+                  icon: HugeIconsStroke.clock01,
+                  onTap: busy ? null : onEstimate,
+                ),
+              ],
             ],
             if (busy)
               Padding(

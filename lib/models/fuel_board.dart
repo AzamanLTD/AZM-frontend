@@ -21,6 +21,7 @@ class FuelLine {
     required this.unit,
     required this.saidAt,
     this.said,
+    this.unconfirmedAtRead = false,
     this.price,
     this.pricedAt,
     this.saidBy,
@@ -38,6 +39,10 @@ class FuelLine {
   /// The last word: there is some, or it is finished. Null when the server
   /// calls it too old to repeat and does not say what it was.
   final bool? said;
+
+  /// Staff can still see what was said after the server has expired it.
+  /// A slow phone clock must not make that old report current again.
+  final bool unconfirmedAtRead;
 
   /// "15.50", or null when none was given.
   final String? price;
@@ -67,6 +72,7 @@ class FuelLine {
       label: label,
       unit: '${raw['unit'] ?? 'litre'}',
       saidAt: saidAt,
+      unconfirmedAtRead: raw['state'] == 'NOT_CONFIRMED',
       said: raw['isAvailable'] is bool
           ? raw['isAvailable'] as bool
           : switch (raw['state']) {
@@ -86,7 +92,9 @@ class FuelLine {
       raw is List ? raw.map(tryParse).nonNulls.toList() : null;
 
   FuelState stateAt(DateTime now) => switch (said) {
-    _ when now.difference(saidAt).inMinutes > kFuelWordHours * 60 =>
+    _
+        when unconfirmedAtRead ||
+            now.difference(saidAt) > const Duration(hours: kFuelWordHours) =>
       FuelState.notConfirmed,
     true => FuelState.available,
     false => FuelState.finished,

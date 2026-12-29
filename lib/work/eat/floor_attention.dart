@@ -161,6 +161,8 @@ class FloorAttentionBar extends ConsumerStatefulWidget {
   ConsumerState<FloorAttentionBar> createState() => _FloorAttentionBarState();
 }
 
+typedef _AlertKey = (String, FloorAlertKind, String?, DateTime?);
+
 class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
     with WidgetsBindingObserver {
   Timer? _timer;
@@ -171,10 +173,11 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
   bool _foreground = true;
   bool _onTop = true;
   List<FloorAlert> _alerts = const [];
-  final _dismissed = <(String, FloorAlertKind)>{};
-  final _heard = <(String, FloorAlertKind)>{};
+  final _dismissed = <_AlertKey>{};
+  final _heard = <_AlertKey>{};
 
-  static (String, FloorAlertKind) _keyOf(FloorAlert a) => (a.tabId, a.kind);
+  static _AlertKey _keyOf(FloorAlert a) =>
+      (a.tabId, a.kind, a.ticketId, a.readyBy);
 
   @override
   void initState() {
@@ -268,8 +271,9 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
     // The waiter's own tables first, otherwise in the server's order.
     setState(
       () => _alerts = [
-        ...alerts.where((a) => a.mine),
+        ...alerts.where((a) => a.mine && a.kind != FloorAlertKind.estimate),
         ...alerts.where((a) => !a.mine),
+        ...alerts.where((a) => a.kind == FloorAlertKind.estimate),
       ],
     );
     if (isNew && ref.read(floorAlertSoundProvider)) _chime();
@@ -316,12 +320,18 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       ),
       FloorAlertKind.bill => ('Bill requested', HugeIconsStroke.invoice01),
       FloorAlertKind.ready => ('Ready to serve', HugeIconsStroke.dish01),
+      FloorAlertKind.estimate => (
+        'Estimated ready · ${TimeOfDay.fromDateTime(a.readyBy!.toLocal()).format(context)}',
+        HugeIconsStroke.clock01,
+      ),
       FloorAlertKind.order => (
         'Order to confirm',
         HugeIconsStroke.notification01,
       ),
     };
     final detail = [
+      if (a.kind == FloorAlertKind.estimate)
+        a.ticketNumber == null ? '#—' : '#${a.ticketNumber}',
       if (a.mine) 'Your table',
       if (shown.length > 1) '${shown.length - 1} more',
     ].join(' · ');

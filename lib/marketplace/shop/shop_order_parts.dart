@@ -244,3 +244,55 @@ class ShopCancelResult {
     paymentToCheck: j['paymentToCheck'] == true,
   );
 }
+
+class DeliveryFee {
+  const DeliveryFee._(
+    this.version,
+    this.amount,
+    this.courier,
+    this.status,
+    this.expires,
+  );
+  final int version;
+  final String amount;
+  final ShopCourier courier;
+  final String status;
+  final DateTime expires;
+
+  String get service => courier.name ?? 'Store rider';
+  bool get pending => status == 'PENDING' && expires.isAfter(DateTime.now());
+  bool get approved => status == 'ACCEPTED';
+  String get label => switch (status) {
+    'ACCEPTED' => 'Accepted',
+    'DECLINED' => 'Declined',
+    'REPLACED' => 'Service changed',
+    _ => pending ? 'Awaiting approval' : 'Expired',
+  };
+
+  static DeliveryFee? parse(Object? value) {
+    if (value == null) return null;
+    final row = readMap(value);
+    final courier = readShopCourier(row['courier']);
+    final version = row['version'],
+        amount = row['amountGhs'],
+        status = row['status'];
+    final expires = readTime(row['expiresAt']);
+    if (version is! int ||
+        version < 1 ||
+        courier == null ||
+        amount is! String ||
+        !RegExp(r'^(0|[1-9]\d{0,5})\.\d\d$').hasMatch(amount) ||
+        expires == null ||
+        status is! String ||
+        !const {
+          'PENDING',
+          'ACCEPTED',
+          'DECLINED',
+          'EXPIRED',
+          'REPLACED',
+        }.contains(status)) {
+      throw const FormatException('Check the delivery fee again.');
+    }
+    return DeliveryFee._(version, amount, courier, status, expires);
+  }
+}

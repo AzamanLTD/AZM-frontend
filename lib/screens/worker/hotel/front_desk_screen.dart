@@ -33,6 +33,7 @@ import 'package:azaman/business_stay/walk_in_steps.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/hotel/desk_bill_sheet.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
@@ -550,6 +551,12 @@ class _StayCardState extends ConsumerState<_StayCard> {
     final c = tone.lower;
     final confirmed = s.status == 'CONFIRMED';
     final inHouse = s.status == 'CHECKED_IN';
+    final hotel = ref.watch(hotelStaffServiceProvider).workplaceId;
+    final canViewBill =
+        inHouse &&
+        hotel != null &&
+        ref.watch(handsProvider(hotel)).asData?.value.can('hotel.folio.view') ==
+            true;
     // Another room for somebody who has not come needs their dates, and the
     // hotel whose rooms are free then.
     final mayMove =
@@ -630,6 +637,16 @@ class _StayCardState extends ConsumerState<_StayCard> {
                     tone: tone,
                     strong: true,
                     onTap: _checkIn,
+                  ),
+                if (canViewBill)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: StaffPill(
+                      key: ValueKey('stay-bill-${s.id}'),
+                      label: 'Room bill',
+                      tone: tone,
+                      onTap: _busy ? null : () => showDeskBill(context, s),
+                    ),
                   ),
                 if (widget.kind == _Kind.leaving && inHouse)
                   StaffPill(

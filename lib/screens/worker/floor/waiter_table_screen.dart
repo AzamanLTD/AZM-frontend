@@ -544,7 +544,11 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
               _row(
                 c,
                 '${l.name} ×${l.quantity}',
-                sub: floorStateLabel(l.kitchenState),
+                sub: [
+                  floorStateLabel(l.kitchenState),
+                  if (l.estimatedReadyAt case final time?)
+                    'Estimated ready · ${TimeOfDay.fromDateTime(time.toLocal()).format(context)}',
+                ].join(' · '),
                 dot: floorToneColor(c, l.kitchenState?.tone),
                 amount: l.lineTotalGhs == null ? null : 'GH₵ ${l.lineTotalGhs}',
               ),

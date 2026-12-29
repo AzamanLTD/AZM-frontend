@@ -540,6 +540,14 @@ class _FloorTableSheetState extends ConsumerState<FloorTableSheet>
                         fontSize: 13,
                       ),
                     ),
+                  if (l.estimatedReadyAt case final time?)
+                    Text(
+                      'Estimated ready · ${TimeOfDay.fromDateTime(time.toLocal()).format(context)}',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
                 ],
               ),
             ),

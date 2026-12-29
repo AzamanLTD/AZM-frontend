@@ -2,7 +2,7 @@
 // old word is asked again, and a price says nothing about stock.
 
 import 'package:azaman/business_fuel/fuel_board_data.dart'
-    show fuelBoardProvider;
+    show FuelBoards, fuelBoardProvider;
 import 'package:azaman/business_fuel/fuel_board_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/fuel_board.dart';
@@ -157,6 +157,108 @@ bool _chosen(WidgetTester tester, String key) =>
     tester.widget<SettingsButton>(byKey('fuel-$key')).solid;
 
 void main() {
+  test('an expired stock report cannot be revived by a slow clock', () {
+    final expired = FuelLine.tryParse({
+      ..._line('PETROL', true),
+      'state': 'NOT_CONFIRMED',
+    })!;
+    expect(expired.said, isTrue);
+    expect(expired.stateAt(_now), FuelState.notConfirmed);
+    final fresh = FuelLine.tryParse(_line('PETROL', true, age: Duration.zero))!;
+    final limit = _now.add(const Duration(hours: 12));
+    expect(fresh.stateAt(limit), FuelState.available);
+    expect(
+      fresh.stateAt(limit.add(const Duration(milliseconds: 1))),
+      FuelState.notConfirmed,
+    );
+  });
+
+  test('station totals cannot count missing or duplicate identifiers', () {
+    final station = {'id': 's1', 'board': []};
+    for (final stations in [
+      [station, station],
+      [station, null],
+      [
+        {'board': []},
+      ],
+    ]) {
+      expect(
+        () => FuelBoards.fromJson({'stations': stations}),
+        throwsFormatException,
+      );
+    }
+  });
+
+  testWidgets(
+    'the station report separates stock updates and same-unit prices',
+    (tester) async {
+      final server = _Station()
+        ..everyStation = false
+        ..boards = {
+          'tema': [
+            _line('PETROL', true, price: '15.50'),
+            _line('DIESEL', false, age: const Duration(hours: 15)),
+            _line('LPG', true, price: '12.00'),
+          ],
+          'spintex': [
+            _line('PETROL', false, price: '15.55'),
+            _line('LPG', true),
+          ],
+        };
+      await _show(tester, server, text: 1.45);
+      expect(
+        find.textContaining('2 assigned stations · 1 awaiting stock updates'),
+        findsOneWidget,
+      );
+      expect(byKey('fuel-report-tema'), findsNothing);
+      await tapKey(tester, 'fuel-station-report');
+      String details(String key) =>
+          tester.widget<SettingsRow>(byKey(key)).subtitle!;
+      expect(
+        details('fuel-report-tema'),
+        contains('Available · Petrol, Gas (LPG)'),
+      );
+      expect(details('fuel-report-tema'), contains('Not confirmed · Diesel'));
+      expect(details('fuel-report-tema'), contains('No price · Diesel'));
+      expect(details('fuel-report-spintex'), contains('Finished · Petrol'));
+      expect(details('fuel-spread-PETROL-litre'), contains('0.05'));
+      expect(
+        details('fuel-spread-LPG-kilogram'),
+        contains('Price difference · —'),
+      );
+      expect(byKey('fuel-spread-DIESEL-litre'), findsNothing);
+      expect(server.said, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'opening the report checks station access and an outage hides the report',
+    (tester) async {
+      final server = _Station();
+      await _show(tester, server);
+      server.boards = {'spintex': []};
+      await tapKey(tester, 'fuel-station-report');
+      expect(byKey('fuel-report-tema'), findsNothing);
+      expect(byKey('fuel-report-spintex'), findsOneWidget);
+      expect(find.text('No grades reported.'), findsOneWidget);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(FuelBoardScreen)),
+        listen: false,
+      );
+      server.readFailure = (503, {'success': false});
+      scope.invalidate(fuelBoardProvider('b1'));
+      await settle(tester);
+      expect(byKey('fuel-report-spintex'), findsNothing);
+      expect(byKey('fuel-station-report'), findsNothing);
+      expect(
+        find.textContaining('Showing the last loaded board.'),
+        findsOneWidget,
+      );
+      expect(server.said, isEmpty);
+    },
+  );
+
   test('a word grows old on a page that stays open', () {
     final line = FuelLine.tryParse(_line('PETROL', true, price: '15.50'))!;
     expect(line.wordsAt(_now), 'Available, 20 min ago');

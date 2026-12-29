@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_fuel/fuel_board_data.dart';
+import 'package:azaman/business_fuel/fuel_reading_screen.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/models/fuel_board.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -100,6 +101,13 @@ class _FuelAddStepState extends ConsumerState<FuelAddStep> with SavesOnce {
                   note: busy && _have == have ? 'Saving' : null,
                   onTap: () => _say(have),
                 ),
+              FuelReadingLink(
+                look: look,
+                business: widget.businessId,
+                stop: widget.stop,
+                grade: widget.grade.id,
+                enabled: !busy,
+              ),
             ],
           ),
         );
@@ -257,6 +265,14 @@ class _FuelPriceStepState extends ConsumerState<FuelPriceStep> with SavesOnce {
                 ink: look.danger,
                 onTap: busy ? null : _drop,
               ),
+              if (!_all)
+                FuelReadingLink(
+                  look: look,
+                  business: widget.businessId,
+                  stop: widget.stop,
+                  grade: widget.line.grade,
+                  enabled: !busy,
+                ),
             ],
           ),
         );

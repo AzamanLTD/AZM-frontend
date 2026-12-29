@@ -7,8 +7,8 @@
 // On top, for who may say it: what each station has and what it costs
 // (business_fuel/fuel_board_body.dart).
 //
-// Pumps, tanks, walk-in sales and meter readings are left out because the
-// server records none of them (see fuel_station_data.dart).
+// Each grade links to the staff's manual meter readings. This screen never
+// authorises a pump, records a sale or changes the physical stock.
 // =============================================================================
 
 import 'dart:async';

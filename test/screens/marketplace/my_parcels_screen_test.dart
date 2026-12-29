@@ -209,6 +209,86 @@ void main() {
     }
   });
 
+  test('only a dated delivery on a closed waybill shows a known method', () {
+    ParcelStep history(
+      String method, {
+      String status = 'DELIVERED',
+      String step = 'DELIVERED',
+      String? at = '2026-12-29T04:12:55.003Z',
+    }) => MyParcel.fromJson({
+      'id': 'm1',
+      'status': status,
+      'steps': [
+        {
+          'step': step,
+          'at': at,
+          'handoverMethod': method,
+          'by': 'Private',
+          'note': 'Private',
+        },
+      ],
+    }).steps.single;
+    expect(history('CODE').confirmation, 'Collection code accepted');
+    expect(
+      history('WITHOUT_CODE').confirmation,
+      'Operator recorded handover without a code',
+    );
+    expect(
+      history('PROOF_LINK').confirmation,
+      'Operator recorded a proof link',
+    );
+    expect(history('CODE').by, isNull);
+    expect(history('CODE').note, isNull);
+    expect(history('UNKNOWN').confirmation, isNull);
+    expect(history('CODE', at: null).confirmation, isNull);
+    expect(history('CODE', step: 'LOADED').confirmation, isNull);
+    expect(history('CODE', status: 'RETURNED').confirmation, isNull);
+    expect(history('CODE', status: 'IN_TRANSIT').confirmation, isNull);
+  });
+
+  testWidgets('the station can renew a blocked code before collection', (
+    tester,
+  ) async {
+    var reads = 0;
+    await showPage(
+      tester,
+      RideServer(),
+      const MyParcelScreen(parcelId: 'm1'),
+      more: [
+        myParcelProvider('m1').overrideWith((_) {
+          reads++;
+          return MyParcel.fromJson({
+            'id': 'm1',
+            'status': reads < 3 ? 'IN_TRANSIT' : 'DELIVERED',
+            'codeBlocked': reads == 1,
+            'handoverCode': reads == 1 ? '123456' : '004567',
+            if (reads == 3)
+              'steps': [
+                {
+                  'step': 'DELIVERED',
+                  'at': '2026-12-29T04:12:55.003Z',
+                  'handoverMethod': 'CODE',
+                },
+              ],
+          });
+        }),
+      ],
+    );
+    expect(byKey('my-parcel-code'), findsNothing);
+    expect(find.textContaining('collection code is blocked'), findsOneWidget);
+    await _refresh(tester);
+    await settle(tester);
+    expect(byKey('my-parcel-code'), findsOneWidget);
+    expect(find.textContaining('collection code is blocked'), findsNothing);
+    await _refresh(tester);
+    await settle(tester);
+    expect(byKey('my-parcel-code'), findsNothing);
+    expect(
+      find.textContaining('04:12 · Collection code accepted'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('refresh waits for requests after the waybill read fails', (
     tester,
   ) async {

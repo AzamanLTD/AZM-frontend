@@ -11,8 +11,9 @@
 //                                    it, whatever their rights.
 //
 // Each station may carry `fuel`, what its people say it has (models/
-// fuel_board.dart). The server has no pumps, tanks, fuel sales or meter
-// readings. Nothing here stands in for them.
+// fuel_board.dart). Staff record manual meter readings separately through
+// business_fuel/fuel_readings.dart. Location details describe neither tank
+// quantities nor sales.
 //
 // Hours are Ghana time (Africa/Accra, UTC+0 all year). A figure the server did
 // not send stays unknown, and "open now" is claimed only when today's hours,

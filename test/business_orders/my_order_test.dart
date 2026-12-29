@@ -33,7 +33,143 @@ Future<ShopServer> _show(
 
 const _done = {'stage': 'HANDED_OVER', 'status': 'COMPLETED'};
 
+class _Questions extends ShopServer {
+  _Questions(Json order) : super(orders: [order]);
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path != '/direct-messages/my-thread') return super.read(path, query);
+    expect(query, {'businessId': 'b1'});
+    return (200, {'success': true, 'messages': <Json>[]});
+  }
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path != '/direct-messages/my-thread') {
+      return super.act(method, path, body);
+    }
+    return (
+      200,
+      {
+        'success': true,
+        'message': {
+          'id': 'm${said.length}',
+          'senderType': 'user',
+          'text': body['text'],
+          'createdAt': '2026-12-20T10:00:00Z',
+        },
+      },
+    );
+  }
+}
+
 void main() {
+  testWidgets(
+    'store chat shares only the reviewed public reference on the first send',
+    (t) async {
+      final server = _Questions(
+        _mine({'stage': 'PACKED', 'pickupCode': '876543'}),
+      );
+      await showPage(t, server, const ShopOrderScreen(orderId: 'a'));
+      await tapKey(t, 'my-order-message');
+      expect(find.textContaining('ORD-a · Packed'), findsOneWidget);
+      expect(server.said, isEmpty);
+      for (final text in ['When is pickup?', 'Thanks']) {
+        await t.enterText(find.byType(TextField), text);
+        await t.pump();
+        await t.tap(find.byTooltip('Send reply'));
+        await settle(t);
+      }
+      expect(server.said.map((s) => s.body), [
+        {'businessId': 'b1', 'text': 'Order ORD-a: When is pickup?'},
+        {'businessId': 'b1', 'text': 'Thanks'},
+      ]);
+      server.orders = [
+        _mine({'stage': 'READY'}),
+      ];
+      await t.tap(find.byTooltip('Refresh messages'));
+      await settle(t);
+      expect(find.textContaining('ORD-a · Ready for pickup'), findsOneWidget);
+      server.orders = [
+        _mine({
+          'store': {'id': 'different', 'name': 'Elsewhere'},
+        }),
+      ];
+      await t.tap(find.byTooltip('Refresh messages'));
+      await settle(t);
+      expect(find.textContaining('Order unavailable'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Message');
+      await t.pump();
+      await t.tap(find.byTooltip('Send reply'));
+      await settle(t);
+      expect(server.said, hasLength(2));
+    },
+  );
+
+  testWidgets('no order support reference is built from a partial id', (
+    t,
+  ) async {
+    await _show(t, _mine({'orderRef': null}));
+    expect(byKey('my-order-message'), findsNothing);
+  });
+
+  for (final accept in [true, false]) {
+    testWidgets(
+      'delivery decision $accept binds the exact amount, rider and version',
+      (tester) async {
+        const courier = {'kind': 'COURIER', 'name': 'Rider One'};
+        final fee = {
+          'amountGhs': '8.50',
+          'version': 3,
+          'courier': courier,
+          'status': 'PENDING',
+          'expiresAt': '2040-12-30T10:00:00Z',
+        };
+        final server = await _show(
+          tester,
+          _mine({'fulfilment': 'DELIVERY', 'deliveryFee': fee}),
+        );
+        await tapKey(
+          tester,
+          accept ? 'delivery-fee-accept' : 'delivery-fee-decline',
+        );
+        expect(server.said, isEmpty);
+        final decision = accept ? 'ACCEPTED' : 'DECLINED';
+        server.answer = {
+          'orderId': 'a',
+          'fee': {...fee, 'status': decision},
+        };
+        await tapKey(tester, 'delivery-fee-confirm');
+        expect(server.said, hasLength(1));
+        expect(server.last.path, '/me/shop-orders/a/delivery-fee');
+        expect(server.last.body, {
+          'courier': courier,
+          'amountGhs': '8.50',
+          'version': 3,
+          'decision': decision,
+        });
+      },
+    );
+  }
+
+  testWidgets('an expired delivery offer cannot be accepted', (tester) async {
+    await _show(
+      tester,
+      _mine({
+        'fulfilment': 'DELIVERY',
+        'deliveryFee': {
+          'amountGhs': '8.50',
+          'version': 3,
+          'courier': {'kind': 'IN_HOUSE'},
+          'status': 'PENDING',
+          'expiresAt': '2020-12-30T10:00:00Z',
+        },
+      }),
+    );
+    expect(find.textContaining('Expired'), findsOneWidget);
+    expect(byKey('delivery-fee-accept'), findsNothing);
+  });
+
   testWidgets('an unanswered order has no payment action', (tester) async {
     await _show(tester, _mine({'awaitingShop': true}));
     expect(byKey('my-order-pay'), findsNothing);

@@ -89,6 +89,10 @@ class KitchenTicket {
     this.customer,
     this.sentAt,
     this.readyAt,
+    this.updatedAt,
+    this.locationId,
+    this.openTab = false,
+    this.estimatedReadyAt,
     this.targetPrepMinutes,
     this.isRush = false,
     this.allergies = const [],
@@ -107,6 +111,10 @@ class KitchenTicket {
   final String? customer;
   final DateTime? sentAt;
   final DateTime? readyAt;
+  final DateTime? updatedAt;
+  final String? locationId;
+  final bool openTab;
+  final DateTime? estimatedReadyAt;
   final int? targetPrepMinutes;
   final bool isRush;
   final List<String> allergies;
@@ -126,6 +134,9 @@ class KitchenTicket {
     final target = int.tryParse(
       '${j['targetPrepMinutes'] ?? j['prepTimeMinutes']}',
     );
+    final tab = j['dineInTab'];
+    final sent = _d(j['sentAt']);
+    final prep = j['prepTimeMinutes'];
     return KitchenTicket(
       id: _s(j['id']) ?? '',
       number: (j['ticketNumber'] is num)
@@ -134,8 +145,14 @@ class KitchenTicket {
       status: (_s(j['status']) ?? 'NEW').toUpperCase(),
       table: _s(j['tableNumber']),
       customer: _s(PersonName.of(cust)) ?? _s(cust?['firstName']),
-      sentAt: _d(j['sentAt']),
+      sentAt: sent,
       readyAt: _d(j['readyAt']),
+      updatedAt: _d(j['updatedAt']),
+      locationId: _s(j['locationId']),
+      openTab: tab is Map && tab['status'] == 'OPEN' && _s(tab['id']) != null,
+      estimatedReadyAt: prep is int && prep > 0
+          ? sent?.add(Duration(minutes: prep))
+          : null,
       targetPrepMinutes: target != null && target > 0 ? target : null,
       isRush: j['isRush'] == true,
       allergies: [
@@ -171,6 +188,13 @@ class KitchenTicket {
 
   int? get cookingTarget =>
       status == 'NEW' || status == 'PREPARING' ? targetPrepMinutes : null;
+
+  bool get canEstimate =>
+      openTab &&
+      id.isNotEmpty &&
+      sentAt != null &&
+      updatedAt != null &&
+      (status == 'NEW' || status == 'PREPARING');
 
   /// Only the restaurant's actual prep target can make a ticket due.
   int? minutesOverdue(DateTime now) {
@@ -319,6 +343,26 @@ class KitchenService {
     );
   }
 
+  Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
+    if (!ticket.canEstimate || minutes < 1 || minutes > 180) {
+      throw const FormatException('Check the ticket and estimate.');
+    }
+    final res = await _api.patch(
+      '$_base/${Uri.encodeComponent(ticket.id)}/estimate',
+      headers: _headers,
+      body: {
+        'locationId': ticket.locationId,
+        'expectedUpdatedAt': ticket.updatedAt!.toUtc().toIso8601String(),
+        'minutesFromNow': minutes,
+      },
+    );
+    final body = jsonDecode(res.body);
+    final order = body is Map ? body['order'] : null;
+    if (order is! Map || body['success'] != true || order['id'] != ticket.id) {
+      throw const FormatException('The estimate could not be confirmed.');
+    }
+  }
+
   // A stale serve tap may never advance another stage of cooking.
   Future<void> serve(String id) => setStatus(id, 'SERVED');
 
@@ -461,7 +505,7 @@ String kitchenErrorText(Object e) {
     final m = e.message.trim();
     return m.isEmpty ? 'The kitchen refused that.' : m;
   }
-  return 'Kitchen not reachable. Nothing changed.';
+  return 'No confirmation. Refresh the kitchen before trying again.';
 }
 
 class KitchenBoard extends StateNotifier<KitchenBoardState> {
@@ -548,6 +592,11 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
 
   Future<void> start(KitchenTicket t) =>
       _act(t.id, () => _service.setStatus(t.id, 'PREPARING'));
+
+  Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
+    if (!mounted || state.stale || !ticket.canEstimate) return;
+    await _act(ticket.id, () => _service.reviseEstimate(ticket, minutes));
+  }
 
   /// The whole ticket, or only what one part of the kitchen makes.
   Future<void> ready(KitchenTicket t, {String? place}) => _act(t.id, () async {

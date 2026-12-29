@@ -141,6 +141,7 @@ class ParcelStep {
     this.note,
     this.by,
     this.step,
+    this.confirmation,
   });
 
   final String? step;
@@ -149,6 +150,7 @@ class ParcelStep {
   final DateTime? at;
   final String? note;
   final String? by;
+  final String? confirmation;
 
   static String _said(String? step) => switch (step) {
     'CREATED' => 'Taken in',
@@ -173,11 +175,25 @@ class ParcelStep {
   );
 
   /// As the sender and the receiver see it, in the server's words.
-  factory ParcelStep.shown(Json j) => ParcelStep(
-    step: readText(j['step']),
-    words: readText(j['text']) ?? _said(readText(j['step'])),
-    at: readTime(j['at']),
-  );
+  factory ParcelStep.shown(Json j, {bool delivered = false}) {
+    final step = readText(j['step']);
+    final at = readTime(j['at']);
+    // A code confirms possession of the code, not the collector's identity.
+    final method = delivered && step == 'DELIVERED' && at != null
+        ? j['handoverMethod']
+        : null;
+    return ParcelStep(
+      step: step,
+      words: readText(j['text']) ?? _said(step),
+      at: at,
+      confirmation: switch (method) {
+        'CODE' => 'Collection code accepted',
+        'WITHOUT_CODE' => 'Operator recorded handover without a code',
+        'PROOF_LINK' => 'Operator recorded a proof link',
+        _ => null,
+      },
+    );
+  }
 }
 
 /// A parcel and its code, which the desk sees this once.
@@ -342,6 +358,7 @@ class MyParcel {
     this.number,
     this.leaves,
     this.code,
+    this.codeBlocked = false,
     this.steps = const [],
   });
 
@@ -360,6 +377,7 @@ class MyParcel {
 
   /// What the receiver says to get it. Gone once it was handed over.
   final String? code;
+  final bool codeBlocked;
   final List<ParcelStep> steps;
 
   bool get arrived =>
@@ -375,6 +393,8 @@ class MyParcel {
     final trip = readMap(j['trip']);
     final state = ParcelState.of(j['status']);
     final code = j['handoverCode'];
+    final open = includeCode && !state.over && state != ParcelState.unknown;
+    final blocked = open && j['codeBlocked'] == true;
     return MyParcel(
       id: readText(j['id']) ?? '',
       number: readText(j['waybillNumber']),
@@ -390,14 +410,20 @@ class MyParcel {
                 '${readText(trip['destination']) ?? '—'}',
       leaves: readTime(trip['departureAt']),
       code:
-          includeCode &&
-              !state.over &&
-              state != ParcelState.unknown &&
+          open &&
+              !blocked &&
               code is String &&
               RegExp(r'^[0-9]{6}$').hasMatch(code)
           ? code
           : null,
-      steps: readList(j['steps'], ParcelStep.shown),
+      codeBlocked: blocked,
+      steps: readList(
+        j['steps'],
+        (row) => ParcelStep.shown(
+          row,
+          delivered: includeCode && state == ParcelState.handed,
+        ),
+      ),
     );
   }
 }

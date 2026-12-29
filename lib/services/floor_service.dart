@@ -20,7 +20,7 @@ import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/work/eat/service_place.dart';
 
 /// Why a table wants someone from the floor.
-enum FloorAlertKind { arrival, bill, ready, order }
+enum FloorAlertKind { arrival, bill, ready, order, estimate }
 
 class FloorAlert {
   const FloorAlert({
@@ -28,6 +28,9 @@ class FloorAlert {
     required this.tableName,
     required this.kind,
     required this.mine,
+    this.ticketId,
+    this.ticketNumber,
+    this.readyBy,
   });
 
   final String tabId;
@@ -36,6 +39,9 @@ class FloorAlert {
   final String? tableName;
   final FloorAlertKind kind;
   final bool mine;
+  final String? ticketId;
+  final int? ticketNumber;
+  final DateTime? readyBy;
 }
 
 /// GET /dine-in/floor/attention: the server picks the employee and the tables.
@@ -76,9 +82,49 @@ class FloorAttention {
         _ => null,
       };
       if (known == null) continue;
+      final ticketId = row['ticketId'];
       alerts.add(
-        FloorAlert(tabId: tabId, tableName: name, kind: known, mine: mine),
+        FloorAlert(
+          tabId: tabId,
+          tableName: name,
+          kind: known,
+          mine: mine,
+          ticketId: ticketId is String ? ticketId : null,
+        ),
       );
+    }
+    // Keep a malformed or older estimate from hiding urgent table alerts.
+    final estimates = json['estimates'];
+    if (onDuty && estimates is List) {
+      for (final row in estimates) {
+        if (row is! Map) continue;
+        final tab = row['tabId'];
+        final name = row['tableName'];
+        final ticket = row['ticketId'];
+        final number = row['ticketNumber'];
+        final raw = row['readyBy'];
+        final time = raw is String ? DateTime.tryParse(raw) : null;
+        if (tab is! String ||
+            tab.isEmpty ||
+            name is! String? ||
+            ticket is! String ||
+            ticket.isEmpty ||
+            time == null ||
+            !time.isUtc) {
+          continue;
+        }
+        alerts.add(
+          FloorAlert(
+            tabId: tab,
+            tableName: name,
+            kind: FloorAlertKind.estimate,
+            mine: true,
+            ticketId: ticket,
+            ticketNumber: number is int && number > 0 ? number : null,
+            readyBy: time,
+          ),
+        );
+      }
     }
     return FloorAttention(onDuty: onDuty, alerts: alerts);
   }

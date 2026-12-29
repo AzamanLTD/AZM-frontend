@@ -4,11 +4,9 @@
 // sale and closing the shift with meter readings. Approved mock: 05-fuel.png,
 // screens 1 to 4. These follow a PROPOSED contract (see fuel_data.dart).
 //
-// The backend has no fuel permission and refuses to store one it does not know
-// (services/businessOS/employeeService.js), so a real workplace never grants
-// fuel.pumps.attend or fuel.shifts.manage. It gets FuelStationSection, the
-// station details the server does have. The pump views open only for a fuel
-// right granted by name: the demo's, or a future server's.
+// The real workplace uses FuelStationSection. A manager with fuel.board.manage
+// can review the board and enter manual readings there. The proposed pump
+// and shift screens require separate permissions.
 //
 // Benchmarks: Shell Pay at pump (the customer picks the pump number, the
 // attendant confirms), TotalEnergies Mobility Pay, Tingg payment request to a

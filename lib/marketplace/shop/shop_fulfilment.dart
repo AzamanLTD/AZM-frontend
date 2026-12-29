@@ -187,6 +187,8 @@ class ShopOrderView {
     this.cancelled,
     this.branch,
     this.branchNeeded = false,
+    this.deliveryFee,
+    this.canOfferDeliveryFee = false,
     this.courier,
     this.courierOptions = const [],
     this.customerNotes,
@@ -197,6 +199,12 @@ class ShopOrderView {
 
   final String id;
   final String orderRef;
+
+  /// Only a server-issued public reference belongs in the store conversation.
+  String? get supportReference =>
+      RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$').hasMatch(orderRef)
+      ? orderRef
+      : null;
   final String status;
 
   /// PAID (held by Azaman), AT_STORE or WAITING.
@@ -239,6 +247,9 @@ class ShopOrderView {
 
   /// Several branches, and nobody said yet which one packs this.
   final bool branchNeeded;
+  final DeliveryFee? deliveryFee;
+  final bool canOfferDeliveryFee;
+  bool get waitingForFee => deliveryFee != null && !deliveryFee!.approved;
   final ShopCourier? courier;
   final List<ShopCourier> courierOptions;
   final String? customerNotes;
@@ -310,7 +321,9 @@ class ShopOrderView {
   /// Only the order detail returns the current list of services. Staff on
   /// a list must open an unassigned delivery before marking it sent.
   bool get reviewDelivery =>
-      isDelivery && nextStage == 'OUT_FOR_DELIVERY' && courier == null;
+      isDelivery &&
+      nextStage == 'OUT_FOR_DELIVERY' &&
+      (courier == null || waitingForFee);
 
   bool get needsCourier =>
       isDelivery &&
@@ -340,7 +353,7 @@ class ShopOrderView {
       id: json['id'].toString(),
       orderRef:
           _text(json['orderRef']) ??
-          '#${json['id'].toString().substring(0, 8)}',
+          '#${json['id'].toString().split('').take(8).join()}',
       status: _text(json['status']) ?? '',
       payment: _text(json['payment']) ?? 'WAITING',
       fulfilment: json['fulfilment'] == 'DELIVERY' ? 'DELIVERY' : 'PICKUP',
@@ -384,6 +397,8 @@ class ShopOrderView {
       cancelled: ShopCancelled.maybe(json['cancelled']),
       branch: ShopBranch.maybe(json['branch']),
       branchNeeded: json['branchNeeded'] == true,
+      deliveryFee: DeliveryFee.parse(json['deliveryFee']),
+      canOfferDeliveryFee: json['canOfferDeliveryFee'] == true,
       courier: readShopCourier(json['courier']),
       courierOptions: (json['courierOptions'] as List? ?? const [])
           .map(readShopCourier)
@@ -620,6 +635,60 @@ class ShopFulfilmentApi {
   /// never undone by it.
   Future<ShopOrderView> stepBack(String orderId, {required String from}) =>
       _staffAct('/orders/${_in(orderId)}/stage/back', {'from': from});
+
+  Future<void> offerFee(ShopOrderView order, String amount) async {
+    if (!order.canOfferDeliveryFee ||
+        order.courier == null ||
+        order.deliveryFee?.approved == true) {
+      throw const FormatException('Choose a delivery service first.');
+    }
+    await _fee(
+      order.id,
+      order.courier!,
+      amount,
+      order.deliveryFee?.version ?? 0,
+    );
+  }
+
+  Future<void> answerFee(String orderId, DeliveryFee fee, bool accept) async {
+    if (!fee.pending) throw const FormatException('This fee has expired.');
+    await _fee(
+      orderId,
+      fee.courier,
+      fee.amount,
+      fee.version,
+      decision: accept ? 'ACCEPTED' : 'DECLINED',
+    );
+  }
+
+  Future<void> _fee(
+    String id,
+    ShopCourier courier,
+    String amount,
+    int version, {
+    String? decision,
+  }) async {
+    final staff = decision == null;
+    final path = staff ? '/business-os/shop/orders' : '/me/shop-orders';
+    final response = await _client.post('$path/${_in(id)}/delivery-fee', {
+      'version': version,
+      'courier': _choice(courier),
+      'amountGhs': amount,
+      if (decision != null) 'decision': decision,
+    }, headers: staff ? _staffHeaders : null);
+    final body = _body(response);
+    final saved = DeliveryFee.parse(body['fee']);
+    if (response.statusCode != 200 ||
+        body['success'] != true ||
+        body['orderId'] != id ||
+        saved == null ||
+        saved.version != (staff ? version + 1 : version) ||
+        saved.courier != courier ||
+        saved.amount != amount ||
+        saved.status != (decision ?? 'PENDING')) {
+      throw const FormatException('The delivery fee was not confirmed.');
+    }
+  }
 
   Future<void> chooseCourier(ShopOrderView order, ShopCourier choice) async {
     final saved = await _staffAct('/orders/${_in(order.id)}/courier', {

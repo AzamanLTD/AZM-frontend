@@ -39,6 +39,14 @@ final _order = {
   ],
 };
 
+final _tableTicket = {
+  ..._order,
+  'tableNumber': 'T4',
+  'locationId': 'north',
+  'updatedAt': _sent.toIso8601String(),
+  'dineInTab': {'id': 'tab', 'status': 'OPEN'},
+};
+
 class _Kitchen extends KitchenService {
   _Kitchen() : super(ApiClient());
   Completer<List<KitchenTicket>>? pending;
@@ -63,6 +71,22 @@ class _DelayedKitchen extends _Kitchen {
   @override
   Future<void> setStatus(String id, String status) async {
     writes.add('$id $status');
+    pending = Completer<List<KitchenTicket>>();
+  }
+}
+
+class _Estimates extends _Kitchen {
+  final writes = <int>[];
+
+  @override
+  Future<List<KitchenTicket>> board() async {
+    if (pending != null) return pending!.future;
+    return [KitchenTicket.fromJson(_tableTicket)];
+  }
+
+  @override
+  Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
+    writes.add(minutes);
     pending = Completer<List<KitchenTicket>>();
   }
 }
@@ -215,6 +239,53 @@ void main() {
     },
   );
 
+  test('a waiter can recover the kitchen estimate from the table', () {
+    final table = FloorTable.fromJson({
+      'tabId': 'tab',
+      'lines': [
+        {'tabItemId': '1', 'estimatedReadyAt': _sent.toIso8601String()},
+        {'tabItemId': '2'},
+      ],
+    });
+    expect(table.lines.first.estimatedReadyAt, _sent);
+    expect(table.lines.last.estimatedReadyAt, isNull);
+  });
+
+  test('estimates bind the reviewed dine-in ticket to its workplace', () async {
+    final service = KitchenService(
+      ApiClient(
+        client: MockClient((req) async {
+          expect(req.method, 'PATCH');
+          expect(req.url.path, endsWith('/restaurant/kds/a/estimate'));
+          expect(req.headers['x-azaman-business'], 'eat');
+          expect(jsonDecode(req.body), {
+            'locationId': 'north',
+            'expectedUpdatedAt': _sent.toIso8601String(),
+            'minutesFromNow': 10,
+          });
+          return http.Response('{"success":true,"order":{"id":"a"}}', 200);
+        }),
+      ),
+      workplaceId: 'eat',
+    );
+    await service.reviseEstimate(KitchenTicket.fromJson(_tableTicket), 10);
+    for (final row in [
+      _order,
+      {..._tableTicket, 'updatedAt': null},
+      {..._tableTicket, 'status': 'READY'},
+      {..._tableTicket, 'status': 'HELD'},
+      {
+        ..._tableTicket,
+        'dineInTab': {'id': 'tab', 'status': 'CLOSED'},
+      },
+    ]) {
+      await expectLater(
+        service.reviseEstimate(KitchenTicket.fromJson(row), 10),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('current boards retain the active order filter with one read', () async {
     var reads = 0;
     final service = KitchenService(
@@ -291,6 +362,31 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  testWidgets('an estimate waits for the refreshed ticket', (tester) async {
+    final service = _Estimates();
+    await pumpKitchen(tester, service);
+    await tester.tap(find.byKey(const ValueKey('kitchen-estimate-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10 minutes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(service.writes, [10]);
+    expect(find.text('3 min overdue'), findsOneWidget);
+    expect(find.textContaining('Estimated ready'), findsNothing);
+    service.pending!.complete([
+      KitchenTicket.fromJson({
+        ..._tableTicket,
+        'targetPrepMinutes': 43,
+        'prepTimeMinutes': 43,
+      }),
+    ]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Estimated ready'), findsOneWidget);
+    expect(find.text('3 min overdue'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'due tickets stay visible through cooking until the board confirms ready',
