@@ -4,7 +4,7 @@
 //
 // Reads the kitchen board the business portal already uses
 // (GET /business-os/restaurant/kds, rights restaurant.kitchen.view) and moves a
-// ticket with the calls that exist (PATCH .../status, POST .../bump,
+// ticket with the calls that exist (PATCH .../status,
 // PATCH .../item-status, right restaurant.kitchen.manage).
 //
 // The server is the kitchen's source of truth. A button never changes what is
@@ -88,6 +88,8 @@ class KitchenTicket {
     this.table,
     this.customer,
     this.sentAt,
+    this.readyAt,
+    this.targetPrepMinutes,
     this.isRush = false,
     this.allergies = const [],
     this.note,
@@ -104,6 +106,8 @@ class KitchenTicket {
   final String? table;
   final String? customer;
   final DateTime? sentAt;
+  final DateTime? readyAt;
+  final int? targetPrepMinutes;
   final bool isRush;
   final List<String> allergies;
   final String? note;
@@ -119,6 +123,9 @@ class KitchenTicket {
     final cust = order?['customer'] is Map
         ? Map<String, dynamic>.from(order!['customer'] as Map)
         : null;
+    final target = int.tryParse(
+      '${j['targetPrepMinutes'] ?? j['prepTimeMinutes']}',
+    );
     return KitchenTicket(
       id: _s(j['id']) ?? '',
       number: (j['ticketNumber'] is num)
@@ -128,6 +135,8 @@ class KitchenTicket {
       table: _s(j['tableNumber']),
       customer: _s(PersonName.of(cust)) ?? _s(cust?['firstName']),
       sentAt: _d(j['sentAt']),
+      readyAt: _d(j['readyAt']),
+      targetPrepMinutes: target != null && target > 0 ? target : null,
       isRush: j['isRush'] == true,
       allergies: [
         if (j['allergyAlerts'] is List)
@@ -152,14 +161,27 @@ class KitchenTicket {
     return '$n · Takeaway';
   }
 
-  /// Whole minutes since the kitchen got it; null when the server did not say.
-  int? minutes(DateTime now) =>
-      sentAt == null ? null : now.difference(sentAt!).inMinutes.clamp(0, 9999);
+  /// After cooking, show the wait at the pass rather than the entire prep time.
+  int? minutes(DateTime now) {
+    final since = status == 'READY' ? readyAt : sentAt;
+    return since == null
+        ? null
+        : now.difference(since).inMinutes.clamp(0, 9999);
+  }
 
-  /// Green under 8 minutes, amber to 15, red after (the approved mock).
+  int? get cookingTarget =>
+      status == 'NEW' || status == 'PREPARING' ? targetPrepMinutes : null;
+
+  /// Follow the restaurant's target, using the existing age colours for
+  /// tickets without a target. Never label those tickets overdue.
   TicketAge age(DateTime now) {
     final m = minutes(now);
     if (m == null) return TicketAge.unknown;
+    final target = cookingTarget;
+    if (target != null) {
+      if (m >= target) return TicketAge.late;
+      return m * 2 >= target ? TicketAge.slowing : TicketAge.fresh;
+    }
     if (m < 8) return TicketAge.fresh;
     if (m < 15) return TicketAge.slowing;
     return TicketAge.late;
@@ -243,7 +265,9 @@ class KitchenService {
     return said.isEmpty ? '' : '?${Uri(queryParameters: said).query}';
   }
 
-  Future<List<KitchenTicket>> _board([String? status]) async {
+  Future<({List<KitchenTicket> tickets, bool includesReady})> _board([
+    String? status,
+  ]) async {
     final res = await _api.get(
       '$_base${_query({'status': status, 'locationId': branch})}',
       headers: _headers,
@@ -251,20 +275,29 @@ class KitchenService {
     final body = jsonDecode(res.body);
     final board = body is Map ? body['board'] : null;
     final all = board is Map ? board['allOrders'] : null;
-    return [
-      if (all is List)
-        for (final o in all)
-          if (o is Map) KitchenTicket.fromJson(Map<String, dynamic>.from(o)),
-    ];
+    if (all is! List || body['success'] == false) {
+      throw const FormatException('The kitchen board could not be read.');
+    }
+    final counts = board is Map ? board['counts'] : null;
+    return (
+      tickets: [
+        for (final row in all)
+          KitchenTicket.fromJson(Map<String, dynamic>.from(row as Map)),
+      ],
+      includesReady: counts is Map && counts['READY'] is int,
+    );
   }
 
   /// Older boards omitted READY. Merge their separate queue by ticket ID.
   Future<List<KitchenTicket>> board() async {
     final active = await _board();
+    // Current boards already include READY and exclude cancelled purchases.
+    // Never add those purchases back by reading the unfiltered status queue.
+    if (active.includesReady) return active.tickets;
     final ready = await _board('READY');
     final seen = <String>{};
     return [
-      for (final t in [...active, ...ready])
+      for (final t in [...ready.tickets, ...active.tickets])
         if (seen.add(t.id)) t,
     ];
   }
@@ -277,9 +310,8 @@ class KitchenService {
     );
   }
 
-  Future<void> serve(String id) async {
-    await _api.post('$_base/$id/bump', const {}, headers: _headers);
-  }
+  // A stale serve tap may never advance another stage of cooking.
+  Future<void> serve(String id) => setStatus(id, 'SERVED');
 
   Future<void> setItem(String id, String itemId, String status) async {
     await _api.patch(
@@ -350,6 +382,7 @@ class KitchenBoardState {
     this.busy = const {},
     this.problems = const {},
     this.readAt,
+    this.stale = false,
   });
 
   final AsyncValue<List<KitchenTicket>> tickets;
@@ -360,17 +393,20 @@ class KitchenBoardState {
   /// Ticket id -> what went wrong, in words.
   final Map<String, String> problems;
   final DateTime? readAt;
+  final bool stale;
 
   KitchenBoardState copyWith({
     AsyncValue<List<KitchenTicket>>? tickets,
     Set<String>? busy,
     Map<String, String>? problems,
     DateTime? readAt,
+    bool? stale,
   }) => KitchenBoardState(
     tickets: tickets ?? this.tickets,
     busy: busy ?? this.busy,
     problems: problems ?? this.problems,
     readAt: readAt ?? this.readAt,
+    stale: stale ?? this.stale,
   );
 
   List<KitchenTicket> inStatus(String status) {
@@ -424,20 +460,32 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
         state = state.copyWith(
           tickets: AsyncValue.data(list),
           readAt: DateTime.now(),
+          stale: false,
         );
       }
     } catch (e, st) {
       if (!mounted || read != _readId) return;
       // An outage can keep the last good board. A denied read cannot.
-      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
-        _access++;
-        state = KitchenBoardState(tickets: AsyncValue.error(e, st));
+      if (_denied(e)) {
+        _forget(e, st);
       } else if (!state.tickets.hasValue) {
         state = state.copyWith(tickets: AsyncValue.error(e, st));
+      } else {
+        state = state.copyWith(stale: true);
       }
     } finally {
       if (read == _readId) _reading = false;
     }
+  }
+
+  bool _denied(Object e) =>
+      e is ApiException && const {401, 403, 410}.contains(e.statusCode);
+
+  void _forget(Object e, StackTrace st) {
+    _access++;
+    _readId++;
+    _reading = false;
+    state = KitchenBoardState(tickets: AsyncValue.error(e, st));
   }
 
   Future<void> _act(String id, Future<void> Function() call) async {
@@ -452,8 +500,12 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
       if (!mounted || access != _access) return;
       _reading = false;
       await refresh();
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted || access != _access) return;
+      if (_denied(e)) {
+        _forget(e, st);
+        return;
+      }
       state = state.copyWith(
         problems: {...state.problems, id: kitchenErrorText(e)},
       );

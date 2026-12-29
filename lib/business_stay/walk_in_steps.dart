@@ -27,6 +27,8 @@ import 'package:azaman/models/stay_when.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/hotel_staff_service.dart'
+    show frontDeskDayProvider;
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -64,6 +66,7 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
   RoomForStay? _room;
   Future<List<RoomForStay>>? _rooms;
   bool _busy = false;
+  bool _checkDesk = false;
   String? _error;
 
   late final DateTime _today = widget.today ?? ghanaToday();
@@ -139,10 +142,11 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
       _busy = true;
       _error = null;
     });
+    final searched = _azm.text;
     GuestAccount? who;
     String? error;
     try {
-      who = await _api.guestById(_azm.text);
+      who = await _api.guestById(searched);
       if (who == null) error = 'Nobody has that AZM-ID. Look at it again.';
     } catch (e) {
       error = plainError(e);
@@ -150,13 +154,31 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
     if (!mounted) return;
     setState(() {
       _busy = false;
+      if (_azm.text != searched) return;
       _account = who;
       _error = error;
     });
   }
 
+  bool _eligible(RoomForStay r) =>
+      r.ready &&
+      r.bookable &&
+      r.room.id.isNotEmpty &&
+      r.room.status == 'AVAILABLE' &&
+      !r.room.away &&
+      !r.room.guestInside &&
+      (r.room.sleeps ?? 0) >= _guests! &&
+      (pesewasOf(r.price) ?? 0) > 0;
+
   Future<void> _save() async {
     final room = _room!;
+    final deposit = _paid;
+    if (deposit != null && pesewasOf(deposit)! > pesewasOf(room.price)!) {
+      setState(
+        () => _error = 'The deposit cannot exceed ${cedis(room.price)}.',
+      );
+      return;
+    }
     final phone = _phone.text.trim();
     final guest = _byAccount
         ? WalkInGuest.account(_account!)
@@ -168,20 +190,67 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
       _busy = true;
       _error = null;
     });
+    var sent = false;
     try {
-      await _api.walkIn(
+      final api = _api;
+      final current = await api.roomsFor(_when, people: _guests);
+      if (!mounted) return;
+      final selected = current
+          .where((r) => r.room.id == room.room.id)
+          .singleOrNull;
+      if (selected == null ||
+          !_eligible(selected) ||
+          selected.room.number != room.room.number ||
+          selected.room.type != room.room.type ||
+          selected.price != room.price) {
+        setState(() {
+          _busy = false;
+          _room = null;
+          _deposit.clear();
+          _rooms = Future.value(current);
+          _step = _Ask.room;
+          _error =
+              'The room or its price changed. Choose again before check-in.';
+        });
+        return;
+      }
+      if (deposit != _paid ||
+          _api.client != api.client ||
+          widget.businessId != api.businessId ||
+          (widget.today == null && _today != ghanaToday())) {
+        setState(() {
+          _busy = false;
+          _error = 'The walk-in changed. Review the guest and room again.';
+        });
+        return;
+      }
+      sent = true;
+      await api.walkIn(
         guest,
         roomId: room.room.id,
         nights: _forDay ? null : _nights,
         people: _guests!,
-        deposit: _paid,
+        deposit: deposit,
+        price: room.price!,
+        arrivalDay: _today,
       );
     } catch (e) {
       if (!mounted) return;
       AzamanHaptics.warn();
       _busy = false;
+      if (sent &&
+          (e is! ApiException ||
+              e.statusCode < 400 ||
+              e.statusCode >= 500 ||
+              e.statusCode == 408)) {
+        ref.invalidate(roomsProvider(widget.businessId));
+        ref.invalidate(frontDeskDayProvider);
+        setState(() => _checkDesk = true);
+        return;
+      }
       final code = e is ApiException ? e.code : null;
       _show(switch (code) {
+        'WALK_IN_CHANGED' ||
         'ROOM_NOT_READY' ||
         'ROOM_NOT_FOUND' ||
         'BOOKED' ||
@@ -206,6 +275,24 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
   Widget build(BuildContext context) {
     // Whether this hotel lets rooms for the day decides what is asked.
     final choices = ref.watch(hotelChoicesProvider(widget.businessId));
+    if (_checkDesk) {
+      return SettingsPage(
+        title: 'Walk-in',
+        lower: (context, tone, look) => Column(
+          children: [
+            SettingsNote(
+              'Check-in could not be confirmed. Check the front desk for ${_room!.room.name} before entering the guest or deposit again.',
+              look: look,
+            ),
+            SettingsButton(
+              look: look,
+              label: 'Back to desk',
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ],
+        ),
+      );
+    }
     final first = _step == _order.first;
     return PopScope(
       canPop: !_busy && first,
@@ -466,7 +553,7 @@ class _WalkInStepsState extends ConsumerState<WalkInSteps> {
           }
           final free = [
             for (final r in snap.requireData)
-              if (r.ready && r.bookable) r,
+              if (_eligible(r)) r,
           ];
           if (free.isEmpty) {
             return SettingsNote(

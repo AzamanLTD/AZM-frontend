@@ -155,7 +155,16 @@ void main() {
       expect(StationHours.parse('8:00-22:00').text, '08:00 to 22:00');
       expect(StationHours.parse('closed').text, 'Closed');
       expect(StationHours.parse('00:00-24:00').text, '24 hours');
-      for (final bad in [null, '', 'all day', '25:00-26:00', '08:00', 7]) {
+      for (final bad in [
+        null,
+        '',
+        'all day',
+        '25:00-26:00',
+        '24:00-08:00',
+        '08:00-08:00',
+        '08:00',
+        7,
+      ]) {
         expect(StationHours.parse(bad).known, isFalse, reason: '$bad');
         expect(StationHours.parse(bad).text, '—');
       }
@@ -338,6 +347,30 @@ void main() {
       expect(got.single.specialDays, isNull);
     });
 
+    test(
+      'invalid dates and overlapping exceptions cannot confirm hours',
+      () async {
+        for (final dates in [
+          ['2026-02-30'],
+          ['2026-12-22', '2026-12-22'],
+        ]) {
+          final server = _Server(
+            (_) => _ok([
+              _publicRow(
+                special: [
+                  for (final date in dates) {'date': date, 'isClosed': true},
+                ],
+              ),
+            ]),
+          );
+          final got = await StationReader(
+            server.api,
+          ).read((businessId: 'b1', bizId: 'AZB-b1', manage: false));
+          expect(got.single.specialDays, isNull);
+        }
+      },
+    );
+
     test('one unreadable holiday makes the holidays unknown', () async {
       final server = _Server(
         (_) => _ok([
@@ -358,6 +391,8 @@ void main() {
     test('another workplace\'s stations and broken lists are refused', () {
       for (final answer in [
         _ok([_row(business: 'b2')]),
+        _ok([_row(), _row()]),
+        _ok([_row()..['id'] = ' ']),
         http.Response('{"success":true}', 200),
         http.Response('{"success":true,"locations":[{}]}', 200),
       ]) {
@@ -739,6 +774,61 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
       expect(find.text('Closed now'), findsOneWidget);
     });
+
+    testWidgets('a new Ghana day refreshes the holiday calendar once', (
+      tester,
+    ) async {
+      var now = DateTime.utc(2026, 12, 22, 23, 59);
+      final server = _Server((_) => _ok([_publicRow()]));
+      await show(
+        tester,
+        server,
+        FuelStationSection(
+          access: _access({'shifts.view'}),
+          tone: WorkTone.of(null),
+          clock: () => now,
+        ),
+      );
+      server.answer = (_) => _ok([
+        _publicRow(
+          special: [
+            {'date': '2026-12-23', 'isClosed': true},
+          ],
+        ),
+      ]);
+      now = DateTime.utc(2026, 12, 23);
+      await tester.pump(const Duration(seconds: 30));
+      await settle(tester);
+      expect(find.text('Closed today'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 30));
+      expect(server.requests, hasLength(2));
+    });
+
+    testWidgets(
+      'station actions and expanded details stay with the workplace',
+      (tester) async {
+        final server = _Server((_) => _ok([_publicRow()]));
+        Widget at(String id) => FuelStationSection(
+          access: _access({'shifts.view'}, id: id),
+          tone: WorkTone.of(null),
+          clock: () => _tuesday,
+        );
+        await show(tester, server, at('b1'));
+        launches = false;
+        await tap(tester, 'station-week-s1');
+        await tap(tester, 'station-call-s1');
+        expect(find.byKey(const ValueKey('station-sun-s1')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('station-outcome-s1')),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(app(server, at('b2')));
+        await settle(tester);
+        expect(find.text('Tema Road'), findsOneWidget);
+        expect(find.byKey(const ValueKey('station-sun-s1')), findsNothing);
+        expect(find.byKey(const ValueKey('station-outcome-s1')), findsNothing);
+      },
+    );
 
     testWidgets('coming back to the app reads the hours again', (tester) async {
       final server = _Server((_) => _ok([_publicRow()]));

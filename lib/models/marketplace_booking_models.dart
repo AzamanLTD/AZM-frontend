@@ -845,6 +845,7 @@ class BusinessStory {
   final DateTime createdAt;
   final DateTime expiresAt;
   final DateTime? eventStartsAt;
+  final String? eventLocation;
   final String? username;
   final String? userProfilePictureUrl;
 
@@ -875,6 +876,7 @@ class BusinessStory {
     required this.createdAt,
     required this.expiresAt,
     this.eventStartsAt,
+    this.eventLocation,
     this.username,
     this.userProfilePictureUrl,
     this.offers = const [],
@@ -890,6 +892,16 @@ class BusinessStory {
     return BusinessStory(
       id: json['id']?.toString() ?? '',
       eventStartsAt: DateTime.tryParse(json['eventStartsAt']?.toString() ?? ''),
+      eventLocation: switch (json['eventLocation']) {
+        final String location
+            when location.trim().isNotEmpty &&
+                location.trim().length <= 120 &&
+                !RegExp(
+                  r'[\x00-\x1f\x7f-\x9f\u2028\u2029]',
+                ).hasMatch(location) =>
+          location.trim(),
+        _ => null,
+      },
       userId: json['userId']?.toString() ?? '',
       businessProfileId: json['businessProfileId']?.toString(),
       mediaUrl: json['mediaUrl'] as String? ?? '',

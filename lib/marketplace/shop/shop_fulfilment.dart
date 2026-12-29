@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/business_kit/business_api.dart' show readList, readTime;
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/utils/az_money.dart';
 
@@ -754,9 +755,14 @@ final storeFulfilmentOptionsProvider = FutureProvider.autoDispose
     });
 
 final myShopOrderProvider = FutureProvider.autoDispose
-    .family<ShopOrderView, String>(
-      (ref, orderId) => ref.read(shopFulfilmentApiProvider).myOrder(orderId),
-    );
+    .family<ShopOrderView, String>((ref, orderId) async {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      final order = await ref.watch(shopFulfilmentApiProvider).myOrder(orderId);
+      if (orderId.trim().isEmpty || order.id != orderId) {
+        throw const FormatException('This order did not match.');
+      }
+      return order;
+    });
 
 /// The staff side for one store, by BusinessProfile.id. Keyed by store, so
 /// changing store never shows or acts on the last one's orders.

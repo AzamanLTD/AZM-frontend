@@ -972,6 +972,92 @@ void main() {
       },
     );
 
+    test('a declined request opens its own record from the bell and push', () {
+      final longest = List.filled(200, 'a').join();
+      for (final id in ['req_1-test', longest]) {
+        final payload = {
+          'type': 'PARCEL_REQUEST_DECLINED',
+          'requestId': id,
+          'parcelId': 'unrelated',
+          'route': '/marketplace/transit/my-trips',
+        };
+        final expected = '/bookings?tab=parcels&request=$id';
+        expect(NotificationActionDispatcher.resolve(payload).route, expected);
+        expect(
+          NotificationActionDispatcher.routeForAction(
+            'OPEN_TRANSIT_TRIPS',
+            payload,
+          ),
+          expected,
+        );
+      }
+    });
+
+    test('invalid decline ids fall back to protected parcel history', () {
+      for (final bad in [
+        null,
+        123,
+        '',
+        'null',
+        'undefined',
+        ' abc ',
+        '../other',
+        'x&tab=stays',
+        '%2F',
+        List.filled(201, 'a').join(),
+      ]) {
+        final payload = {
+          'type': 'PARCEL_REQUEST_DECLINED',
+          'requestId': bad,
+          'parcelId': 'unrelated',
+        };
+        expect(
+          NotificationActionDispatcher.resolve(payload).route,
+          '/bookings?tab=parcels',
+        );
+        expect(
+          NotificationActionDispatcher.routeForAction(
+            'OPEN_TRANSIT_TRIPS',
+            payload,
+          ),
+          '/bookings?tab=parcels',
+        );
+      }
+    });
+
+    test('other transit notices never use a request id as a destination', () {
+      const payload = {
+        'type': 'PARCEL_UPDATE',
+        'requestId': 'req_1',
+        'parcelId': 'p_03',
+      };
+      expect(
+        NotificationActionDispatcher.resolve(payload).route,
+        '/bookings?tab=trips&parcel=p_03',
+      );
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'OPEN_TRANSIT_TRIPS',
+          payload,
+        ),
+        '/bookings?tab=trips',
+      );
+    });
+
+    test('type-only parcel pushes use the same destinations as the bell', () {
+      String? route(String type, [Object? id]) =>
+          NotificationActionDispatcher.resolve({
+            'type': type,
+            'parcelId': id,
+            'route': '/marketplace/transit/my-trips',
+          }).route;
+      expect(route('PARCEL_REQUEST_DECLINED'), '/bookings?tab=parcels');
+      expect(route('PARCEL_UPDATE', 'p_03'), '/bookings?tab=trips&parcel=p_03');
+      for (final bad in [null, 'undefined', 'null', 'a&b', 123]) {
+        expect(route('PARCEL_UPDATE', bad), '/bookings?tab=trips');
+      }
+    });
+
     test('a transit notice opens the trips tab', () {
       expect(
         NotificationActionDispatcher.routeForAction('OPEN_TRANSIT_TRIPS', null),

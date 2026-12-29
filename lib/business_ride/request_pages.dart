@@ -6,25 +6,28 @@ import 'package:flutter/material.dart';
 /// Retain only cursors, never a stack of previous pages of contact details.
 /// A refreshed first page (including a different account or trip) gets a
 /// fresh state. Late responses then belong to a disposed widget.
-class RequestPages extends StatefulWidget {
+class RequestPages<T extends ParcelPage<Object>> extends StatefulWidget {
   RequestPages({
     required this.first,
     required this.look,
     required this.read,
     required this.items,
+    this.label = 'requests',
   }) : super(key: ObjectKey(first));
 
-  final ParcelRequestPage first;
+  final String label;
+  final T first;
   final SettingsLook look;
-  final Future<ParcelRequestPage> Function(String?) read;
-  final List<Widget> Function(ParcelRequestPage) items;
+  final Future<T> Function(String?) read;
+  final List<Widget> Function(T) items;
 
   @override
-  State<RequestPages> createState() => _RequestPagesState();
+  State<RequestPages<T>> createState() => _RequestPagesState<T>();
 }
 
-class _RequestPagesState extends State<RequestPages> {
-  late ParcelRequestPage page = widget.first;
+class _RequestPagesState<T extends ParcelPage<Object>>
+    extends State<RequestPages<T>> {
+  late T page = widget.first;
   final history = <String?>[null];
   bool loading = false;
   bool? retry;
@@ -70,27 +73,27 @@ class _RequestPagesState extends State<RequestPages> {
       if (history.length > 1)
         SettingsButton(
           look: widget.look,
-          label: 'Previous requests',
+          label: 'Previous ${widget.label}',
           onTap: loading ? null : () => move(false),
         ),
       if (loading)
         const LinearProgressIndicator()
       else if (retry case final forward?) ...[
-        SettingsNote('Could not load requests.', look: widget.look),
+        SettingsNote('Could not load ${widget.label}.', look: widget.look),
         SettingsButton(
           look: widget.look,
-          label: 'Retry requests',
+          label: 'Retry ${widget.label}',
           onTap: () => move(forward),
         ),
       ] else ...[
         if (page.nextCursor != null)
           SettingsButton(
             look: widget.look,
-            label: 'Next requests',
+            label: 'Next ${widget.label}',
             onTap: () => move(true),
           ),
         if (page.rows.isEmpty && history.length > 1)
-          SettingsNote('No more requests here.', look: widget.look),
+          SettingsNote('No more ${widget.label} here.', look: widget.look),
         ...widget.items(page),
       ],
     ],

@@ -85,6 +85,23 @@ class SocketService {
 
   /// What this person may do at a job changed: the business paused them,
   /// brought them back, or gave them another job or other rights.
+  final _dutyUpdates =
+      StreamController<({String business, String kind})>.broadcast();
+  Stream<({String business, String kind})> get dutyUpdates =>
+      _dutyUpdates.stream;
+
+  void _dutyUpdate(dynamic data) {
+    if (data is! Map) return;
+    final business = data['businessProfileId'];
+    final kind = data['kind'];
+    if (business is String &&
+        business.isNotEmpty &&
+        kind is String &&
+        const {'ROOM', 'STOCK'}.contains(kind)) {
+      _dutyUpdates.add((business: business, kind: kind));
+    }
+  }
+
   final _workAccessChanges = StreamController<void>.broadcast();
   Stream<void> get workAccessChanges => _workAccessChanges.stream;
 
@@ -432,6 +449,9 @@ class SocketService {
   @visibleForTesting
   void dispatchTestEvent(String event, dynamic data) {
     switch (event) {
+      case 'duty_handover_changed':
+        _dutyUpdate(data);
+        break;
       case 'new_trade_request':
         _safeMapCallback(_onNewTradeRequest, data, event);
         break;
@@ -659,6 +679,7 @@ class SocketService {
     );
     socket.on('biz_new_message', (_) => _supportUpdates.add(null));
     socket.on('customer_chat_changed', (_) => _customerChatChanges.add(null));
+    socket.on('duty_handover_changed', _dutyUpdate);
     socket.on('work_access_changed', (_) => _workAccessChanges.add(null));
     socket.on('story_deleted', (data) {
       if (data is Map && data['storyId'] != null) {

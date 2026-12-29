@@ -243,20 +243,59 @@ class DeskApi extends BusinessApi {
     }
   }
 
-  /// [nights] null is a room for the day.
+  /// [nights] null is a room for the day. A transport success without
+  /// the matching checked-in reservation is an uncertain write.
   Future<void> walkIn(
     WalkInGuest guest, {
     required String roomId,
     required int? nights,
     required int people,
+    required String price,
+    required DateTime arrivalDay,
     String? deposit,
-  }) => post('/business-os/hotel/front-desk/walk-in', {
-    ...guest.sent,
-    'roomId': roomId,
-    if (nights == null) 'stay': 'DAY' else 'nights': nights,
-    'partySize': people,
-    'depositGhs': ?deposit,
-  });
+  }) async {
+    final answer = await post('/business-os/hotel/front-desk/walk-in', {
+      ...guest.sent,
+      'expectedTotalGhs': price,
+      'expectedArrivalDay': DateTime.utc(
+        arrivalDay.year,
+        arrivalDay.month,
+        arrivalDay.day,
+      ).toIso8601String().substring(0, 10),
+      'roomId': roomId,
+      if (nights == null) 'stay': 'DAY' else 'nights': nights,
+      'partySize': people,
+      'depositGhs': ?deposit,
+    });
+    final row = readMap(answer['data']);
+    final start = readTime(row['startDatetime'])?.toUtc();
+    final end = readTime(row['endDatetime'])?.toUtc();
+    final day = DateTime.utc(arrivalDay.year, arrivalDay.month, arrivalDay.day);
+    final normalizedName = guest.name?.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (readText(row['id']) == null ||
+        row['businessProfileId'] != businessId ||
+        row['serviceItemId'] != roomId ||
+        row['status'] != 'CHECKED_IN' ||
+        row['partySize'] != people ||
+        row['kind'] != (nights == null ? 'DAY' : 'NIGHT') ||
+        readText(row['customerId']) != guest.account?.id ||
+        (guest.account == null && row['guestName'] != normalizedName) ||
+        start == null ||
+        end == null ||
+        !end.isAfter(start) ||
+        (nights == null
+            ? start.isBefore(day) ||
+                  end.isAfter(day.add(const Duration(days: 1)))
+            : start != day || end != day.add(Duration(days: nights))) ||
+        row['currency'] != 'GHS' ||
+        readCedis(row['amountGhs']) != price ||
+        (deposit == null
+            ? row['depositGhs'] != null &&
+                  readCedis(row['depositGhs']) != '0.00'
+            : pesewasOf(readCedis(row['depositGhs'])) != pesewasOf(deposit))) {
+      throw const FormatException('Walk-in confirmation does not match.');
+    }
+  }
 }
 
 final deskApiProvider = Provider.autoDispose.family<DeskApi, String>(

@@ -899,78 +899,151 @@ Future<int?> showAssignSheet(
   final current = table.waiter?.id;
   final floor = ref.read(floorControllerProvider.notifier);
   final c = ref.read(themeProvider).colors;
+  bool matches(FloorTable? fresh) =>
+      fresh != null &&
+      fresh.status == 'OPEN' &&
+      fresh.tableId == table.tableId &&
+      fresh.locationId == table.locationId &&
+      fresh.waiter?.id == current;
+  final candidates = {
+    for (final w in waiters)
+      if (w.id > 0) w.id,
+  };
+  var expired = false;
   final chosen = await showModalBottomSheet<int>(
     context: context,
     backgroundColor: c.surface,
-    builder: (ctx) => SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            floorSheetTitle(c, 'Give this table to'),
-            const SizedBox(height: 8),
-            for (final w in waiters)
-              ListTile(
-                key: ValueKey('assign-${w.id}'),
-                contentPadding: EdgeInsets.zero,
-                leading: FloorTableMark(
-                  label: w.name.substring(0, 1).toUpperCase(),
-                  colors: c,
-                  size: 36,
-                ),
-                title: Text(
-                  w.name,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                subtitle: w.role == null
-                    ? null
-                    : Text(
-                        _roleLabel(w.role!),
-                        style: TextStyle(color: c.textSecondary, fontSize: 12),
-                      ),
-                trailing: current == w.id
-                    ? Icon(HugeIconsStroke.tick02, color: c.success)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(w.id),
-              ),
-            ListTile(
-              key: const ValueKey('assign-nobody'),
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                HugeIconsStroke.userRemove01,
-                color: c.textSecondary,
-              ),
-              title: Text(
-                'Nobody',
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onTap: () => Navigator.of(ctx).pop(-1),
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (ctx) => Consumer(
+      builder: (context, sheet, _) {
+        final live = sheet.watch(floorControllerProvider).valueOrNull;
+        final fresh = live?.byTab(table.tabId);
+        if (expired ||
+            !identical(floor, sheet.watch(floorControllerProvider.notifier)) ||
+            live == null ||
+            !live.canAssign ||
+            fresh == null ||
+            !matches(fresh)) {
+          expired = true;
+          return SafeArea(
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Table access changed. Close picker.'),
             ),
-          ],
-        ),
-      ),
+          );
+        }
+        // Only count tables on this floor. A person's presence in this list
+        // means they can serve here, not that they are on shift.
+        final loads = <int, int>{};
+        for (final row in live.tables) {
+          final id = row.waiter?.id;
+          if (id == null || row.locationId != fresh.locationId) continue;
+          loads[id] = (loads[id] ?? 0) + 1;
+        }
+        final eligible = {
+          for (final w in live.waiters)
+            if (candidates.contains(w.id)) w.id: w,
+        }.values.toList();
+        final attention = [
+          if (fresh.readyCount > 0) '${fresh.readyCount} ready',
+          if (fresh.awaitingTickets > 0) '${fresh.awaitingTickets} to confirm',
+          if (fresh.billRequested) 'Bill requested',
+        ];
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.8,
+            ),
+            child: ListView.builder(
+              key: const ValueKey('floor-assign-list'),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+              shrinkWrap: true,
+              itemCount: eligible.length + 2,
+              itemBuilder: (_, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: floorSheetTitle(
+                      c,
+                      'Assign ${fresh.title}',
+                      sub: attention.isEmpty
+                          ? 'Tables on this floor'
+                          : attention.join(' · '),
+                    ),
+                  );
+                }
+                if (index == eligible.length + 1) {
+                  return ListTile(
+                    key: const ValueKey('assign-nobody'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      HugeIconsStroke.userRemove01,
+                      color: c.textSecondary,
+                    ),
+                    title: Text(
+                      current == null ? 'Unassigned' : 'Remove assignment',
+                    ),
+                    onTap: current == null
+                        ? null
+                        : () => Navigator.of(ctx).pop(-1),
+                  );
+                }
+                final w = eligible[index - 1];
+                final count = loads[w.id] ?? 0;
+                final role = w.role?.trim();
+                final name = w.name.trim();
+                final selected = w.id == current;
+                return ListTile(
+                  key: ValueKey('assign-${w.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: FloorTableMark(
+                    label: name.isEmpty
+                        ? '—'
+                        : name.characters.first.toUpperCase(),
+                    colors: c,
+                    size: 36,
+                  ),
+                  title: Text(
+                    name.isEmpty ? '—' : name,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    [
+                      if (role != null && role.isNotEmpty) _roleLabel(role),
+                      '$count ${count == 1 ? 'table' : 'tables'} here',
+                      if (selected) 'Current',
+                    ].join(' · '),
+                    style: TextStyle(color: c.textSecondary, fontSize: 12),
+                  ),
+                  trailing: selected
+                      ? Icon(HugeIconsStroke.tick02, color: c.success)
+                      : null,
+                  onTap: selected ? null : () => Navigator.of(ctx).pop(w.id),
+                );
+              },
+            ),
+          ),
+        );
+      },
     ),
   );
-  if (chosen == null || !context.mounted) return null;
+  if (expired || chosen == null || !context.mounted) return null;
   final live = ref.read(floorControllerProvider).valueOrNull;
   final fresh = live?.byTab(table.tabId);
   if (!identical(floor, ref.read(floorControllerProvider.notifier)) ||
       live == null ||
       !live.canAssign ||
-      fresh == null ||
-      fresh.status != 'OPEN' ||
-      fresh.locationId != table.locationId ||
-      fresh.waiter?.id != current ||
-      (chosen != -1 && !live.waiters.any((w) => w.id == chosen))) {
+      !matches(fresh) ||
+      (chosen == -1
+          ? current == null
+          : chosen == current ||
+                !candidates.contains(chosen) ||
+                !live.waiters.any((w) => w.id == chosen))) {
     return null;
   }
   return chosen;

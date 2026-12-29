@@ -19,7 +19,13 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Whether the person looking holds one of [rights] here. Unknown is no.
 bool mayRide(WidgetRef ref, String businessId, List<String> rights) {
-  final hands = ref.watch(handsProvider(businessId)).valueOrNull;
+  final hands = ref.watch(handsProvider(businessId)).asData?.value;
+  return hands != null && rights.any(hands.can);
+}
+
+/// Check again after a confirmation sheet, a route return or a queued tap.
+bool stillMayRide(WidgetRef ref, String businessId, List<String> rights) {
+  final hands = ref.read(handsProvider(businessId)).asData?.value;
   return hands != null && rights.any(hands.can);
 }
 

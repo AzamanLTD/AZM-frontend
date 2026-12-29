@@ -39,13 +39,18 @@ Future<List<String>> _work(
           ),
         ),
       ),
-      GoRoute(
-        path: '/business-trips',
-        builder: (_, state) {
-          opened.add('${state.uri}');
-          return const SizedBox();
-        },
-      ),
+      for (final path in [
+        '/business-trips',
+        '/business-rooms',
+        '/business-vehicles',
+      ])
+        GoRoute(
+          path: path,
+          builder: (_, state) {
+            opened.add('${state.uri}');
+            return const SizedBox();
+          },
+        ),
     ],
   );
   addTearDown(router.dispose);
@@ -85,6 +90,41 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(opened.first, '/business-trips?business=b1');
   });
+
+  for (final (kind, right, key, path) in [
+    ('LOGISTICS', 'transit.trips.manage', 'work-trips', 'trips'),
+    ('LOGISTICS', 'transit.fleet.view', 'work-vehicles', 'vehicles'),
+    ('HOSPITALITY', 'hotel.rooms.view', 'work-rooms', 'rooms'),
+    ('HOSPITALITY', 'hotel.front_desk.manage', 'work-rooms', 'rooms'),
+    ('HOSPITALITY', 'hotel.rates.manage', 'work-rooms', 'rooms'),
+  ]) {
+    testWidgets(
+      'Work opens the permitted $path list with $right at the selected workplace',
+      (tester) async {
+        final opened = await _work(tester, kind: kind, rights: {right});
+        final button = find.byKey(ValueKey(key));
+        await tester.ensureVisible(button);
+        await tester.pump();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(opened.first, '/business-$path?business=b1');
+      },
+    );
+  }
+
+  for (final (kind, right, key) in [
+    ('LOGISTICS', 'transit.fleet.manage', 'work-vehicles'),
+    ('HOSPITALITY', 'hotel.rooms.manage', 'work-rooms'),
+    ('RETAIL', 'hotel.rooms.view', 'work-rooms'),
+    ('HOSPITALITY', 'transit.fleet.view', 'work-vehicles'),
+  ]) {
+    testWidgets('$kind with $right cannot open an unavailable $key list', (
+      tester,
+    ) async {
+      await _work(tester, kind: kind, rights: {right});
+      expect(find.byKey(ValueKey(key)), findsNothing);
+    });
+  }
 
   testWidgets('without the right there is no way to them', (tester) async {
     await _work(tester, kind: 'LOGISTICS', rights: const {});

@@ -70,6 +70,7 @@ class _Api extends ApiClient {
           'eventStartsAt': fields['eventStartsAt'],
           'eventEndsAt': fields['eventEndsAt'],
           'expiresAt': fields['eventEndsAt'],
+          'eventLocation': fields['eventLocation'],
           ...changes,
         },
       }),
@@ -84,11 +85,13 @@ void main() {
   final end = start.add(const Duration(hours: 2));
   StayEventDraft draft({
     String title = 'Jazz #EVENT',
+    String eventLocation = '',
     DateTime? from,
     DateTime? to,
   }) => StayEventDraft(
     businessId: 'b1',
     title: title,
+    eventLocation: eventLocation,
     start: from ?? start,
     end: to ?? end,
   );
@@ -115,12 +118,42 @@ void main() {
       },
     );
   }
+  test('sends only the trimmed event venue, omitting blank input', () async {
+    final api = _Api();
+    await draft(eventLocation: '  Roof terrace  ').publish(api, media());
+    expect(api.upload.fields['eventLocation'], 'Roof terrace');
+    await draft(eventLocation: '  ').publish(api, media());
+    expect(api.upload.fields.containsKey('eventLocation'), isFalse);
+    await draft(eventLocation: 'a' * 120).publish(api, media());
+    expect(api.upload.fields['eventLocation'], 'a' * 120);
+  });
+  test('a missing or changed room cannot confirm the event', () async {
+    for (final venue in [null, 'Lobby']) {
+      final api = _Api()..changes = {'eventLocation': venue};
+      await expectLater(
+        draft(eventLocation: 'Terrace').publish(api, media()),
+        throwsA(
+          isA<StoryPublishFailure>().having(
+            (e) => e.mayBePosted,
+            'unknown',
+            true,
+          ),
+        ),
+      );
+      expect(api.calls, 1);
+    }
+  });
   test(
     'reject past dates, empty names, reversed times and multi-year listings before upload',
     () async {
       final api = _Api();
       for (final invalid in [
         draft(from: now),
+        draft(eventLocation: 'a' * 121),
+        draft(eventLocation: 'Roof\nterrace'),
+        draft(eventLocation: 'Roof\u0090terrace'),
+        draft(eventLocation: 'Roof\r'),
+        draft(eventLocation: 'Roof\u2028terrace'),
         draft(title: '#event'),
         draft(title: 'a' * 500),
         draft(to: start),
@@ -143,6 +176,7 @@ void main() {
     () async {
       for (final changes in <Json>[
         {'eventStartsAt': null},
+        {'eventLocation': 'Unexpected room'},
         {'eventEndsAt': null},
         {'expiresAt': start.toIso8601String()},
         {'businessProfileId': 'other'},
@@ -185,6 +219,7 @@ void main() {
       await showPage(t, server, news);
       await tapKey(t, 'event-new');
       expect(byKey('event-title'), findsOneWidget);
+      expect(byKey('event-location'), findsOneWidget);
       expect(byKey('news-write'), findsNothing);
       expect(t.widget<SettingsButton>(byKey('event-publish')).onTap, isNull);
       expect(server.reads, 0);

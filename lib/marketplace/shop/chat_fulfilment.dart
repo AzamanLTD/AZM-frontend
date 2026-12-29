@@ -1,5 +1,7 @@
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,7 +27,7 @@ class ChatFulfilment extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final options = ref.watch(_chatOptions(businessId)).asData?.value;
-    if (options == null || !options.delivery || !options.pickup) {
+    if (options == null || (!options.delivery && !options.pickup)) {
       return const SizedBox.shrink();
     }
     final colors = ref.watch(themeProvider).colors;
@@ -55,9 +57,33 @@ class ChatFulfilment extends ConsumerWidget {
         alignment: WrapAlignment.center,
         spacing: 8,
         children: [
-          Text('Basket', style: TextStyle(color: colors.textSecondary)),
-          choice('PICKUP', 'Pickup'),
-          choice('DELIVERY', 'Delivery'),
+          TextButton(
+            key: const ValueKey('chat-review-basket'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: colors.textPrimary,
+            ),
+            onPressed: () async {
+              // A tap can land between a basket switch and the next frame.
+              final current = ref.read(cartProvider);
+              if (current.businessProfileId != businessId ||
+                  current.isEmpty ||
+                  current.isCheckingOut) {
+                return;
+              }
+              await context.push<void>(AzRoutes.cart);
+              if (context.mounted) ref.invalidate(_chatOptions(businessId));
+            },
+            child: Text('Basket (${cart.itemCount})'),
+          ),
+          if (options.pickup && options.delivery) ...[
+            choice('PICKUP', 'Pickup'),
+            choice('DELIVERY', 'Delivery'),
+          ] else
+            Text(
+              options.pickup ? 'Pickup only' : 'Delivery only',
+              style: TextStyle(color: colors.textSecondary),
+            ),
         ],
       ),
     );

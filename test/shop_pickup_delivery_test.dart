@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/chat_fulfilment.dart';
@@ -83,6 +85,7 @@ class _FakeApi extends ShopFulfilmentApi {
   int myOrderReads = 0;
   final newCodeCalls = <String>[];
   bool failNewCode = false;
+  Map<String, dynamic>? afterRenewal;
 
   @override
   Future<ShopOrderView> newPickupCode(String orderId) async {
@@ -90,8 +93,9 @@ class _FakeApi extends ShopFulfilmentApi {
     if (failNewCode) {
       throw ApiException(message: 'No', statusCode: 409, code: 'ORDER_CLOSED');
     }
-    mine = _orderJson(code: '135790');
-    return ShopOrderView.fromJson(mine);
+    final reply = _orderJson(code: '135790');
+    mine = afterRenewal ?? reply;
+    return ShopOrderView.fromJson(reply);
   }
 
   @override
@@ -223,6 +227,85 @@ void main() {
       await _frames(tester);
       expect(api.myOrderReads, greaterThan(before));
       expect(find.text('Handed over'), findsWidgets);
+      expect(find.byKey(const ValueKey('shop-order-qr')), findsNothing);
+    });
+
+    testWidgets('a missed delivery handover is reconciled on resume', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..mine = _orderJson(fulfilment: 'DELIVERY', code: '246810');
+      await pumpOrder(tester, api);
+      expect(find.text('246 810'), findsOneWidget);
+      final before = api.myOrderReads;
+      // A malformed old code in a final response must never be displayed.
+      api.mine = _orderJson(
+        fulfilment: 'DELIVERY',
+        stage: 'HANDED_OVER',
+        code: '246810',
+      );
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await _frames(tester);
+      expect(api.myOrderReads, greaterThan(before));
+      expect(find.text('Handed over'), findsWidgets);
+      expect(find.text('246 810'), findsNothing);
+      expect(find.byKey(const ValueKey('shop-order-qr')), findsNothing);
+    });
+
+    testWidgets('a different order cannot replace the chosen delivery', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..mine = _orderJson(id: 'o-2', fulfilment: 'DELIVERY', code: '246810');
+      await pumpOrder(tester, api);
+      expect(find.text('This order did not load.'), findsOneWidget);
+      expect(find.text('246 810'), findsNothing);
+      expect(find.text('12 Oxford St, Osu, Accra'), findsNothing);
+    });
+
+    for (final field in [
+      {'status': 'CANCELLED'},
+      {'status': 'COMPLETED'},
+      {'status': 'AWAITING_PAYMENT', 'awaitingShop': true},
+      {'pickupQr': 'azaman-pickup:v1:o-2:246810'},
+      {'pickupQr': 'azaman-pickup:v1:o-1:246811'},
+    ]) {
+      testWidgets('delivery never shows a stale or mismatched code $field', (
+        tester,
+      ) async {
+        final api = _FakeApi()
+          ..mine = {
+            ..._orderJson(fulfilment: 'DELIVERY', code: '246810'),
+            ...field,
+          };
+        await pumpOrder(tester, api);
+        expect(find.text('246 810'), findsNothing);
+        expect(find.byKey(const ValueKey('shop-order-qr')), findsNothing);
+      });
+    }
+
+    testWidgets('a handover during renewal cannot announce a new code', (
+      tester,
+    ) async {
+      final api = _FakeApi()..afterRenewal = _orderJson(stage: 'HANDED_OVER');
+      await pumpOrder(tester, api);
+      await tester.tap(find.byKey(const ValueKey('shop-order-new-code')));
+      await _frames(tester);
+      expect(api.newCodeCalls, ['o-1']);
+      expect(find.text('Your new code is ready.'), findsNothing);
+      expect(
+        find.text('The order changed. Check the latest details.'),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('shop-order-qr')), findsNothing);
     });
 
@@ -562,6 +645,72 @@ void main() {
         await _frames(tester);
         expect(find.text('Delivery'), findsNothing);
         expect(container.read(cartProvider).selectedFulfilment, isNull);
+      },
+    );
+
+    testWidgets(
+      'chat opens its own basket and returns without sending an order',
+      (tester) async {
+        final container = ProviderContainer(
+          overrides: [
+            shopFulfilmentApiProvider.overrideWithValue(
+              _FakeApi(options: const ShopFulfilmentOptions(pickup: false)),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(
+                body: Column(
+                  children: [
+                    ChatFulfilment(businessId: 'bp-1'),
+                    ChatFulfilment(businessId: 'other'),
+                  ],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AzRoutes.cart,
+              builder: (_, _) => const Scaffold(body: Text('Review order')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        final cart = container.read(cartProvider.notifier);
+        cart.addItem(
+          businessProfileId: 'bp-1',
+          businessName: 'Market',
+          productId: 'p1',
+          name: 'Bag',
+          quantity: 2,
+          unitPriceGhs: '25.00',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Delivery only'), findsOneWidget);
+        expect(find.text('Pickup'), findsNothing);
+        final target = find.text('Basket (2)');
+        expect(target, findsOneWidget);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.text('Review order'), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(target, findsOneWidget);
+        expect(container.read(cartProvider).itemCount, 2);
+        cart.clearCart();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.text('Review order'), findsNothing);
+        expect(target, findsNothing);
       },
     );
 

@@ -345,7 +345,7 @@ Future<GoRouter> _pumpHub(
         }),
         myParcelsProvider.overrideWith((ref) async {
           if (travelOnly || tablesOnly) fail('Travel loaded waybills');
-          return const <MyParcel>[];
+          return const WaybillPage([], null);
         }),
         myParcelRequestsProvider.overrideWith((ref) async {
           if (travelOnly || tablesOnly) fail('Travel loaded parcel requests');

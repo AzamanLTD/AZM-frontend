@@ -6,7 +6,10 @@ import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_stock/suppliers_screen.dart';
+import 'package:azaman/work/duty_handovers.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
+import '../support/chat_server_fake.dart' show SignedInMember;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +63,7 @@ Json _counted(String id, String name, int had, {int? counted, Json? more}) => {
 
 class _Shop extends BusinessServer {
   _Shop({super.rights, super.owner});
+  String? scan;
 
   @override
   String get kind => 'RETAIL';
@@ -75,12 +79,25 @@ class _Shop extends BusinessServer {
   ];
   List<Json> suppliers = [_makola];
   List<Json> counts = [];
+  final handoverReads = <String?>[];
 
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
+  Json receiptReply = {};
+  Json expenseReply = {};
+
+  Answer _duties(String? kind) {
+    handoverReads.add(kind);
+    return (200, {'success': true, 'offers': [], 'eligible': [], 'review': []});
+  }
 
   @override
   Answer read(String path, Map<String, String> query) => switch (path) {
+    '/duty-handovers' => _duties(query['kind']),
+    '/retail/products/lookup' => (
+      200,
+      {'id': query['barcode'] == '00123' ? 'g' : 'other', 'name': 'Rice'},
+    ),
     '/retail/low-stock' => (200, {'success': true, 'items': low}),
     '/retail/purchase-orders' => (
       200,
@@ -141,7 +158,17 @@ class _Shop extends BusinessServer {
           {'success': false, 'message': 'Purchase order already received.'},
         );
       }
-      orders[at] = {...orders[at], 'status': body['status']};
+      final came = body['came'] as Map? ?? const {};
+      orders[at] = {
+        ...orders[at],
+        'status': body['status'],
+        if (body['status'] == 'RECEIVED')
+          'items': [
+            for (final item in orders[at]['items'] as List<Json>)
+              {...item, 'receivedQty': came[item['id']] ?? item['quantity']},
+          ],
+        ...receiptReply,
+      };
       return _lost((200, {'success': true, 'purchaseOrder': orders[at]}));
     }
     if (path == '/finance/spending') {
@@ -154,6 +181,7 @@ class _Shop extends BusinessServer {
             'at': _now.toIso8601String(),
             'name': 'Goods and supplies',
             'amountGhs': body['amountGhs'],
+            ...expenseReply,
           },
         },
       );
@@ -186,7 +214,7 @@ class _Shop extends BusinessServer {
       counts = [
         {...counts.first, 'status': 'RECONCILED'},
       ];
-      return (200, {'success': true, 'stockCount': counts.first});
+      return _lost((200, {'success': true, 'stockCount': counts.first}));
     }
     if (path.contains('/items/')) {
       final items = counts.first['items'] as List<Json>;
@@ -197,7 +225,7 @@ class _Shop extends BusinessServer {
         if (body['systemQty'] != null) 'systemQty': body['systemQty'],
         'stockState': 'SAME',
       };
-      return (200, {'success': true, 'item': items[at]});
+      return _lost((200, {'success': true, 'item': items[at]}));
     }
     return (404, {'success': false, 'message': 'No $path'});
   }
@@ -212,13 +240,89 @@ Future<void> _show(WidgetTester tester, _Shop server, Widget page) => showPage(
   tester,
   server,
   page,
-  more: [azClockProvider.overrideWithValue(() => _now)],
+  more: [
+    azClockProvider.overrideWithValue(() => _now),
+    receivingScannerProvider.overrideWithValue((_) async => server.scan),
+  ],
 );
 
 String _textOf(WidgetTester tester, String key) =>
     tester.widget<Text>(byKey(key)).data!;
 
 void main() {
+  testWidgets(
+    'older open counts stay reachable without creating another count',
+    (tester) async {
+      final server = _Shop()
+        ..counts = [
+          for (final status in ['OPEN', 'COUNTED', 'RECONCILED', 'UNKNOWN'])
+            {
+              'id': status,
+              'countNumber': 'SC-$status',
+              'status': status,
+              'items': [_counted('a', 'Rice', 12)],
+            },
+        ];
+      await showPage(
+        tester,
+        server,
+        const StockScreen(businessId: 'biz'),
+        more: [authProvider.overrideWith((_) => SignedInMember())],
+      );
+      expect(byKey('stock-count-OPEN'), findsOneWidget);
+      expect(byKey('stock-count-RECONCILED'), findsNothing);
+      expect(byKey('stock-count-UNKNOWN'), findsNothing);
+      await tapKey(tester, 'stock-count-COUNTED');
+      expect(
+        tester.widget<DutyHandovers>(find.byType(DutyHandovers)).jobId,
+        'COUNTED',
+      );
+      expect(server.said, isEmpty);
+    },
+  );
+
+  for (final manage in [false, true]) {
+    testWidgets('open count handovers require retail.manage ($manage)', (
+      tester,
+    ) async {
+      final server =
+          _Shop(
+              owner: false,
+              rights: ['retail.view', if (manage) 'retail.manage'],
+            )
+            ..counts = [
+              {
+                'id': 'c1',
+                'countNumber': 'SC-1',
+                'status': 'OPEN',
+                'items': [_counted('a', 'Rice', 12)],
+              },
+            ];
+      await showPage(
+        tester,
+        server,
+        const CountScreen(businessId: 'biz', countId: 'c1'),
+        more: [authProvider.overrideWith((_) => SignedInMember())],
+      );
+      expect(server.handoverReads, manage ? ['STOCK'] : isEmpty);
+      final handovers = find.byType(DutyHandovers);
+      if (!manage) {
+        expect(handovers, findsNothing);
+        return;
+      }
+      final duty = tester.widget<DutyHandovers>(handovers);
+      expect(duty.businessId, 'biz');
+      expect(duty.jobId, 'c1');
+      expect(duty.kind, 'STOCK');
+      server.counts.single['status'] = 'RECONCILED';
+      duty.onChanged();
+      await settle(tester);
+      expect(handovers, findsNothing);
+      expect(byKey('count-next'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+  }
+
   group('the page', () {
     testWidgets('says what runs low, the emptiest first, and what comes', (
       tester,
@@ -238,6 +342,42 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'available excludes reserved and incoming packs reduce the replenishment gap',
+      (tester) async {
+        final server = _Shop()
+          ..low = [
+            {
+              'id': 'g-rice',
+              'name': 'Rice',
+              'stockQty': 2,
+              'reservedQty': 5,
+              'lowStockThreshold': 125,
+            },
+            {
+              'id': 'g-oil',
+              'name': 'Oil',
+              'stockQty': null,
+              'reservedQty': null,
+              'lowStockThreshold': 10,
+            },
+          ];
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        expect(find.text('2 left'), findsOneWidget);
+        expect(
+          find.text(
+            '5 set aside · 120 on the way · 4 units to clear low stock',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: byKey('low-g-oil'), matching: find.text('—')),
+          findsOneWidget,
+        );
+        expect(find.text('None left'), findsNothing);
+      },
+    );
 
     testWidgets('who may only look sees no button', (tester) async {
       await _show(
@@ -400,6 +540,25 @@ void main() {
       expect(find.text('It is on the shelf.'), findsOneWidget);
     });
 
+    testWidgets('a scan finds one order line without accepting the delivery', (
+      tester,
+    ) async {
+      final server = await open(tester, [
+        _line('l1', 'g', 'Rice', 5),
+        _line('l2', 'g2', 'Oil', 6),
+      ]);
+      await tapKey(tester, 'receive-missing');
+      server.scan = 'unknown';
+      await tapKey(tester, 'receive-scan');
+      expect(find.textContaining('does not match'), findsOneWidget);
+      server.scan = '00123';
+      await tapKey(tester, 'receive-scan');
+      await typeIn(tester, 'came-many', '2');
+      await tapKey(tester, 'came-save');
+      expect(find.text('2 of 5'), findsOneWidget);
+      expect(server.said, isEmpty);
+    });
+
     testWidgets('short: only what came is sent and only that is paid', (
       tester,
     ) async {
@@ -467,6 +626,126 @@ void main() {
         '/finance/spending',
       ]);
       expect(find.text('It is on the shelf.'), findsOneWidget);
+    });
+
+    for (final (description, reply) in <(String, Json)>[
+      ('wrong order', {'id': 'another'}),
+      ('wrong business', {'businessProfileId': 'another'}),
+      ('wrong status', {'status': 'CANCELLED'}),
+      (
+        'short receipt',
+        {
+          'items': [
+            _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 3}),
+          ],
+        },
+      ),
+      (
+        'other price',
+        {
+          'items': [
+            _line(
+              'l1',
+              'g',
+              'Rice',
+              5,
+              more: {'receivedQty': 5, 'unitCostGhs': '100'},
+            ),
+          ],
+        },
+      ),
+    ]) {
+      testWidgets(
+        'a mismatched receipt never writes an expense: $description',
+        (tester) async {
+          final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+          server.receiptReply = reply;
+          await tapKey(tester, 'receive-everything');
+          await tapKey(tester, 'paid-yes');
+          await tapKey(tester, 'receive-next');
+          expect(byKey('receive-error'), findsOneWidget);
+          expect(server.said, hasLength(1));
+          expect(find.text('It is on the shelf.'), findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      'a lost response with different quantities cannot book the expected cost',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        server.loseAnswer = true;
+        server.receiptReply = {
+          'items': [
+            _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 2}),
+          ],
+        };
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        await tapKey(tester, 'receive-next');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(server.said, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'an explicit refusal is not a receipt even when another worker received it',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        server.orders = [
+          _order(
+            '1',
+            [
+              _line('l1', 'g', 'Rice', 5, more: {'receivedQty': 5}),
+            ],
+            more: {'status': 'RECEIVED'},
+          ),
+        ];
+        server.refuse = (409, 'CHANGED', 'Another worker received it.');
+        await tapKey(tester, 'receive-next');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(server.said, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'a different recorded expense asks the member to check Money before retrying',
+      (tester) async {
+        final server = await open(tester, [_line('l1', 'g', 'Rice', 5)]);
+        server.expenseReply = {'amountGhs': '23.00'};
+        await tapKey(tester, 'receive-everything');
+        await tapKey(tester, 'paid-yes');
+        await tapKey(tester, 'receive-next');
+        expect(server.said, hasLength(2));
+        expect(find.textContaining('Payment unconfirmed'), findsOneWidget);
+        expect(find.text('It is on the shelf.'), findsNothing);
+      },
+    );
+
+    test('unknown order states and invalid quantities are not open stock', () {
+      final row = _line('l1', 'g', 'Rice', 5);
+      expect(
+        GoodsOrder.read(_order('1', [row], more: {'status': 'UNKNOWN'})),
+        isNull,
+      );
+      expect(GoodsOrder.read(_order('1', [row, row])), isNull);
+      for (final wrong in [
+        {'receivedQty': 1.2},
+        {'receivedQty': 6},
+        {'quantity': 0},
+        {'unitsPerPack': -1},
+      ]) {
+        expect(
+          GoodsOrder.read(
+            _order('1', [
+              {...row, ...wrong},
+            ]),
+          ),
+          isNull,
+        );
+      }
     });
 
     testWidgets('refused: it stays open and says why', (tester) async {
@@ -545,6 +824,85 @@ void main() {
   });
 
   group('counting', () {
+    testWidgets(
+      'a lost line reply and lost finish reply recover without a second write',
+      (tester) async {
+        final server = _Shop();
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        await tapKey(tester, 'stock-count');
+        await tapKey(tester, 'count-next');
+        await typeIn(tester, 'count-field', '0');
+        server.loseAnswer = true;
+        await tapKey(tester, 'count-keep');
+        expect(find.textContaining('2 more are set aside'), findsOneWidget);
+        await tapKey(tester, 'count-skip');
+        expect(_textOf(tester, 'count-done'), '1 of 2');
+        await tapKey(tester, 'count-finish');
+        server.loseAnswer = true;
+        await tapKey(tester, 'finish-save');
+        expect(byKey('stock-low'), findsOneWidget);
+        expect(
+          server.said.where((r) => r.path.contains('/items/')),
+          hasLength(1),
+        );
+        expect(
+          server.said.where((r) => r.path.endsWith('/reconcile')),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('only a complete matching closed count is a receipt', () {
+      final rice = _counted('a', 'Rice', 12, counted: 0);
+      final oil = _counted('b', 'Oil', 6);
+      final row = {
+        'id': 'c1',
+        'status': 'RECONCILED',
+        'items': [rice, oil],
+      };
+      final review = StockCount.read({...row, 'status': 'OPEN'})!;
+      expect(StockApi.matchesClosedSheet(review, row), isTrue);
+      for (final change in <Json>[
+        {'id': 'c2'},
+        {'status': 'OPEN'},
+        {
+          'items': [rice],
+        },
+        {
+          'items': [rice, oil, oil],
+        },
+        {
+          'items': [
+            rice,
+            {...oil, 'countedQty': 1},
+          ],
+        },
+        {
+          'items': [
+            {...rice, 'countedQty': null},
+            oil,
+          ],
+        },
+        {
+          'items': [
+            {...rice, 'systemQty': 11},
+            oil,
+          ],
+        },
+        {
+          'items': [
+            rice,
+            {...oil}..remove('countedQty'),
+          ],
+        },
+      ]) {
+        expect(
+          StockApi.matchesClosedSheet(review, {...row, ...change}),
+          isFalse,
+        );
+      }
+    });
+
     testWidgets('one after the other, against what was shown, then finished', (
       tester,
     ) async {

@@ -67,6 +67,12 @@ class Supplier {
   }
 }
 
+// Never truncate a fractional or missing server quantity to a shelf count.
+int? _quantity(Object? value) {
+  final n = int.tryParse('$value');
+  return n == null || n < 0 ? null : n;
+}
+
 /// One thing on an order.
 @immutable
 class OrderLine {
@@ -105,15 +111,23 @@ class OrderLine {
   int units(int of) => of * (inPack ?? 1);
 
   static OrderLine? read(Json j) {
-    final id = readText(j['id']), count = readInt(j['quantity']);
-    if (id == null || count == null) return null;
+    final id = readText(j['id']), count = _quantity(j['quantity']);
+    final pack = _quantity(j['unitsPerPack']),
+        came = _quantity(j['receivedQty']);
+    if (id == null ||
+        count == null ||
+        count == 0 ||
+        (j['unitsPerPack'] != null && (pack == null || pack == 0)) ||
+        (j['receivedQty'] != null && (came == null || came > count))) {
+      return null;
+    }
     return OrderLine(
       id: id,
       goodId: readText(j['productId']),
       name: readText(j['productName']) ?? '—',
       count: count,
-      inPack: readInt(j['unitsPerPack']),
-      came: readInt(j['receivedQty']),
+      inPack: pack,
+      came: came,
       cost: readCedis(j['unitCostGhs']),
       picture: readText(j['photoUrl']),
       sizes: j['sizes'] is List ? readTexts(j['sizes']) : null,
@@ -168,18 +182,53 @@ class GoodsOrder {
     return fromPesewas(all);
   }
 
+  /// A receive confirmation, including a recovery read, has to match the
+  /// supplier and every line the member reviewed. The order may be reordered.
+  bool confirmsReceipt(GoodsOrder reviewed, Map<String, int> expected) {
+    if (id != reviewed.id ||
+        state != OrderState.came ||
+        supplier?.id != reviewed.supplier?.id ||
+        lines.isEmpty ||
+        lines.length != reviewed.lines.length) {
+      return false;
+    }
+    final saved = {for (final l in lines) l.id: l};
+    for (final before in reviewed.lines) {
+      final after = saved.remove(before.id);
+      if (after == null ||
+          after.goodId != before.goodId ||
+          after.count != before.count ||
+          after.inPack != before.inPack ||
+          after.cost != before.cost ||
+          after.came != (expected[before.id] ?? before.count)) {
+        return false;
+      }
+    }
+    return saved.isEmpty;
+  }
+
   static GoodsOrder? read(Json j) {
     final id = readText(j['id']);
-    if (id == null) return null;
+    final status = switch (j['status']) {
+      'RECEIVED' => OrderState.came,
+      'CANCELLED' => OrderState.cancelled,
+      'DRAFT' || 'SUBMITTED' => OrderState.onTheWay,
+      _ => null,
+    };
+    final items = j['items'];
+    final rows = [...readList(items, OrderLine.read).nonNulls];
+    if (id == null ||
+        status == null ||
+        items is! List ||
+        rows.length != items.length ||
+        rows.map((l) => l.id).toSet().length != rows.length) {
+      return null;
+    }
     return GoodsOrder(
       id: id,
       number: readText(j['poNumber']) ?? '—',
-      state: switch (j['status']) {
-        'RECEIVED' => OrderState.came,
-        'CANCELLED' => OrderState.cancelled,
-        _ => OrderState.onTheWay,
-      },
-      lines: [...readList(j['items'], OrderLine.read).nonNulls],
+      state: status,
+      lines: rows,
       supplier: Supplier.read(readMap(j['supplier'])),
       total: readCedis(j['totalCostGhs']),
       made: readTime(j['createdAt']),
@@ -310,7 +359,7 @@ class StockCount {
     return StockCount(
       id: id,
       number: readText(j['countNumber']) ?? '—',
-      open: j['status'] != 'RECONCILED',
+      open: const {'OPEN', 'COUNTED'}.contains(j['status']),
       lines: [
         for (final l in all)
           if (l.state != LineState.gone) l,
@@ -324,7 +373,14 @@ class StockCount {
   }
 }
 
-typedef LowGood = ({String id, String name, int left, String? picture});
+typedef LowGood = ({
+  String id,
+  String name,
+  int? left,
+  int? reserved,
+  int? lowAt,
+  String? picture,
+});
 
 class StockApi extends BusinessApi {
   StockApi(super.client, super.businessId);
@@ -341,15 +397,24 @@ class StockApi extends BusinessApi {
       ? body[name] as List
       : throw const FormatException('The stock could not be read.');
 
-  Future<List<LowGood>> low() async => readList(
-    _rows(await read('$_retail/low-stock'), 'items'),
-    (j) => (
-      id: readText(j['id']) ?? '',
-      name: readText(j['name']) ?? '—',
-      left: readInt(j['stockQty']) ?? 0,
-      picture: readTexts(j['imageUrls']).firstOrNull,
-    ),
-  )..sort((a, b) => a.left.compareTo(b.left));
+  Future<List<LowGood>> low() async =>
+      readList(
+        _rows(await read('$_retail/low-stock'), 'items'),
+        (j) => (
+          id: _sure(readText(j['id'])),
+          name: readText(j['name']) ?? '—',
+          left: _quantity(j['stockQty']),
+          reserved: _quantity(j['reservedQty']),
+          lowAt: _quantity(j['lowStockThreshold']),
+          picture: readTexts(j['imageUrls']).firstOrNull,
+        ),
+      )..sort((a, b) {
+        final x = a.left, y = b.left;
+        if (x == null || y == null) {
+          return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+        }
+        return x.compareTo(y);
+      });
 
   Future<List<Supplier>> suppliers() async => [
     ...readList(
@@ -404,11 +469,18 @@ class StockApi extends BusinessApi {
     ),
   );
 
-  Future<GoodsOrder> _close(String id, Json body) async => _sure(
-    GoodsOrder.read(
-      readMap((await patch('$_orders/${inPath(id)}', body))['purchaseOrder']),
-    ),
-  );
+  Future<GoodsOrder> _close(String id, Json body) async {
+    final row = readMap(
+      (await patch('$_orders/${inPath(id)}', body))['purchaseOrder'],
+    );
+    if (row['id'] != id ||
+        row['status'] != body['status'] ||
+        (row['businessProfileId'] != null &&
+            row['businessProfileId'] != businessId)) {
+      throw const FormatException('The server did not confirm this order.');
+    }
+    return _sure(GoodsOrder.read(row));
+  }
 
   /// [came] by line, for those that came short; [sizes] by line.
   Future<GoodsOrder> receive(
@@ -448,27 +520,92 @@ class StockApi extends BusinessApi {
         'expectedCountedQty': previous,
       }))['item'],
     );
-    if (readInt(item['countedQty']) != counted) _sure(null);
+    if (item['id'] != lineId || _quantity(item['countedQty']) != counted) {
+      _sure(null);
+    }
+  }
+
+  static bool mayHaveReachedServer(Object error) =>
+      error is! FormatException &&
+      (error is! ApiException ||
+          error.statusCode >= 500 ||
+          error.statusCode == 408);
+
+  // A dropped reconcile reply is not permission to submit twice. Require
+  // the entire reviewed set, including skipped rows, on the same closed sheet.
+  static bool matchesClosedSheet(StockCount review, Json row) {
+    if (row['id'] != review.id ||
+        row['status'] != 'RECONCILED' ||
+        row['items'] is! List) {
+      return false;
+    }
+    final remaining = {for (final line in review.lines) line.id: line};
+    if (remaining.length != review.lines.length) return false;
+    final seen = <String>{};
+    for (final raw in row['items'] as List) {
+      if (raw is! Map || !raw.containsKey('countedQty')) return false;
+      final id = raw['id'];
+      if (id is! String || id.isEmpty || !seen.add(id)) return false;
+      final line = remaining.remove(id);
+      if (line?.counted == null) {
+        // Products no longer tracked may still have cleared rows.
+        if (raw['countedQty'] != null) return false;
+      } else if (_quantity(raw['countedQty']) != line!.counted ||
+          _quantity(raw['systemQty']) != line.had) {
+        return false;
+      }
+    }
+    return remaining.isEmpty &&
+        review.gone.every((line) => seen.contains(line.id));
   }
 
   /// Submit the figures on the review screen, including an empty count.
   Future<void> putInPlace(StockCount count) async {
     final at = '$_counts/${inPath(count.id)}';
     for (final line in count.gone) {
-      await patch('$at/items/${inPath(line.id)}', {
-        'countedQty': null,
-        'expectedCountedQty': line.counted,
-      });
+      final cleared = readMap(
+        (await patch('$at/items/${inPath(line.id)}', {
+          'countedQty': null,
+          'expectedCountedQty': line.counted,
+        }))['item'],
+      );
+      if (cleared['id'] != line.id ||
+          !cleared.containsKey('countedQty') ||
+          cleared['countedQty'] != null) {
+        _sure(null);
+      }
     }
-    final body = await post('$at/reconcile', {
-      'expectedLines': [
-        for (final line in count.lines)
-          if (line.counted != null)
-            {'id': line.id, 'systemQty': line.had, 'countedQty': line.counted},
-      ],
-    });
+    late final Json body;
+    try {
+      body = await post('$at/reconcile', {
+        'expectedLines': [
+          for (final line in count.lines)
+            if (line.counted != null)
+              {
+                'id': line.id,
+                'systemQty': line.had,
+                'countedQty': line.counted,
+              },
+        ],
+      });
+    } catch (error) {
+      if (!mayHaveReachedServer(error)) rethrow;
+      try {
+        final rows = _rows(await read(_counts), 'stockCounts');
+        final matching = rows.whereType<Map>().where(
+          (r) => r['id'] == count.id,
+        );
+        if (matching.length == 1 &&
+            matchesClosedSheet(count, readMap(matching.single))) {
+          return;
+        }
+      } catch (_) {
+        // Keep the original failure when the recovery read also failed.
+      }
+      rethrow;
+    }
     final saved = readMap(body['stockCount']);
-    if (saved['id'] != count.id || saved['status'] != 'RECONCILED') {
+    if (!matchesClosedSheet(count, saved)) {
       _sure(null);
     }
   }

@@ -218,7 +218,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       for (final o in orders)
         if (o.open) o,
     ]..sort(_soonest);
-    final open = counts.where((c) => c.open).firstOrNull;
+    final active = counts.where((c) => c.open).toList();
+    final open = active.firstOrNull;
     final shown = _allLow ? low : low.take(_few).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -234,16 +235,34 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             onTap: () => _go(OrderSteps(businessId: _id)),
           ),
           const SizedBox(height: 10),
-          SettingsButton(
-            key: const ValueKey('stock-count'),
-            look: look,
-            icon: HugeIconsStroke.taskDaily01,
-            label: open == null
-                ? 'Count the shelves'
-                : 'Go on counting: ${open.counted} of ${open.lines.length}',
-            busy: _starting,
-            onTap: () => _count(open),
-          ),
+          if (active.length > 1) ...[
+            SettingsGroupTitle('Open stock counts', look: look),
+            SettingsCard(
+              tone: tone,
+              children: [
+                for (final count in active)
+                  SettingsRow(
+                    key: ValueKey('stock-count-${count.id}'),
+                    look: look,
+                    icon: HugeIconsStroke.taskDaily01,
+                    title: 'Count ${count.number}',
+                    subtitle:
+                        '${count.counted} of ${count.lines.length} counted',
+                    onTap: () => _count(count),
+                  ),
+              ],
+            ),
+          ] else
+            SettingsButton(
+              key: const ValueKey('stock-count'),
+              look: look,
+              icon: HugeIconsStroke.taskDaily01,
+              label: open == null
+                  ? 'Count the shelves'
+                  : 'Go on counting: ${open.counted} of ${open.lines.length}',
+              busy: _starting,
+              onTap: () => _count(open),
+            ),
         ],
         if (coming.isNotEmpty) ...[
           SettingsGroupTitle('On the way', look: look),
@@ -279,7 +298,11 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   icon: HugeIconsStroke.package,
                   title: g.name,
                   subtitle: _onItsWay(g, coming),
-                  value: g.left <= 0 ? 'None left' : '${g.left} left',
+                  value: switch (g.left) {
+                    null => '—',
+                    0 => 'None left',
+                    final left => '$left left',
+                  },
                   onTap: may
                       ? () => _go(
                           OrderSteps(
@@ -338,7 +361,19 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         if (l.goodId == g.id) units += l.units(l.count);
       }
     }
-    return units == 0 ? null : '$units on the way';
+    // Available already excludes commitments. Count incoming packs as
+    // units, and never recommend ordering them a second time.
+    final threshold = g.lowAt, available = g.left;
+    final short = threshold == null || available == null
+        ? null
+        : threshold + 1 - available - units;
+    final details = [
+      if ((g.reserved ?? 0) > 0) '${g.reserved} set aside',
+      if (units > 0) '$units on the way',
+      if (short != null && short > 0)
+        '${manyOf(short, 'unit')} to clear low stock',
+    ];
+    return details.isEmpty ? null : details.join(' · ');
   }
 
   /// An order without a day stands after those with one.

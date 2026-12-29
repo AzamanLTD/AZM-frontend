@@ -1815,7 +1815,7 @@ class RideFleetView extends ConsumerWidget {
                   access.can('transit.trips.manage')) ...[
                 WorkButton(
                   key: const ValueKey('live-fleet-trips'),
-                  label: 'Change a trip?s vehicle',
+                  label: 'Change a trip’s vehicle',
                   kind: WorkButtonKind.quiet,
                   onTap: () =>
                       context.push(AzRoutes.businessTrips(access.business.id)),

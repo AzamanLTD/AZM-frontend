@@ -290,6 +290,84 @@ void main() {
     });
   }
 
+  for (final invalid in [
+    <String, dynamic>{},
+    {'id': 'u2', 'role': 'ADMIN', 'availableBalance': 42},
+    {'id': 'u1', 'success': false},
+  ]) {
+    test(
+      'an unrelated or incomplete response cannot confirm a stored account: $invalid',
+      () async {
+        final (auth, container) = _auth((_) async => _json(invalid, 200));
+        await auth.openStoredSession();
+        expect(await auth.confirmSession(), isTrue);
+        expect(auth.user?.id, 'u1');
+        expect(auth.user?.profileName, 'Ama Mensah');
+        expect(auth.sessionUnconfirmed, isTrue);
+        expect(
+          container.read(balanceReadinessProvider),
+          BalanceReadiness.unresolved,
+        );
+        expect(jsonDecode(_stored['session_profile']!)['id'], 'u1');
+      },
+    );
+  }
+  test('an omitted balance cannot become a confirmed zero', () async {
+    final (auth, container) = _auth(
+      (_) async => _json({'id': 'u1', 'username': 'ama'}, 200),
+    );
+    await auth.openStoredSession();
+    await auth.confirmSession();
+    expect(auth.sessionUnconfirmed, isFalse);
+    expect(
+      container.read(balanceReadinessProvider),
+      BalanceReadiness.unresolved,
+    );
+  });
+  test(
+    'a stored account switch separates outstanding confirmation and clears the previous balance',
+    () async {
+      final old = Completer<http.Response>();
+      final started = Completer<void>();
+      final next = Completer<http.Response>();
+      var reads = 0;
+      final (auth, container) = _auth((request) async {
+        if (reads++ == 0) return _profile();
+        if (request.url.path.endsWith('u1')) {
+          started.complete();
+          return old.future;
+        }
+        return next.future;
+      });
+      await auth.openStoredSession();
+      await auth.confirmSession();
+      expect(container.read(balanceReadinessProvider), BalanceReadiness.loaded);
+      await auth.resumeStoredSession(_storedUser);
+      final previous = auth.confirmSession();
+      await started.future;
+      _stored['user_id'] = 'u2';
+      _stored['auth_token'] = 'tok-u2';
+      await auth.openStoredSession();
+      expect(
+        container.read(balanceReadinessProvider),
+        BalanceReadiness.unresolved,
+      );
+      final current = auth.confirmSession();
+      expect(current, isNot(same(previous)));
+      old.complete(_profile());
+      await previous;
+      expect(auth.confirming, same(current));
+      expect(auth.user?.id, 'u2');
+      next.complete(
+        _json({'id': 'u2', 'username': 'kwame', 'availableBalance': 21}, 200),
+      );
+      expect(await current, isTrue);
+      expect(auth.sessionUnconfirmed, isFalse);
+      expect(auth.user?.username, 'kwame');
+      expect(container.read(balanceDataProvider).availableBalance, 21);
+    },
+  );
+
   test('a stored name belongs to its own account only', () async {
     final (auth, _) = _auth((_) async => throw http.ClientException('off'));
     await auth.resumeStoredSession(

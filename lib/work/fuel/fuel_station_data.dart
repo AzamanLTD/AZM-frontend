@@ -66,7 +66,7 @@ class StationHours {
 
   factory StationHours.between(Object? from, Object? to) {
     final open = _minutes(from), close = _minutes(to);
-    return open == null || close == null
+    return open == null || open == 1440 || close == null || open == close
         ? unknown
         : StationHours._(open: open, close: close);
   }
@@ -106,7 +106,10 @@ class StationSpecialDay {
     if (raw is! Map) return null;
     final date = '${raw['date']}';
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||
-        DateTime.tryParse(date) == null) {
+        DateTime.tryParse(
+              '${date}T00:00:00Z',
+            )?.toIso8601String().substring(0, 10) !=
+            date) {
       return null;
     }
     return StationSpecialDay(
@@ -303,7 +306,10 @@ class StationReader {
   List<StationSpecialDay>? _specialDays(Object? raw) {
     if (raw is! List) return null;
     final days = raw.map(StationSpecialDay.tryParse).nonNulls.toList();
-    return days.length == raw.length ? days : null;
+    return days.length == raw.length &&
+            days.map((d) => d.date).toSet().length == days.length
+        ? days
+        : null;
   }
 
   List<Map<String, dynamic>> _rows(String raw) {
@@ -313,8 +319,11 @@ class StationReader {
       throw unreadable;
     }
     final rows = <Map<String, dynamic>>[];
+    final ids = <String>{};
     for (final r in body['locations'] as List) {
       if (r is! Map<String, dynamic> || r['id'] is! String) throw unreadable;
+      final id = r['id'] as String;
+      if (id.isEmpty || id.trim() != id || !ids.add(id)) throw unreadable;
       rows.add(r);
     }
     return rows;

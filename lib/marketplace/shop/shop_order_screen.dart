@@ -12,6 +12,8 @@
 /// customer who thinks someone else has seen it.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -20,6 +22,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:azaman/marketplace/shop/my_order_body.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/receipt/az_receipt_data.dart';
 import 'package:azaman/widgets/receipt/az_receipt_share.dart';
@@ -34,8 +37,26 @@ class ShopOrderScreen extends ConsumerStatefulWidget {
   ConsumerState<ShopOrderScreen> createState() => _ShopOrderScreenState();
 }
 
-class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
+// A delivery and a counter pickup share the same handover protocol.
+// An old code must never survive a cancellation or a completed handover.
+String? _handoverCode(ShopOrderView order) {
+  final code = order.pickupCode;
+  if (order.isCancelled ||
+      order.handedOver ||
+      order.awaitingShop ||
+      !const {'PAID', 'AWAITING_PAYMENT'}.contains(order.status) ||
+      code == null ||
+      !RegExp(r'^\d{6}$').hasMatch(code) ||
+      order.pickupQr != 'azaman-pickup:v1:${order.id}:$code') {
+    return null;
+  }
+  return code;
+}
+
+class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
+    with WidgetsBindingObserver {
   late final void Function(Map<String, dynamic>, String) _onEvent;
+  late final StreamSubscription<void> _connections;
   bool _renewing = false;
   bool _sharing = false;
 
@@ -55,21 +76,55 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
     }
   }
 
-  Future<void> _newCode() async {
-    if (_renewing) return;
+  Future<void> _newCode(ShopOrderView original) async {
+    if (_renewing || widget.orderId != original.id) return;
+    final user = ref.read(authProvider).user?.id;
+    bool current() =>
+        mounted &&
+        widget.orderId == original.id &&
+        ref.read(authProvider).user?.id == user;
+    final provider = myShopOrderProvider(original.id);
     setState(() => _renewing = true);
+    var received = false;
     try {
-      await ref.read(shopFulfilmentApiProvider).newPickupCode(widget.orderId);
-      if (!mounted) return;
-      ref.invalidate(myShopOrderProvider(widget.orderId));
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('Your new code is ready.')));
-    } catch (_) {
-      if (!mounted) return;
+      final reply = await ref
+          .read(shopFulfilmentApiProvider)
+          .newPickupCode(original.id);
+      if (!current()) return;
+      received = true;
+      // The delivery could have been completed or another device could have
+      // replaced this code while we waited for the reply.
+      final latest = await ref.refresh(provider.future);
+      if (!mounted || !current()) return;
+      final code = _handoverCode(reply);
+      final ready =
+          reply.id == original.id &&
+          reply.fulfilment == original.fulfilment &&
+          latest.fulfilment == original.fulfilment &&
+          !reply.pickupLocked &&
+          !latest.pickupLocked &&
+          code != null &&
+          code != original.pickupCode &&
+          code == _handoverCode(latest);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('A new code could not be made. Try again.'),
+        SnackBar(
+          content: Text(
+            ready
+                ? 'Your new code is ready.'
+                : 'The order changed. Check the latest details.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted || !current()) return;
+      if (!received) ref.invalidate(provider);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            received
+                ? 'Could not verify the new code. Refresh the order.'
+                : 'A new code could not be made. Try again.',
+          ),
         ),
       );
     } finally {
@@ -78,17 +133,31 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.invalidate(myShopOrderProvider(widget.orderId));
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _onEvent = (payload, event) {
       if (!mounted || payload['orderId']?.toString() != widget.orderId) return;
       ref.invalidate(myShopOrderProvider(widget.orderId));
     };
     SocketService.instance.onShopOrderEvent(_onEvent);
+    // The socket cannot replay delivery or handover changes missed offline.
+    _connections = SocketService.instance.connections.listen((_) {
+      if (mounted) ref.invalidate(myShopOrderProvider(widget.orderId));
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_connections.cancel());
     SocketService.instance.removeShopOrderEventListener(_onEvent);
     super.dispose();
   }
@@ -101,6 +170,7 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
       titleKey: const ValueKey('shop-order-title'),
       onRefresh: () => ref.refresh(myShopOrderProvider(widget.orderId).future),
       upper: (context, tone) => order.when(
+        skipLoadingOnRefresh: false,
         loading: () => const SizedBox(
           height: 240,
           child: Center(child: CircularProgressIndicator()),
@@ -113,12 +183,13 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
           order: o,
           tone: tone,
           renewing: _renewing,
-          onNewCode: _newCode,
+          onNewCode: () => _newCode(o),
           sharing: _sharing,
           onShareReceipt: () => _shareReceipt(o),
         ),
       ),
       lower: (context, tone) => order.maybeWhen(
+        skipLoadingOnRefresh: false,
         data: (o) => MyOrderBody(order: o, tone: tone),
         orElse: () => const SizedBox(height: 120),
       ),
@@ -172,7 +243,7 @@ class _Upper extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = tone.upper.textPrimary;
     final soft = tone.upper.textSecondary;
-    final code = order.pickupCode;
+    final code = _handoverCode(order);
     final grouped = code == null || code.length != 6
         ? code
         : '${code.substring(0, 3)} ${code.substring(3)}';
@@ -212,7 +283,13 @@ class _Upper extends StatelessWidget {
               key: const ValueKey('shop-order-cancelled'),
               style: AzText.body.copyWith(color: ink),
             ),
-          if (code != null && order.pickupLocked) ...[
+          if (renewing) ...[
+            const SizedBox(height: 18),
+            Text(
+              'Getting a new code…',
+              style: AzText.body.copyWith(color: ink),
+            ),
+          ] else if (code != null && order.pickupLocked) ...[
             const SizedBox(height: 18),
             Text(
               'Too many wrong codes were tried for this order, so it cannot be handed over with this code.',

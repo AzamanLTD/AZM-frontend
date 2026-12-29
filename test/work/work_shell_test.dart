@@ -530,6 +530,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('an old grant never opens tasks under another workplace', (
+    tester,
+  ) async {
+    final jobs = [_job(gm: false)];
+    await _pump(
+      tester,
+      gm: false,
+      jobs: jobs,
+      eatRights: {'customers.messages'},
+    );
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(WorkShellScreen)),
+      listen: false,
+    );
+    await tester.tap(find.byKey(const ValueKey('work-tab-Work')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-chats')), findsOneWidget);
+    jobs[0] = const Workplace(
+      id: 'different',
+      businessName: 'Another restaurant',
+      vertical: 'Eat',
+      roleLabel: 'Waiter',
+    );
+    scope.invalidate(myWorkplacesProvider);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-chats')), findsNothing);
+    expect(find.text('Could not check your workplace.'), findsOneWidget);
+    jobs[0] = _job(gm: false);
+    await tester.tap(find.text('Try again'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-chats')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('returning from the background drops a revoked role', (
     tester,
   ) async {

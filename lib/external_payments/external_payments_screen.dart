@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'package:azaman/widgets/security/owner_proof.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:azaman/providers/auth_provider.dart';

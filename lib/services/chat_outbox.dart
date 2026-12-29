@@ -108,6 +108,19 @@ class UnsentMessage {
     final chat = json['chat'];
     final since = DateTime.tryParse('${json['since']}');
     if (row is! Map || chat is! String || since == null) return null;
+    // Only restore the explicit client identity and destination we saved.
+    // The network parser also accepts server ids and missing timestamps,
+    // which would give a damaged pending send a new identity or ordering.
+    final localId = row['localId'];
+    if (!RegExp(
+          r'^(friend|group|trade|ticket):[a-zA-Z0-9_-]+$',
+        ).hasMatch(chat) ||
+        localId is! String ||
+        !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(localId) ||
+        row['id'] != null ||
+        DateTime.tryParse('${row['createdAt']}') == null) {
+      return null;
+    }
     final failed = json['failed'] == true;
     final message = ChatMessage.fromJson(
       Map<String, dynamic>.from(row),
@@ -143,6 +156,8 @@ class ChatOutbox extends ChangeNotifier {
 
   /// Moves on when the account changes, so an older write or read is dropped.
   int _generation = 0;
+  // A fresh login to the same account is still a different sending session.
+  int get generation => _generation;
   Future<void> _loading = Future.value();
   Future<void> _writes = Future.value();
 
@@ -154,13 +169,22 @@ class ChatOutbox extends ChangeNotifier {
   /// Makes [userId] the open account and reads what was kept for it.
   Future<void> open(String userId) {
     if (userId.isEmpty || userId == _userId) return _loading;
+    final switching = _userId != null;
     _userId = userId;
     _items.clear();
-    return _loading = _load(userId, ++_generation, _writes);
+    // An earlier read can delete a foreign record. Do not let it race a
+    // write belonging to this account, even on a direct account switch.
+    final before = Future.wait<void>([
+      _loading,
+      _writes,
+      if (switching) _files.clear(),
+    ]);
+    return _loading = _load(userId, ++_generation, before);
   }
 
   Future<void> _load(String userId, int generation, Future<void> after) async {
     await after;
+    if (generation != _generation) return;
     try {
       final raw = await _storage.read(key: storageKey);
       if (generation != _generation) return;
@@ -180,7 +204,11 @@ class ChatOutbox extends ChangeNotifier {
         // A damaged row must never pick up a different message's attachment.
         if (file is String &&
             file == ChatFiles.nameOf(file) &&
-            file.split('.').first == unsent.localId) {
+            (file == unsent.localId ||
+                (file.startsWith('${unsent.localId}.') &&
+                    RegExp(
+                      r'^\.[a-z0-9]{1,8}$',
+                    ).hasMatch(file.substring(unsent.localId.length))))) {
           files.add(file);
           unsent.message = unsent.message.copyWith(
             localFile: await _files.find(file),
@@ -205,6 +233,12 @@ class ChatOutbox extends ChangeNotifier {
     if (userId != _userId || unsent.message.senderId != userId) {
       return Future.value();
     }
+    final message = unsent.message;
+    final path = message.localFile;
+    if (path != null && message.needsUpload && message.mediaSize == null) {
+      final bytes = _files.keptSize(path);
+      if (bytes != null) unsent.message = message.copyWith(mediaSize: bytes);
+    }
     _items[unsent.localId] = unsent;
     notifyListeners();
     return _write();
@@ -224,14 +258,17 @@ class ChatOutbox extends ChangeNotifier {
     _generation++;
     _userId = null;
     _items.clear();
+    final clearingFiles = _files.clear();
+    final loading = _loading;
     notifyListeners();
     return _writes = _writes.then((_) async {
+      await loading;
       try {
         await _storage.delete(key: storageKey);
       } catch (e) {
         debugPrint('[ChatOutbox] could not be cleared: ${e.runtimeType}');
       }
-      await _files.clear();
+      await clearingFiles;
     });
   }
 

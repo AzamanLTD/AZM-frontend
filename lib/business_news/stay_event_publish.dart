@@ -11,12 +11,23 @@ class StayEventDraft {
     required this.title,
     required this.start,
     required this.end,
+    this.eventLocation = '',
   });
 
   final String businessId;
   final String title;
+  final String eventLocation;
   final DateTime start;
   final DateTime end;
+
+  static String? locationIssue(String value) {
+    final location = value.trim();
+    if (location.length > 120) return 'Use up to 120 characters for the venue.';
+    if (RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]').hasMatch(value)) {
+      return 'Keep the venue on one line.';
+    }
+    return null;
+  }
 
   String get caption {
     final clean = title
@@ -29,6 +40,8 @@ class StayEventDraft {
     if (businessId.trim().isEmpty) return 'Choose the hotel again.';
     if (caption.trim() == '#event') return 'Give your event a name.';
     if (caption.length > 500) return 'Shorten the event name and details.';
+    final issue = locationIssue(eventLocation);
+    if (issue != null) return issue;
     if (!start.isAfter(now)) return 'Choose a future start time.';
     if (!end.isAfter(start)) return 'Choose an end after the start.';
     if (end.isAfter(now.add(const Duration(days: 365)))) {
@@ -53,6 +66,7 @@ class StayEventDraft {
         !const {'image', 'video'}.contains(media.type.type)) {
       throw const StoryPublishFailure('Choose a photo or video up to 50 MiB.');
     }
+    final venue = eventLocation.trim();
     final from = _utc(start);
     final to = _utc(end);
     try {
@@ -69,6 +83,7 @@ class StayEventDraft {
                 'caption': caption,
                 'eventStartsAt': from,
                 'eventEndsAt': to,
+                if (venue.isNotEmpty) 'eventLocation': venue,
               })
               ..files.add(
                 http.MultipartFile.fromBytes(
@@ -95,6 +110,7 @@ class StayEventDraft {
           story is! Map ||
           (story['id']?.toString().trim() ?? '').isEmpty ||
           story['businessProfileId'] != businessId ||
+          (story['eventLocation'] ?? '') != venue ||
           DateTime.tryParse('${story['eventStartsAt']}') !=
               DateTime.parse(from) ||
           DateTime.tryParse('${story['eventEndsAt']}') != DateTime.parse(to) ||

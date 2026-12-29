@@ -9,6 +9,8 @@
 // however often it is tried.
 // =============================================================================
 
+import 'package:azaman/work/shop/shop_data.dart' show tillServiceProvider;
+import 'package:azaman/work/shop/till_scan_page.dart' show scanAtTill;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +28,7 @@ import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart'
     show expectedWords, manyOf;
 import 'package:azaman/business_stock/suppliers_screen.dart';
+import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -73,7 +76,7 @@ class GoodsOrderScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(goodsOrdersProvider(businessId));
     final o = read.valueOrNull?.where((o) => o.id == orderId).firstOrNull;
-    final hands = ref.watch(handsProvider(businessId)).valueOrNull;
+    final hands = ref.watch(handsProvider(businessId)).asData?.value;
     final may = hands?.can('retail.manage') ?? false;
     final now = ref.watch(azClockProvider)();
 
@@ -324,6 +327,12 @@ class _CancelOrderState extends ConsumerState<_CancelOrder>
 
 // ── What came ────────────────────────────────────────────────────────────────
 
+final receivingScannerProvider =
+    Provider<Future<String?> Function(BuildContext)>(
+      (_) =>
+          (context) => scanAtTill(context, title: 'Scan a delivery barcode'),
+    );
+
 class ReceiveSteps extends ConsumerStatefulWidget {
   const ReceiveSteps({
     super.key,
@@ -361,13 +370,12 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   String? get _cost => _o.costOf({for (final l in _o.lines) l.id: _of(l)});
 
+  bool _allowed(String right) =>
+      ref.read(handsProvider(widget.businessId)).asData?.value.can(right) ??
+      false;
+
   bool get _asksPaid =>
-      (pesewasOf(_cost) ?? 0) > 0 &&
-      (ref
-              .read(handsProvider(widget.businessId))
-              .valueOrNull
-              ?.can('finance.ledger.manage') ??
-          false);
+      (pesewasOf(_cost) ?? 0) > 0 && _allowed('finance.ledger.manage');
 
   /// Only what has to be asked: most deliveries are two taps.
   List<_Ask> get _asks => [
@@ -391,6 +399,8 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   void _go(int at) {
     FocusScope.of(context).unfocus();
     setState(() {
+      // Changing the delivery also changes the amount the member approved.
+      if (at < _at) _isPaid = null;
       _at = at;
       _error = null;
     });
@@ -408,6 +418,16 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   Future<void> _save() async {
     if (_busy) return;
+    if (!_allowed('retail.manage') || !_o.open || _o.lines.isEmpty) {
+      setState(() => _error = 'Reopen this order and check your stock access.');
+      return;
+    }
+    final paid = _isPaid == true && _asksPaid;
+    final cost = _cost;
+    final came = {
+      for (final l in _o.lines)
+        if (_of(l) != l.count) l.id: _of(l),
+    };
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -415,12 +435,9 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     });
     final api = ref.read(stockApiProvider(widget.businessId));
     try {
-      await api.receive(
+      final saved = await api.receive(
         _o.id,
-        came: {
-          for (final l in _o.lines)
-            if (_of(l) != l.count) l.id: _of(l),
-        },
+        came: came,
         sizes: {
           for (final l in _o.lines)
             if (l.sizes != null && _of(l) > 0)
@@ -431,11 +448,21 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
               },
         },
       );
+      if (!saved.confirmsReceipt(_o, came)) {
+        throw const FormatException(
+          'The delivery differs. Reopen the order to check what came.',
+        );
+      }
     } catch (e) {
-      // The answer of a first try may have been lost: then it is on the shelf.
-      final came = await _cameAlready(api);
       if (!mounted) return;
-      if (!came) {
+      // A refusal or a mismatched success must never turn somebody else's
+      // delivery into a payment. A lost response needs a matching read.
+      final ambiguous =
+          e is! FormatException &&
+          (e is! ApiException || e.statusCode >= 500 || e.statusCode == 408);
+      final recovered = ambiguous && await _cameAlready(api, came);
+      if (!mounted) return;
+      if (!recovered) {
         AzamanHaptics.warn();
         setState(() {
           _busy = false;
@@ -444,35 +471,45 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         return;
       }
     }
+    if (!mounted) return;
     String? unwritten;
-    if (_isPaid == true && _asksPaid) {
+    if (paid && cost != null) {
       try {
-        await ref
+        if (!_allowed('finance.ledger.manage') ||
+            !_allowed('retail.manage') ||
+            !identical(api, ref.read(stockApiProvider(widget.businessId)))) {
+          throw const FormatException('Your access changed.');
+        }
+        final expense = await ref
             .read(moneyApiProvider(widget.businessId))
             .write(
               NewExpense(
                 // One order is one expense, whoever tries again.
                 localId: _o.id,
-                amount: _cost!,
+                amount: cost,
                 kind: 'GOODS',
                 day: ghanaDay(ref.read(azClockProvider)()),
                 note: _note(_o),
               ),
             );
+        if (expense.amount != cost || expense.takenBack) {
+          throw const FormatException(
+            'The expense did not match this payment.',
+          );
+        }
       } catch (e) {
         unwritten = plainError(e);
       }
     }
     if (!mounted) return;
     readStockAgain(ref, widget.businessId);
-    if (_isPaid == true) readMoneyAgain(ref);
+    if (paid) readMoneyAgain(ref);
     unwritten == null ? AzamanHaptics.confirm() : AzamanHaptics.warn();
     say(
       context,
       unwritten == null
           ? 'It is on the shelf.'
-          : 'It is on the shelf. The payment was not written down: $unwritten '
-                'Write it down under Money.',
+          : 'It is on the shelf. Payment unconfirmed. Check Money before recording it again. $unwritten',
       problem: unwritten != null,
     );
     Navigator.of(context).pop(true);
@@ -483,11 +520,13 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     return words.length > 200 ? words.substring(0, 200) : words;
   }
 
-  Future<bool> _cameAlready(StockApi api) async {
+  Future<bool> _cameAlready(StockApi api, Map<String, int> came) async {
+    // The list records totals per line, but cannot prove a size breakdown.
+    if (_o.lines.any((line) => line.sizes != null && _of(line) > 0)) {
+      return false;
+    }
     try {
-      return (await api.orders()).any(
-        (o) => o.id == _o.id && o.state == OrderState.came,
-      );
+      return (await api.orders()).any((o) => o.confirmsReceipt(_o, came));
     } catch (_) {
       return false;
     }
@@ -496,6 +535,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   @override
   Widget build(BuildContext context) {
     ref.watch(handsProvider(widget.businessId));
+    ref.watch(stockApiProvider(widget.businessId));
     final asks = _asks;
     final at = _at.clamp(0, asks.length - 1);
     final ask = asks[at];
@@ -581,6 +621,51 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     ],
   );
 
+  Future<void> _scanLine() async {
+    if (_busy || !_allowed('retail.manage')) return;
+    final order = _o;
+    final store = widget.businessId;
+    final api = ref.read(stockApiProvider(store));
+    bool current() =>
+        mounted &&
+        identical(order, _o) &&
+        widget.businessId == store &&
+        identical(api, ref.read(stockApiProvider(store))) &&
+        _allowed('retail.manage');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final code = (await ref.read(receivingScannerProvider)(context))?.trim();
+      if (!current() || code == null || code.isEmpty) return;
+      if (code.length > 128 || code.contains(RegExp(r'[\x00-\x1f]'))) {
+        _error = 'Scan a product barcode or choose a line below.';
+        return;
+      }
+      final product = await ref.read(tillServiceProvider(store)).lookup(code);
+      if (!current()) return;
+      final matches = order.lines.where(
+        (l) => l.goodId != null && l.goodId == product?.id,
+      );
+      if (matches.length != 1) {
+        _error = matches.isEmpty
+            ? 'This code does not match a product on the order.'
+            : 'More than one line matches. Choose the line below.';
+        return;
+      }
+      // A barcode identifies a product, never a pack size or a quantity.
+      await _howMany(matches.single);
+    } catch (_) {
+      if (mounted) {
+        _error =
+            'Could not check that code. Choose a product below or try again.';
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _howMany(OrderLine l) async {
     final n = await pushWithHorizontalTransition<int>(
       context,
@@ -604,6 +689,14 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
               : 'Tap it and say how many came. The order is closed after '
                     'this: order again what is missing.',
         ),
+        if (_allowed('retail.manage') && _o.lines.any((l) => l.goodId != null))
+          SettingsButton(
+            key: const ValueKey('receive-scan'),
+            look: look,
+            label: 'Find by barcode',
+            busy: _busy,
+            onTap: _busy ? null : _scanLine,
+          ),
         SettingsCard(
           tone: tone,
           children: [
@@ -673,7 +766,9 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         tone: tone,
         title: 'Yes, ${cedis(_cost)}',
         chosen: _isPaid == true,
-        onTap: () => setState(() => _isPaid = true),
+        onTap: () {
+          if (!_busy) setState(() => _isPaid = true);
+        },
       ),
       ChoiceCard(
         key: const ValueKey('paid-no'),
@@ -681,7 +776,9 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         title: 'Not yet, or another amount',
         words: 'Write it down under Money when you do',
         chosen: _isPaid == false,
-        onTap: () => setState(() => _isPaid = false),
+        onTap: () {
+          if (!_busy) setState(() => _isPaid = false);
+        },
       ),
       _buttons(look, ready: _isPaid != null),
     ],

@@ -3,6 +3,8 @@
 // said before the tap, a refusal stays on the page in words, a tap sends once,
 // and nothing is offered without the right to it.
 
+import 'package:azaman/business_ride/passengers_screen.dart';
+import 'package:azaman/business_ride/trip_data.dart' show Trip, TripApi;
 import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_ride/unpaid_seats_screen.dart';
 import 'package:azaman/work/ride/my_journeys.dart';
@@ -24,7 +26,59 @@ Future<void> _tapTwice(WidgetTester tester, String key) async {
   await settle(tester);
 }
 
+class _ManifestServer extends RideServer {
+  _ManifestServer({super.owner, super.rights});
+
+  int reads = 0;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path.startsWith('/transit/manifests/')) {
+      reads++;
+      return RideServer.yes({
+        'manifest': {
+          'trip': {'id': 'a-different-trip'},
+          'passengers': [],
+        },
+      });
+    }
+    return super.read(path, query);
+  }
+}
+
 void main() {
+  testWidgets('a boarding right alone cannot fetch passenger names', (
+    tester,
+  ) async {
+    final server = _ManifestServer(
+      owner: false,
+      rights: const ['transit.manifests.manage'],
+    );
+    await showRide(
+      tester,
+      server,
+      PassengersScreen(businessId: 'b1', trip: Trip.fromJson(rideTrip('t1'))),
+    );
+    expect(server.reads, 0);
+    expect(
+      find.text('You need permission to see the passenger list.'),
+      findsOneWidget,
+    );
+    expect(byKey('riders-board'), findsNothing);
+  });
+
+  testWidgets('a manifest for another trip cannot populate this one', (
+    tester,
+  ) async {
+    final server = _ManifestServer();
+    await showRide(tester, server, _trips);
+    await expectLater(
+      TripApi(server.client, 'b1').riders('t1'),
+      throwsFormatException,
+    );
+    expect(server.reads, 1);
+  });
+
   group('the trips of a day', () {
     testWidgets('unpaid seats first, then every trip with what matters', (
       tester,

@@ -24,6 +24,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/business_sales/owner_today.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -134,6 +135,7 @@ class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
       ref.invalidate(waitingProvider(profile.id));
     }
     ref.invalidate(shopPaymentCountsProvider(profile.id));
+    ref.invalidate(ownerDayProvider(profile.id));
     BusinessStats? stats;
     ProductPage? page;
     await Future.wait<void>([
@@ -238,6 +240,8 @@ class _BusinessDashboardScreenState extends ConsumerState<_OwnerDesk> {
                     if (!profile.isKybVerified) _kybBanner(colors, profile),
                     _unpaidBanner(colors, profile),
                     _paymentsBanner(colors, profile),
+                    if (!profile.isSuspended)
+                      OwnerToday(business: profile.id, owner: profile.userId),
                     if (ride || shop) ...[
                       DecoratedBox(
                         decoration: BoxDecoration(

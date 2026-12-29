@@ -473,6 +473,57 @@ void main() {
     expect(find.byKey(const ValueKey('table-add-dishes')), findsNothing);
   });
 
+  testWidgets(
+    'a large team can review workload and hand off to the last waiter',
+    (tester) async {
+      final server = _Server({
+        ...floorFixture(),
+        'canAssign': true,
+        'waiters': [
+          {'id': 31, 'username': 'kojo', 'role': 'WAITER'},
+          {'id': 44, 'username': 'efua', 'role': ''},
+          for (var i = 70; i < 95; i++) {'id': i, 'username': 'Staff $i'},
+        ],
+      });
+      const post = 'POST /dine-in/floor/tabs/mine-wait/assign';
+      server.posts[post] = (_) => _json(200, {
+        'success': true,
+        'table': table(tabId: 'mine-wait', label: 'T7', waiterId: 94),
+      });
+      await _pump(tester, server);
+      await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('table-assign')));
+      await _settle(tester);
+      expect(find.text('Assign T7'), findsOneWidget);
+      expect(find.text('1 to confirm'), findsOneWidget);
+      expect(find.text('Waiter · 2 tables here · Current'), findsOneWidget);
+      expect(find.text('1 table here'), findsOneWidget);
+      expect(
+        tester.widget<ListTile>(find.byKey(const ValueKey('assign-31'))).onTap,
+        isNull,
+      );
+      expect(server.requests, isNot(contains(post)));
+      final target = find.byKey(const ValueKey('assign-94'));
+      await tester.scrollUntilVisible(
+        target,
+        400,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('floor-assign-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(target);
+      await _settle(tester);
+      expect(server.requests.where((request) => request == post), hasLength(1));
+      expect(server.bodies[post], {
+        'waiterUserId': 94,
+        'expectedWaiterUserId': 31,
+      });
+    },
+  );
+
   for (final change in ['permission', 'target', 'unchanged']) {
     testWidgets('the open waiter picker rechecks the floor ($change)', (
       tester,
@@ -498,11 +549,19 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('table-assign')));
       await _settle(tester);
+      final option = find.byKey(const ValueKey('assign-55'));
+      final before = tester.widget<ListTile>(option).onTap!;
       if (change == 'permission') server.floor['canAssign'] = false;
       if (change == 'target') server.floor['waiters'] = [];
       await container.read(floorControllerProvider.notifier).refresh();
       await _settle(tester);
-      await tester.tap(find.byKey(const ValueKey('assign-55')));
+      if (change == 'unchanged') {
+        await tester.tap(option);
+      } else {
+        expect(option, findsNothing);
+        // Even a tap that started before the change cannot commit the handoff.
+        before();
+      }
       await _settle(tester);
 
       expect(server.requests.contains(post), change == 'unchanged');

@@ -128,7 +128,7 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
       }
       return 'Till';
     case 'stay':
-      if (access != null && !access.canRunFrontDesk) {
+      if (access != null && !access.canViewFrontDesk) {
         return access.canKeepRooms ? 'Rooms' : 'Work';
       }
       return 'Front desk';
@@ -166,7 +166,7 @@ IconData workTabIcon(Workplace? w, {StaffAccess? access}) {
       }
       return HugeIconsStroke.cashier;
     case 'stay':
-      if (access != null && !access.canRunFrontDesk) {
+      if (access != null && !access.canViewFrontDesk) {
         return access.canKeepRooms
             ? HugeIconsStroke.bedSingle01
             : HugeIconsStroke.briefcase01;

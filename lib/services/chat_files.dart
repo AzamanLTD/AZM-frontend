@@ -73,9 +73,31 @@ class ChatFiles {
   final ChatFileSender _send;
 
   /// Kept since the app was opened: the tidying at the start leaves these.
-  final Set<String> _fresh = {};
+  final Map<String, int> _fresh = {};
+
+  /// Voice recordings do not arrive with a declared length. Remember the
+  /// original size before the first upload so a restart can check it too.
+  int? keptSize(String path) => _fresh[nameOf(path)];
+
   final Map<String, ValueNotifier<double?>> _progress = {};
   final Map<String, Completer<void>> _stops = {};
+
+  // A clear must finish after every earlier copy and before any new copy.
+  // The picker can hand back a file just as the member signs out.
+  Future<void> _changes = Future.value();
+  int _generation = 0;
+
+  Future<T> _ordered<T>(Future<T> Function() work) async {
+    final before = _changes;
+    final done = Completer<void>();
+    _changes = done.future;
+    await before;
+    try {
+      return await work();
+    } finally {
+      done.complete();
+    }
+  }
 
   static Future<Directory?> _privateFolder() async {
     if (kIsWeb) return null;
@@ -86,7 +108,17 @@ class ChatFiles {
   static String nameOf(String path) => path.split(RegExp(r'[/\\]')).last;
 
   /// Copies [from] for the message [localId]. Null when it could not be kept.
-  Future<String?> keep(String localId, String from) async {
+  Future<String?> keep(String localId, String from) {
+    final generation = _generation;
+    return _ordered(() async {
+      if (generation != _generation) return null;
+      final copy = await _copy(localId, from);
+      return generation == _generation ? copy : null;
+    });
+  }
+
+  Future<String?> _copy(String localId, String from) async {
+    File? partial;
     try {
       final folder = await _folder();
       if (folder == null) return null;
@@ -95,12 +127,32 @@ class ChatFiles {
       final ending = dot < 0 ? '' : name.substring(dot).toLowerCase();
       final kept =
           '$localId${RegExp(r'^\.[a-z0-9]{1,8}$').hasMatch(ending) ? ending : ''}';
-      _fresh.add(kept);
+      final source = File(from);
+      final bytes = await source.length();
+      if (bytes <= 0) return null;
       await folder.create(recursive: true);
-      return (await File(from).copy('${folder.path}/$kept')).path;
+      final target = '${folder.path}/$kept';
+      // Do not expose an interrupted copy under the durable outbox name.
+      // A staging suffix cannot be mistaken for a saved extension, even
+      // when the source is an extensionless recording.
+      partial = File('$target.incomplete');
+      await source.copy(partial.path);
+      if (await partial.length() != bytes) return null;
+      await partial.rename(target);
+      partial = null;
+      _fresh[kept] = bytes;
+      return target;
     } catch (e) {
       debugPrint('[ChatFiles] could not be kept: ${e.runtimeType}');
       return null;
+    } finally {
+      if (partial != null) {
+        try {
+          await partial.delete();
+        } on FileSystemException {
+          // Startup cleanup also removes abandoned partial copies.
+        }
+      }
     }
   }
 
@@ -116,46 +168,51 @@ class ChatFiles {
   }
 
   /// Deletes the copy at [path]. A file outside the folder is not ours.
-  Future<void> drop(String path) async {
+  Future<void> drop(String path) => _ordered(() async {
     try {
       final folder = await _folder();
       if (folder == null || path != '${folder.path}/${nameOf(path)}') return;
       final file = File(path);
       if (await file.exists()) await file.delete();
+      _fresh.remove(nameOf(path));
     } catch (e) {
       debugPrint('[ChatFiles] could not be deleted: ${e.runtimeType}');
     }
-  }
+  });
 
   /// Deletes what an earlier run left behind, except [names].
-  Future<void> keepOnly(Set<String> names) async {
+  Future<void> keepOnly(Set<String> names) => _ordered(() async {
     try {
       final folder = await _folder();
       if (folder == null || !await folder.exists()) return;
       await for (final entry in folder.list()) {
         final name = nameOf(entry.path);
-        if (names.contains(name) || _fresh.contains(name)) continue;
+        if (names.contains(name) || _fresh.containsKey(name)) continue;
         await entry.delete();
       }
     } catch (e) {
       debugPrint('[ChatFiles] could not be tidied: ${e.runtimeType}');
     }
-  }
+  });
 
   /// Sign-out: no file of this account stays, and none goes on being sent.
-  Future<void> clear() async {
+  Future<void> clear() {
+    _generation++;
     for (final localId in _stops.keys.toList()) {
       stop(localId);
     }
-    _fresh.clear();
-    try {
-      final folder = await _folder();
-      if (folder != null && await folder.exists()) {
-        await folder.delete(recursive: true);
+    _progress.clear();
+    return _ordered(() async {
+      _fresh.clear();
+      try {
+        final folder = await _folder();
+        if (folder != null && await folder.exists()) {
+          await folder.delete(recursive: true);
+        }
+      } catch (e) {
+        debugPrint('[ChatFiles] could not be cleared: ${e.runtimeType}');
       }
-    } catch (e) {
-      debugPrint('[ChatFiles] could not be cleared: ${e.runtimeType}');
-    }
+    });
   }
 
   /// How much of the message's file has left the phone. Null while it is not
@@ -166,19 +223,39 @@ class ChatFiles {
   Future<ChatMediaUploadResult> send(ChatMessage message) async {
     final localId = message.localId;
     final path = message.localFile;
-    if (path == null || !await File(path).exists()) throw const ChatFileGone();
+    if (path == null) throw const ChatFileGone();
     final progress = _progress.putIfAbsent(localId, () => ValueNotifier(null));
     final stop = _stops[localId] = Completer<void>();
     try {
+      // After an interrupted write, a matching filename alone is not enough.
+      // Never send a partial recording, an empty document or a linked file.
+      final file = File(path);
+      if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const ChatFileGone();
+      }
+      final expected = message.mediaSize ?? keptSize(path);
+      final size = await file.length();
+      if (stop.isCompleted ||
+          size <= 0 ||
+          (expected != null && expected != size)) {
+        throw const ChatFileGone();
+      }
       return await _send(
         message,
-        File(path),
-        onProgress: (part) => progress.value = part.clamp(0.0, 1.0),
+        file,
+        onProgress: (part) {
+          if (identical(_stops[localId], stop)) {
+            progress.value = part.clamp(0.0, 1.0);
+          }
+        },
         stop: stop.future,
       );
     } finally {
-      if (identical(_stops[localId], stop)) _stops.remove(localId);
-      progress.value = null;
+      if (identical(_stops[localId], stop)) {
+        _stops.remove(localId);
+        progress.value = null;
+      }
     }
   }
 
@@ -186,6 +263,7 @@ class ChatFiles {
   void stop(String localId) {
     final stop = _stops.remove(localId);
     if (stop != null && !stop.isCompleted) stop.complete();
+    _progress[localId]?.value = null;
   }
 }
 

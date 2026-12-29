@@ -61,14 +61,42 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
   /// The outcome of the last tap, under the station it belongs to.
   ({String id, bool ok, String text})? _outcome;
   Timer? _clockTimer;
+  late int _calendarDay;
+  int _action = 0;
+
+  int get _today =>
+      widget.clock().toUtc().millisecondsSinceEpoch ~/
+      Duration.millisecondsPerDay;
+
+  @override
+  void didUpdateWidget(FuelStationSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.access;
+    if (before.business.id != _key.businessId ||
+        before.business.bizId != _key.bizId ||
+        before.can('locations.manage') != _manage) {
+      _action++;
+      _expanded.clear();
+      _outcome = null;
+      _calendarDay = _today;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _calendarDay = _today;
     // Keeps "Open now" true while the screen stays up.
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      // The server anchors the exception calendar to the Ghana day.
+      final today = _today;
+      if (today != _calendarDay) {
+        _calendarDay = today;
+        ref.invalidate(stationsProvider(_key));
+      }
+      setState(() {});
     });
   }
 
@@ -83,6 +111,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The clock stops and the hours may change while the app is away.
     if (state == AppLifecycleState.resumed) {
+      _calendarDay = _today;
       ref.invalidate(stationsProvider(_key));
     }
   }
@@ -95,11 +124,14 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
     manage: _manage,
   );
 
-  void _tell(String id, bool ok, String text) {
-    if (mounted) setState(() => _outcome = (id: id, ok: ok, text: text));
+  void _tell(int action, String id, bool ok, String text) {
+    if (mounted && action == _action) {
+      setState(() => _outcome = (id: id, ok: ok, text: text));
+    }
   }
 
   Future<void> _open(String id, Uri uri, String failure) async {
+    final action = ++_action;
     setState(() => _outcome = null);
     var opened = false;
     try {
@@ -107,15 +139,16 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
     } catch (_) {
       // No app on this phone handles it.
     }
-    if (!opened) _tell(id, false, failure);
+    if (!opened) _tell(action, id, false, failure);
   }
 
   Future<void> _copy(String id, String address) async {
+    final action = ++_action;
     try {
       await Clipboard.setData(ClipboardData(text: address));
-      _tell(id, true, 'Address copied.');
+      _tell(action, id, true, 'Address copied.');
     } catch (_) {
-      _tell(id, false, 'The address could not be copied.');
+      _tell(action, id, false, 'The address could not be copied.');
     }
   }
 
@@ -215,7 +248,8 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
             ),
             const SizedBox(height: 12),
           ],
-          for (final s in stations) _card(s, colors, current: !read.hasError),
+          for (final s in stations)
+            _card(s, colors, current: !read.hasError && !read.isLoading),
         ] else if (read.isLoading)
           Padding(
             key: const ValueKey('stations-loading'),

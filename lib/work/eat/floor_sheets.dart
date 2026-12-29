@@ -312,6 +312,22 @@ mixin _Acts<T extends ConsumerStatefulWidget> on SheetActs<T> {
       });
 }
 
+/// Name only the items this waiter reviewed. A dish finished while the
+/// request is travelling must remain waiting for its own handoff.
+Future<FloorTable> serveReviewedDishes(
+  FloorService service,
+  String tabId,
+  List<FloorReadyItem> items,
+) async {
+  if (items.isEmpty ||
+      items.any(
+        (item) => item.itemId.trim().isEmpty || item.orderId.trim().isEmpty,
+      )) {
+    throw const FormatException('Review the ready dishes again.');
+  }
+  return service.serve(tabId, items: List.unmodifiable(items));
+}
+
 // ── A taken table ────────────────────────────────────────────────────────────
 
 class FloorTableSheet extends ConsumerStatefulWidget {
@@ -442,7 +458,9 @@ class _FloorTableSheetState extends ConsumerState<FloorTableSheet>
             label: 'Serve ready',
             tone: widget.tone,
             onTap: (t.readyCount > 0 && !busy)
-                ? () => change((s) => s.serve(t.tabId))
+                ? () => change(
+                    (s) => serveReviewedDishes(s, t.tabId, t.readyItems),
+                  )
                 : null,
           ),
           WorkButton(
@@ -786,7 +804,7 @@ class _LineSheetState extends ConsumerState<_LineSheet>
             icon: HugeIconsStroke.tick02,
             onTap: busy
                 ? null
-                : () => _do((s) => s.serve(widget.tabId, items: ready)),
+                : () => _do((s) => serveReviewedDishes(s, widget.tabId, ready)),
           ),
           const SizedBox(height: 10),
         ],

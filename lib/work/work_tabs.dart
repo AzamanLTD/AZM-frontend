@@ -355,7 +355,7 @@ WorkAction? _vehiclesAction(BuildContext context, WidgetRef ref) {
   final access = ref.watch(staffAccessProvider).asData?.value;
   if (access == null ||
       !_isA(access, const ['LOGISTICS', 'TRANSIT']) ||
-      !access.can('transit.fleet.manage')) {
+      !access.can('transit.fleet.view')) {
     return null;
   }
   return WorkAction(
@@ -364,7 +364,9 @@ WorkAction? _vehiclesAction(BuildContext context, WidgetRef ref) {
     tileKey: const ValueKey('work-vehicles'),
     icon: HugeIconsStroke.bus01,
     title: 'Vehicles',
-    body: 'Details, papers, on or off the road',
+    body: access.can('transit.fleet.manage')
+        ? 'Details, papers, on or off the road'
+        : 'View vehicles and their papers',
     onTap: () => context.push(AzRoutes.businessVehicles(access.business.id)),
   );
 }
@@ -374,7 +376,7 @@ WorkAction? _tripsAction(BuildContext context, WidgetRef ref) {
   final access = ref.watch(staffAccessProvider).asData?.value;
   if (access == null ||
       !_isA(access, const ['LOGISTICS', 'TRANSIT']) ||
-      !access.can('transit.trips.view')) {
+      !access.canAny(const ['transit.trips.view', 'transit.trips.manage'])) {
     return null;
   }
   return WorkAction(
@@ -393,7 +395,11 @@ WorkAction? _roomsAction(BuildContext context, WidgetRef ref) {
   final access = ref.watch(staffAccessProvider).asData?.value;
   if (access == null ||
       !_isA(access, const ['HOSPITALITY', 'HOTEL']) ||
-      !(access.can('hotel.rooms.manage') || access.can('hotel.rates.manage'))) {
+      !access.canAny(const [
+        'hotel.rooms.view',
+        'hotel.front_desk.manage',
+        'hotel.rates.manage',
+      ])) {
     return null;
   }
   return WorkAction(
@@ -402,7 +408,9 @@ WorkAction? _roomsAction(BuildContext context, WidgetRef ref) {
     tileKey: const ValueKey('work-rooms'),
     icon: HugeIconsStroke.bed,
     title: 'Rooms and prices',
-    body: 'Pictures, prices, closed days',
+    body: access.can('hotel.rooms.manage') || access.can('hotel.rates.manage')
+        ? 'Pictures, prices, closed days'
+        : 'View rooms, prices and closed days',
     onTap: () => context.push(AzRoutes.businessRooms(access.business.id)),
   );
 }
@@ -1741,7 +1749,7 @@ class WorkMeTab extends ConsumerWidget {
     final dash = ref.watch(workerDashboardProvider).valueOrNull;
     final emp = dash?.employee;
     final salary = dash?.salaryInfo;
-    final access = ref.watch(staffAccessProvider).valueOrNull;
+    final access = ref.watch(staffAccessProvider).asData?.value;
     return _Page(
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
@@ -1991,7 +1999,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
     final stay = workplace.vertical.toLowerCase() == 'stay';
     final shop = workplace.vertical.toLowerCase() == 'shop';
     final ride = workplace.vertical.toLowerCase() == 'ride';
-    final day = stay && access?.canRunFrontDesk == true
+    final day = stay && access?.canViewFrontDesk == true
         ? ref
               .watch(frontDeskDayProvider(DateUtils.dateOnly(DateTime.now())))
               .valueOrNull
@@ -2034,7 +2042,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
                   () => openStation(WorkStation.tools),
                 ),
             ] else if (stay) ...[
-              if (access?.canRunFrontDesk == true)
+              if (access?.canViewFrontDesk == true)
                 WorkAction(
                   group: 'Daily operations',
                   icon: HugeIconsStroke.key01,

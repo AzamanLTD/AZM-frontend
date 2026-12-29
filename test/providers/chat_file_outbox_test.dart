@@ -66,6 +66,7 @@ void main() {
   late _Uploads uploads;
   late Directory temp;
   late Directory folder;
+  Completer<Directory?>? delayedFolder;
   late ProviderContainer container;
   ProviderSubscription<PremiumChatState>? open;
 
@@ -79,6 +80,7 @@ void main() {
     server = FakeChatServer()..add(1, 3);
     socket = prepareChat();
     useSecureStorage(kept = {});
+    delayedFolder = null;
     uploads = _Uploads();
     temp = Directory.systemTemp.createTempSync('azaman_chat_files');
     folder = Directory('${temp.path}/chat_outbox');
@@ -89,11 +91,13 @@ void main() {
   });
 
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 8; i++) {
+    // Each staged copy, rename and upload check crosses the real I/O queue.
+    // Drain those callbacks without advancing the fake retry clock further.
+    for (var i = 0; i < 20; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 4)),
       );
-      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 4));
     }
   }
 
@@ -117,7 +121,14 @@ void main() {
         authProvider.overrideWith((ref) => SignedInMember()),
         connectivityProvider.overrideWith((ref) => const Stream.empty()),
         chatFilesProvider.overrideWithValue(
-          ChatFiles(folder: () async => folder, send: uploads.send),
+          ChatFiles(
+            folder: () async {
+              final gate = delayedFolder;
+              if (gate != null) return gate.future;
+              return folder;
+            },
+            send: uploads.send,
+          ),
         ),
       ],
     );
@@ -153,7 +164,8 @@ void main() {
           path: from.path,
           kind: kind,
           mimeType: 'image/jpeg',
-          size: 12,
+          // The recorder supplies a duration but no byte count.
+          size: kind == MessageKind.audio ? null : from.lengthSync(),
           width: 800,
           height: 600,
         ),
@@ -250,6 +262,7 @@ void main() {
     await closeApp(tester);
     expect(files(), ['$id.jpg']);
     File('${folder.path}/left-behind.jpg').writeAsStringSync('x');
+    File('${folder.path}/$id.jpg.incomplete').writeAsStringSync('partial');
 
     await openApp(tester);
     expect(uploads.asked, ['audio cat', 'audio cat']);
@@ -257,6 +270,50 @@ void main() {
     expect(emitted().single['messageType'], 'AUDIO');
     // What no message belongs to is tidied away.
     expect(files(), ['$id.jpg']);
+  });
+
+  for (final kind in [MessageKind.audio, MessageKind.document]) {
+    fileTest(
+      'a truncated ${kind.name} is blocked after restart and can be recovered',
+      (tester) async {
+        uploads.faults.add(http.ClientException('offline'));
+        await send(tester, 'recording', kind: kind);
+        final id = mine().single.localId;
+        final copy = File(mine().single.localFile!);
+        await closeApp(tester);
+        final data = jsonDecode(kept[ChatOutbox.storageKey]!) as Map;
+        expect((data['messages'] as List).single['message']['mediaSize'], 9);
+        copy.writeAsStringSync('record');
+        await openApp(tester);
+        expect(mine().single.status, MessageStatus.failed);
+        expect(uploads.asked, ['${kind.name} recording']);
+        expect(emitted(), isEmpty);
+        await tester.pump(const Duration(minutes: 2));
+        await settle(tester);
+        expect(uploads.asked, hasLength(1));
+        copy.writeAsStringSync('recording');
+        chat().retryMessage(id);
+        await settle(tester);
+        expect(uploads.asked, List.filled(2, '${kind.name} recording'));
+        expect(emitted().single['localId'], id);
+      },
+    );
+  }
+
+  fileTest('a damaged pending file never blocks a later intact attachment', (
+    tester,
+  ) async {
+    uploads.faults.add(http.ClientException('offline'));
+    await send(tester, 'cat');
+    final first = mine().single;
+    File(first.localFile!).writeAsBytesSync([]);
+    await chat().resumeSending();
+    await settle(tester);
+    expect(mine().single.status, MessageStatus.failed);
+    await send(tester, 'dog');
+    expect(uploads.asked, ['image cat', 'image dog']);
+    expect(emitted().single['localId'], isNot(first.localId));
+    expect(files().where((file) => file.endsWith('.incomplete')), isEmpty);
   });
 
   fileTest('a mismatched attachment cannot be sent on restart or retry', (
@@ -353,6 +410,77 @@ void main() {
     uploads.gate = null;
     await send(tester, 'dog');
     expect(emitted(), hasLength(1));
+  });
+
+  fileTest(
+    'a picker finishing across sign out never resends the original file',
+    (tester) async {
+      final from = File('${temp.path}/private.jpg')..writeAsStringSync('old');
+      final gate = delayedFolder = Completer<Directory?>();
+      unawaited(
+        chat().sendFile(
+          ChatFileToSend(path: from.path, kind: MessageKind.image),
+        ),
+      );
+      await tester.pump();
+      final outbox = container.read(chatOutboxProvider);
+      delayedFolder = null;
+      unawaited(outbox.clear());
+      unawaited(outbox.open('$me'));
+      gate.complete(folder);
+      await settle(tester);
+      expect(uploads.asked, isEmpty);
+      expect(emitted(), isEmpty);
+      expect(files(), isEmpty);
+      expect(outbox.items, isEmpty);
+      expect(from.existsSync(), isTrue);
+    },
+  );
+
+  fileTest(
+    'switching members aborts an active upload and its queued successor',
+    (tester) async {
+      final gate = uploads.gate = Completer<void>();
+      await send(tester, 'first');
+      await send(tester, 'second');
+      final first = mine().first.localId;
+      final outbox = container.read(chatOutboxProvider);
+      unawaited(outbox.open('other-member'));
+      await settle(tester);
+      gate.complete();
+      await tester.pump(const Duration(minutes: 1));
+      await settle(tester);
+      expect(uploads.stopped, [first]);
+      expect(uploads.asked, ['image first']);
+      expect(files(), isEmpty);
+      expect(outbox.items, isEmpty);
+      expect(emitted(), isEmpty);
+    },
+  );
+
+  fileTest('discard during a file existence check never starts sending it', (
+    tester,
+  ) async {
+    uploads.faults.add(http.ClientException('offline'));
+    await send(tester, 'kept');
+    final message = mine().single;
+    final fs = container.read(chatFilesProvider);
+    Object? error;
+    unawaited(
+      fs
+          .send(message)
+          .then<void>(
+            (_) {},
+            onError: (Object e) {
+              error = e;
+            },
+          ),
+    );
+    fs.stop(message.localId);
+    await settle(tester);
+    expect(error, isA<ChatFileGone>());
+    expect(uploads.asked, ['image kept']);
+    expect(fs.progressOf(message.localId).value, isNull);
   });
 
   fileTest('signing out leaves no file on the phone', (tester) async {

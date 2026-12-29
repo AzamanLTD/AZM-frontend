@@ -26,7 +26,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/work/duty_handovers.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/screens/worker/hotel/room_finish_request.dart';
@@ -95,6 +98,22 @@ class RoomAssignments extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final work = workTone;
+    final hotel = ref.watch(hotelStaffServiceProvider).workplaceId;
+    final access = hotel == null ? null : ref.watch(staffAccessProvider);
+    final staff = access?.asData?.value;
+    // Owners can review unresolved duties even without an employee record.
+    // Never borrow rights from a different workplace.
+    final hands = hotel != null && access?.asData != null && staff == null
+        ? ref.watch(handsProvider(hotel))
+        : null;
+    final mayTransfer =
+        hotel != null &&
+        hotel.isNotEmpty &&
+        access?.isLoading == false &&
+        ((staff != null && staff.business.id == hotel && staff.canKeepRooms) ||
+            (hands?.isLoading == false &&
+                hands?.asData?.value.isOwner == true)) &&
+        rooms.asData != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -108,6 +127,21 @@ class RoomAssignments extends ConsumerWidget {
             accent: work?.seed,
             onTask: (context, ref, task) =>
                 _finishTask(context, ref, task, work),
+          ),
+        // Someone with no tasks yet may still be receiving a room.
+        if (mayTransfer)
+          DutyHandovers(
+            key: ValueKey(('ROOM', hotel)),
+            businessId: hotel,
+            kind: 'ROOM',
+            onChanged: () {
+              if (!context.mounted ||
+                  ref.read(hotelStaffServiceProvider).workplaceId != hotel) {
+                return;
+              }
+              ref.invalidate(myRoomsProvider);
+              ref.invalidate(frontDeskDayProvider);
+            },
           ),
         if (work == null)
           _standalone()
