@@ -172,6 +172,15 @@ class KitchenTicket {
   int? get cookingTarget =>
       status == 'NEW' || status == 'PREPARING' ? targetPrepMinutes : null;
 
+  /// Only the restaurant's actual prep target can make a ticket due.
+  int? minutesOverdue(DateTime now) {
+    final target = cookingTarget;
+    final sent = sentAt;
+    if (target == null || target <= 0 || sent == null) return null;
+    final elapsed = now.difference(sent).inMinutes;
+    return elapsed >= target ? elapsed - target : null;
+  }
+
   /// Follow the restaurant's target, using the existing age colours for
   /// tickets without a target. Never label those tickets overdue.
   TicketAge age(DateTime now) {
@@ -423,6 +432,27 @@ class KitchenBoardState {
       return x.compareTo(y);
     });
     return list;
+  }
+
+  /// The same ticket stays here when cooking starts. Each station sees it
+  /// only while that station still has a dish to make.
+  List<KitchenTicket> dueForPrep(DateTime now, {String? place}) {
+    final due = <({KitchenTicket ticket, int overdue})>[];
+    for (final ticket in tickets.valueOrNull ?? const <KitchenTicket>[]) {
+      final overdue = ticket.minutesOverdue(now);
+      if (overdue == null) continue;
+      if (!ticket.at(place).any((item) => !item.isDone && !item.isOut)) {
+        continue;
+      }
+      due.add((ticket: ticket, overdue: overdue));
+    }
+    due.sort((a, b) {
+      if (a.ticket.isRush != b.ticket.isRush) return a.ticket.isRush ? -1 : 1;
+      final delay = b.overdue.compareTo(a.overdue);
+      if (delay != 0) return delay;
+      return a.ticket.sentAt!.compareTo(b.ticket.sentAt!);
+    });
+    return [for (final entry in due) entry.ticket];
   }
 }
 

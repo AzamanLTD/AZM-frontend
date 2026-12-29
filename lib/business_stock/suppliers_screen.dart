@@ -18,6 +18,7 @@ import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
+import 'package:azaman/business_stock/supplier_statement.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -217,9 +218,15 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
       for (final o in orders ?? const <GoodsOrder>[])
         if (o.supplier?.id == widget.supplierId) o,
     ];
+    final access = ref.watch(handsProvider(_id));
     final may =
-        ref.watch(handsProvider(_id)).valueOrNull?.can('retail.manage') ??
-        false;
+        !access.isLoading &&
+        (access.asData?.value.can('retail.manage') ?? false);
+    final provider = supplierStatementProvider((_id, widget.supplierId));
+    final statement = may && s != null ? ref.watch(provider) : null;
+    final confirmed = statement?.isLoading == false
+        ? statement?.asData?.value
+        : null;
     return SettingsPage(
       title: s?.name ?? 'Supplier',
       lower: (context, tone, look) => s == null
@@ -279,6 +286,41 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                         ),
                   ],
                 ),
+                if (statement != null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SettingsGroupTitle(
+                          'Supplier statement',
+                          look: look,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Refresh statement',
+                        icon: Icon(HugeIconsStroke.refresh, color: look.ink),
+                        onPressed: statement.isLoading
+                            ? null
+                            : () => ref.invalidate(provider),
+                      ),
+                    ],
+                  ),
+                  if (confirmed != null)
+                    SupplierStatementCard(
+                      businessId: _id,
+                      supplier: s,
+                      statement: confirmed,
+                      tone: tone,
+                      look: look,
+                    )
+                  else if (statement.isLoading)
+                    const Center(child: AzTurning(size: 26))
+                  else
+                    SettingsProblem(
+                      tone: tone,
+                      text: plainError(statement.error),
+                      onRetry: () => ref.invalidate(provider),
+                    ),
+                ],
                 if (theirs.isNotEmpty) ...[
                   SettingsGroupTitle('What we ordered', look: look),
                   SettingsCard(
@@ -317,9 +359,12 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                             'Hidden. Their orders stay.',
                           ),
                         ),
-                      // Older orders may fall outside the recent list. The
-                      // server checks all purchases before allowing removal.
-                      if (!s.hidden && theirs.isEmpty)
+                      // The server also checks for older purchases.
+                      if (!s.hidden &&
+                          theirs.isEmpty &&
+                          confirmed != null &&
+                          confirmed.entries.isEmpty &&
+                          !confirmed.hasMore)
                         SettingsRow(
                           key: const ValueKey('supplier-remove'),
                           look: look,
@@ -335,7 +380,8 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 12),
+                // Leave room to scroll the last action above a confirmation.
+                const SizedBox(height: 76),
               ],
             ),
     );

@@ -57,6 +57,16 @@ class _Kitchen extends KitchenService {
   }
 }
 
+class _DelayedKitchen extends _Kitchen {
+  final writes = <String>[];
+
+  @override
+  Future<void> setStatus(String id, String status) async {
+    writes.add('$id $status');
+    pending = Completer<List<KitchenTicket>>();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const secureStorage = MethodChannel(
@@ -88,6 +98,51 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'the due queue follows targets, rush priority and unfinished dishes',
+    () {
+      final now = _sent.add(const Duration(minutes: 30));
+      final board = KitchenBoardState(
+        tickets: AsyncValue.data([
+          KitchenTicket.fromJson(_order),
+          KitchenTicket.fromJson({..._order, 'id': 'rush', 'isRush': true}),
+          KitchenTicket.fromJson({
+            ..._order,
+            'id': 'late',
+            'status': 'PREPARING',
+            'targetPrepMinutes': 12,
+            'items': [
+              {'station': 'HOT', 'status': 'READY'},
+              {'station': 'HOT', 'status': 'CANCELLED'},
+              {'station': 'GRILL', 'status': 'PREPARING'},
+            ],
+          }),
+          KitchenTicket.fromJson({..._order, 'targetPrepMinutes': 31}),
+          KitchenTicket.fromJson({..._order, 'targetPrepMinutes': null}),
+          KitchenTicket.fromJson({..._order, 'sentAt': null}),
+          for (final status in [
+            'PENDING',
+            'HELD',
+            'READY',
+            'SERVED',
+            'CANCELLED',
+          ])
+            KitchenTicket.fromJson({..._order, 'status': status}),
+        ]),
+      );
+      expect(board.dueForPrep(now).map((t) => t.id), ['rush', 'late', 'a']);
+      expect(board.dueForPrep(now, place: 'GRILL').single.id, 'late');
+      expect(board.dueForPrep(now, place: 'HOT').map((t) => t.id), [
+        'rush',
+        'a',
+      ]);
+      expect(
+        board.dueForPrep(now.subtract(const Duration(seconds: 1))).single.id,
+        'late',
+      );
+    },
+  );
 
   test('serving targets the reviewed dishes even if the list grows', () async {
     final service = _Waiter();
@@ -210,35 +265,73 @@ void main() {
     },
   );
 
-  testWidgets(
-    'late dishes stay visible but read-only until a successful retry',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final service = _Kitchen();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            themeProvider.overrideWith((ref) => ThemeProvider()),
-            kitchenServiceProvider.overrideWithValue(service),
-            kitchenRulesProvider.overrideWith(
-              (ref) async => const KitchenRules(),
-            ),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: WorkKitchenTab(
-                  tone: WorkTone.of(null),
-                  canManage: true,
-                  clock: () => _sent.add(const Duration(minutes: 33)),
-                ),
+  Future<void> pumpKitchen(WidgetTester tester, KitchenService service) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          themeProvider.overrideWith((ref) => ThemeProvider()),
+          kitchenServiceProvider.overrideWithValue(service),
+          kitchenRulesProvider.overrideWith(
+            (ref) async => const KitchenRules(),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WorkKitchenTab(
+                tone: WorkTone.of(null),
+                canManage: true,
+                clock: () => _sent.add(const Duration(minutes: 33)),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  testWidgets(
+    'due tickets stay visible through cooking until the board confirms ready',
+    (tester) async {
+      final service = _DelayedKitchen();
+      await pumpKitchen(tester, service);
+      await tester.tap(find.text('Due or overdue (1)'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('3 min overdue · New'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kitchen-start-a')));
+      await tester.pump();
+      expect(service.writes, ['a PREPARING']);
+      expect(find.text('3 min overdue · New'), findsOneWidget);
+      service.pending!.complete([
+        KitchenTicket.fromJson({..._order, 'status': 'PREPARING'}),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('3 min overdue · Cooking'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kitchen-ready-a')));
+      await tester.pump();
+      expect(service.writes, ['a PREPARING', 'a READY']);
+      expect(find.text('3 min overdue · Cooking'), findsOneWidget);
+      service.pending!.complete([
+        KitchenTicket.fromJson({..._order, 'status': 'READY'}),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('No tickets due right now'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kitchen-seg-ready')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('kitchen-served-a')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'late dishes stay visible but read-only until a successful retry',
+    (tester) async {
+      final service = _Kitchen();
+      await pumpKitchen(tester, service);
       final c = ProviderScope.containerOf(
         tester.element(find.byType(WorkKitchenTab)),
         listen: false,

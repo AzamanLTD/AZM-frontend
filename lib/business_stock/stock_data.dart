@@ -6,6 +6,7 @@
 //   GET    /business-os/retail/suppliers                       who we buy from
 //   POST   /business-os/retail/suppliers                       a new one
 //   PATCH, DELETE /business-os/retail/suppliers/:id            put right, gone
+//   GET, POST /business-os/retail/suppliers/:id/statement      bills and payments
 //   GET    /business-os/retail/purchase-orders                 the orders
 //   POST   /business-os/retail/purchase-orders                 order goods
 //   PATCH  /business-os/retail/purchase-orders/:id             came, or not
@@ -66,6 +67,113 @@ class Supplier {
       notes: readText(j['notes']),
       hidden: j['isActive'] == false,
     );
+  }
+}
+
+enum SupplierEntryKind {
+  invoice('INVOICE', 'Invoice'),
+  payment('PAYMENT', 'Payment');
+
+  const SupplierEntryKind(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+typedef SupplierEntry = ({
+  String id,
+  SupplierEntryKind kind,
+  int pesewas,
+  String reference,
+  DateTime createdAt,
+});
+
+/// The totals cover the full statement. Purchase orders never enter this sum.
+class SupplierStatement {
+  const SupplierStatement._(
+    this.billed,
+    this.paid,
+    this.outstanding,
+    this.entries,
+    this.hasMore,
+  );
+
+  final int billed, paid, outstanding;
+  final List<SupplierEntry> entries;
+  final bool hasMore;
+
+  static const _invalid = FormatException(
+    'Check the supplier statement again.',
+  );
+
+  static bool validReference(String value) =>
+      value.trim().isNotEmpty &&
+      value.trim().length <= 80 &&
+      !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value);
+
+  static int _money(Object? value) {
+    if (value is! String || !RegExp(r'^\d{1,16}\.\d{2}$').hasMatch(value)) {
+      throw _invalid;
+    }
+    return pesewasOf(value)!;
+  }
+
+  static SupplierEntry _entry(Json row, String supplierId) {
+    final id = row['id'], reference = row['reference'];
+    final kind = SupplierEntryKind.values
+        .where((k) => k.code == row['kind'])
+        .firstOrNull;
+    final pesewas = _money(row['amountGhs']);
+    final at = readTime(row['createdAt']);
+    if ((row.containsKey('supplierId') && row['supplierId'] != supplierId) ||
+        id is! String ||
+        id.trim().isEmpty ||
+        kind == null ||
+        pesewas == 0 ||
+        pesewas > 999999999999 ||
+        reference is! String ||
+        !validReference(reference) ||
+        at == null) {
+      throw _invalid;
+    }
+    return (
+      id: id,
+      kind: kind,
+      pesewas: pesewas,
+      reference: reference,
+      createdAt: at,
+    );
+  }
+
+  factory SupplierStatement.read(Json row, String supplierId) {
+    final billed = _money(row['billedGhs']);
+    final paid = _money(row['paidGhs']);
+    final outstanding = _money(row['outstandingGhs']);
+    final raw = row['entries'], more = row['hasMore'];
+    if (row['supplierId'] != supplierId ||
+        billed - paid != outstanding ||
+        raw is! List ||
+        raw.length > 50 ||
+        more is! bool) {
+      throw _invalid;
+    }
+    final entries = readList(raw, (item) => _entry(item, supplierId));
+    final seen = <String>{};
+    var invoices = 0, payments = 0;
+    for (final entry in entries) {
+      if (!seen.add(entry.id)) throw _invalid;
+      if (entry.kind == SupplierEntryKind.invoice) {
+        invoices += entry.pesewas;
+      } else {
+        payments += entry.pesewas;
+      }
+    }
+    if (entries.length != raw.length ||
+        invoices > billed ||
+        payments > paid ||
+        (!more && (invoices != billed || payments != paid))) {
+      throw _invalid;
+    }
+    return SupplierStatement._(billed, paid, outstanding, entries, more);
   }
 }
 
@@ -508,6 +616,45 @@ class StockApi extends BusinessApi {
 
   Future<void> removeSupplier(String id) => remove('$_suppliers/${inPath(id)}');
 
+  Future<SupplierStatement> statement(String id) async {
+    final body = await read('$_suppliers/${inPath(id)}/statement');
+    if (body['success'] != true) throw SupplierStatement._invalid;
+    return SupplierStatement.read(readMap(body['statement']), id);
+  }
+
+  Future<void> recordSupplierEntry(
+    String id, {
+    required SupplierEntryKind kind,
+    required int pesewas,
+    required String reference,
+    required int outstanding,
+    required String requestId,
+  }) async {
+    if (pesewas <= 0 ||
+        pesewas > 999999999999 ||
+        (kind == SupplierEntryKind.payment && pesewas > outstanding) ||
+        !SupplierStatement.validReference(reference)) {
+      throw const FormatException('Check the amount and reference.');
+    }
+    final body = await post('$_suppliers/${inPath(id)}/statement', {
+      'kind': kind.code,
+      'amountGhs': fromPesewas(pesewas),
+      'reference': reference,
+      'requestId': requestId,
+      'expectedOutstandingGhs': fromPesewas(outstanding),
+    }, requestId);
+    final row = readMap(body['entry']);
+    final entry = SupplierStatement._entry(row, id);
+    if (body['success'] != true ||
+        row['supplierId'] != id ||
+        row['requestId'] != requestId ||
+        entry.kind != kind ||
+        entry.pesewas != pesewas ||
+        entry.reference != reference) {
+      throw const FormatException('The server did not confirm this entry.');
+    }
+  }
+
   Future<GoodsOrders> orders() async {
     final response = await read(_orders);
     final raw = _rows(response, 'purchaseOrders');
@@ -696,6 +843,11 @@ final lowGoodsProvider = FutureProvider.autoDispose
 final suppliersProvider = FutureProvider.autoDispose
     .family<List<Supplier>, String>(
       (ref, id) => ref.watch(stockApiProvider(id)).suppliers(),
+    );
+
+final supplierStatementProvider = FutureProvider.autoDispose
+    .family<SupplierStatement, (String, String)>(
+      (ref, key) => ref.watch(stockApiProvider(key.$1)).statement(key.$2),
     );
 
 final goodsOrdersProvider = FutureProvider.autoDispose

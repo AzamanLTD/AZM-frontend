@@ -1,4 +1,5 @@
 import 'package:azaman/business_kit/step_kit.dart';
+import 'package:azaman/business_news/stay_event_entry.dart';
 import 'package:azaman/business_news/stay_event_publish.dart';
 import 'package:azaman/business_news/stay_event_schedule.dart';
 import 'package:azaman/business_people/people_data.dart';
@@ -10,11 +11,14 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/captured_media.dart' show captureType;
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+
+final eventScannerProvider = Provider((ref) => scanAtTill);
 
 bool mayPublishStayEvent(Hands? hands) =>
     hands != null &&
@@ -45,6 +49,9 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   List<HotelEvent>? _events;
   HotelEvent? _selected;
   bool _manage = false;
+  bool _attendance = false;
+  List<EventAttendance>? _report;
+  int? _scanned;
   bool _cancel = false;
   StoryUpload? _media;
   DateTime? _start;
@@ -136,6 +143,150 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       mounted &&
       ref.read(authProvider).user?.id == account &&
       mayPublishStayEvent(ref.read(handsProvider(widget.id)).asData?.value);
+
+  Future<void> _readAttendance(String account) async {
+    if (_busy || !_allowed(account)) return;
+    setState(() {
+      _attendance = true;
+      _busy = true;
+      _notice = null;
+      _scanned = null;
+      _report = null;
+    });
+    try {
+      final events = await EventAttendance.load(
+        ref.read(apiClientProvider),
+        widget.id,
+      );
+      if (_allowed(account)) setState(() => _report = events);
+    } catch (_) {
+      if (_allowed(account)) {
+        setState(
+          () => _notice =
+              'Could not read attendance. Check your access and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _scan(String account, EventAttendance event) async {
+    if (_busy ||
+        !_allowed(account) ||
+        !event.open ||
+        event.hotel != widget.id) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _notice = null;
+      _scanned = event.id;
+    });
+    try {
+      final pass = await ref.read(eventScannerProvider)(
+        context,
+        title: event.title,
+      );
+      if (pass == null || !_allowed(account)) return;
+      if (!isEventPass(pass)) {
+        setState(() => _notice = 'This is not an event entry code.');
+        return;
+      }
+      final api = ref.read(apiClientProvider);
+      await event.admit(api, pass);
+      if (!_allowed(account)) return;
+      setState(() => _notice = 'Entry confirmed for one guest.');
+      try {
+        final events = await EventAttendance.load(api, widget.id);
+        if (_allowed(account)) {
+          setState(() {
+            _report = events;
+            if (!events.any((e) => e.id == event.id)) _scanned = null;
+          });
+        }
+      } catch (_) {
+        if (_allowed(account)) {
+          setState(() {
+            _report = null;
+            _scanned = null;
+            _notice =
+                'Entry confirmed for one guest. Refresh to see attendance.';
+          });
+        }
+      }
+    } catch (error) {
+      if (!_allowed(account)) return;
+      setState(
+        () => _notice = switch (error is ApiException
+            ? error.statusCode
+            : null) {
+          403 => 'You cannot admit guests for this hotel.',
+          409 =>
+            'Entry refused. Check the event and ask the guest to refresh their code.',
+          _ =>
+            'Entry unconfirmed. Ask the guest to check their entry status before trying again.',
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Widget> _attendanceControls(String account, DateFormat format) {
+    final look = widget.look;
+    return [
+      SettingsNote(
+        'Live events and recent attendance · Ghana time (GMT)',
+        look: look,
+      ),
+      if (_report?.isEmpty == true)
+        SettingsNote('No live events or attendance reports.', look: look),
+      for (final event in _report ?? const <EventAttendance>[]) ...[
+        const SizedBox(height: 12),
+        SettingsNote(
+          '${event.title}\n${format.format(event.start)} to ${format.format(event.end)}'
+          '\n${event.going} RSVPs · ${event.admitted} admitted'
+          '${event.open ? '' : ' · Ended'}',
+          look: look,
+        ),
+        if (event.open)
+          SettingsButton(
+            key: ValueKey('event-scan-${event.id}'),
+            look: look,
+            label: 'Scan to admit one guest',
+            busy: _busy && _scanned == event.id,
+            onTap: _busy ? null : () => _scan(account, event),
+          ),
+        if (_notice != null && _scanned == event.id)
+          Semantics(
+            liveRegion: true,
+            child: SettingsNote(_notice!, look: look),
+          ),
+      ],
+      const SizedBox(height: 10),
+      SettingsButton(
+        key: const ValueKey('attendance-refresh'),
+        look: look,
+        label: 'Refresh attendance',
+        busy: _busy && _scanned == null,
+        onTap: _busy ? null : () => _readAttendance(account),
+      ),
+      const SizedBox(height: 10),
+      SettingsButton(
+        look: look,
+        label: 'Back',
+        onTap: _busy
+            ? null
+            : () => setState(() {
+                _attendance = false;
+                _scanned = null;
+                _notice = null;
+                _report = null;
+              }),
+      ),
+    ];
+  }
 
   Future<void> _loadSchedule(String account) async {
     if (_busy || !_allowed(account)) return;
@@ -397,7 +548,9 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_manage && user != null)
+        if (_attendance && user != null)
+          ..._attendanceControls(user, format)
+        else if (_manage && user != null)
           ..._schedule(user, format)
         else if (!_open) ...[
           SettingsButton(
@@ -417,6 +570,13 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
               look: look,
               label: 'Manage upcoming events',
               onTap: _busy ? null : () => _loadSchedule(user),
+            ),
+            const SizedBox(height: 10),
+            SettingsButton(
+              key: const ValueKey('event-attendance'),
+              look: look,
+              label: 'Scan entry codes and view attendance',
+              onTap: _busy ? null : () => _readAttendance(user),
             ),
           ],
         ] else ...[
@@ -532,7 +692,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
             onTap: _busy ? null : () => _reset(null),
           ),
         ],
-        if (_notice != null)
+        if (_notice != null && _scanned == null)
           Semantics(
             liveRegion: true,
             child: SettingsNote(_notice!, look: look),

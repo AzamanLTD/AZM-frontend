@@ -1,11 +1,14 @@
 // A shop's stock on the phone: ordering what runs low, a delivery that came
 // whole or short, who it was bought from, and counting the shelves.
 
+import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_stock/count_screen.dart';
 import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart';
 import 'package:azaman/business_stock/suppliers_screen.dart';
+import 'package:azaman/screens/settings/settings_kit.dart'
+    show SettingsButton, SettingsRow;
 import 'package:azaman/work/duty_handovers.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
@@ -87,6 +90,28 @@ class _Shop extends BusinessServer {
   Json receiptReply = {};
   Json supplierReply = {};
   Json expenseReply = {};
+  final statementReads = <String>[];
+  Json statement = {};
+  Json entryReply = {};
+
+  Answer _statement(String supplierId) {
+    statementReads.add(supplierId);
+    return (
+      200,
+      {
+        'success': true,
+        'statement': {
+          'supplierId': supplierId,
+          'billedGhs': '0.00',
+          'paidGhs': '0.00',
+          'outstandingGhs': '0.00',
+          'entries': [],
+          'hasMore': false,
+          ...statement,
+        },
+      },
+    );
+  }
 
   Answer _duties(String? kind) {
     handoverReads.add(kind);
@@ -110,6 +135,10 @@ class _Shop extends BusinessServer {
       },
     ),
     '/retail/suppliers' => (200, {'success': true, 'suppliers': suppliers}),
+    _
+        when path.startsWith('/retail/suppliers/') &&
+            path.endsWith('/statement') =>
+      _statement(path.split('/')[3]),
     '/retail/stock-counts' => (200, {'success': true, 'stockCounts': counts}),
     '/business/products/manage' => (
       200,
@@ -196,6 +225,21 @@ class _Shop extends BusinessServer {
       final made = {'id': 's${suppliers.length + 1}', ...body};
       suppliers = [...suppliers, made];
       return (200, {'success': true, 'supplier': made});
+    }
+    if (method == 'POST' && path == '/retail/suppliers/s1/statement') {
+      return _lost((
+        201,
+        {
+          'success': true,
+          'entry': {
+            'id': 'entry1',
+            'supplierId': 's1',
+            'createdAt': _now.toIso8601String(),
+            ...body,
+            ...entryReply,
+          },
+        },
+      ));
     }
     if (path.startsWith('/retail/suppliers/')) {
       final at = suppliers.indexWhere((s) => s['id'] == parts.last);
@@ -904,6 +948,277 @@ void main() {
   group('suppliers', () {
     const supplier = SupplierScreen(businessId: 'biz', supplierId: 's1');
 
+    const invoice = {
+      'id': 'bill1',
+      'kind': 'INVOICE',
+      'amountGhs': '12.00',
+      'reference': 'INV-3',
+      'createdAt': '2026-12-25T12:00:00.000Z',
+    };
+    const payment = {
+      'id': 'paid1',
+      'kind': 'PAYMENT',
+      'amountGhs': '5.00',
+      'reference': 'PAY-1',
+      'createdAt': '2026-12-26T12:00:00.000Z',
+    };
+    const balance = {
+      'billedGhs': '12.00',
+      'paidGhs': '5.00',
+      'outstandingGhs': '7.00',
+      'entries': [payment, invoice],
+    };
+
+    testWidgets('viewers never request the supplier statement', (tester) async {
+      final server = _Shop(owner: false, rights: ['retail.view']);
+      await _show(tester, server, supplier);
+      expect(server.statementReads, isEmpty);
+      expect(find.text('Supplier statement'), findsNothing);
+      expect(byKey('statement-invoice'), findsNothing);
+    });
+
+    testWidgets('revoked access closes the review and hides the statement', (
+      tester,
+    ) async {
+      final server = _Shop(owner: false, rights: ['retail.manage'])
+        ..statement = balance;
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'statement-payment');
+      await typeIn(tester, 'entry-amount', '7');
+      await typeIn(tester, 'entry-reference', 'PAY-2');
+      await tapKey(tester, 'entry-review');
+      server.rights.clear();
+      server.refuse = (403, 'FORBIDDEN', 'You cannot record this payment.');
+      await tapKey(tester, 'entry-confirm');
+      expect(byKey('entry-confirm'), findsNothing);
+      expect(find.text('Payment recorded.'), findsNothing);
+      await tester.pageBack();
+      await settle(tester);
+      expect(byKey('statement-outstanding'), findsNothing);
+      expect(server.said, hasLength(1));
+    });
+
+    testWidgets(
+      'hidden suppliers keep their statement even without recent orders',
+      (tester) async {
+        final server = _Shop()
+          ..suppliers = [
+            {..._makola, 'isActive': false},
+          ]
+          ..orders = []
+          ..statement = balance;
+        await _show(tester, server, supplier);
+        expect(server.statementReads, ['s1']);
+        expect(find.text(cedis('7.00')), findsOneWidget);
+        expect(
+          find.text('Billed ${cedis('12.00')}\nPaid ${cedis('5.00')}'),
+          findsOneWidget,
+        );
+        await tapKey(tester, 'statement-history');
+        expect(find.text('INV-3'), findsOneWidget);
+        expect(find.text('PAY-1'), findsOneWidget);
+        expect(byKey('supplier-show'), findsOneWidget);
+        expect(byKey('supplier-remove'), findsNothing);
+      },
+    );
+
+    testWidgets('a received order alone is neither an invoice nor a payment', (
+      tester,
+    ) async {
+      final server = _Shop();
+      server.orders.single['status'] = 'RECEIVED';
+      await _show(tester, server, supplier);
+      expect(find.text('No entries yet'), findsOneWidget);
+      expect(byKey('statement-payment'), findsNothing);
+      expect(byKey('statement-history'), findsNothing);
+      await tapKey(tester, 'statement-invoice');
+      await typeIn(tester, 'entry-reference', ' INV-3 ');
+      for (final invalid in ['0', '-3', '12.005', '10000000000']) {
+        await typeIn(tester, 'entry-amount', invalid);
+        expect(
+          tester.widget<SettingsButton>(byKey('entry-review')).onTap,
+          isNull,
+        );
+        expect(byKey('entry-confirm'), findsNothing);
+      }
+      await typeIn(tester, 'entry-amount', '12');
+      await settle(tester);
+      await tapKey(tester, 'entry-review');
+      expect(server.said, isEmpty);
+      expect(find.text('INV-3'), findsOneWidget);
+      expect(find.textContaining('No money will be sent.'), findsOneWidget);
+      server.statement = {
+        'billedGhs': '12.00',
+        'outstandingGhs': '12.00',
+        'entries': [invoice],
+      };
+      await tapKey(tester, 'entry-confirm');
+      expect(server.said, hasLength(1));
+      expect(server.last.method, 'POST');
+      expect(server.last.path, '/retail/suppliers/s1/statement');
+      expect(server.last.body, {
+        'kind': 'INVOICE',
+        'amountGhs': '12.00',
+        'reference': 'INV-3',
+        'expectedOutstandingGhs': '0.00',
+        'requestId': matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ),
+        ),
+      });
+      expect(server.statementReads, ['s1', 's1']);
+      expect(find.text(cedis('12.00')), findsOneWidget);
+      expect(byKey('statement-payment'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a payment is capped at the reviewed balance and a retry keeps its ID',
+      (tester) async {
+        final server = _Shop()..statement = balance;
+        await _show(tester, server, supplier);
+        await tapKey(tester, 'statement-payment');
+        await typeIn(tester, 'entry-amount', '7.01');
+        await typeIn(tester, 'entry-reference', 'PAY-2');
+        expect(
+          tester.widget<SettingsButton>(byKey('entry-review')).onTap,
+          isNull,
+        );
+        expect(
+          find.textContaining('exceeds the outstanding balance'),
+          findsOneWidget,
+        );
+        expect(byKey('entry-confirm'), findsNothing);
+        await typeIn(tester, 'entry-amount', '6.99');
+        await settle(tester);
+        await tapKey(tester, 'entry-review');
+        expect(find.text(cedis('0.01')), findsOneWidget);
+        expect(server.said, isEmpty);
+        server.loseAnswer = true;
+        await tapKey(tester, 'entry-confirm');
+        expect(byKey('entry-error'), findsOneWidget);
+        expect(find.text('Payment recorded.'), findsNothing);
+        final request = server.last.body;
+        expect(request['kind'], 'PAYMENT');
+        expect(request['amountGhs'], '6.99');
+        expect(request['expectedOutstandingGhs'], '7.00');
+        expect(request['reference'], 'PAY-2');
+        server.statement = {
+          ...balance,
+          'paidGhs': '11.99',
+          'outstandingGhs': '0.01',
+          'entries': [
+            {
+              ...payment,
+              'id': 'entry1',
+              'reference': 'PAY-2',
+              'amountGhs': '6.99',
+            },
+            payment,
+            invoice,
+          ],
+        };
+        await tapKey(tester, 'entry-confirm');
+        expect(server.said, hasLength(2));
+        expect(server.last.body, request);
+        expect(byKey('entry-confirm'), findsNothing);
+        expect(find.text(cedis('0.01')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'an unconfirmed entry stays on review and a conflict requires a fresh statement',
+      (tester) async {
+        final server = _Shop()..statement = balance;
+        await _show(tester, server, supplier);
+        await tapKey(tester, 'statement-payment');
+        await typeIn(tester, 'entry-amount', '7');
+        await typeIn(tester, 'entry-reference', 'PAY-2');
+        await tapKey(tester, 'entry-review');
+        for (final wrong in [
+          {'kind': 'INVOICE'},
+          {'supplierId': 's2'},
+          {'requestId': 'old'},
+          {'reference': 'old'},
+          {'amountGhs': '6.99'},
+        ]) {
+          server.entryReply = wrong;
+          await tapKey(tester, 'entry-confirm');
+          expect(byKey('entry-error'), findsOneWidget);
+          expect(find.text('Payment recorded.'), findsNothing);
+        }
+        server.refuse = (409, 'BALANCE_CHANGED', 'Check the balance again.');
+        await tapKey(tester, 'entry-confirm');
+        expect(find.text('Check statement'), findsOneWidget);
+        await tapKey(tester, 'entry-confirm');
+        expect(server.said, hasLength(6));
+        expect(byKey('statement-outstanding'), findsOneWidget);
+      },
+    );
+
+    testWidgets('an unavailable statement cannot enable recording or removal', (
+      tester,
+    ) async {
+      final server = _Shop()
+        ..orders = []
+        ..statement = {...balance, 'outstandingGhs': null};
+      await _show(tester, server, supplier);
+      expect(byKey('statement-invoice'), findsNothing);
+      expect(byKey('supplier-remove'), findsNothing);
+      expect(byKey('supplier-hide'), findsOneWidget);
+      expect(find.text(cedis('0.00')), findsNothing);
+    });
+
+    test(
+      'full totals survive a partial history, but malformed statements are rejected',
+      () {
+        final statement = {'supplierId': 's1', ...balance, 'hasMore': false};
+        final partial = SupplierStatement.read({
+          ...statement,
+          'hasMore': true,
+          'entries': [payment],
+        }, 's1');
+        expect(partial.outstanding, 700);
+        expect(partial.hasMore, isTrue);
+        for (final wrong in <Json>[
+          {'supplierId': 's2'},
+          {'outstandingGhs': '17.00'},
+          {
+            'entries': [payment],
+          },
+          {
+            'entries': [
+              invoice,
+              {...payment, 'id': 'bill1'},
+            ],
+          },
+          {
+            'entries': [
+              invoice,
+              {...payment, 'kind': 'OTHER'},
+            ],
+          },
+          {
+            'entries': [
+              invoice,
+              {...payment, 'supplierId': 'another'},
+            ],
+          },
+          {
+            'entries': [
+              invoice,
+              {...payment, 'reference': 'PAY\t1'},
+            ],
+          },
+        ]) {
+          expect(
+            () => SupplierStatement.read({...statement, ...wrong}, 's1'),
+            throwsFormatException,
+          );
+        }
+      },
+    );
+
     testWidgets('a manager can add and clear a supplier email', (tester) async {
       final server = _Shop();
       await _show(tester, server, supplier);
@@ -928,7 +1243,11 @@ void main() {
         ];
       await _show(tester, server, supplier);
       expect(find.text('orders@example.com'), findsOneWidget);
-      await tapKey(tester, 'supplier-email');
+      final email = byKey('supplier-email');
+      expect(tester.widget<SettingsRow>(email).onTap, isNull);
+      await tester.ensureVisible(email);
+      await tester.tapAt(tester.getCenter(email));
+      await settle(tester);
       expect(byKey('supplier-field'), findsNothing);
       expect(server.said, isEmpty);
     });
