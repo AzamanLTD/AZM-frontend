@@ -314,7 +314,12 @@ class _KindPill extends ConsumerWidget {
   ),
   'RECEIPT' => ('Received from supplier', HugeIconsStroke.deliveryTruck01),
   'COUNT' => ('Stock count', HugeIconsStroke.package),
-  'ADJUST' => ('Figure corrected', HugeIconsStroke.pencilEdit01),
+  'ADJUST' => switch (m.transferKind) {
+    'DISPATCH' => ('Sent to another branch', HugeIconsStroke.deliveryTruck01),
+    'RECEIVE' => ('Received from another branch', HugeIconsStroke.package),
+    'RETURN' => ('Returned to sending branch', HugeIconsStroke.refresh),
+    _ => ('Figure corrected', HugeIconsStroke.pencilEdit01),
+  },
   _ => ('Stock moved', HugeIconsStroke.package),
 };
 

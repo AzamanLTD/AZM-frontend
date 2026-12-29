@@ -10,6 +10,7 @@
 // =============================================================================
 
 import 'package:azaman/work/shop/shop_data.dart' show tillServiceProvider;
+import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/till_scan_page.dart' show scanAtTill;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -537,6 +538,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   Widget build(BuildContext context) {
     ref.watch(handsProvider(widget.businessId));
     ref.watch(stockApiProvider(widget.businessId));
+    ref.watch(tillBranchProvider(widget.businessId));
     final asks = _asks;
     final at = _at.clamp(0, asks.length - 1);
     final ask = asks[at];
@@ -627,9 +629,15 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     final order = _o;
     final store = widget.businessId;
     final api = ref.read(stockApiProvider(store));
+    final branch = ref.read(tillBranchProvider(store));
+    if (branch.isLoading || branch.hasError) {
+      setState(() => _error = 'Check the branch or choose a product below.');
+      return;
+    }
     bool current() =>
         mounted &&
         identical(order, _o) &&
+        identical(branch, ref.read(tillBranchProvider(store))) &&
         widget.businessId == store &&
         identical(api, ref.read(stockApiProvider(store))) &&
         _allowed('retail.manage');
@@ -644,7 +652,9 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         _error = 'Scan a product barcode or choose a line below.';
         return;
       }
-      final product = await ref.read(tillServiceProvider(store)).lookup(code);
+      final product = await ref
+          .read(tillServiceProvider(store))
+          .lookup(code, locationId: branch.asData?.value);
       if (!current()) return;
       final matches = order.lines.where(
         (l) => l.goodId != null && l.goodId == product?.id,
@@ -656,23 +666,26 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         return;
       }
       // A barcode identifies a product, never a pack size or a quantity.
-      await _howMany(matches.single);
-    } catch (_) {
-      if (mounted) {
-        _error =
-            'Could not check that code. Choose a product below or try again.';
+      await _howMany(matches.single, stillCurrent: current);
+    } catch (error) {
+      if (current()) {
+        _error = error is ApiException && error.code == 'AMBIGUOUS_BARCODE'
+            ? 'Several products share this barcode. Choose the exact order line below.'
+            : 'Could not check that code. Choose a product below or try again.';
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _howMany(OrderLine l) async {
+  Future<void> _howMany(OrderLine l, {bool Function()? stillCurrent}) async {
     final n = await pushWithHorizontalTransition<int>(
       context,
       _HowManyCame(line: l, now: _of(l)),
     );
-    if (n != null && mounted) setState(() => _came[l.id] = n);
+    if (n != null && mounted && stillCurrent?.call() != false) {
+      setState(() => _came[l.id] = n);
+    }
   }
 
   Widget _shortPage(AzTwoTone tone, SettingsLook look) {

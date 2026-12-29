@@ -16,6 +16,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/stock_overview.dart';
+import 'package:azaman/work/shop/stock_transfers.dart';
 import 'package:azaman/work/shop/work_pickups_tab.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/shop/work_stock_tab.dart';
@@ -43,6 +44,10 @@ Future<void> refreshShopWork(BuildContext context, StaffAccess access) async {
         container.refresh(low.future),
       if (access.canViewStock && container.exists(stockOverviewProvider(store)))
         container.refresh(stockOverviewProvider(store).future),
+      if (access.canViewStock &&
+          access.canCountStock &&
+          container.exists(stockTransfersProvider(store)))
+        container.refresh(stockTransfersProvider(store).future),
       if (access.canViewStock)
         for (final kind in StockHistoryKind.values)
           if (container.exists(
