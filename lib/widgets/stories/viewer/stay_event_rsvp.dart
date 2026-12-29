@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/business_news/stay_event_entry.dart';
 import 'package:azaman/models/story_shop.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 final eventGuestProvider = Provider<String?>(
   (ref) => ref.watch(authProvider.select((auth) => auth.user?.id)),
@@ -56,6 +58,9 @@ class StayEventRsvp extends ConsumerStatefulWidget {
 class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
   late final String? _guest;
   Timer? _closing;
+  Timer? _expiry;
+  GuestEntry? _entry;
+  String? _entryNotice;
   bool _busy = false;
   bool _changed = false;
   _Attendance? _status;
@@ -75,10 +80,52 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
   @override
   void dispose() {
     _closing?.cancel();
+    _expiry?.cancel();
     super.dispose();
   }
 
   bool get closed => !widget.event.startsAt.isAfter(DateTime.now());
+
+  Future<void> _showEntry() async {
+    if (_busy ||
+        _changed ||
+        !closed ||
+        _status?.going != true ||
+        ref.read(eventGuestProvider) != _guest) {
+      return;
+    }
+    _expiry?.cancel();
+    setState(() {
+      _entry = null;
+      _entryNotice = null;
+      _busy = true;
+    });
+    GuestEntry? result;
+    try {
+      result = await GuestEntry.request(
+        ref.read(apiClientProvider),
+        widget.event,
+      );
+    } catch (_) {
+      // Never retain an older code after an uncertain replacement.
+    }
+    if (!mounted || _changed || ref.read(eventGuestProvider) != _guest) return;
+    setState(() {
+      _busy = false;
+      _entry = result;
+      if (result == null) {
+        _entryNotice =
+            'Could not confirm entry. Check the event time and try again.';
+      } else if (result.remaining case final remaining?) {
+        _expiry = Timer(remaining, () {
+          setState(() {
+            _entry = null;
+            _entryNotice = 'Code expired. Request a new one to check entry.';
+          });
+        });
+      }
+    });
+  }
 
   Future<void> _check([bool? requested]) async {
     if (_busy ||
@@ -140,6 +187,7 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
     });
     final valid = !_changed && (_guest?.isNotEmpty ?? false);
     final status = _status;
+    final entry = _entry;
     final full =
         status != null && !status.going && status.attending == status.capacity;
     final date = DateFormat(
@@ -184,10 +232,36 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                         ? 'You’re going.'
                         : 'You’re not on the guest list.',
                   ),
-                  if (closed)
+                  if (closed && status.going) ...[
+                    if (entry?.admitted == true)
+                      const Text('Your entry is confirmed.')
+                    else if (entry?.pass case final pass?) ...[
+                      const SizedBox(height: 12),
+                      Center(
+                        child: QrImageView(
+                          data: pass,
+                          size: 204,
+                          padding: const EdgeInsets.all(22),
+                          backgroundColor: Colors.white,
+                          semanticsLabel: 'Single-use event entry code',
+                        ),
+                      ),
+                      Text(
+                        'Show only at the door. Expires at ${DateFormat('HH:mm:ss', 'en_US').format(entry!.expiresAt!)} GMT.',
+                      ),
+                    ] else
+                      Text(
+                        _entryNotice ??
+                            'Show a single-use QR code at the door.',
+                      ),
+                  ] else if (closed)
                     const Text('RSVPs have closed.')
                   else if (full)
                     const Text('This event is full.')
+                  else if (status.going)
+                    const Text(
+                      'Reopen this RSVP when the event starts for your entry code.',
+                    )
                   else
                     const Text('An RSVP is not an admission ticket.'),
                 ],
@@ -209,6 +283,15 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                   TextButton(
                     onPressed: () => _check(),
                     child: const Text('Check status'),
+                  )
+                else if (closed && status.going && entry?.admitted != true)
+                  FilledButton(
+                    onPressed: _showEntry,
+                    child: Text(
+                      entry == null
+                          ? 'Show entry code'
+                          : 'Check or replace code',
+                    ),
                   )
                 else if (!closed)
                   FilledButton(

@@ -1,13 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azaman/experience/gateways/story_gateway.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/marketplace_booking_models.dart'
+    show BusinessStory;
 import 'package:azaman/models/story_shop.dart';
+import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/story_actions.dart';
+import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
 import 'package:azaman/widgets/stories/viewer/stay_event_rsvp.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:qr_flutter/qr_flutter.dart';
 
 http.Response reply(
   bool going,
@@ -25,11 +34,50 @@ http.Response reply(
   200,
 );
 
+class _Hotels extends BusinessSearchNotifier {
+  _Hotels() : super(BusinessService()) {
+    state = BusinessSearchState(
+      results: [
+        BusinessProfile.fromJson({
+          'id': 'hotel',
+          'bizId': 'BIZ',
+          'businessName': 'Inn',
+          'category': 'HOSPITALITY',
+        }),
+      ],
+    );
+  }
+}
+
+class _Viewer extends Fake implements StoryGateway {
+  @override
+  Set<StoryCapability> get capabilities => const {StoryCapability.view};
+
+  @override
+  Future<void> markViewed(String storyId) async {}
+}
+
 class _Api extends ApiClient {
   int reads = 0;
   final writes = <Map<String, dynamic>>[];
   http.Response data = reply(false, 1);
   Completer<http.Response>? pending;
+  late http.Response entry;
+  final requests = <Map<String, dynamic>>[];
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    expect(endpoint, '/stories/s1/entry-pass');
+    expect(requireAuth, isTrue);
+    requests.add(body);
+    return entry;
+  }
 
   @override
   Future<http.Response> get(
@@ -59,6 +107,73 @@ class _Api extends ApiClient {
 
 void main() {
   final scheduled = DateTime.now().toUtc().add(const Duration(hours: 1));
+  testWidgets('Stay opens a live poster through RSVP to the guest QR', (
+    t,
+  ) async {
+    final now = DateTime.now().toUtc();
+    final start = now.subtract(const Duration(hours: 1));
+    final story = BusinessStory(
+      id: 's1',
+      userId: '6',
+      businessProfileId: 'hotel',
+      mediaUrl: 'https://cdn.example.com/music.jpg',
+      caption: 'Music night #event',
+      createdAt: start,
+      eventStartsAt: start,
+      expiresAt: scheduled,
+    );
+    final api = _Api()
+      ..data = reply(true, 1)
+      ..entry = http.Response(
+        jsonEncode({
+          'success': true,
+          'storyId': 's1',
+          'businessProfileId': 'hotel',
+          'eventStartsAt': start.toIso8601String(),
+          'issuedAt': now.add(const Duration(minutes: 3)).toIso8601String(),
+          'expiresAt': now.add(const Duration(minutes: 4)).toIso8601String(),
+          'pass': 'AZEVENT1.${'b' * 43}',
+        }),
+        200,
+      );
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          eventGuestProvider.overrideWithValue('guest'),
+          businessSearchProvider.overrideWith((ref) => _Hotels()),
+          stayEventStories.overrideWith((ref, id) async => [story]),
+          storyGatewayProvider.overrideWithValue(_Viewer()),
+          storyShopProvider.overrideWith(
+            (ref, id) async => const StoryShop(
+              id: 'hotel',
+              bizId: 'BIZ',
+              name: 'Inn',
+              vertical: 'HOSPITALITY',
+              state: StoryShopState.ready,
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StayEvents(query: '', bottomPadding: 0)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Music night'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 650));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('story-event-rsvp')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 650));
+    await t.pump();
+    await t.tap(find.text('Show entry code'));
+    await t.pump();
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(api.requests.single['expectedStartsAt'], start.toIso8601String());
+    await t.pumpWidget(const SizedBox.shrink());
+  });
   Future<void> show(
     WidgetTester tester,
     _Api api, {
@@ -156,5 +271,67 @@ void main() {
     expect(find.text('1 going'), findsNothing);
     expect(api.reads, 1);
     expect(api.writes, isEmpty);
+  });
+
+  testWidgets('only a matching live RSVP can display or replace its code', (
+    t,
+  ) async {
+    final api = _Api()..data = reply(true, 1);
+    final start = scheduled
+        .subtract(const Duration(hours: 2))
+        .toIso8601String();
+    final identity = {
+      'success': true,
+      'storyId': 's1',
+      'businessProfileId': 'hotel',
+      'eventStartsAt': start,
+    };
+    final pass = {
+      ...identity,
+      'pass': 'AZEVENT1.${'a' * 43}',
+      'issuedAt': DateTime.now().toUtc().toIso8601String(),
+      'expiresAt': DateTime.now()
+          .toUtc()
+          .add(const Duration(seconds: 45))
+          .toIso8601String(),
+    };
+    await show(t, api);
+    expect(find.text('Show entry code'), findsNothing);
+    await show(t, api, closed: true);
+    for (final bad in [
+      {'businessProfileId': 'different'},
+      {'storyId': 's2'},
+      {'pass': '123'},
+      {'expiresAt': start},
+      {'issuedAt': start},
+      {'issuedAt': null},
+      {'success': false},
+    ]) {
+      api.entry = http.Response(jsonEncode({...pass, ...bad}), 200);
+      await t.tap(find.text('Show entry code'));
+      await t.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
+    }
+    api.entry = http.Response(jsonEncode(pass), 200);
+    await t.tap(find.text('Show entry code'));
+    await t.pumpAndSettle();
+    expect(api.requests.last, {
+      'businessProfileId': 'hotel',
+      'expectedStartsAt': start,
+    });
+    expect(find.byType(QrImageView), findsOneWidget);
+    await t.pump(const Duration(seconds: 46));
+    expect(find.byType(QrImageView), findsNothing);
+    api.entry = http.Response(
+      jsonEncode({
+        ...identity,
+        'admittedAt': DateTime.now().toUtc().toIso8601String(),
+      }),
+      200,
+    );
+    await t.tap(find.text('Show entry code'));
+    await t.pumpAndSettle();
+    expect(find.text('Your entry is confirmed.'), findsOneWidget);
+    expect(find.text('Show entry code'), findsNothing);
   });
 }

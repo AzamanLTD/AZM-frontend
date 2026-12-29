@@ -52,6 +52,7 @@ class WorkKitchenTab extends ConsumerStatefulWidget {
 
 class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
   String _seg = 'NEW';
+  bool _showDue = false;
 
   /// One part of the kitchen, or all of it.
   String? _place;
@@ -106,17 +107,21 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
       for (final s in const ['NEW', 'PREPARING', 'READY']) s: of(s).length,
     };
     final waiting = [...board.inStatus('PENDING'), ...board.inStatus('HELD')];
-    final shown = of(_seg);
+    final due = board.dueForPrep(now, place: place);
+    final shown = _showDue ? due : of(_seg);
 
     Widget segment(String key, String label) {
-      final on = _seg == key;
+      final on = !_showDue && _seg == key;
       final n = board.tickets.hasValue ? '${counts[key]}' : '—';
       return Expanded(
         child: AzChoice(
           selected: on,
           child: GestureDetector(
             key: ValueKey('kitchen-seg-${label.toLowerCase()}'),
-            onTap: () => setState(() => _seg = key),
+            onTap: () => setState(() {
+              _showDue = false;
+              _seg = key;
+            }),
             behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: duration,
@@ -210,6 +215,19 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
           ),
         ),
         const SizedBox(height: 12),
+        if (due.isNotEmpty || (_showDue && board.tickets.hasValue)) ...[
+          SizedBox(
+            height: 48,
+            child: ServicePill(
+              key: const ValueKey('kitchen-due'),
+              icon: HugeIconsStroke.clock01,
+              text: 'Due or overdue (${due.length})',
+              on: _showDue,
+              onTap: () => setState(() => _showDue = !_showDue),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (places.length > 1) ...[
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -287,7 +305,9 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
-                _seg == 'NEW'
+                _showDue
+                    ? 'No tickets due right now'
+                    : _seg == 'NEW'
                     ? 'No new tickets'
                     : _seg == 'PREPARING'
                     ? 'Nothing cooking'
@@ -303,6 +323,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
               child: _TicketCard(
                 key: ValueKey('kitchen-ticket-${t.id}'),
                 ticket: t,
+                showStage: _showDue,
                 now: now,
                 busy: board.busy.contains(t.id),
                 problem: board.problems[t.id],
@@ -337,6 +358,7 @@ class _TicketCard extends ConsumerWidget {
   const _TicketCard({
     super.key,
     required this.ticket,
+    required this.showStage,
     required this.now,
     required this.busy,
     required this.problem,
@@ -350,6 +372,7 @@ class _TicketCard extends ConsumerWidget {
   });
 
   final KitchenTicket ticket;
+  final bool showStage;
   final DateTime now;
   final bool busy;
   final String? problem;
@@ -366,6 +389,7 @@ class _TicketCard extends ConsumerWidget {
     final age = t.age(now);
     final ageColor = ticketAgeColor(age);
     final mins = t.minutes(now);
+    final overdue = t.minutesOverdue(now);
     final id = t.id;
 
     Widget btn(
@@ -502,11 +526,13 @@ class _TicketCard extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  mins != null && mins >= target
-                      ? (mins == target
-                            ? 'Due now'
-                            : '${mins - target} min overdue')
-                      : 'Prep target · $target min',
+                  [
+                    if (overdue != null)
+                      overdue == 0 ? 'Due now' : '$overdue min overdue'
+                    else
+                      'Prep target · $target min',
+                    if (showStage) t.status == 'NEW' ? 'New' : 'Cooking',
+                  ].join(' · '),
                   style: TextStyle(
                     fontSize: 14,
                     color: age == TicketAge.late

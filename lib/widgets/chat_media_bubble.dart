@@ -27,6 +27,7 @@ import 'package:open_filex/open_filex.dart';
 
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
@@ -176,9 +177,16 @@ class ChatMediaBubble extends ConsumerWidget {
           maxWidth: maxWidth,
         );
       case 'AUDIO':
+        final positions = ref.watch(_voicePositionsProvider);
         return _AudioBubble(
-          // A recycled row must never resume another message's prepared audio.
-          key: ValueKey((payload.messageId, payload.file, payload.url)),
+          // Changing accounts also retires audio that is still preparing.
+          key: ValueKey((
+            positions,
+            payload.messageId,
+            payload.file,
+            payload.url,
+          )),
+          positions: positions,
           payload: payload,
           colors: colors,
           sending: sending,
@@ -589,8 +597,44 @@ final voiceNotePlayerFactory = Provider<AudioPlayer Function()>(
       () => AudioPlayer(),
 );
 
+// A long chat can recycle the playing row. Keep a small set of positions
+// in this session only, without retaining a player or starting a download.
+final _voicePositionsProvider = Provider<_VoicePositions>((ref) {
+  final member = ref.watch(authProvider.select((auth) => auth.user?.id));
+  final positions = _VoicePositions(member?.trim().isNotEmpty == true);
+  ref.onDispose(positions.close);
+  return positions;
+});
+
+class _VoicePositions {
+  _VoicePositions(this._signedIn);
+  final bool _signedIn;
+  final _saved = <(String?, String?, String?), Duration>{};
+  bool closed = false;
+
+  Duration read(ChatMediaPayload note) =>
+      _saved[(note.messageId, note.file, note.url)] ?? Duration.zero;
+
+  void save(ChatMediaPayload note, Duration position) {
+    if (closed || !_signedIn || (note.messageId?.trim().isEmpty ?? true)) {
+      return;
+    }
+    final key = (note.messageId, note.file, note.url);
+    _saved.remove(key);
+    if (position <= Duration.zero) return;
+    _saved[key] = position;
+    if (_saved.length > 50) _saved.remove(_saved.keys.first);
+  }
+
+  void close() {
+    closed = true;
+    _saved.clear();
+  }
+}
+
 class _AudioBubble extends ConsumerStatefulWidget {
   final ChatMediaPayload payload;
+  final _VoicePositions positions;
   final AzamanColors colors;
   final ChatRingBuilder? sending;
 
@@ -598,6 +642,7 @@ class _AudioBubble extends ConsumerStatefulWidget {
   final Color ink;
   const _AudioBubble({
     super.key,
+    required this.positions,
     required this.ink,
     this.sending,
     required this.payload,
@@ -626,6 +671,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   bool _changingRate = false;
   bool get _canStart =>
       mounted &&
+      !widget.positions.closed &&
       identical(_active, this) &&
       TickerMode.valuesOf(context).enabled &&
       ModalRoute.isCurrentOf(context) != false;
@@ -638,6 +684,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     if (declaredSec != null && declaredSec > 0) {
       _duration = Duration(seconds: declaredSec);
     }
+    _position = widget.positions.read(widget.payload);
   }
 
   @override
@@ -688,8 +735,9 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     final p = ref.read(voiceNotePlayerFactory)();
     _player = p;
     _positionSub = p.onPositionChanged.listen((pos) {
-      if (!mounted) return;
-      if (_prepared && !_seeking) setState(() => _position = pos);
+      if (!mounted || !_prepared || _seeking) return;
+      setState(() => _position = pos);
+      widget.positions.save(widget.payload, pos);
     });
     _stateSub = p.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
@@ -699,6 +747,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
           _prepared = false;
           if (identical(_active, this)) _active = null;
           _position = Duration.zero;
+          widget.positions.save(widget.payload, Duration.zero);
           _playing = false;
         }
       });
@@ -737,8 +786,26 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
         if (!_canStart) return;
         final dur = await p.getDuration().catchError((_) => null);
         if (!_canStart) return;
-        if (dur != null && dur > Duration.zero) _duration = dur;
-        if (_position > Duration.zero) await p.seek(_position);
+        if (dur != null && dur > Duration.zero) {
+          _duration = dur;
+          if (_position >= dur) {
+            _position = Duration.zero;
+            widget.positions.save(widget.payload, Duration.zero);
+          }
+        }
+        if (_position > Duration.zero) {
+          try {
+            await p.seek(_position);
+          } catch (_) {
+            // A source can be playable but unable to seek. Let the next
+            // explicit retry start at the beginning instead of looping.
+            if (mounted) {
+              _position = Duration.zero;
+              widget.positions.save(widget.payload, Duration.zero);
+            }
+            rethrow;
+          }
+        }
         if (!_canStart) return;
         _prepared = true;
       }
@@ -782,6 +849,9 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     _seeking = true;
     try {
       await _player!.seek(_position);
+      if (mounted && _prepared) {
+        widget.positions.save(widget.payload, _position);
+      }
     } catch (_) {
       if (mounted) setState(() => _position = previous);
     } finally {

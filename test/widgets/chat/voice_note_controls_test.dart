@@ -1,21 +1,44 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _Session extends AuthProvider {
+  String member = 'first';
+
+  @override
+  User get user => User(
+    id: member,
+    username: member,
+    email: 'member@example.org',
+    token: 'token',
+    role: 'USER',
+    availableBalance: 0,
+  );
+
+  void switchTo(String next) {
+    member = next;
+    notifyListeners();
+  }
+}
+
 class _Player extends Fake implements AudioPlayer {
   final states = StreamController<PlayerState>.broadcast();
+  final positions = StreamController<Duration>.broadcast();
   final seeks = <Duration>[];
   final speeds = <double>[];
   bool failSource = false;
+  bool failSeek = false;
   int resumes = 0;
   int pauses = 0;
   Completer<void>? loading;
   @override
-  Stream<Duration> get onPositionChanged => const Stream.empty();
+  Stream<Duration> get onPositionChanged => positions.stream;
   @override
   Stream<PlayerState> get onPlayerStateChanged => states.stream;
   @override
@@ -39,30 +62,43 @@ class _Player extends Fake implements AudioPlayer {
   @override
   Future<Duration?> getDuration() async => const Duration(seconds: 100);
   @override
-  Future<void> seek(Duration position) async => seeks.add(position);
+  Future<void> seek(Duration position) async {
+    seeks.add(position);
+    if (failSeek) throw StateError('Cannot seek');
+  }
+
   @override
   Future<void> setPlaybackRate(double playbackRate) async =>
       speeds.add(playbackRate);
   @override
-  Future<void> dispose() async => states.close();
+  Future<void> dispose() async {
+    await Future.wait([states.close(), positions.close()]);
+  }
 }
 
 void main() {
   late _Player player;
+  late _Session session;
   late int created;
   setUp(() {
     player = _Player();
+    session = _Session();
     created = 0;
   });
   late StateSetter rebuild;
   late String source;
+  late String messageId;
+  late bool inList;
   late bool visible;
   Future<void> show(WidgetTester tester) async {
     source = 'https://example.org/audio';
     visible = true;
+    messageId = 'note';
+    inList = true;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith((ref) => session),
           voiceNotePlayerFactory.overrideWithValue(() {
             created++;
             return player;
@@ -76,11 +112,13 @@ void main() {
                 child: StatefulBuilder(
                   builder: (context, setState) {
                     rebuild = setState;
+                    if (!inList) return const SizedBox.shrink();
                     return TickerMode(
                       enabled: visible,
                       child: ChatMediaBubble(
                         isMe: false,
                         payload: ChatMediaPayload(
+                          messageId: messageId,
                           type: 'AUDIO',
                           duration: 100,
                           url: source,
@@ -100,6 +138,79 @@ void main() {
 
   final wave = find.byKey(const ValueKey('voice_note_waveform'));
   final play = find.byTooltip('Play voice note');
+  testWidgets('recycling restores a cue only until playback completes', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    player.positions.add(const Duration(seconds: 37));
+    await tester.pumpAndSettle();
+    expect(find.text('0:37'), findsOneWidget);
+    rebuild(() => inList = false);
+    await tester.pump();
+    expect(player.states.isClosed, isTrue);
+    player = _Player();
+    rebuild(() => inList = true);
+    await tester.pumpAndSettle();
+    expect(find.text('0:37'), findsOneWidget);
+    expect(created, 1);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(player.seeks, [const Duration(seconds: 37)]);
+    expect(player.resumes, 1);
+    player.states.add(PlayerState.completed);
+    await tester.pump();
+    rebuild(() => inList = false);
+    await tester.pump();
+    rebuild(() => inList = true);
+    await tester.pump();
+    expect(find.text('1:40'), findsOneWidget);
+  });
+
+  testWidgets('a cue belongs to the exact message and audio source', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    player.positions.add(const Duration(seconds: 19));
+    await tester.pump();
+    rebuild(() => messageId = 'other');
+    await tester.pump();
+    expect(find.text('1:40'), findsOneWidget);
+    rebuild(() {
+      messageId = 'note';
+      source = 'https://example.org/replaced';
+    });
+    await tester.pump();
+    expect(find.text('1:40'), findsOneWidget);
+    expect(created, 1);
+  });
+
+  testWidgets('an unsupported resume seek allows a retry from the beginning', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    player.positions.add(const Duration(seconds: 12));
+    await tester.pump();
+    rebuild(() => inList = false);
+    await tester.pump();
+    player = _Player()..failSeek = true;
+    rebuild(() => inList = true);
+    await tester.pump();
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(player.seeks, [const Duration(seconds: 12)]);
+    expect(player.resumes, 0);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(player.seeks, [const Duration(seconds: 12)]);
+    expect(player.resumes, 1);
+  });
+
   testWidgets(
     'cue is relative to the waveform, and play applies the cue and speed',
     (tester) async {
@@ -164,6 +275,39 @@ void main() {
   });
 
   for (final preparing in [true, false]) {
+    testWidgets(
+      'switching accounts retires playback and clears cues (loading: $preparing)',
+      (tester) async {
+        await show(tester);
+        final old = player;
+        if (preparing) old.loading = Completer<void>();
+        await tester.tap(play);
+        await tester.pump();
+        await tester.pump();
+        if (!preparing) {
+          old.positions.add(const Duration(seconds: 21));
+          await tester.pump();
+          expect(find.text('0:21'), findsOneWidget);
+        }
+        player = _Player();
+        session.switchTo('second');
+        await tester.pumpAndSettle();
+        expect(old.states.isClosed, isTrue);
+        old.loading?.complete();
+        await tester.pumpAndSettle();
+        expect(old.resumes, preparing ? 0 : 1);
+        expect(find.text('1:40'), findsOneWidget);
+        expect(created, 1);
+        await tester.tap(play);
+        await tester.pumpAndSettle();
+        expect(player.resumes, 1);
+        expect(player.seeks, isEmpty);
+        session.switchTo('first');
+        await tester.pumpAndSettle();
+        expect(find.text('1:40'), findsOneWidget);
+      },
+    );
+
     testWidgets(
       'replacing a voice source retires its player (loading: $preparing)',
       (tester) async {
