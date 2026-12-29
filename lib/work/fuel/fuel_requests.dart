@@ -7,6 +7,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_fuel/fuel_board_data.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/marketplace/fuel/fuel_request_api.dart' show FuelRequest;
+import 'package:azaman/models/fuel_board.dart' show FuelState;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -102,6 +103,12 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   GlobalKey? _review;
   String? _problem;
   FuelRequest? _ack;
+  // Pending requests remain visible so a driver can still cancel. A queue
+  // refresh is not evidence that a grade has returned to stock.
+  final _refused = <(String, String, String)>{};
+
+  bool _soldOut(FuelRequest item) =>
+      _refused.contains((_business, item.locationId, item.grade));
 
   @override
   void initState() {
@@ -162,12 +169,16 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   }
 
   void _refresh() {
+    if (_refused.isNotEmpty &&
+        !ref.read(fuelBoardProvider(_business)).isLoading) {
+      ref.invalidate(fuelBoardProvider(_business));
+    }
     final provider = fuelRequestsProvider(_business);
     if (!ref.read(provider).isLoading) ref.invalidate(provider);
   }
 
   Future<void> _check(FuelRequest request) async {
-    if (_busy || _away || _awaitFresh) return;
+    if (_busy || _away || _awaitFresh || _soldOut(request)) return;
     final business = _business;
     final visit = _visit;
     final client = ref.read(apiClientProvider);
@@ -218,6 +229,15 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
       }
     } catch (e) {
       if (current()) {
+        if (e is ApiException &&
+            e.statusCode == 409 &&
+            e.code == 'GRADE_FINISHED') {
+          setState(
+            () => _refused.add((business, request.locationId, request.grade)),
+          );
+          ref.invalidate(fuelBoardProvider(business));
+          return;
+        }
         setState(
           () => _problem = e is ApiException && e.statusCode == 409
               ? plainError(e)
@@ -247,6 +267,21 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
     final list = ref.watch(provider);
     ref.listen(provider, (_, next) {
       if (next.asData != null && !next.isLoading) _awaitFresh = false;
+    });
+    ref.listen(visibleFuelBoardProvider(_business), (_, next) {
+      final board = next.asData?.value;
+      if (next.isLoading || board == null || _refused.isEmpty) return;
+      final now = widget.clock();
+      setState(() {
+        _refused.removeWhere((key) {
+          if (key.$1 != _business) return false;
+          final stop = board.stops.where((s) => s.id == key.$2).firstOrNull;
+          final line = stop?.line(key.$3);
+          return line != null &&
+              !line.saidAt.isAfter(now) &&
+              line.stateAt(now) == FuelState.available;
+        });
+      });
     });
     final stops = ref
         .watch(visibleFuelBoardProvider(_business))
@@ -446,7 +481,9 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
           ),
           const SizedBox(height: 12),
           Text(
-            'Match the code and amount with the driver before acknowledging.',
+            _soldOut(request)
+                ? 'Sold out at this station. Check with the driver. Refresh after stock returns.'
+                : 'Match the code and amount with the driver before acknowledging.',
             style: detail,
           ),
           const SizedBox(height: 16),
@@ -460,7 +497,9 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
                   ? const BorderSide(color: Color(0xFFB8EBD6))
                   : null,
             ),
-            onPressed: _busy || refreshing ? null : () => _check(request),
+            onPressed: _busy || refreshing || _soldOut(request)
+                ? null
+                : () => _check(request),
             child: const Text(
               'Acknowledge request',
               textAlign: TextAlign.center,

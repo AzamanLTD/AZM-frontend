@@ -33,7 +33,28 @@ Map<String, dynamic> _request([Map<String, dynamic> extra = const {}]) => {
 http.Response _reply(Object? row) =>
     http.Response(jsonEncode({'success': true, 'request': row}), 200);
 
+http.Response _locations(List<Object?> locations) =>
+    http.Response(jsonEncode({'success': true, 'locations': locations}), 200);
+
+Map<String, dynamic> _location(
+  String id,
+  String state, {
+  Duration age = const Duration(minutes: 1),
+}) => {
+  'id': id,
+  'fuel': [
+    {
+      'grade': 'PETROL',
+      'label': 'Petrol',
+      'state': state,
+      'saidAt': DateTime.now().toUtc().subtract(age).toIso8601String(),
+    },
+  ],
+};
+
 class _Wire extends ApiClient {
+  Future<http.Response> Function()? boardAnswer;
+  final boardAuth = <bool>[];
   final paths = <String>[];
   final bodies = <Map<String, dynamic>>[];
   Future<http.Response> Function() answer = () async => _reply(_request());
@@ -44,6 +65,13 @@ class _Wire extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) {
+    if (endpoint.endsWith('/locations')) {
+      // This second GET can run while pump() drains the first GET. Assert
+      // outside the client's catch block once the widget has settled.
+      boardAuth.add(requireAuth);
+      paths.add(endpoint);
+      return boardAnswer!();
+    }
     expect(requireAuth, isTrue);
     paths.add(endpoint);
     return answer();
@@ -82,6 +110,9 @@ void main() {
   setUp(() {
     wire = _Wire();
     api = FuelRequestApi(wire, userId: '7');
+  });
+  tearDown(() {
+    expect(wire.boardAuth, everyElement(isFalse));
   });
   Future<FuelRequest> send({
     String amount = '50.01',
@@ -343,6 +374,44 @@ void main() {
       expect(wire.paths, hasLength(3));
     },
   );
+  test(
+    'board refresh only accepts an unambiguous active location for the current station',
+    () async {
+      Future<void> refresh() async {
+        await api.stationBoard(
+          bizId: 'AZB-1',
+          businessProfileId: 'b1',
+          locationId: 'loc1',
+        );
+      }
+
+      final row = _location('loc1', 'AVAILABLE');
+      for (final invalid in [
+        [_location('other', 'AVAILABLE')],
+        [row, row],
+        [
+          {...row, 'isActive': false},
+        ],
+        [
+          {...row, 'businessProfileId': 'another'},
+        ],
+        [
+          {...row, 'bizId': 'wrong-code'},
+        ],
+        [
+          {
+            ...row,
+            'fuel': [...row['fuel'], ...row['fuel']],
+          },
+        ],
+      ]) {
+        wire.boardAnswer = () async => _locations(invalid);
+        await expectLater(refresh(), throwsA(isA<FuelRequestError>()));
+      }
+      expect(wire.paths.toSet(), {'/business/AZB-1/locations'});
+    },
+  );
+
   group('Driver at a station', () {
     final created = DateTime.now().toUtc();
     Map<String, dynamic> order([Map<String, dynamic> changes = const {}]) =>
@@ -353,7 +422,11 @@ void main() {
               .toIso8601String(),
           ...changes,
         });
-    Future<void> open(WidgetTester t, {bool small = false}) async {
+    Future<void> open(
+      WidgetTester t, {
+      bool small = false,
+      String? bizId,
+    }) async {
       SharedPreferences.setMockInitialValues({});
       t.view.physicalSize = small ? const Size(320, 568) : const Size(390, 844);
       t.view.devicePixelRatio = 1;
@@ -370,6 +443,7 @@ void main() {
                 ).copyWith(textScaler: TextScaler.linear(small ? 2 : 1)),
                 child: DriverFuelPage(
                   businessId: 'b1',
+                  bizId: bizId,
                   title: 'Station',
                   isTesting: false,
                   station: BusinessLocation.fromJson({
@@ -488,6 +562,148 @@ void main() {
     void resume(WidgetTester tester) {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     }
+
+    final petrol = find.byKey(const ValueKey('fuel-grade-PETROL'));
+    final refresh = find.byKey(const ValueKey('fuel-refresh-grades'));
+
+    testWidgets(
+      'a sold-out refusal needs fresh confirmation from the selected branch',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t, bizId: 'AZB-1');
+        await enter(t);
+        wire.answer = () async => throw ApiException(
+          statusCode: 409,
+          code: 'GRADE_FINISHED',
+          message: 'Sold out',
+        );
+        await tap(t, send);
+        expect(t.widget<TextButton>(petrol).onPressed, isNull);
+        expect(find.text('Choose your fuel'), findsOneWidget);
+        wire.answer = () async => _reply(null);
+        for (final selected in [
+          {'id': 'loc1', 'fuel': []},
+          _location('loc1', 'NOT_CONFIRMED'),
+          _location('loc1', 'AVAILABLE', age: const Duration(hours: 13)),
+        ]) {
+          wire.boardAnswer = () async =>
+              _locations([_location('other', 'AVAILABLE'), selected]);
+          await tap(t, refresh);
+          expect(t.widget<TextButton>(petrol).onPressed, isNull);
+          expect(wire.paths.last, '/business/AZB-1/locations');
+        }
+        wire.boardAnswer = () async =>
+            _locations([_location('loc1', 'AVAILABLE', age: Duration.zero)]);
+        await tap(t, refresh);
+        expect(t.widget<TextButton>(petrol).onPressed, isNotNull);
+        expect(find.text('Choose your fuel'), findsOneWidget);
+        expect(wire.bodies, hasLength(1));
+        await tap(t, petrol);
+        wire.answer = () async => _reply(order());
+        await tap(t, send);
+        expect(wire.bodies, hasLength(2));
+        expect(wire.bodies.last['amountGhs'], '50.01');
+        expect(wire.bodies.last['locationId'], 'loc1');
+        expect(find.text('Waiting for attendant'), findsOneWidget);
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'a station refusal prevents a second send even after resuming',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t, bizId: 'AZB-1');
+        await enter(t);
+        wire.answer = () async => throw ApiException(
+          statusCode: 404,
+          code: 'STATION_UNAVAILABLE',
+          message: 'Unavailable',
+        );
+        await tap(t, send);
+        expect(send, findsNothing);
+        expect(find.byType(AmountKeypad), findsNothing);
+        wire.answer = () async => _reply(null);
+        leave(t);
+        resume(t);
+        await t.pumpAndSettle();
+        expect(send, findsNothing);
+        expect(find.textContaining('choose another station'), findsOneWidget);
+        expect(wire.paths.where((s) => s.endsWith('/locations')), isEmpty);
+        expect(wire.bodies, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'resume drops the selected grade when the station runs out and requires exact branch',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t, bizId: 'AZB-1');
+        await enter(t);
+        wire.boardAnswer = () async => _locations([
+          _location('other', 'AVAILABLE'),
+          _location('loc1', 'FINISHED'),
+        ]);
+        leave(t);
+        await t.pump();
+        expect(send, findsNothing);
+        resume(t);
+        await t.pumpAndSettle();
+        expect(wire.paths, [
+          '/business/fuel-requests/current',
+          '/business/fuel-requests/current',
+          '/business/AZB-1/locations',
+        ]);
+        expect(t.widget<TextButton>(petrol).onPressed, isNull);
+        expect(find.text('Choose your fuel'), findsOneWidget);
+        wire.boardAnswer = () async => _locations([
+          _location('loc1', 'AVAILABLE', age: const Duration(minutes: 5)),
+        ]);
+        await tap(t, refresh);
+        expect(t.widget<TextButton>(petrol).onPressed, isNull);
+        wire.boardAnswer = () async => throw TimeoutException('offline');
+        await tap(t, refresh);
+        expect(find.textContaining('Could not refresh'), findsOneWidget);
+        expect(t.widget<TextButton>(petrol).onPressed, isNull);
+        wire.boardAnswer = () async =>
+            _locations([_location('other', 'AVAILABLE')]);
+        await tap(t, refresh);
+        expect(send, findsNothing);
+        expect(find.textContaining('choose another station'), findsOneWidget);
+        expect(wire.bodies, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'late stock result cannot replace the active request from a new visit',
+      (t) async {
+        wire.answer = () async => _reply(null);
+        await open(t, bizId: 'AZB-1');
+        final delayed = Completer<http.Response>();
+        wire.boardAnswer = () => delayed.future;
+        leave(t);
+        resume(t);
+        await t.pump();
+        expect(wire.paths, [
+          '/business/fuel-requests/current',
+          '/business/fuel-requests/current',
+          '/business/AZB-1/locations',
+        ]);
+        expect(wire.paths.last, '/business/AZB-1/locations');
+        leave(t);
+        wire.answer = () async =>
+            _reply(order({'station': 'West branch', 'locationId': 'west'}));
+        resume(t);
+        await t.pumpAndSettle();
+        expect(find.text('West branch'), findsOneWidget);
+        delayed.complete(_locations([]));
+        await t.pumpAndSettle();
+        expect(find.text('West branch'), findsOneWidget);
+        expect(wire.paths.where((s) => s.endsWith('/locations')), hasLength(1));
+        expect(wire.bodies, isEmpty);
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets(
       'a pending poll from the previous visit cannot restore a different station',

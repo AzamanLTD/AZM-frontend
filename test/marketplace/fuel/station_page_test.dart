@@ -214,6 +214,26 @@ void main() {
       _station('a'),
     ], at: 'foreign');
     expect(find.text('Station foreign'), findsNothing);
+    expect(byKey('station-pump'), findsNothing);
+    expect(byKey('station-directions'), findsNothing);
+    expect(taps.pumps, isEmpty);
+    await tapKey(tester, 'station-other-a');
+    await tapKey(tester, 'station-pump');
+    expect(taps.pumps, ['a']);
+  });
+
+  testWidgets('a removed branch never silently selects the primary station', (
+    tester,
+  ) async {
+    final taps = await _show(tester, [
+      _station('a', more: {'isPrimary': true}),
+      _station('b', more: {'isActive': false}),
+    ], at: 'b');
+    expect(find.text('This station is no longer available.'), findsOneWidget);
+    expect(byKey('station-pump'), findsNothing);
+    expect(byKey('station-other-b'), findsNothing);
+    expect(taps.pumps, isEmpty);
+    await tapKey(tester, 'station-other-a');
     await tapKey(tester, 'station-pump');
     expect(taps.pumps, ['a']);
   });
